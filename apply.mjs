@@ -1506,7 +1506,10 @@ function answerQuestion(label, p) {
   // what applying through this portal means.
   if (has(label, "privacy policy", "privacy notice", "candidate privacy", "terms of use",
                  "attestation", "acknowledge", "i acknowledge", "i agree", "i certify",
-                 "i confirm", "have read", "read and understood", "code of conduct")) {
+                 "i confirm", "have read", "read and understood", "code of conduct")
+      // fin/run: Pinpoint's "application[process_information]" box (the processing of the application's information),
+      // read as its words: within applying only as formintel.mjs termsAuthorized classes the words beside it.
+      || /\bprocess(ing)? (of )?(my |personal |the )?(application )?(information|data)\b|\bdata processing\b/i.test(String(label))) {
     // fc-int2 (owner, 1 Dec): accepted only where the person authorized terms of this kind once
     // (formintel.mjs termsAuthorized: a candidate privacy notice, a site's terms of use, the accuracy
     // of the application); never silently. Otherwise the posting waits on that one standing question.
@@ -2771,7 +2774,9 @@ async function icimsDoor(page, profile) {
       const vendor = /h-captcha/.test(kind) ? "hcaptcha" : /recaptcha/.test(kind) ? "recaptcha" : /turnstile/.test(kind) ? "turnstile" : "an unnamed";
       // What the page itself said when it refused the step: the evidence
       // that tells a check's refusal from a box left unticked or a defect.
-      const said = ((await f.evaluate(() => (Array.from(document.querySelectorAll('[class*="error" i], [role=alert], [aria-live]')).map((e) => e.innerText || "").join(" ").replace(/\s+/g, " ").trim().slice(0, 140))).catch(() => "")) || "").trim();
+      // fin/run: only what is shown: a hidden element's innerText is its whole text, and iCIMS's hidden
+      // "Please enable cookies" notice was quoted as the refusal (other lane, run 46729012098: 6 of 6).
+      const said = ((await f.evaluate(() => (Array.from(document.querySelectorAll('[class*="error" i], [role=alert], [aria-live]')).filter((e) => e.getClientRects().length > 0).map((e) => e.innerText || "").join(" ").replace(/\s+/g, " ").trim().slice(0, 140))).catch(() => "")) || "").trim();
       console.log("    icims: the email step carries a human check that runs unseen and it did not pass this visit; this application waits for the owner");
       // Not a human check (humangate.mjs): nothing was shown to solve. Said as the refusal it is.
       return { stop: { status: "needs_help", help_reason: "error", note: `The portal's first step refused the email twice and showed no human check (an invisible ${vendor} check's answer field was on the page, nothing to solve; the page said: ${said ? `"${said}"` : "nothing"}). Open it to finish — the resume for this posting is ready.` } };
@@ -6245,7 +6250,7 @@ async function oracleStart(page, profile, job) {
     return r.width > 0 && r.height > 0 && !/primary-email|honey/i.test(e.id || e.name || "") && e.type !== "hidden" && e.type !== "checkbox";
   }).length).catch(() => 0);
   if (stillEmail && (await shown(stillEmail)) && others === 0) {
-    const said = ((await page.evaluate(() => Array.from(document.querySelectorAll('[class*="error" i], [role=alert], [aria-live]')).map((e) => e.innerText || "").join(" ").replace(/\s+/g, " ").trim().slice(0, 140)).catch(() => "")) || "").trim();
+    const said = ((await page.evaluate(() => Array.from(document.querySelectorAll('[class*="error" i], [role=alert], [aria-live]')).filter((e) => e.getClientRects().length > 0).map((e) => e.innerText || "").join(" ").replace(/\s+/g, " ").trim().slice(0, 140)).catch(() => "")) || "").trim();
     const ticked = await page.$$eval("input[type=checkbox]", (els) => els.length ? els.every((e) => e.checked) : null).catch(() => null);
     const hidden = await page.$$eval('textarea[id^="g-recaptcha-response"], textarea[id^="h-captcha-response"], input[name="cf-turnstile-response"]', (els) => els.map((e) => (/h-captcha/.test(e.id) ? "hcaptcha" : /recaptcha/.test(e.id) ? "recaptcha" : "turnstile"))).catch(() => []);
     const facts = `the notice box ${ticked === null ? "absent" : ticked ? "ticked" : "not ticked"}; the page said: ${said ? `"${said}"` : "nothing"}`;
@@ -17474,6 +17479,7 @@ const main = async () => {
     const CLAIMING = new Set();
     const STALLED_COMPANIES = new Set();
     const INCOMPLETE_AT = new Map();
+    const ERRORED_AT = new Map();
     // What a portal's session is made of once it has been verified, by
     // employer: handed to the next application there so that it is not
     // asked for a second emailed code.
@@ -18032,6 +18038,17 @@ const main = async () => {
         const n = (INCOMPLETE_AT.get(companyOf(job)) ?? 0) + 1;
         INCOMPLETE_AT.set(companyOf(job), n);
         if (n >= 2) STALLED_COMPANIES.add(companyOf(job));
+      }
+      // fin/run: an employer's first step refused by its own unseen check meets the next posting the same way (1 Dec,
+      // run 46659772891: 8 of one employer's Oracle postings, the same refusal each); an error of this program's met
+      // twice at one employer in a run is met a third time. The rest stay queued for a later run (or a fix).
+      if (outcome.status === "needs_help" && outcome.help_reason === "error") {
+        const n = (ERRORED_AT.get(companyOf(job)) ?? 0) + 1;
+        ERRORED_AT.set(companyOf(job), n);
+        if (unseenCheckRefusal(outcome.note) || n >= 2) {
+          if (!STALLED_COMPANIES.has(companyOf(job))) console.log("    this employer's form stopped the same way again (or its first step refused the visit); its other postings wait for a later run");
+          STALLED_COMPANIES.add(companyOf(job));
+        }
       }
       // A portal that met one application with a human check, or with "try
       // again later", meets the next the same way: six of one employer's

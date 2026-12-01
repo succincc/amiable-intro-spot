@@ -48,6 +48,8 @@ const { shardFor } = await import("./peek.mjs");
 const { FRESH_DAYS } = await import("./fresh.mjs");
 const { CLAIM_PAGES_DEFAULT } = await import("./claimpage.mjs");
 const { stopRecovery } = await import("./stoprecovery.mjs");
+const { stoppedOn } = await import("./stuck.mjs");
+const { discoveryOf } = await import("./formintel.mjs");
 
 const DAY = 86_400_000;
 /** The runners a lane is split into (apply.yml's matrix, lanes.mjs ALL). */
@@ -149,7 +151,7 @@ export function restLines(queued, caps, ctx, tag = aliasFor) {
  * carries: { rule, ats, n, setting } where setting names what keeps it, or
  * "stale: no setting names it". Pure.
  */
-export function ruleAudit(rows, { hold = new Set(), handoff = new Set(), srDays = null } = {}) {
+export function ruleAudit(rows, { hold = new Set(), handoff = new Set(), srDays = null, systemWalls = false } = {}) {
   const out = new Map();
   for (const j of rows ?? []) {
     if (j?.status !== "needs_help" || j?.applied_at) continue;
@@ -158,12 +160,31 @@ export function ruleAudit(rows, { hold = new Set(), handoff = new Set(), srDays 
     const ats = String(j.ats || "none").toLowerCase();
     let setting;
     if (rule === "handed over at Submit") setting = handoff.has(ats) ? (hold.has(ats) ? "HANDOFF_SYSTEMS and HOLD_SYSTEMS name it (owner setting)" : "HANDOFF_SYSTEMS names it (owner setting)") : hold.has(ats) ? "stale: HOLD_SYSTEMS only (the next round offers it again)" : "stale: no setting names it (the next round offers it again)";
+    else if (rule.startsWith("system-wide") && !systemWalls) setting = "stale: SYSTEM_WALLS is off (owner decision I6); offered once more by humangate.mjs hc2-rules";
     else if (rule.startsWith("system-wide")) setting = srDays != null && srDays <= 7 ? `SmartRecruiters evidence rule: a challenge seen ${srDays} day(s) ago (within 7)` : "stale: evidence older than 7 days (the next round opens one as a probe)";
     else setting = "employer-wide rule (two or more challenges seen in 14 days; ruleEvidenceOffers re-offers below that)";
     const k = `${rule} | ${ats} | ${setting}`;
     out.set(k, (out.get(k) ?? 0) + 1);
   }
   return [...out.entries()].map(([k, n]) => { const [rule, ats, setting] = k.split(" | "); return { rule, ats, setting, n }; }).sort((a, b) => b.n - a.n);
+}
+
+/**
+ * The form-parsing stops where the record may hold the answer (verify
+ * 46743168142, 1 Dec): a name, a degree, an end date, a state or country
+ * list, a search box, "how did you hear", the resume refused by outbound
+ * protection. Returns the shape's kind, or null. Pure.
+ */
+export function pageStopKind(shape) {
+  const q = String(shape ?? "");
+  if (/^how did you (hear|learn|find)|^where did you (hear|find)|referral source/.test(q)) return "how did you hear (the posting's discovery source)";
+  if (/search query|^keywords?\b|^search\b/.test(q)) return "a search box (never an application question)";
+  if (/^(first|last|middle|given|family|legal) name\b|^middle initial/.test(q)) return "a name";
+  if (/^degree\b|^(highest )?(level of )?education\b|^school\b|^discipline\b/.test(q)) return "education (degree, school)";
+  if (/^(start|end) date (month|year)\b|date-month|date-year/.test(q)) return "an education or work date";
+  if (/\bstate\b|\bprovince\b|^country\b|country-?region/.test(q)) return "a state or country list";
+  if (/^attaching the resume failed/.test(q)) return "the resume box";
+  return null;
 }
 
 /** Each lane's claimable postings in the claim's own order (posted_at desc, score desc, id asc): Map(id -> [place, of]). Pure. */
@@ -212,12 +233,13 @@ export async function main() {
   const now = Date.now();
   const [profile] = (await db("profile?id=eq.1&select=autopilot").catch(() => [])) ?? [];
   const [config] = (await db("search_config?id=eq.1&select=daily_cap,radius_miles,auto_apply_score").catch(() => db("search_config?id=eq.1&select=daily_cap,radius_miles").catch(() => []))) ?? [];
-  const base = "id,ats,company,status,help_reason,last_error,attempts,remote,distance_miles,posted_at,found_at,updated_at,applied_at,score";
+  const base = "id,ats,company,status,help_reason,last_error,attempts,remote,distance_miles,posted_at,found_at,updated_at,applied_at,score,source,url";
   const where = "jobs?status=in.(queued,applying,needs_help)&applied_at=is.null";
   const narrower = (next) => (e) => { if (/DB 400/.test(String(e?.message))) return next(); throw e; };
   const rows = (await pages(`${where}&select=${base},submitted_at,send_hold,reoffered_for`)
     .catch(narrower(() => pages(`${where}&select=${base},submitted_at,send_hold`)))
-    .catch(narrower(() => pages(`${where}&select=${base}`))))
+    .catch(narrower(() => pages(`${where}&select=${base}`)))
+    .catch(narrower(() => pages(`${where}&select=${base.replace(",source,url", "")}`))))
     .filter((r) => r.help_reason !== "apply_yourself");
   hideNames(rows.map((r) => r.company).filter(Boolean));
   const d = encodeURIComponent(new Date(new Date(now).setUTCHours(0, 0, 0, 0)).toISOString());
@@ -274,7 +296,7 @@ export async function main() {
 
   // 4. Rule holds against the settings.
   const list = (v, dflt) => new Set(String(v ?? dflt).toLowerCase().split(",").map((x) => x.trim()).filter(Boolean));
-  const audit = ruleAudit(rows, { hold: list(env.HOLD_SYSTEMS, ""), handoff: list(env.HANDOFF_SYSTEMS, ""), srDays: ctx.srLatestDays });
+  const audit = ruleAudit(rows, { hold: list(env.HOLD_SYSTEMS, ""), handoff: list(env.HANDOFF_SYSTEMS, ""), srDays: ctx.srLatestDays, systemWalls: env.SYSTEM_WALLS === "1" });
   console.log(`4. set out unopened by a rule: ${audit.reduce((a, x) => a + x.n, 0)}; settings this run carries HOLD_SYSTEMS=${env.HOLD_SYSTEMS ?? "(unset)"} HANDOFF_SYSTEMS=${env.HANDOFF_SYSTEMS ?? "(unset)"}`);
   for (const x of audit) console.log(`    ${String(x.n).padStart(3)} ${x.rule} / ${x.ats}: ${x.setting}`);
 
@@ -284,10 +306,25 @@ export async function main() {
   for (const r of ukg) byAts[r.ats || "none"] = (byAts[r.ats || "none"] ?? 0) + 1;
   console.log(`5. a board taking applications only from a signed-in account: ${ukg.length} ${JSON.stringify(byAts)}; an owner decision (UKG_ACCOUNTS off; the one authorised controlled test first), never automated around`);
 
+  // 6. The form-parsing stops where the record may hold the answer: each one, with its system and when it was last tried.
+  {
+    const lines = [];
+    for (const r of rows.filter((x) => x.status === "needs_help" && x.help_reason === "incomplete")) {
+      const n = String(r.last_error ?? "");
+      const q = /attaching the resume failed/i.test(n) ? "attaching the resume failed" : stoppedOn(n);
+      const kind = pageStopKind(q);
+      if (!kind) continue;
+      const d = kind.startsWith("how did you hear") ? discoveryOf(r) : null;
+      const src = /^[a-z0-9:_-]{1,30}$/i.test(String(r.source ?? "")) ? String(r.source) : r.source ? "(a source word not printed)" : "(none)";
+      lines.push(`${kind} | ${r.ats || "none"} | ${aliasFor(r.company)} | ${noteShape(q)} | attempts ${Number(r.attempts ?? 0)} | last tried ${day(r.updated_at)}${kind.startsWith("how did you hear") ? ` | source ${src}, discovery ${d ? `${d.kind}${d.name ? ` ${d.name}` : ""}` : "unknown (the person's, never guessed)"}` : ""}`);
+    }
+    console.log(`6. form-parsing stops where the record may hold the answer: ${lines.length}`);
+    lines.sort().forEach((l, i) => console.log(`  ${String(i + 1).padStart(3)}. ${l}`));
+  }
   // The recovery map over every stop on record (stoprecovery.mjs).
   const map = {};
   for (const r of rows.filter((x) => x.status === "needs_help")) { const s = stopRecovery(r); const k = `${s.cls} -> ${s.action}`; map[k] = (map[k] ?? 0) + 1; }
-  console.log(`6. every stop by its class and recovery action: ${JSON.stringify(Object.fromEntries(Object.entries(map).sort((a, b) => b[1] - a[1])))}`);
+  console.log(`7. every stop by its class and recovery action: ${JSON.stringify(Object.fromEntries(Object.entries(map).sort((a, b) => b[1] - a[1])))}`);
 }
 
 const isMain = (() => { try { return import.meta.url === pathToFileURL(path.resolve(process.argv[1] ?? "")).href; } catch { return false; } })();

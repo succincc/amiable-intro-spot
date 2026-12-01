@@ -41,7 +41,7 @@ const widget = (l) => `<div class="field"><label for="${l.id}-input">${l.label}$
   <select id="${l.id}" name="${l.id}_native" style="display:none"${l.required ? " required" : ""}><option value=""></option>${l.options.map((o, i) => `<option value="v${i}">${o}</option>`).join("")}</select>
 </div>`;
 
-const FORM = () => `<!doctype html><html><head><meta charset="utf-8"><title>Claims Team Lead - Fixture Mutual</title>
+const FORM = (consent = null) => `<!doctype html><html><head><meta charset="utf-8"><title>Claims Team Lead - Fixture Mutual</title>
 <style>.field{margin:10px 0}.css-13cymwt-control{display:flex;border:1px solid #888;width:320px;min-height:34px;align-items:center}.css-hlgwow{flex:1;display:grid;padding:2px 8px}.css-1jqq78o-placeholder,.css-1dimb5e-singleValue{grid-area:1/1/2/3}.css-19bb58m{grid-area:1/1/2/3}.css-1nmdiq5-menu{border:1px solid #888;width:320px;background:#fff}.css-10wo9uf-option{padding:6px 8px;cursor:default}</style></head><body>
 <h1>Claims Team Lead</h1>
 <form id="f" novalidate>
@@ -61,6 +61,7 @@ const FORM = () => `<!doctype html><html><head><meta charset="utf-8"><title>Clai
   <fieldset><legend>Diversity and inclusion</legend><p>In an effort to build a fair process we ask the following. Answering is voluntary.</p>
     ${LISTS.slice(1).map(widget).join("\n")}
   </fieldset>
+  ${consent ? `<div class="field"><input type="checkbox" id="application[process_information]" name="application[process_information]" required> ${consent} *</div>` : ""}
   <p id="err" role="alert" style="display:none"></p>
   <p><button type="submit" name="application[process_information]">Submit application</button></p>
 </form>
@@ -132,12 +133,14 @@ const FORM = () => `<!doctype html><html><head><meta charset="utf-8"><title>Clai
       resume: (document.getElementById("application_form[application][cv]").files[0] || {}).name || "",
       authorized: (document.querySelector('input[name="application_form[application][answers_1]"]:checked') || {}).value || "",
       country: text(LISTS[0].id), gender: text(LISTS[1].id), ethnicity: text(LISTS[2].id), veteran: text(LISTS[3].id),
+      consent: document.getElementById("application[process_information]")?.checked ?? null,
     };
     const missing = [];
     if (!got.first || !got.last || !got.email || !got.phone) missing.push("your details");
     if (!got.resume) missing.push("CV / Resume");
     if (!got.authorized) missing.push("Are you legally authorized");
     if (!got.country) missing.push("Country");
+    if (got.consent === false) missing.push("application[process_information]");
     if (missing.length) { const er = document.getElementById("err"); er.textContent = "Please complete the required fields: " + missing.join("; "); er.style.display = "block"; return; }
     fetch("${PINPOINT_PATH}/got", { method: "POST", body: JSON.stringify(got) }).catch(() => {});
     setTimeout(() => { document.body.innerHTML = "<h2>Application submitted</h2><p>Thank you. Your application was successfully submitted.</p>"; }, 800);
@@ -145,6 +148,9 @@ const FORM = () => `<!doctype html><html><head><meta charset="utf-8"><title>Clai
 })();
 </script>
 </body></html>`;
+
+export const CONSENT_ROUTINE = "I agree to Fixture Mutual processing my information for the purposes of this application, as set out in its privacy notice.";
+export const CONSENT_MARKETING = "I agree to receive marketing text messages (SMS) and newsletters from Fixture Mutual.";
 
 /** Serves the fixture's pages; true when the request was its own. */
 export function servePinpoint(url, req, res) {
@@ -161,6 +167,8 @@ export function servePinpoint(url, req, res) {
     return true;
   }
   res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
-  res.end(FORM());
+  // fin/run: Pinpoint's "application[process_information]" box, by its words: /job5 a routine privacy acknowledgment
+  // (within applying, owner rule 7); /job6 the same box asking for marketing texts (never ticked for the person).
+  res.end(FORM(url.pathname.endsWith("/job5") ? CONSENT_ROUTINE : url.pathname.endsWith("/job6") ? CONSENT_MARKETING : null));
   return true;
 }

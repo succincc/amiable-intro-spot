@@ -11237,8 +11237,13 @@ if (process.features?.typescript) {
   const icims = `The portal's first step refused the email twice and showed no human check (an invisible hcaptcha check's answer field was on the page, nothing to solve; the page said: nothing). Open it to finish.`;
   const job = (help_reason, last_error, extra = {}) => ({ status: "needs_help", ats: "oracle", company: "Acme", help_reason, last_error, ...extra });
   check("stop recovery: an email step refused by the portal's unseen check is external (not a defect) unless the program left the notice box unticked",
-    [sr.unseenCheckRefusal(oracle), sr.unseenCheckRefusal(icims), sr.unseenCheckRefusal(oracleBox), st.waitingClass(job("error", oracle)).group, st.waitingClass(job("error", oracleBox)).group, st.waitingClass(job("error", icims)).recover],
-    [true, true, false, "human check: the portal's unseen check refused the step (external)", "programming defect", "never"]);
+    [sr.unseenCheckRefusal(oracle), sr.unseenCheckRefusal(icims), sr.unseenCheckRefusal(oracleBox), sr.unseenCheckRefusal(icims.replace('said: nothing', 'said: "Please Enable Cookies to Continue"')), st.waitingClass(job("error", oracle)).group, st.waitingClass(job("error", oracleBox)).group, st.waitingClass(job("error", icims)).recover],
+    [true, true, false, false, "human check: the portal's unseen check refused the step (external)", "programming defect", "never"]);
+  {
+    const src = (await import("node:fs")).readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
+    check("apply: an employer whose first step its unseen check refused, or whose form stopped twice on an error, is not tried again in the run",
+      [/const ERRORED_AT = new Map\(\);/.test(src), /if \(unseenCheckRefusal\(outcome\.note\) \|\| n >= 2\) \{[\s\S]{0,300}?STALLED_COMPANIES\.add\(companyOf\(job\)\);/.test(src)], [true, true]);
+  }
   check("stop recovery: every stop has a class and an action; a press is never resent; a rendered challenge is never re-attempted unchanged; a defect is requeued once after a fix",
     [sr.stopRecovery(job("unconfirmed", "x")).cls, sr.stopRecovery(job("error", "boom", { submitted_at: "2026-12-01" })).cls,
       sr.stopRecovery(job("captcha", "This portal asks for a human check: datadome widget 300x300 shown, unsolved")).cls,
@@ -11269,6 +11274,31 @@ if (process.features?.typescript) {
   check("audit.yml: only=holds runs the hold report alone, with apply.yml's HOLD_SYSTEMS and HANDOFF_SYSTEMS",
     [/options: \["all", "supply", "review", "answers", "holds"\]/.test(wf), /if: github\.event\.inputs\.only == 'holds'[\s\S]*?HOLD_SYSTEMS: "ashby,bamboohr,jazzhr"[\s\S]*?HANDOFF_SYSTEMS: "ashby,bamboohr,jazzhr"[\s\S]*?node forusers\.mjs holdreport\.mjs/.test(wf)],
     [true, true]);
+}
+{
+  // fin/run: Pinpoint's "application[process_information]" box is told by the words beside it (owner rule 7): a routine
+  // privacy acknowledgment is within applying; marketing, SMS, a check authorization, third-party sharing, AI screening and
+  // recording are not, however the box is named. The resume refused by outbound protection is not the person's answer.
+  const fi = await import("./formintel.mjs");
+  const L = "application[process_information]";
+  const T = (t) => { const r = fi.termsAuthorized({}, L, t); return `${r.ok} ${r.kind}`; };
+  check("terms: a machine-named box is classed by the words read beside it, never ticked on its name for marketing, a check, sharing, AI or recording",
+    [T("I agree to the processing of my personal information in accordance with the privacy policy"), T("I agree to receive marketing emails and SMS"), T("I consent to a background check"),
+      T("I consent to sharing my data with third parties"), T("I consent to the use of AI to screen my application"), T("I consent to my interview being recorded"), T("Disputes go to binding arbitration"), T("I agree to Fixture Mutual retaining my data for other roles"),
+      fi.termsAuthorized({}, "I consent to the processing of my personal data for future opportunities").ok,
+      fi.termsAuthorized({}, "Privacy statement", "We may run a background check after an offer, as the law allows.").ok],
+    ["true privacy_notice", "false marketing", "false personal", "false personal", "false ai_screening", "false interview_recording", "false personal", "false personal", false, true]);
+  const src = (await import("node:fs")).readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
+  check("apply: a box about processing the application's information reaches the terms rule (termsOk), never answered on its own",
+    [/\|\| \/\\bprocess\(ing\)\? \(of \)\?\(my \|personal \|the \)\?\(application \)\?\(information\|data\)\\b\|\\bdata processing\\b\/i\.test\(String\(label\)\)\) \{\n[\s\S]{0,400}?return termsOk\(p, label\) \? "Yes" : null;/.test(src)], [true]);
+  process.env.STUCK_IMPORT_ONLY = "1";
+  const st = await import("./stuck.mjs");
+  process.env.HOLDREPORT_IMPORT_ONLY = "1";
+  const hr = await import("./holdreport.mjs");
+  const out = st.waitingClass({ status: "needs_help", ats: "other", help_reason: "incomplete", last_error: "attaching the resume failed: outbound: not typed: the box is on a site off the posting's own" });
+  check("stuck: the resume refused by outbound protection is held by this program, not missing candidate information; the hold report names each page-side stop's kind",
+    [out.group, out.recover, ["how did you hear about us? search source", "enter search query q", "first name first_name", "middle name […]", "degree", "end date month end-date-month-n end date month", "end date year end date year n", "select input-n state", "country united states country united states public-site-addr", "attaching the resume failed", "will you now require sponsorship?"].map(hr.pageStopKind)],
+    ["held: a form box on a site off the posting's own (outbound protection)", "this program", ["how did you hear (the posting's discovery source)", "a search box (never an application question)", "a name", "a name", "education (degree, school)", "an education or work date", "an education or work date", "a state or country list", "a state or country list", "the resume box", null]]);
 }
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

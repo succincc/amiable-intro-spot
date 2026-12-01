@@ -48,6 +48,9 @@ export function waitingClass(job) {
     return out("possibly misclassified: no evidence on record", c, "this program");
   }
   if (r === "incomplete") {
+    // fin/run: the resume box sits in a frame on a site off the posting's own: outbound protection refused to
+    // attach it there (outbound.mjs). Not the person's answer: held by this program's protection.
+    if (/attaching the resume failed: outbound: not typed/i.test(n)) return out("held: a form box on a site off the posting's own (outbound protection)", `${ats}: the resume box is on another site`, "this program");
     const q = stoppedOn(n);
     // Where no question is named, the note's own shape (digits as N), so
     // what is missing can still be read.
