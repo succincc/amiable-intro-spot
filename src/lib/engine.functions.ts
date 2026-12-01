@@ -303,7 +303,8 @@ export const gmailStatus = createServerFn({ method: "POST" })
 export const gmailAuthUrl = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
-    const { buildAuthUrl, clientConfig, signState } = await import("@/lib/google.server");
+    const { buildAuthUrl, clientConfig, signState, CONNECT_COOKIE, CONNECT_COOKIE_PATH, connectNonce } =
+      await import("@/lib/google.server");
     const { id, secret } = clientConfig();
     if (!id || !secret) {
       return {
@@ -311,8 +312,20 @@ export const gmailAuthUrl = createServerFn({ method: "POST" })
         message: "GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET are not set yet. Add them first.",
       };
     }
-    // The state says whose mailbox this is, sealed so that nobody else can say it.
-    return { ok: true as const, url: buildAuthUrl(await signState(context.userId)) };
+    // The state says whose mailbox this is, sealed so that nobody else can
+    // say it, and is tied to this browser by a short HttpOnly cookie on the
+    // callback's path (google.server.ts stateBound): a consent address sent
+    // to somebody else connects nothing.
+    const { setCookie } = await import("@tanstack/react-start/server");
+    const nonce = connectNonce();
+    setCookie(CONNECT_COOKIE, nonce, {
+      httpOnly: true,
+      secure: !/^http:\/\/(127\.0\.0\.1|localhost)(:|\/|$)/.test(process.env["APP_URL"] ?? ""),
+      sameSite: "lax",
+      path: CONNECT_COOKIE_PATH,
+      maxAge: 20 * 60,
+    });
+    return { ok: true as const, url: buildAuthUrl(await signState(context.userId, Date.now(), nonce)) };
   });
 
 /** SYNC GMAIL — pull recent mail and run it through the existing classifier. */
