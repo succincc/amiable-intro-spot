@@ -751,7 +751,9 @@ export async function runShard(rows, { cache = new Map(), fetchCond, atsFrom, li
       // A page that changed may be offered to the browser again.
       if (change === "changed") delete entry.hb;
       // What discovery now knows: the failure (counted when repeated), gone for good past its limit, the methods it was judged with, a set day where one is owed.
-      const fail = failOf(verdict, look);
+      // A look cut short (out of time, or its host's circuit open) is not counted against the employer: it comes again the next day.
+      const cut = look.kinds.includes("circuit");
+      const fail = cut && ["N", "D", "C"].includes(verdict) ? null : failOf(verdict, look);
       const known = { ...entry, v: verdict, t: today, k: nextStep(prev, verdict, change === "changed"), mt: (prev?.mt ?? 0) | caps.mask };
       delete known.x;
       if (fail) {
@@ -768,7 +770,7 @@ export async function runShard(rows, { cache = new Map(), fetchCond, atsFrom, li
       }
       if (known.p) stats.gone_for_good++;
       if (look.deferMs) known.x = today + Math.max(1, Math.ceil(look.deferMs / DAY));
-      if (verdict === "D" && look.kinds.includes("circuit")) known.x = today + 1;
+      if (cut) known.x = today + 1;
       // Of what was refused, how much is a wall (the runner's network reputation or a bot score) and how much the site's own say.
       if (fail === "bot-wall") stats.blocked.bot_wall++;
       else if (fail === "policy-refusal") stats.blocked.policy++;
