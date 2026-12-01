@@ -90,6 +90,8 @@ All three runs: `resolve.yml` dispatched on `fc/monitor` with `apply=false`, `re
 | Refusals honoured | 946 refused (5.5%), 263 robots.txt no (1.5%); each ended at its first refusal | 387 refused on the second visit (7.6%: 360 without a wall's signature, 25 behind a wall, 2 rate limits) | 711 refused (6.1%: 530 behind a wall, 147 without one, 34 rate limits), 195 robots.txt no (1.7%) |
 | Runner minutes | about 147 (4 x 36.6 min + plan + report) | about 13 | about 120 |
 
+Run 3 found the same shape on the next 11,668 domains: B 25 (0.2%), b 4, S 46, A 64, O 81, J 4, C 2,472 (21.2%), N 5,399 (46.3%), D 2,667 (22.9%), R 711 (6.1%), X 195 (1.7%); 543 handed on (143 found + 200 careers pages + 200 off-site).
+
 What the plain look found in run 1 (17,198 NJ domains, the priority counties first in s0; most are small businesses): a board the applier reads with openings on its own list (B) 113 (0.66%), such a board empty or unconfirmed (b) 13, a system with its own reader (S) 132, ADP/Paylocity/UKG (A) 229, another system (O) 356, own-site JobPosting within 30 days (J) 6, a careers page with nothing recognised (C) 4,553 (26.5%), nothing (N) 7,561 (44.0%), no answer (D) 3,026 (17.6%), refused (R) 946, robots.txt no (X) 263. Settled without a browser (B, b, S, A, O, J, R, X): 2,058 (12.0%); handed on to the resolver when it runs with apply=true: 493 (2.9%) plus at most 50 careers pages and 50 refused/robots sites a shard a run. The top-300 bench of agent C (natcold run 46539447244: boards 8%, other systems 34%) was the most promising 300 of the shortlist; the whole cold tier is far thinner, which is why the monitor hands on by evidence rather than by count.
 
 These are counts of looks, not employers verified: a B is "a board seen whose own list answered with openings"; it becomes a verified careers page only once the resolver's name check (bestFeed) accepts it with apply=true, which none of these runs did.
@@ -135,15 +137,15 @@ So none of the eleven publishes a list of its customers' boards for bulk use tha
 
 ## 5. Projection and the proposed schedule
 
-From measured numbers only (run 1's 28,426 domains an hour with 4 shards; run 2's 1.10 requests a re-look; NJ's own dedup), and saying where something is an estimate.
+From measured numbers only (run 1's 28,426 domains an hour with 4 shards, and run 3's 23,960 by shard-hours with the resilient layer, the lower taken as the planning figure; run 2's 1.10 requests a re-look; NJ's own dedup), and saying where something is an estimate.
 
 **The schedule proposed** (in `resolve.yml` now): the monitor twice a day at 02:41 and 14:41 UTC, between the resolver's own batches (09:17, 20:47) and away from the watch clock's hourly rounds; 4 shards of 40 minutes, 32 employers at once per shard; the plan job counts the runs already going in the repository and uses 2 shards when 10 or more are going and 1 when 14 or more, so applying rounds keep their runners; then the resolver in the same run takes what was handed on (settled-without-a-browser first, then hiring signs, then careers pages). The monitor's clock runs write nothing until `MONITOR_SCHEDULE_WRITES` is set to "true" (section 8).
 
 | | Measured or estimated | Days |
 |---|---|---|
-| Daily first looks at that schedule | 2 runs x 40 min x 28,426 an hour = about 37,900 domains (measured rate; assumes 4 shards are free) | - |
-| NJ cold tier: 244,108 employers; 154,045 with a domain in `emp-NJ.parquet` (the manifest's 165,223 "with website" counts every employer with an NJ location); 145,207 registrable domains | first look at every NJ domain: 145,207 / 37,900 | **about 3.8 days** (5.1 hours of 4-shard time), against about 305 days at 800 a day |
-| East Coast: 2,166,919 employers with a website; at NJ's dedup ratio (0.943, an assumption) about 2.04 million domains | at the same schedule, NJ first under the shares (60%) | about 54 days (about 27 at four runs a day); NJ itself about 6.4 days when it shares the runs |
+| Daily first looks at that schedule | 2 runs x 40 min x 23,960 an hour = about 31,900 domains (run 3's rate; 37,900 at run 1's); assumes 4 shards are free | - |
+| NJ cold tier: 244,108 employers; 154,045 with a domain in `emp-NJ.parquet` (the manifest's 165,223 "with website" counts every employer with an NJ location); 145,207 registrable domains | first look at every NJ domain: 145,207 / 31,900 | **about 4.5 days** (3.8 at run 1's rate; 6.1 hours of 4-shard time), against about 305 days at 800 a day |
+| East Coast: 2,166,919 employers with a website; at NJ's dedup ratio (0.943, an assumption) about 2.04 million domains | at the same schedule, the shares (60% NJ) inside every shard | about 64 days (about 32 at four runs a day); NJ itself about 7.6 days when it shares the runs |
 | A look again | 1.10 requests (run 2, same day, robots.txt not re-read); after a week robots.txt is asked again conditionally, so about 2.1 (estimate) | - |
 | NJ once every domain has had its first look (estimate from run 1's verdict shares and the back-off) | nothing-found (44%) and robots-no (1.5%) are gone for good after two looks and one; careers page only, other systems, no answer and refusals (about 53%) settle at 60 days, about 1,300 looks a day; hiring (about 1.5%) daily near somebody, about 2,200 | about 3,500 looks, 7,000 requests a day: about 10 minutes of one shard |
 | The browser | about 9 a minute (the resolver); the monitor offers it 50 careers pages a shard a run (400 a day); NJ's careers-page-only share (26.5%) is about 38,500 | about 96 days to offer every NJ careers page to the browser at that rate: the browser, not the plain look, is now the slow part (owner decision 4) |
