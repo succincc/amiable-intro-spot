@@ -110,6 +110,8 @@ From run 3 (11,668 first looks, NJ; counts only):
 | No answer at all (D) | 2,667 employers (22.9%) | mostly not the runner: DNS failures 3,855 requests (the domain is gone or misconfigured: the records' quality), TLS failures 2,731 (expired or wrong certificates), connect timeouts 2,528 and refused/reset connections 486 (a site down, or one that drops data-centre traffic without saying: the only part that may be the runner's reputation), timeouts after connecting 573 |
 | 5xx | 964 responses | retried once (twice in run 3), Retry-After honoured |
 
+Run 4 (the final code, 9,209 first looks) says the same: behind a wall 405 employers (4.4%; Cloudflare 380 responses, Akamai 24, DataDome 7, Imperva 5, PerimeterX 2), refused without a wall 146 (1.6%), rate limited 20, robots.txt no 118 (1.3%), no answer 1,867 (20.3%: DNS 2,711 requests, TLS 1,759, connect timeouts 1,638, refused/reset 335, timeouts 239).
+
 So of everything that kept a look from an answer in run 3, the part that can be put down to the runner's network reputation is the bot walls (530 employers, 4.5% of looks) and an unknown share of the connect timeouts; the sites' own policies (robots.txt, plain refusals, rate limits) are 376 employers (3.2%); the rest of "no answer" is dead or broken sites (DNS, TLS). In run 2's look again on the same day, 387 sites that had answered 40 minutes earlier refused, and only 25 of them showed a wall: repeat visits within the hour are what those sites refuse, which the back-off already avoids (no look again within a week). None of this is got round: a wall is never retried, a refusal ends the visit, and the employer is handed only to the ways that never touch the site.
 
 
