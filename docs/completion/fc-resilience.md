@@ -39,8 +39,10 @@ Legend:
 |---|---|
 | `node unit.mjs` (local, Node 22) | all 887 passed, 18 of them in the resilience block |
 | checks.yml on GitHub, run 46566529006 (1cd462f), Node 20 | one failure, `provenance: ... the panel copy could not be read here`. The same failure is on fc/relc's own checks (run 46564085529, 8199d75), so it is not from this branch. |
-| e2e.yml on GitHub, run 46566513007 (sizes 2, outage true) | see the hand-back |
-| loadtest.yml on GitHub, run 46566517419 (sizes 2,5) | see the hand-back |
+| e2e.yml on GitHub, run 46566513007 (1cd462f; sizes 2, outage true) | The ordinary round of 2 people, with every job under the new guard: passed. Board postings: passed. The outage scenario passed 14 of 15 checks. It was cut mid-round, and that round ended exit 1 with "suspended" and "round degraded" said. The round during the outage ended exit 75 at once, with 3 sign-in tries (no storm) and 0 sent. The probe said down (3 requests), then up. The breaker went open, then canary. In-hand postings were left alone by the canary. After 91 minutes, 5 unpressed in-hand postings were each sent exactly once. Nothing was sent twice and none were lost (15 received, 9 applied, 6 sent and unconfirmed). The recovery rounds were green. The one failure was the test's own canary limit, which counted 2 for the whole round when MAX_JOBS is per person (6 sent = 2 × 3 people). That is fixed in c040be1. The run was cancelled after the outage step to read its log. Pressed-and-in-hand happened 0 times in this cut; that case stays certified by the existing killed-mid-submit scenario. |
+| e2e.yml on GitHub, run 46568094571 (c040be1; outage only) | see the hand-back |
+| loadtest.yml on GitHub, run 46566517419 (sizes 2,5) | success |
+| checks.yml on GitHub, run 46566529006 | window, fixtures and panel: success. applier: only the provenance check above failed, which is pre-existing. |
 | Every changed workflow | parsed as YAML: e2e, mail, and the 43 given the dev-prod group |
 
 ## Next steps, in order
