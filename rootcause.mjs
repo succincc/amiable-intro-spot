@@ -241,6 +241,12 @@ async function main() {
 
   // 2. discoverEmployer, one shared client (pacing per host across employers).
   const client = makeClient(globalThis.fetch);
+  // A host that refused the cheap pass is not asked again this run.
+  for (const row of failed) {
+    const pr = probed.get(row.id);
+    if (!pr?.refused) continue;
+    try { client.deferred.set(new URL(row.careers_url).hostname.toLowerCase(), { status: Number(String(pr.refused).match(/\d+/)?.[0] ?? 403), retryAfter: null, wall: null }); } catch { /* no host */ }
+  }
   let cc = false;
   try {
     const info = await client.get("https://index.commoncrawl.org/collinfo.json", { accept: "application/json" });
