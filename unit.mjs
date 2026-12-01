@@ -10552,5 +10552,44 @@ if (process.features?.typescript) {
     check("questionnaire.ts itemCut agrees with stopwords.mjs itemCut", probe.map((x) => qt.itemCut(...x)), probe.map((x) => sw.itemCut(...x)));
   }
 }
+{
+  // apx/ans: QA-D1 and QA-D2 (agent QA's reproduced defects, cases copied here; held-out variants beside them).
+  const sc = await import("./screening.mjs");
+  const op = await import("./options.mjs");
+  const qa1 = [
+    "Will you now or in the future require sponsorship for employment visa status? Answer No if you do not need sponsorship.",
+    "Do you require visa sponsorship? Select 'No' if you do not require sponsorship.",
+    "Will you require sponsorship to work in the US? (If you will not need sponsorship, choose No.)",
+  ];
+  const held1 = [
+    "Will you now or in the future require visa sponsorship to work in the United States? Please answer No if you will not require it.",
+    "Do you need sponsorship for an H-1B visa? Respond No if you do not need sponsorship.",
+    "Will you require employer sponsorship? (Pick No if you won't need sponsorship.)",
+    "Will you now or in the future require sponsorship (e.g. H-1B status)?",
+  ];
+  const both = (q, need) => [sc.sponsorshipAnswer(q, { needs_sponsorship: need }), op.sponsorshipNowOrLater(q, { needs_sponsorship: need })];
+  check("QA-D1: a question carrying the employer's instruction is answered as asked: needs sponsorship Yes stays Yes, No stays No (0 inversions)",
+    [...qa1, ...held1].map((q) => [both(q, "Yes"), both(q, "No")]), [...qa1, ...held1].map(() => [["Yes", "Yes"], ["No", "No"]]));
+  check("QA-D1: a question asked the other way round still turns round; an instruction that carries the meaning goes to the person; nothing on file is the person's",
+    [both("Are you authorized to work in the US without sponsorship?", "Yes"), both("Can you work in the U.S. without the need for visa sponsorship? Please answer Yes or No.", "No"),
+      both("Are you eligible to work in the US? Answer Yes only if you will not require sponsorship.", "Yes"), both(qa1[0], null), both(qa1[0], "")],
+    [["No", "No"], ["Yes", "Yes"], [null, null], [null, null], [null, null]]);
+  const fg = await import("./factgate.mjs");
+  const ap = await import("./answerpath.mjs");
+  const said = { resume_complete: "Yes" };
+  const at = { resume_complete: "2026-12-01T00:00:00Z" };
+  const prior = (company, resume) => {
+    const p = { posting_company: company, resume_text: resume, statements: said };
+    const q1 = `Have you ever worked for ${company}?`;
+    const q2 = `Have you ever been employed by ${company} or any of its subsidiaries?`;
+    return [fg.statementAnswer(q1, p), ap.deduce(q1, p, [], at)?.answer ?? null, ap.deduce(q2, p, [], at)?.answer ?? null, ap.stemPlan(q2.slice(0, 45), company, p, at)?.answer ?? null];
+  };
+  const qa2 = [["International Business Machines", "Software Engineer, IBM, 2018-2021"], ["Meta Platforms", "Engineer at Facebook, 2015-2019"], ["PricewaterhouseCoopers", "Associate, PwC, 2016-2018"], ["Walmart Inc.", "Sales Associate, Wal-Mart Stores, 2008-2010"]];
+  const held2 = [["Hewlett-Packard", "Technician, HP Inc., 2015-2018"], ["Johnson & Johnson", "Analyst, J&J, 2012-2014"], ["Bank of America", "Teller, BofA, 2010-2012"], ["United Parcel Service", "Driver, UPS, 2019-2021"], ["General Electric", "Engineer, GE Aviation, 2011-2015"], ["Procter & Gamble", "Brand intern, P&G, 2014"], ["ExxonMobil", "Engineer, Exxon Mobil Corp., 2001-2005"], ["Ahold Delhaize", "Cashier, Giant Food 2018 - 2020"]];
+  check("QA-D2: with resume_complete, no prior-employment \"No\" where the resume may name the employer another way (alias, initials, spelling, short form): 0 false No",
+    [...qa2, ...held2].map(([c, r]) => prior(c, r).includes("No")), [...qa2, ...held2].map(() => false));
+  check("QA-D2: a resume that plainly names no form of the employer still answers No from resume_complete",
+    [prior("Acme Parts", "Cashier, Example Mart, 2018-2020"), prior("Globex Logistics", "Driver, Initech Freight, 2017-2020")[0]], [["No", "No", "No", "No"], "No"]);
+}
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

@@ -42,6 +42,7 @@
  */
 import { commutableAnswer } from "./commutable.mjs";
 import { itemCut } from "./stopwords.mjs";
+import { mayName } from "./employerfamily.mjs";
 import { workAvailability, asksAvailability, availabilityPicks, availabilityAnswer } from "./availprofile.mjs";
 import { questionKey } from "./normalize.mjs";
 import { resumeRoles, knowledgeAnswer, askableOf } from "./knowledge.mjs";
@@ -392,6 +393,8 @@ export function deducePrior(question, p = {}, roles = [], statementAt = null) {
   // Named anywhere else on the resume (a client, a project): theirs to say.
   const words = questionKey(p?.resume_text ?? "").split(" ");
   if (names.some((n) => joined(n).length < 3 || hasWords(words, n))) return null;
+  // apx/ans (QA-D2): another spelling, initials or a short form of any of its names (Wal-Mart, HP, BofA): theirs to say.
+  if (q.names.some((n) => mayName(p?.resume_text ?? "", n))) return null;
   if (p?.statements?.resume_complete !== "Yes") return null;
   if (q.group && !(statementAt && Date.parse(statementAt) >= Date.parse(GROUP_WORDING_AT))) return null;
   return { answer: "No", why: "the person said their resume lists every employer, and it names none of this employer's" };
@@ -797,6 +800,7 @@ export function stemPlan(stem, company = "", p = {}, at = {}) {
     const words = questionKey(p?.resume_text ?? "").split(" ");
     const names = employerNames(company);
     if (!names.length || names.some((n) => joined(n).length < 3 || hasWords(words, n))) return null;
+    if (mayName(p?.resume_text ?? "", company)) return null; // apx/ans (QA-D2)
     return { answer: "No", why: "the person said their resume lists every employer; the applier reads the whole question on the form" };
   }
   // "Will you now or in the future require visa sponsorship ...": the fact

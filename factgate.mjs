@@ -39,7 +39,7 @@
  * examples (loadtest/question-keys.json "statements", "facts").
  */
 import { questionKey } from "./normalize.mjs";
-import { familyOf } from "./employerfamily.mjs";
+import { mayName } from "./employerfamily.mjs";
 import { ageFrom } from "./eligibility.mjs";
 import { isCompound, OTHER_COUNTRY, WORK_AUTH, SPONSOR } from "./screening.mjs";
 
@@ -252,8 +252,9 @@ export function statementAnswer(question, p) {
   if (!said) return null;
   if (STATEMENTS[id].inverse) {
     if (said !== "Yes" || !company) return null;
-    // apx/ans: a resume naming another company of the employer's own group (Giant Food for Ahold Delhaize) is no "No".
-    return resumeNames(p?.resume_text, company) || familyOf(company).some((n) => resumeNames(p?.resume_text, n)) ? null : "No";
+    // apx/ans (QA-D2): "No" only where the resume plausibly names no form of the employer: not its group's other
+    // names (Giant Food for Ahold Delhaize), its initials (IBM), another spelling (Wal-Mart) or a short form; in doubt, the person's.
+    return resumeNames(p?.resume_text, company) || mayName(p?.resume_text, company) ? null : "No";
   }
   return said === "No" ? "No" : null;
 }

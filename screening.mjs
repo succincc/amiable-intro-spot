@@ -186,11 +186,43 @@ export function sponsorshipAnswer(question, p) {
   // place, a resume or anything else (the owner's decision 4b of 1 Dec 2026).
   const needs = said !== null && said !== undefined && String(said).trim() !== "" ? said : null;
   if (needs === null) return null;
-  if (NOT_NEEDING.test(questionKey(question))) {
+  // apx/ans (QA-D1): the question asked, not the employer's instruction beside it ("Answer No if you do not
+  // need sponsorship"): read as the question turned round, that instruction reversed a person's Yes.
+  const asked = askedPart(question);
+  if (asked === null) return null;
+  if (NOT_NEEDING.test(questionKey(asked))) {
     const v = yn(needs);
     return v === "Yes" ? "No" : v === "No" ? "Yes" : null;
   }
   return needs;
+}
+
+/** An instruction about how to answer ("Answer No if ...", "(If you will not need sponsorship, choose No.)"), not the question. */
+const INSTRUCTION = /\b(answer|select|choose|pick|respond|reply|check|tick|mark|click|indicate|enter|put)\b[^.?!]{0,80}\b(yes|no|n\/a)\b|^\W*(if|please note|note)\b/i;
+
+/**
+ * The part of a question that asks it, without the employer's instructions on
+ * how to answer (apx/ans, QA-D1). Each sentence and bracketed aside is read on
+ * its own; those that tell the applicant which button to press are left out.
+ * Null where nothing but instructions is left, or an instruction is about
+ * needing sponsorship in a way the remaining question does not settle: the
+ * person's then, never guessed. Pure.
+ */
+export function askedPart(question) {
+  const raw = String(question ?? "").replace(/\s+/g, " ").trim();
+  const parts = raw.split(/(?<=[.?!])\s+|\s*[()[\]]\s*/).map((x) => x.trim()).filter(Boolean);
+  if (parts.length <= 1) return raw;
+  const kept = parts.filter((x) => !INSTRUCTION.test(x));
+  if (!kept.length) return null;
+  const asked = kept.join(" ");
+  // An instruction about sponsorship carries meaning ("Answer Yes only if you will not require sponsorship"):
+  // only beside a question that itself plainly asks whether sponsorship is required is it a restatement.
+  const dropped = parts.filter((x) => INSTRUCTION.test(x)).map((x) => questionKey(x)).join(" ");
+  if (NOT_NEEDING.test(dropped) || SPONSOR.test(dropped)) {
+    const k = questionKey(asked);
+    return /\b(require|requires|need|needs|needing|requiring)\b.{0,60}\b(sponsor|sponsorship|visa)\b/.test(k) && !NOT_NEEDING.test(k) ? asked : null;
+  }
+  return asked;
 }
 
 /**
