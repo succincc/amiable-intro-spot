@@ -126,6 +126,28 @@ export function premiumPrompt(job, source) {
 }
 
 /**
+ * The ledger's rows for this month, every page of them (the database answers
+ * at most 1,000 rows a request, so one read would undercount a busy month
+ * and let the limit be passed: fc/sec). Null where any page cannot be read,
+ * or the month holds more than LEDGER_MAX_PAGES pages: then nothing is spent.
+ */
+export const LEDGER = { broken: false };
+export const LEDGER_PAGE = 1000;
+export const LEDGER_MAX_PAGES = 50;
+export async function readLedger(db, now = Date.now()) {
+  const from = encodeURIComponent(new Date(Date.UTC(new Date(now).getUTCFullYear(), new Date(now).getUTCMonth(), 1)).toISOString());
+  const out = [];
+  for (let page = 0; page < LEDGER_MAX_PAGES; page++) {
+    let rows;
+    try { rows = await db(`resume_usage?select=id,at,cost_usd&at=gte.${from}&order=id.asc&limit=${LEDGER_PAGE}&offset=${page * LEDGER_PAGE}`); } catch { return null; }
+    if (!Array.isArray(rows)) return null;
+    out.push(...rows);
+    if (rows.length < LEDGER_PAGE) return out;
+  }
+  return null;
+}
+
+/**
  * Mode D: write on the person's own key, within their limit, and hold what
  * comes back to the same check as the free writer. `db` is the engine's
  * database call (the person's own rows); `key` the opened key. Returns
@@ -140,21 +162,34 @@ export async function premiumTailor({ job, profile, roles = "", key, settings, b
   const hidden = deidentify(premiumPrompt(job, source), personalFacts(profile));
   const input = `${hidden.text}\n\n${PLACEHOLDER_RULE}`;
   const maxOutputTokens = 4000;
-  let rows = null;
-  try { rows = await db(`resume_usage?select=at,cost_usd&at=gte.${encodeURIComponent(new Date(Date.UTC(new Date(now).getUTCFullYear(), new Date(now).getUTCMonth(), 1)).toISOString())}&limit=5000`); } catch { rows = null; }
+  const rows = await readLedger(db, now);
   const spent = spentThisMonth(rows ?? [], now);
   const estimate = maxCallCost({ inputChars: input.length, maxOutputTokens, priceIn: settings.priceIn, priceOut: settings.priceOut });
-  const pick = chooseMode({ settings: { ...settings, hasKey: Boolean(key) }, job, bar, spent, estimate, ledger: Array.isArray(rows) });
+  const pick = chooseMode({ settings: { ...settings, hasKey: Boolean(key) }, job, bar, spent, estimate, ledger: Array.isArray(rows) && !LEDGER.broken });
   if (pick.mode !== "premium") return { text: null, mode: pick.mode, why: pick.why };
+  const record = async (usage, cost) => {
+    // Recorded whatever came back: it was spent. A ledger that cannot be
+    // written stops the premium writer for the rest of this run (fc/sec):
+    // spending it cannot count is spending without a limit.
+    try {
+      await db("resume_usage", { method: "POST", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ job_id: job.id ?? null, provider: "openai", model: settings.model, input_tokens: usage.inputTokens, output_tokens: usage.outputTokens, cost_usd: Math.round(cost * 1e6) / 1e6 }) });
+    } catch {
+      LEDGER.broken = true;
+    }
+  };
   let got;
   try {
     got = await openaiResponse({ key, model: settings.model, input, maxOutputTokens, fetchImpl });
   } catch (e) {
+    // A refusal by status is not billed; a call cut off (timeout, dropped
+    // line) may have been: the most it could have cost goes on the ledger.
+    if (!/^openai \d{3}$/.test(String(e?.message ?? ""))) await record({ inputTokens: 0, outputTokens: 0 }, estimate);
     return { text: null, mode: "smart", why: `the premium writer failed: ${String(e?.message ?? e).slice(0, 30)}` };
   }
-  const cost = callCost(got.usage, settings);
-  // Recorded whatever came back: it was spent.
-  await db("resume_usage", { method: "POST", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ job_id: job.id ?? null, provider: "openai", model: settings.model, input_tokens: got.usage.inputTokens, output_tokens: got.usage.outputTokens, cost_usd: Math.round(cost * 1e6) / 1e6 }) }).catch(() => {});
+  // No usage reported for an answer that came back: the most it could have cost.
+  const reported = got.usage.inputTokens > 0 || got.usage.outputTokens > 0;
+  const cost = reported ? callCost(got.usage, settings) : estimate;
+  await record(got.usage, cost);
   const checked = checkAgainstSource(extractObject(reidentify(got.text, hidden.map)), source, job.description ?? "");
   if (!checked) return { text: null, mode: "smart", why: "what the premium writer returned could not be used", usage: got.usage, cost };
   const bullets = checked.data.experience.reduce((n, e) => n + e.bullets.length, 0);

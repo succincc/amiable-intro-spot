@@ -9416,5 +9416,49 @@ if (process.features?.typescript) {
      /noteAccountStep\(\{ personId, portalDomain: host, at: startedAt \}\);\n\s+const got = await awaitCode\(/.test(ap), /console\.log\([^\n]*\$\{value\}/.test(ap)],
     [true, true, true, false]);
 }
+{
+  // fc-sec: the premium writer's limit holds on every page of the ledger, on a ledger that cannot be written, on a call cut off and on a reply with no usage (resumemode.mjs).
+  const M = await import("./resumemode.mjs");
+  const now = Date.UTC(2026, 11, 15);
+  const sP = M.readSettings({ resume_mode: "premium", premium_cap_usd: 10, premium_model: "chosen-model", premium_price_in: 1, premium_price_out: 4, premium_scope: "every" }, { openai: true });
+  const prof = { full_name: "Avery Example", email: "person2@example.test", phone: "555-010-0102", resume_text: "Avery Example\nOperations Manager, Fictional Freight Co., 2019 - present\n- Ran daily operations for a 40-person distribution floor.\n- Cut late shipments by a third.\n- Managed 12 carriers.\n".repeat(3) };
+  const pjob = { id: "j1", title: "Operations Manager", company: "Example Co", score: 9, description: "Operations Manager. Requirements: run daily operations, schedule shifts, manage carriers. ".repeat(6) };
+  const reply = JSON.stringify({ headline: "Operations Manager", summary: "Operations leader.", skills: { Tools: "Excel" }, experience: [{ company: "Fictional Freight Co.", title: "Operations Manager", dates: "2019 - Present", bullets: ["Ran daily operations for a 40-person distribution floor.", "Cut late shipments by a third.", "Managed 12 carriers."] }], education: [] });
+  // 1,500 rows this month at $0.01: $15 against a $10 limit, read in two pages of 1,000 (the database's most).
+  const ledgerRows = Array.from({ length: 1500 }, (_, i) => ({ id: i + 1, at: "2026-12-02T00:00:00Z", cost_usd: 0.01 }));
+  const pages = [];
+  const pagedDb = async (path, init) => {
+    if (init?.method === "POST") return null;
+    const off = Number(/offset=(\d+)/.exec(path)?.[1] ?? 0);
+    pages.push(off);
+    return ledgerRows.slice(off, off + Math.min(1000, Number(/limit=(\d+)/.exec(path)?.[1] ?? 1000)));
+  };
+  let called = 0;
+  const neverCall = async () => { called++; throw new Error("must not be called"); };
+  M.LEDGER.broken = false;
+  const over = await M.premiumTailor({ job: pjob, profile: prof, key: "sk-test", settings: sP, bar: 6, db: pagedDb, fetchImpl: neverCall, now });
+  const read = await M.readLedger(pagedDb, now);
+  const unreadable = await M.readLedger(async () => { throw new Error("DB 503"); }, now);
+  const endless = await M.readLedger(async () => Array.from({ length: 1000 }, () => ({ at: "2026-12-02T00:00:00Z", cost_usd: 0 })), now);
+  // A ledger that refuses the write: the call that was made is the last one this run.
+  const okFetch = async () => ({ ok: true, json: async () => ({ output_text: reply, usage: { input_tokens: 1000, output_tokens: 500 } }) });
+  let fetches = 0;
+  const countFetch = async (...a) => { fetches++; return okFetch(...a); };
+  const refusing = async (path, init) => { if (init?.method === "POST") throw new Error("DB 500"); return []; };
+  M.LEDGER.broken = false;
+  const first = await M.premiumTailor({ job: pjob, profile: prof, key: "sk-test", settings: sP, bar: 6, db: refusing, fetchImpl: countFetch, now });
+  const second = await M.premiumTailor({ job: pjob, profile: prof, key: "sk-test", settings: sP, bar: 6, db: refusing, fetchImpl: countFetch, now });
+  M.LEDGER.broken = false;
+  // A call cut off: the most it could cost is recorded; a status refusal records nothing; a reply with no usage records the most.
+  const writes = [];
+  const writingDb = async (path, init) => { if (init?.method === "POST") { writes.push(JSON.parse(init.body)); return null; } return []; };
+  await M.premiumTailor({ job: pjob, profile: prof, key: "sk-test", settings: sP, bar: 6, db: writingDb, fetchImpl: async () => { throw new Error("The operation was aborted due to timeout"); }, now });
+  await M.premiumTailor({ job: pjob, profile: prof, key: "sk-test", settings: sP, bar: 6, db: writingDb, fetchImpl: async () => ({ ok: false, status: 429, json: async () => ({}) }), now });
+  await M.premiumTailor({ job: pjob, profile: prof, key: "sk-test", settings: sP, bar: 6, db: writingDb, fetchImpl: async () => ({ ok: true, json: async () => ({ output_text: reply }) }), now });
+  M.LEDGER.broken = false;
+  check("premium limit (fc-sec): every page of the month's ledger is counted (1,500 rows over the 1,000-row read); an unreadable or endless ledger spends nothing; a ledger that refuses the write stops the writer for the run; a call cut off and a reply without usage are charged at the most they could cost, a refusal by status at nothing",
+    [over.mode, over.why, called, pages.slice(0, 2), read.length, unreadable, endless, first.mode, second.mode, second.why, fetches, writes.length, writes.every((w) => w.cost_usd > 0)],
+    ["smart", "this month's limit is reached", 0, [0, 1000], 1500, null, null, "premium", "smart", "the usage ledger cannot be read, so the limit could not be enforced", 1, 2, true]);
+}
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);
