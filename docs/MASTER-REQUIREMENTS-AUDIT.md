@@ -315,7 +315,7 @@ those of Breakthrough below, said plainly rather than inferred.
 |---|---|---|---|---|---|---|---|---|---|---|
 | BT1 | Applications sent again | claimpage (live) + THRU fixes (branch) | V for claimpage | - | - | partly live | 46729012098: 24 tried, 0 sent | Paylocity "how did you hear" and Pinpoint dropdowns: internal, THRU (brk/thru) | no | PARTIAL |
 | BT2 | Master requirements audit | this file | n/a | - | - | brk/req | n/a | - | yes | UNPROVEN |
-| BT3 | The 17 never-run tests wired into e2e.yml | see 3.7 | - | - | - | brk/req | - | status in the REQ hand-back | partly | PARTIAL |
+| BT3 | The 17 never-run tests wired into e2e.yml | loadtest/e2e/paneltests.mjs + one e2e.yml step: 10 of 17 | V: e2e.yml step | `E2E_MIGRATIONS=1` | 10/10 pass isolated | brk/req | n/a | mock-mail (7) not wired (3.7) | partly | PARTIAL |
 | BT4 | Mailbox reconciliation read-back says DONE | mailreconcile.mjs fix (brk/req) | - | no migration | mailreconcile2.mjs case | brk/req | 46723334373 NOT DONE before the fix | Needs one production re-run after merge | partly | INCORRECT |
 | BT5 | Security items | agent SEC (brk/sec) | - | - | - | branch | - | see the SEC hand-back | partly | PARTIAL |
 
@@ -422,11 +422,18 @@ None is in the submit path (submitgate.mjs has no swallowed write). Recommended:
 - 30 people at once, claims at 30 workers, new-member journey, interview scheduling, the assessment
   lane, the cap being reached, fair share: synthetic only.
 - 17 of the 40 env-gated panel tests run in no workflow on main: journey.e2e (6), assessments.e2e (3)
-  (gate: `E2E_REST_URL` + `E2E_JWT_SECRET` + `E2E_DB`; no driver exists), mock-mail.e2e (7) (gate
+  (gate: `E2E_REST_URL` + `E2E_JWT_SECRET` + `E2E_DB`; no driver existed), mock-mail.e2e (7) (gate
   `E2E_MOCK=1`, driver loadtest/e2e/mock.mjs), assess-permitted.e2e (1) (gate `E2E_MOCK2=1`, driver
-  mock2.mjs). mock.mjs and mock2.mjs create their database from a **local** template `cmp_tpl2`, which
-  CI does not have; CI builds the production structure from supabase/baseline + migrations instead
-  (as the "Queue watchdog" step does for `ops_tpl`). Status of the wiring: REQ hand-back.
+  mock2.mjs). **On brk/req, 10 of the 17 are wired**: a new driver, loadtest/e2e/paneltests.mjs, and one
+  added e2e.yml step run assessments (3), assess-permitted (1) and journey (6) on the e2e stack with
+  every migration; a skipped test fails the step. Found while wiring: journey.e2e assumes a database
+  with no owner yet, so the driver removes the stack's synthetic owner before it (the test is unchanged).
+  **mock-mail.e2e (7) is still not run**: it needs mock.mjs (five candidates applied through the engine,
+  the Gmail stand-in answering from the driver's own process), and mock.mjs creates its database from
+  the local-only template `cmp_tpl2`. Continuation: in e2e.yml build `cmp_tpl2` as the "Queue watchdog"
+  step builds `ops_tpl` (rebuild.mjs sql + loadtest/supabase-shim.sql + migrations >= 20261128060000 and
+  < 20261129110000), then add a step `node loadtest/e2e/mock.mjs` (ports via `E2E_*`, `GMAIL_STUB_PORT`);
+  run it once on a branch before relying on it.
 - `loadtest/heldout/defects.mjs` runs in no CI job (by design: it reproduces open defects).
 - Modules no test names: APEX-HISTORY section 4 (18 root modules, 13 panel modules; `uncertain.mjs`
   and `workauth.functions.ts` are the safety-relevant ones).
@@ -448,17 +455,26 @@ None is in the submit path (submitgate.mjs has no swallowed write). Recommended:
 ### 3.9 Mailbox reconciliation: why "rejection filed" was planned again
 
 Production run mail 46723334373 answered 15 writes (13 moved, 2 filed) and the following report
-planned 2 `mail_reconcile` writes. Cause, read from the code: the plan (mailreconcile.mjs
-`rejectWrites`) keeps a decision when `d.target && d.ruling.to === "rejected"`, that is, whenever the
-JavaScript ruling (src/lib/mailstatus.ts `ruling`) says the application should move to rejected. The
-database function (`public.mail_reconcile`, 20261202150000) files the message and then applies its
-own precedence; when it does not move the status it answers "filed", and from then on "unchanged".
-The two disagree in at least one shape: the application is at `interview` and the newest interview
-evidence the database sees (interview / offer mail under the application, or a `job_events` interview
-row) is not older than the rejection, while the plan's history judges messages by how they read now.
-The message is then already filed as a rejection under its application, nothing is left to write,
-yet the plan keeps planning it. The plan's key for "still to do" was the ruling, not the state on
-file. Fix and reproduction: REQ hand-back (branch brk/req); no production run was made.
+planned 2 `mail_reconcile` writes. A write the database answers "filed" is not itself planned again
+(after it the message is a rejection under its application, and the plan's `write` test is false).
+The shape that does leave writes behind, reproduced on
+an isolated database with fictional mail (loadtest/e2e/mailreconcile2.mjs, case "two"): **one
+application with two rejection messages on file as something else.** Only the newest may move the
+status, so the plan left the older one out entirely (it "lost" the one-move-an-application choice).
+Once the first run had moved the status, the older message's ruling became "already rejected", it was
+no longer a losing move, and the next plan asked for it to be filed: answered "rejection filed" by the
+run after. Before the fix the isolated run showed exactly production's pattern (first `--apply` 8
+writes, second `--apply` 1 more "rejection filed", second apply not identical). So the 2 writes the
+production report still planned are most likely 2 such older messages (not the 2 already answered
+"filed"); production data was not read to confirm which messages they are.
+
+Fix (brk/req, mailreconcile.mjs `planSettled`, no migration, no change to the database function): the
+plan is carried forward on a copy of the rows as its own writes leave them and planned again until
+nothing more is planned (4 rounds at most); the follow-on writes are counted in the report's "writes
+with --apply" line and written in the same run, after the first round's. After the fix: first
+`--apply` 10 planned, 10 answered; second `--apply` plans 0 and changes nothing; read-back DONE.
+In production, the next `--apply` on main will answer the 2 outstanding writes and its read-back
+should then say DONE (coordinator slot; not run by REQ).
 
 ## 4. Prioritised remediation queue
 
@@ -494,7 +510,7 @@ file. Fix and reproduction: REQ hand-back (branch brk/req); no production run wa
 | C4 | E4 reader trial owner-only | Default `AGENT_TRIAL_PEOPLE` to everyone behind the same budget |
 | C5 | "You have cancelled the job alert" read as a closed position | classify.server.ts: exclude job-alert wording from position_closed; add to the H6 held-out set |
 | C6 | QA-D5 residue: two confirmation phrasings | pressEvidence: add "Thanks for applying", "We have received your application"; heldout cases |
-| C7 | 17 tests outside certification | See REQ hand-back; then cite per-file counts in the certification line |
+| C7 | 7 tests still outside certification (mock-mail) | Merge brk/req (wires 10); then 3.7's continuation for mock.mjs; cite per-file counts in the certification line |
 | C8 | `VCODE_STRICT` unreachable | If the owner says yes (I1): add `VCODE_STRICT: ${{ vars.VCODE_STRICT \|\| '' }}` to apply.yml's two apply steps |
 | C9 | Swallowed writes (3.6) | Replace with a counted catch; print counts in the lane's last line |
 | C10 | `CATALOGUE_GROWTH` default | Decide; change natcat.yml 127 to `\|\| 'off'` or correct the documents |

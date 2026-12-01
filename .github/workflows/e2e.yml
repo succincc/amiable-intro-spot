@@ -237,6 +237,18 @@ jobs:
         run: |
           set -o pipefail
           node loadtest/e2e/mailreconcile2.mjs | tee "$RUNNER_TEMP/mailreconcile2.txt"
+      # brk-req: 10 of the 17 env-gated panel tests that no workflow ran (docs/MASTER-REQUIREMENTS-AUDIT.md 3.7):
+      # assessments.e2e (3), assess-permitted.e2e (1) and journey.e2e (6), on the same stack with every migration,
+      # each given the variables it gates on. A skipped or missing test fails the step. mock-mail.e2e (7) is NOT
+      # here: it needs loadtest/e2e/mock.mjs (five candidates applied through the engine, the mail stand-in
+      # answering from the driver's own process), which builds its database from a local-only template.
+      - name: Panel tests gated on the database API (assessments, assess-permitted, journey)
+        if: ${{ !cancelled() }}
+        env:
+          E2E_MIGRATIONS: "1"
+        run: |
+          set -o pipefail
+          node loadtest/e2e/paneltests.mjs | tee "$RUNNER_TEMP/paneltests.txt"
       # SYNTHETIC benchmark (by hand only, off unless asked): per size, CPU,
       # memory, database growth and the phases of each application.
       - name: SYNTHETIC benchmark per size

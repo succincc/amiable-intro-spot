@@ -40,6 +40,12 @@ const J = {
   twinB: "00000000-0000-4000-8000-00000000c006",
   offer: "00000000-0000-4000-8000-00000000c007", // offer stands against a later rejection -> stays offer
   quiet: "00000000-0000-4000-8000-00000000c008", // receipt and newsletter only -> stays applied
+  // brk-req (production run 46723334373: the report after --apply still planned 2 writes): one application, two
+  // rejections on file as something else. Only the newest moves the status; the older one must be filed in the
+  // SAME --apply (it used to be left for a second run, so the read-back said NOT DONE).
+  two: "00000000-0000-4000-8000-00000000c009",
+  // The same shape against an interview missed before: an interview filed as other, and an OLDER rejection filed as other.
+  intTwo: "00000000-0000-4000-8000-00000000c00a",
   p2own: "00000000-0000-4000-8000-00000000d001", // person 2: their own rejection -> rejected
   p2zeph: "00000000-0000-4000-8000-00000000d002", // person 2: applied; person 1 gets Zephyr mail -> must stay applied
 };
@@ -53,6 +59,8 @@ psql([
   job(J.twinB, P1, "Granite Retail", "Sales Associate", "applied", 20),
   job(J.offer, P1, "Harbor Dental", "Office Manager", "offer"),
   job(J.quiet, P1, "Ironwood Bank", "Analyst", "applied"),
+  job(J.two, P1, "Kestrel Freight", "Dispatcher", "applied"),
+  job(J.intTwo, P1, "Larkspur Clinics", "Scheduler", "applied"),
   job(J.p2own, P2, "Juniper Foods", "Buyer", "applied"),
   job(J.p2zeph, P2, "Zephyr Systems", "Support Specialist", "applied"),
   // The interview happened 12 days ago (seeding the row at interview logs its event now: put it back where it was).
@@ -68,6 +76,10 @@ psql([
   mail("k-7", P1, J.quiet, "confirmation", "noreply@ironwoodbank.com", "We received your application - Analyst", "Thank you for applying for the Analyst position at Ironwood Bank. We have received your application and our team will review it.", 9),
   mail("n-7", P1, null, "other", "news@ironwoodbank.com", "Ironwood Bank careers newsletter", "Unfortunately the summer is ending! Explore new openings at Ironwood Bank and join our talent community.", 7),
   mail("z-8", P1, null, "other", "careers@zephyrsystems.com", "Your application - Support Specialist", no("Zephyr Systems", "Support Specialist"), 2),
+  mail("r-9a", P1, null, "other", "careers@kestrelfreight.com", "Your application - Dispatcher", no("Kestrel Freight", "Dispatcher"), 6),
+  mail("r-9b", P1, null, "other", "careers@kestrelfreight.com", "Dispatcher application update", no("Kestrel Freight", "Dispatcher"), 2),
+  mail("r-10", P1, null, "other", "hr@larkspurclinics.com", "Your application - Scheduler", no("Larkspur Clinics", "Scheduler"), 9),
+  mail("i-10", P1, null, "other", "hr@larkspurclinics.com", "Interview invitation - Scheduler", "Thank you for applying to Larkspur Clinics. We would like to invite you to a phone interview for the Scheduler role. Please reply with your availability.", 2),
   mail("p2-1", P2, null, "other", "careers@juniperfoods.com", "Your application - Buyer", no("Juniper Foods", "Buyer"), 3),
 ].join("\n"));
 
@@ -94,7 +106,7 @@ const s4 = both();
 for (const [n, t] of [["report", report1], ["apply", apply1], ["apply again", apply2], ["report after", report2]]) console.log(`=== ${n} (exit ${t.code})\n${t.out}`);
 
 const status = Object.fromEntries(psql(`select id, status from public.jobs where id in (${Object.values(J).map(q).join(",")})`).split("\n").map((l) => l.split("|")));
-const want = { [J.rej]: "rejected", [J.rejFiled]: "rejected", [J.afterInt]: "rejected", [J.closed]: "rejected", [J.twinA]: "applied", [J.twinB]: "applied", [J.offer]: "offer", [J.quiet]: "applied", [J.p2own]: "rejected", [J.p2zeph]: "applied" };
+const want = { [J.rej]: "rejected", [J.rejFiled]: "rejected", [J.afterInt]: "rejected", [J.closed]: "rejected", [J.twinA]: "applied", [J.twinB]: "applied", [J.offer]: "offer", [J.quiet]: "applied", [J.two]: "rejected", [J.intTwo]: "applied", [J.p2own]: "rejected", [J.p2zeph]: "applied" };
 const wrongStatus = Object.entries(want).filter(([id, st]) => status[id] !== st).map(([id]) => Object.keys(J).find((k) => J[k] === id));
 const moved = Object.entries(want).filter(([id, st]) => st === "rejected").map(([id]) => id);
 const withEvidence = Number(psql(`select count(distinct je.job_id) from public.job_events je where je.kind = 'rejected' and je.detail ? 'by' and je.detail ? 'message_id' and je.job_id in (${moved.map(q).join(",")})`));
