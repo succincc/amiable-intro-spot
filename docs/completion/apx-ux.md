@@ -30,3 +30,38 @@ Not done:
   - the employer-system rule that holds SmartRecruiters;
   - which lanes exist for each system.
 - Either gap would produce "claimable" postings that no lane claims. This is unverified.
+
+## CI (branch apx/ux)
+
+| Run | Commit | Result |
+|---|---|---|
+| checks 46703275328 | 6afc0ee | success. Jobs: fixtures, applier (Node 20), applier-node22, panel, window. |
+| e2e 46703375021 | 6afc0ee | success. Sizes 2 and 5, scenario start-stop, every migration applied first. |
+| checks 46705904809 | 8a07134 (adds exportMyData) | see the hand-back |
+
+Local checks before each push:
+
+- `node unit.mjs`: 1179/1179.
+- `npx tsc --noEmit -p .`: clean.
+- The engine eslint: clean.
+- `node wfcheck.mjs`: 54 workflow files, 0 problems.
+- Vitest, the 7 files touched: 68/68.
+- Selftest "plain form: an alert already": pass.
+- `npx vite build`: exit 0.
+- uiwiring: 0 dangling. 3 server functions have no page call yet: `applicationEvidence` and `exportMyData` wait on LOVABLE-APEX; `authorizeIntroduction` waits on I4.
+
+Code review:
+
+- The code-review skill was run on 6afc0ee's diff.
+- Six of its findings were fixed in 6afc0ee:
+  - remote unknown is parked instead of skipped;
+  - the claim's missing `remote` flag is looked up;
+  - an unreadable choice now fails closed;
+  - evidence keeps the newest presses;
+  - a missing column is treated as a failed read;
+  - kinds are read safely.
+- Answered without a code change:
+  - the stalled Resolve All cannot overlap, because answers.yml has a single concurrency group with cancel-in-progress false;
+  - the limit(2) on resolve_passes holds, because the table has at most one row per person and source, by its primary key;
+  - "stalled is not shown" is LOVABLE-APEX step 3.
+- exportMyData (8a07134) was reviewed by hand. Every one of its 22 tables was read through the API as a fictional person: own rows only, 0 rows of others.
