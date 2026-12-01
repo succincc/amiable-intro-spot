@@ -594,7 +594,7 @@ function evidence(m, n, want = null, skip = new Set(), bias = null) {
 }
 
 const LEADS = (l) => !/^cross-trained\b/i.test(l.text.trim()) && (shows(l.text).includes("lead") || /\b(led|supervis\w*|managed (a |the )?\w* ?(team|staff|crew)|coached|mentored|(?<!cross-)trained|directed|oversaw|ran daily operations|hired)\b/i.test(l.text));
-const SERVES = (l) => /\b(customers?|clients?|patients?|members?|guests?|callers?|walk-in|front[- ]desk|check-in|satisfaction|by phone|phone and chat)\b/i.test(l.text);
+const SERVES = (l) => /\b(customers?|clients?|patients?|members?|guests?|callers?|walk-in|front[- ]desk|check-in|satisfaction|by phone|phone and chat|help[- ]desk)\b/i.test(l.text);
 const TEAMS = (l) => /\b(team|staff|crew|with the|together|coordinat\w*|partner\w*|cross-trained|trained|director|providers)\b/i.test(l.text);
 const SOLVES = (l) => shows(l.text).some((c) => c === "improve" || c === "resolve") || /\b(cut|reduced|rebuil\w*|fixed|automated|improved|saved|resolved|streamlined)\b/i.test(l.text);
 const RESULT_WORDS = /\b(top|cut|reduced|increased|grew|saved|met|exceeded|won|improved|no variances|no lost-time|satisfaction score|% )/i;
@@ -788,7 +788,7 @@ function compose(intent, also, person, posting, pick, seed = "") {
     addEvidence(evidence(m, 1), "about");
     push("close", pick("about-close", [`I am applying for ${theRole} because it draws on that same experience.`, `${cap1(theRole)} draws on that experience, which is why I am applying.`]), 2, []);
   } else if (intent === "contribution") {
-    push("open", L.length ? pick("con-open", [`I would contribute ${Ls}, drawing on my experience as ${A} at ${E}.`, `What I would bring to ${C || theRole} is ${Ls}, from my work as ${A} at ${E}.`]) : track("con"), 0, [roleSrc(held), ...labelSrc], L.length ? `I would contribute ${L2s} from my work as ${A}.` : `I would contribute my experience as ${A} at ${E}.`);
+    push("open", L.length ? pick("con-open", [`I would contribute experience in ${Ls}, drawing on my work as ${A} at ${E}.`, `What I would bring to ${C || theRole} is experience in ${Ls}, from my work as ${A} at ${E}.`]) : track("con"), 0, [roleSrc(held), ...labelSrc], L.length ? `I would contribute experience in ${L2s} from my work as ${A}.` : `I would contribute my experience as ${A} at ${E}.`);
     addEvidence(evidence(m, 2, null, new Set(), (l) => (RESULTS(l) ? 1 : 0) + (l.ri > 0 ? 0.6 : 0)), "con");
     out.push(closing("con"));
   } else if (intent === "alignment") {
