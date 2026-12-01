@@ -337,7 +337,9 @@ export async function verifyFeeds(client, employer, feeds, { how = "page", spend
     const owner = ownsBoard(employer, f, b.stated, how);
     tried.push({ ats: f.ats, answered: b.answered, status: b.status, count: b.count, owner: owner.ok, why: owner.why, deferred: Boolean(b.deferred) });
     if (b.answered && owner.ok && (b.count ?? 0) > 0) return { verified: true, feed: f, count: b.count, jobs: b.jobs, owner, tried };
-    if (b.answered && owner.ok && b.count === 0) return { verified: false, emptyBoard: true, feed: f, count: 0, jobs: [], owner, tried };
+    // An empty answer to a name asked for proves nothing unless the system says whose board it is:
+    // SmartRecruiters answers 200 with nothing for any name at all, Personio an empty feed.
+    if (b.answered && owner.ok && b.count === 0 && (how === "page" || b.stated)) return { verified: false, emptyBoard: true, feed: f, count: 0, jobs: [], owner, tried };
   }
   return { verified: false, feed: null, count: null, jobs: [], tried };
 }
@@ -402,7 +404,8 @@ export async function discoverEmployer(employer, opts = {}) {
     for (const s of id.systems ?? []) if (!API_SYSTEMS.some((a) => a.ats === s.name) && !ev.others[s.name]) ev.others[s.name] = true;
     const jp = jobPostingsIn(r.text);
     if (jp.count) { ev.jsonld += jp.count; if (jp.newest && (!ev.jsonldNewest || jp.newest > ev.jsonldNewest)) ev.jsonldNewest = jp.newest; ev.careersUrl ??= r.url; }
-    if (CAREERISH.test(new URL(r.url).pathname) || CAREERISH.test(new URL(r.url).hostname.split(".")[0])) { ev.careersFound = true; ev.careersUrl ??= r.url; if (needsScript(r.text)) ev.jsShell = true; }
+    // A careers address that answers with a page about work (a server that answers every path with its front page is not one).
+    if ((CAREERISH.test(new URL(r.url).pathname) || CAREERISH.test(new URL(r.url).hostname.split(".")[0])) && /\b(careers?|jobs?|employment|openings?|positions?|vacanc(y|ies)|hiring|join (our|the) team|apply)\b/i.test(visibleText(r.text.slice(0, 200_000)).slice(0, 20_000))) { ev.careersFound = true; ev.careersUrl ??= r.url; if (needsScript(r.text)) ev.jsShell = true; }
     return p;
   };
   const tryVerify = async (layer, how = "page") => {

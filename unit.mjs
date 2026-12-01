@@ -7899,6 +7899,15 @@ if (process.features?.typescript) {
   check("employerintel: handed to the resolver in its own shape (a feed it reads; a system read by its own job, or with no reader, as that system at its host; a refusal as blocked; nothing else)", [
     rs({ status: "verified", feed: { ats: "greenhouse", token: "zq" } }), rs({ status: "verified", feed: { ats: "bamboohr", token: "zq" } }), rs({ status: "verified", feed: { ats: "breezy", token: "zq" } }), rs({ status: "recognised", system: "adp", evidence: { others: { adp: "workforcenow.adp.com" } } }), rs({ status: "refused", evidence: { refused: { status: 403 } } }), rs({ status: "none", evidence: {} }),
   ], [[["greenhouse"], [], [], null, "intel"], [[], ["bamboohr"], ["zq.bamboohr.com"], null, "intel"], [[], ["breezy"], ["zq.breezy.hr"], null, "intel"], [[], ["adp"], ["workforcenow.adp.com"], null, "intel"], [[], [], [], "HTTP 403", "intel"], null]);
+  const srWeb = new Map([["https://api.smartrecruiters.com/v1/companies/zebulonq/postings?limit=100", [200, J({ totalFound: 0, content: [] })]]]);
+  const src5 = ei.makeClient(async (url) => { const v = srWeb.get(url); return { status: v ? v[0] : 404, url, headers: {}, text: async () => (v ? v[1] : "no") }; }, { gapMs: 0 });
+  const sr0 = await ei.verifyFeeds(src5, { name: "Zebulon Q", careers_url: "https://zebulonq.test/" }, [{ ats: "smartrecruiters", token: "zebulonq" }], { how: "name-agree" });
+  check("employerintel: an empty answer to a name asked for (SmartRecruiters answers 200 with nothing for any name) is no empty board", [sr0.verified, Boolean(sr0.emptyBoard)], [false, false]);
+  web.set("https://soft.test/robots.txt", [200, ""]);
+  web.set("https://soft.test/careers", [200, "<html><title>Soft Widgets</title><body>Welcome to our store. Shop our widgets today.</body></html>"]);
+  const soft = await ei.discoverEmployer({ name: "Soft Widgets", careers_url: "https://soft.test/careers" }, { fetch: ei.makeClient(wfetch, { gapMs: 0 }), atsFrom: atsFromT, byName: false });
+  check("employerintel: a server that answers a careers address with its front page has no careers page", soft.evidence.careersFound, false);
+  check("rootcause: a system read by its own job is told from one with no adapter", [rc.classify({ other: "icims", pagesRead: 1 }).cls, rc.classify({ other: "adp", pagesRead: 1 }).cls], ["system_with_reader", "unsupported_ats"]);
   // rootcause: the rules, and nothing of an employer in what is printed.
   check("rootcause: what a page says (parked, sign-in wall, no openings, names the employer)", [
     rc.parkedPage("<h1>This domain is for sale!</h1>"), rc.parkedPage("<h1>Welcome to our shop</h1>"), rc.loginWall('<input type="password">'), rc.noVacancies("<p>There are currently no open positions.</p>"),

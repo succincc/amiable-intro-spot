@@ -100,7 +100,8 @@ export function classify(e) {
   if (e.emptyBoard) return r("no_vacancies_board", "verification", "high", ["the board itself, read again later"], "re-check in 14 days");
   if (e.unconfirmedBoard) return r("board_unconfirmed", "verification", "medium", ["the board's list, read again"], e.unconfirmedBoard === "owner" ? "owner decision: the board's stated name differs" : "re-check in 7 days");
   if (e.supportedSeen) return r("supported_ats_misclassified", "recognition", "medium", [`reader for ${e.supportedSeen}`], "resolver: read the token from the browser visit");
-  if (e.other) return r(`unsupported_ats`, "recognition", "high", [`adapter for ${e.other}`], SUPPORTED.has(e.other) ? "read by its own job" : "adapter queue");
+  if (e.other && SUPPORTED.has(e.other)) return r("system_with_reader", "recognition", "high", [`reader for ${e.other}`], "read by its own job");
+  if (e.other) return r("unsupported_ats", "recognition", "high", [`adapter for ${e.other}`], "adapter queue");
   if (e.noVacancyText) return r("no_vacancies_stated", "verification", "medium", ["the careers page, read again later"], "re-check in 14 days");
   if (e.jsonld) return r("own_site_jobposting", "recognition", "high", ["jobposting.mjs (JSON-LD reader)"], "read by the JobPosting reader");
   if (e.feedItems) return r("job_feed", "recognition", "medium", ["RSS/Atom feed"], "feed reader (new adapter)");
@@ -307,7 +308,10 @@ async function main() {
       }
       const otherNames = Object.keys(ev.others ?? {}).concat([...(pr?.others?.keys?.() ?? [])]);
       const supported = otherNames.find((s) => SUPPORTED.has(s));
-      e.other = otherNames.find((s) => !SUPPORTED.has(s)) ?? supported ?? null;
+      e.other = otherNames.find((s) => !SUPPORTED.has(s)) ?? null;
+      // A system with a reader here that the resolver's class did not name: misclassified.
+      if (supported && !verified && ["nothing", "blocked", "pending", "older_note", "unverified"].includes(oldClass(row))) e.supportedSeen = supported;
+      else if (supported && !e.other) e.other = supported;
       // A supported system whose board was seen but could not be confirmed.
       if (!verified) {
         const checks = [...(ev.boardChecks ?? []), ...(pr?.feeds?.length ? [{ answered: false }] : [])];
