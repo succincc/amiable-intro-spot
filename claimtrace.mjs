@@ -15,7 +15,7 @@ import { aliasFor, hideNames } from "./quiet.mjs";
 process.env.LANES_IMPORT_ONLY = "1";
 const { laneOf } = await import("./lanes.mjs");
 const { FRESH_DAYS } = await import("./fresh.mjs");
-const { ruleOf, sightingKind, employerChecks, auditClass, ruleHeld, ruleEvidenceOffers } = await import("./ruleheld.mjs");
+const { ruleOf, sightingKind, employerChecks, auditClass, ruleHeld, ruleEvidenceOffers, isSeen } = await import("./ruleheld.mjs");
 
 const WALL = /^Signed in at a wall|^Signed in with the saved account|^Account created for this portal|^The page was still being drawn/;
 
@@ -82,15 +82,22 @@ async function main() {
   const [cfg] = (await get("search_config?id=eq.1&select=radius_miles", 1000).catch(() => [])) ?? [];
   const radius = Number(cfg?.radius_miles ?? 0) > 0 ? Number(cfg.radius_miles) + 3 : 0;
   const since3 = new Date(Date.now() - 3 * 86_400_000).toISOString().slice(0, 19) + "Z";
-  const checkedRows = await get(`jobs?help_reason=eq.captcha&updated_at=gte.%22${since3}%22&select=company`, 2000).catch(() => []);
+  const checkedRows = await get(`jobs?help_reason=eq.captcha&updated_at=gte.%22${since3}%22&select=company,help_reason,last_error`, 2000).catch(() => []);
+  // As the claim on this branch counts (apply.mjs, ruleheld.mjs isSeen): challenges seen on opened postings only; main counted every row.
   const checked = new Map();
-  for (const r of checkedRows) { const k = String(r.company ?? "").toLowerCase().trim(); if (k) checked.set(k, (checked.get(k) ?? 0) + 1); }
+  const checkedMain = new Map();
+  for (const r of checkedRows) {
+    const k = String(r.company ?? "").toLowerCase().trim();
+    if (!k) continue;
+    checkedMain.set(k, (checkedMain.get(k) ?? 0) + 1);
+    if (isSeen(r)) checked.set(k, (checked.get(k) ?? 0) + 1);
+  }
   const today = new Date(); today.setUTCHours(0, 0, 0, 0);
   const sentRows = await get(`jobs?applied_at=gte.${encodeURIComponent(today.toISOString())}&select=company`, 2000).catch(() => []);
   const sentToday = new Map();
   for (const r of sentRows) { const k = String(r.company ?? "").toLowerCase().trim(); if (k) sentToday.set(k, (sentToday.get(k) ?? 0) + 1); }
   const held = new Set(String(process.env.HOLD_SYSTEMS || "ashby,bamboohr,jazzhr").toLowerCase().split(",").map((x) => x.trim()).filter(Boolean));
-  const ctx = { radius, freshSince: Date.now() - FRESH_DAYS * 86_400_000, checked, sentToday, held, perEmployer: Number(process.env.PER_EMPLOYER_DAILY || 10) };
+  const ctx = { radius, freshSince: Date.now() - FRESH_DAYS * 86_400_000, checked, sentToday, held, perEmployer: Number(process.env.PER_EMPLOYER_DAILY || 10), exemptReoffered: true };
   const by = {};
   const lastOf = {};
   const attemptsOf = {};
@@ -116,7 +123,7 @@ async function main() {
   for (const [sys, v] of Object.entries(by).sort((a, b) => Object.values(b[1]).reduce((x, y) => x + y, 0) - Object.values(a[1]).reduce((x, y) => x + y, 0))) console.log(`  ${sys}: ${JSON.stringify(v)}`);
   console.log(`  claimable, what their last attempt was: ${JSON.stringify(lastOf)}; their attempts so far: ${JSON.stringify(attemptsOf)}`);
   console.log(`  passed over as the employer rests after human checks: ${[...resting.values()].reduce((a, b) => a + b, 0)} at ${resting.size} employer(s) ${JSON.stringify([...resting.entries()].slice(0, 12))}; of them offered once for a fix (reoffered_for) ${reoffered}`);
-  console.log(`  employers with three or more human checks in three days: ${[...checked.values()].filter((n) => n >= 3).length}; checks on record in three days ${checkedRows.length}`);
+  console.log(`  employers resting (three or more in three days): as this branch counts, challenges seen ${[...checked.values()].filter((n) => n >= 3).length}; as main counted, every captcha row ${[...checkedMain.values()].filter((n) => n >= 3).length}; captcha rows in three days ${checkedRows.length}`);
 
   // The postings set out unopened by an employer- or system-wide rule, one by one, in the owner's five classes (ruleheld.mjs).
   const caps = await get("jobs?help_reason=eq.captcha&select=id,company,ats,status,help_reason,last_error,updated_at,applied_at,confirm_state&order=id.asc", 5000).catch(() => []);
