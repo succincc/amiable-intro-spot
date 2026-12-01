@@ -47,6 +47,13 @@ export type ResolveState = {
   /** When the button last asked for a pass, and whether its result has landed since. */
   requestedAt: string | null;
   pending: boolean;
+  /**
+   * apx/ux: the button's pass was asked for over STALE_MS ago and no result
+   * has landed (the run failed or never started). Not pending any more, so
+   * the button can be pressed again; the page says the last request did not
+   * finish. Optional: older callers read only `pending`.
+   */
+  stalled?: boolean;
   /** Postings parked on a question for the person, now. */
   waitingPostings: number;
 };
@@ -100,7 +107,15 @@ function view(row: PassRow | null | undefined): ResolvePassView | null {
   };
 }
 
-export async function readResolve(db: Db): Promise<ResolveState> {
+/**
+ * apx/ux: how long a requested pass may take before the request is called
+ * stalled (answers.yml resolve runs in minutes). A second press after that
+ * cannot run alongside a late first pass: answers.yml has one concurrency
+ * group with cancel-in-progress false, so the second waits for the first.
+ */
+export const STALE_MS = 30 * 60 * 1000;
+
+export async function readResolve(db: Db, now: Date = new Date()): Promise<ResolveState> {
   const { data, error } = await db
     .from("resolve_passes")
     .select("source, at, resolved, released, remaining_count, remaining, requested_at")
@@ -120,10 +135,13 @@ export async function readResolve(db: Db): Promise<ResolveState> {
     .sort((a, b) => String(b.at).localeCompare(String(a.at)))[0];
   const button = rows.find((r) => r.source === "button");
   const requestedAt = (button?.requested_at as string | null) ?? null;
-  const pending = Boolean(
+  const waiting = Boolean(
     requestedAt && (!button?.at || String(button.at).localeCompare(requestedAt) < 0),
   );
-  return { ready: true, last: view(newest), requestedAt, pending, waitingPostings };
+  const age = requestedAt ? now.getTime() - Date.parse(requestedAt) : 0;
+  const stalled = waiting && Number.isFinite(age) && age >= STALE_MS;
+  const pending = waiting && !stalled;
+  return { ready: true, last: view(newest), requestedAt, pending, stalled, waitingPostings };
 }
 
 /** Marks the button's request (so the page can tell when its result lands). */

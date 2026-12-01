@@ -112,9 +112,14 @@ describe("resolve all", () => {
         },
       ],
     });
-    const r = await readResolve(db);
+    const r = await readResolve(db, new Date("2026-12-01T02:35:00Z"));
     expect(r.ready).toBe(true);
     expect(r.pending).toBe(true);
+    expect(r.stalled).toBe(false);
+    // apx/ux: a request whose result never landed is not pending for ever.
+    const late = await readResolve(db, new Date("2026-12-01T03:30:00Z"));
+    expect(late.pending).toBe(false);
+    expect(late.stalled).toBe(true);
     expect(r.waitingPostings).toBe(2);
     expect(r.last?.source).toBe("round");
     expect(r.last?.released).toBe(1);

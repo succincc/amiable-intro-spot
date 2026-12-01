@@ -10653,5 +10653,27 @@ if (process.features?.typescript) {
       /if \[ -z "\$BLOCK_SINCE_HOURS" \] && \[ "\$APPLY" = "true" \]; then/.test(yml), (yml.match(/blockfull-/g) ?? []).length],
     [true, true, true, 2]);
 }
+{
+  // apx/ux: "I only want remote jobs" is kept by the applier, read only, feature-detected, fail closed.
+  const ro = await import("./remoteonly.mjs");
+  const seen = [];
+  const withCol = async (path) => { seen.push(path); return [{ remote_only: true }]; };
+  const noCol = async () => { throw new Error('DB 400: {"code":"42703","message":"column search_config.remote_only does not exist"}'); };
+  let flaky = 0;
+  const blipOnce = async () => { if (flaky++ === 0) throw new Error("DB 503: upstream"); return [{ remote_only: true }]; };
+  const down = async () => { throw new Error("DB 503: upstream"); };
+  check("remote only: on-site set aside, unknown parked for the person (never guessed), remote goes on; nobody else affected",
+    [ro.remoteOnlyAction({ remote: false }, true)?.status, ro.remoteOnlyAction({}, true)?.status, ro.remoteOnlyAction({ remote: null }, true)?.help_reason, ro.remoteOnlyAction({ remote: true }, true), ro.remoteOnlyAction({ remote: false }, false), ro.remoteOnlyAction({ remote: false }, null), ro.remoteOnlyVerdict({ remote: false }, true)],
+    ["skipped", "needs_help", "location", null, null, null, "not a remote posting, and you chose remote work only"]);
+  check("remote only: read from the person's own row; a database without the column answers false; a failed read is retried once, then null (unknown)",
+    [await ro.readRemoteOnly(withCol), seen[0], await ro.readRemoteOnly(noCol), await ro.readRemoteOnly(async () => []), await ro.readRemoteOnly(blipOnce), await ro.readRemoteOnly(down)],
+    [true, "search_config?id=eq.1&select=remote_only", false, false, true, null]);
+  const src = (await import("node:fs")).readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
+  check("apply: an unreadable remote-only choice applies nothing that round; the claim's missing remote flag is looked up; the check runs before the radius and never sends",
+    [/if \(REMOTE_ONLY === null && !DRY_RUN\) \{[^}]*process\.exit\(0\);/.test(src),
+     /if \(REMOTE_ONLY === true && job\.remote === undefined\) \{[\s\S]{0,200}select=remote`/.test(src),
+     /const remoteOnly = remoteOnlyAction\(job, REMOTE_ONLY\);\n\s+if \(remoteOnly\) \{[\s\S]{0,600}continue;\n\s+\}\n\s+if \(!withinReach\(job\)\)/.test(src)],
+    [true, true, true]);
+}
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

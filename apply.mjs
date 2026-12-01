@@ -73,6 +73,7 @@ import { keepEvidence, EVIDENCE as FORM_EVIDENCE } from "./formstate.mjs";
 import { wantsDocx } from "./resumedocx.mjs";
 import { verifiedResume, withContact } from "./resumeverify.mjs";
 import { resumeRecordOf, recordsForRun, premiumIfChosen, PERSON, RESUME_RECORDS, RESUME_CHECK } from "./resumemode.mjs";
+import { readRemoteOnly, remoteOnlyAction } from "./remoteonly.mjs";
 import { MONTHS, parseFieldOfStudy, parseRoleDescription, parseSchoolFromResume, parseWorkFromResume, latestRoleFrom } from "./resumeread.mjs";
 import { guardLogs, hideJob, secret, secretsIn, STATES } from "./quiet.mjs";
 import { FRESH_DAYS } from "./fresh.mjs";
@@ -17080,6 +17081,13 @@ const main = async () => {
   }
   const withinReach = (j) =>
     !(RADIUS > 0) || j?.remote === true || (j?.distance_miles != null && Number(j.distance_miles) <= RADIUS);
+  // apx/ux: the person's own "I only want remote jobs" (remoteonly.mjs), read only.
+  // Unreadable (not missing): nothing is applied this round, never on-site by mistake.
+  const REMOTE_ONLY = await readRemoteOnly(db);
+  if (REMOTE_ONLY === null && !DRY_RUN) {
+    console.log("The remote-only choice could not be read; nothing is applied this round.");
+    process.exit(0);
+  }
   const dailyCap = cfgRow?.daily_cap == null ? Infinity : Number(cfgRow.daily_cap); // apx/perf: NULL is no personal limit (migration 20261206140000)
   let sentToday = Number(await rpc("applications_today")) || 0;
   const remainingToday = Math.max(0, dailyCap - sentToday);
@@ -17709,6 +17717,21 @@ const main = async () => {
               taken--;
               continue;
             }
+          }
+          if (REMOTE_ONLY === true && job.remote === undefined) {
+            // The queue's own claim does not carry it (claim_next_job).
+            const [r] = (await db(`jobs?id=eq.${job.id}&select=remote`).catch(() => null)) ?? [];
+            if (r) job.remote = r.remote;
+          }
+          const remoteOnly = remoteOnlyAction(job, REMOTE_ONLY);
+          if (remoteOnly) {
+            hideJob(job);
+            await patchJob(job.id, remoteOnly.status === "skipped"
+              ? { status: "skipped", skip_reason: remoteOnly.why, last_error: `Not applied: ${remoteOnly.why}.` }
+              : { status: "needs_help", help_reason: remoteOnly.help_reason, last_error: `Not applied: ${remoteOnly.why}.` }).catch(() => {});
+            used("set aside at the last moment: not known to be remote, and remote only was chosen");
+            taken--;
+            continue;
           }
           if (!withinReach(job)) {
             const why =
