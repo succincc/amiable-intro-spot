@@ -32,6 +32,7 @@
     { "id": "00000000-0000-4000-a000-000000000027", "status": "queued", "attempts": 0, "ats": "workday", "company": "Oak", "remote": true, "posted_h": 24, "found_h": 72, "updated_h": 72, "want": ["never_claimed", "queue order", "next round"] },
     { "id": "00000000-0000-4000-a000-000000000028", "status": "queued", "attempts": 0, "ats": "workday", "company": "Pine", "posted_h": 24, "updated_h": 2, "want": ["never_claimed", "claim rule: no distance measured", "next round"] },
     { "id": "00000000-0000-4000-a000-000000000029", "status": "queued", "attempts": 0, "ats": "workday", "company": "Quince", "remote": true, "posted_h": 1200, "updated_h": 2, "want": ["never_claimed", "claim rule: outside the freshness rule", "none"] },
+    { "id": "00000000-0000-4000-a000-000000000031", "status": "applying", "updated_h": 3, "send_hold": "uncertain", "ats": "workday", "company": "Alder", "want": ["stale_claim", "claimed, no outcome; Submit pressed", "never"] },
     { "id": "00000000-0000-4000-a000-000000000030", "status": "needs_help", "help_reason": "login", "last_error": "Sign-in refused at the portal.", "updated_h": 4, "ats": "workday", "company": "Rowan", "want": ["waiting_external", "authentication", "none"] }
   ]
 }

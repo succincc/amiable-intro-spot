@@ -109,7 +109,7 @@ const after4 = state();
 const s5 = await run("5-maintreg", ["--import", "./quiet.mjs", "--import", "./dbuse.mjs", "maintreg.mjs", "--daily"], { MAINT_SAVE: "1", APPLY: "true", AP_DB_MAX_REQUESTS: "600" });
 const afterMaint = summaryOf(OWNER.id);
 const moved = Object.keys(before).filter((k) => before[k] !== after4[k]).sort();
-const pressed = ["02", "04", "05", "06"];
+const pressed = ["02", "04", "05", "06", "31"];
 const result = {
   report_only_changed_nothing: JSON.stringify(before) === JSON.stringify(after1),
   report: { exit: s1.exit, requests: s1.requests, signIns: s1.signIns, ms: s1.wallMs, classes: (s1.out.match(/by class: (\{[^}]*\})/g) ?? []) },

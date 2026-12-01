@@ -153,10 +153,15 @@ if (isMain && process.env.CATSUMMARY_IMPORT_ONLY !== "1") {
   let saved = "counts only (APPLY=true saves)";
   if (APPLY) {
     // fc/ops: the parts other engine steps keep in the same row (watchdog.mjs, maintreg.mjs, dailyops.mjs) are kept as they were.
-    const [prev] = (await db("panel_summary?select=body").catch(() => null)) ?? [];
+    // A row that could not be read first is not overwritten: its other parts would be lost.
+    let read = true;
+    const [prev] = (await db("panel_summary?select=body").catch((e) => { read = /DB 404/.test(String(e?.message)) ? "missing" : false; return null; })) ?? [];
     const others = Object.fromEntries(Object.entries(prev?.body ?? {}).filter(([k]) => KEPT_PARTS.includes(k)));
-    try { saved = (await db("rpc/save_panel_summary", { method: "POST", body: JSON.stringify({ p_body: { ...others, ...body } }) })) === true ? "saved" : "not saved (refused)"; }
-    catch (e) { saved = /DB 404/.test(String(e?.message)) ? "not saved (panel_summary not on this database: migration 20261204101000)" : "not saved (the database refused)"; }
+    if (read === false) saved = "not saved (the row could not be read first; kept as it was)";
+    else {
+      try { saved = (await db("rpc/save_panel_summary", { method: "POST", body: JSON.stringify({ p_body: { ...others, ...body } }) })) === true ? "saved" : "not saved (refused)"; }
+      catch (e) { saved = /DB 404/.test(String(e?.message)) ? "not saved (panel_summary not on this database: migration 20261204101000)" : "not saved (the database refused)"; }
+    }
   }
   console.log(`panel summary: ${JSON.stringify(mine)}`);
   if (catalogue) {

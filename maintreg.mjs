@@ -54,11 +54,15 @@ export function cronField(f, lo, hi) {
   return out;
 }
 
-/** Whether a five-field cron (UTC) fires at a minute. Pure. */
+/** Whether a five-field cron (UTC) fires at a minute: day-of-week 7 is Sunday; with both day fields restricted, either matches (cron's rule). Pure. */
 export function cronMatches(expr, d) {
   const [mi, ho, dom, mo, dow] = String(expr).trim().split(/\s+/);
   const ok = (set, v) => set == null || set.has(v);
-  return ok(cronField(mi, 0, 59), d.getUTCMinutes()) && ok(cronField(ho, 0, 23), d.getUTCHours()) && ok(cronField(dom, 1, 31), d.getUTCDate()) && ok(cronField(mo, 1, 12), d.getUTCMonth() + 1) && ok(cronField(dow, 0, 6), d.getUTCDay());
+  const days = cronField(dom, 1, 31);
+  const wd = cronField(dow, 0, 7);
+  if (wd?.has(7)) wd.add(0);
+  const dayOk = days && wd ? days.has(d.getUTCDate()) || wd.has(d.getUTCDay()) : ok(days, d.getUTCDate()) && ok(wd, d.getUTCDay());
+  return ok(cronField(mi, 0, 59), d.getUTCMinutes()) && ok(cronField(ho, 0, 23), d.getUTCHours()) && dayOk && ok(cronField(mo, 1, 12), d.getUTCMonth() + 1);
 }
 
 /** How many times a cron fires in [from, to). Pure. */
@@ -237,7 +241,10 @@ export function dailyMarkdown(d) {
   const P = d.people ?? [];
   const sum = (f) => P.reduce((a, p) => a + (Number(f(p)) || 0), 0);
   const anyOf = (f) => P.some((p) => f(p) != null);
-  const sent = sum((p) => p.sent), confirmed = sum((p) => p.confirmed), queued = sum((p) => p.queued);
+  // A count nobody's round took is not measured, never a zero.
+  const measured = (f) => (anyOf(f) ? sum(f) : null);
+  const label = (v) => (v == null ? "not measured" : "production");
+  const sent = measured((p) => p.sent), confirmed = measured((p) => p.confirmed), queued = measured((p) => p.queued);
   const blocked = {};
   for (const p of P) for (const [k, n] of Object.entries(p.summary?.watchdog?.by_class ?? {})) blocked[k] = (blocked[k] ?? 0) + n;
   const person = sum((p) => p.summary?.watchdog?.by_class?.answer_wait) + sum((p) => p.summary?.watchdog?.by_class?.held_may_be_sent);
@@ -257,9 +264,9 @@ export function dailyMarkdown(d) {
     "| Figure | Value | Label |",
     "|---|---|---|",
     `| People in the round | ${P.length} | production |`,
-    `| Applications submitted by ApplyNow | ${sent} | production |`,
-    `| Employer-confirmed (receipts matched) | ${confirmed} | production |`,
-    `| Qualified opportunities queued | ${queued} | production |`,
+    `| Applications submitted by ApplyNow | ${fmt(sent)} | ${label(sent)} |`,
+    `| Employer-confirmed (receipts matched) | ${fmt(confirmed)} | ${label(confirmed)} |`,
+    `| Qualified opportunities queued | ${fmt(queued)} | ${label(queued)} |`,
     `| Not progressing, by watchdog class | ${Object.keys(blocked).length ? Object.entries(blocked).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k} ${n}`).join(", ") : "watchdog summary not kept yet"} | ${Object.keys(blocked).length ? "production" : "not measured"} |`,
     `| Candidate interventions needed (answers, held sends) | ${Object.keys(blocked).length ? person : "not measured"} | ${Object.keys(blocked).length ? "production" : "not measured"} |`,
     `| Repeated answer-resolution failures (questions) | ${Object.keys(blocked).length ? loops : "not measured"} | ${Object.keys(blocked).length ? "production" : "not measured"} |`,
@@ -341,7 +348,11 @@ async function main() {
       return r.ok ? Number(String(r.headers.get("content-range") ?? "").split("/")[1]) : null;
     } catch { return null; }
   };
-  const members = ((await db("members?status=eq.approved&select=user_id&order=created_at.asc&limit=100", null).catch(() => null)) ?? []).map((m) => m.user_id).filter(Boolean);
+  // The people forusers.mjs would run (workspaces ready, a profile under x-act-as, a valid id), the owner's own id left out.
+  process.env.FORUSERS_IMPORT_ONLY = "1";
+  const { others } = await import("./forusers.mjs");
+  const ownId = await db("profile?id=eq.1&select=user_id", null).then((r) => r?.[0]?.user_id ?? null).catch(() => null);
+  const members = (await others().catch(() => [])).filter((m) => m && m !== ownId);
   const line = [null, ...members.filter((m, i) => members.indexOf(m) === i)];
   const iso = (t) => encodeURIComponent(new Date(t).toISOString());
   const SENT = "submitted_at=not.is.null&or=(apply_mode.is.null,apply_mode.not.in.(by_hand,found_applied))";

@@ -8381,7 +8381,15 @@ if (process.features?.typescript) {
   const lines = w.reportLines(s).join("\n");
   check("ops: watchdog: the kept part has counts and no ids, merged beside the Companies numbers; the log names no employer and no question",
     [Object.keys(saved).includes("ids"), body.mine.employer_records, body.watchdog.eligible, body.watchdog.old, JSON.stringify(saved).length < 65536, /Alder|Cedar|Juniper|sponsorship for/.test(lines + JSON.stringify(saved)), s.headline, saved.resume_pending],
-    [false, 3, 30, undefined, true, false, "requeue_loop: 6 of 30", 4]);
+    [false, 3, 31, undefined, true, false, "requeue_loop: 6 of 31", 4]);
+  // Without jobs.reoffered_for (as apply.mjs): no wall-second-pass, no reoffer marks written; a hold on a stale claim is never moved.
+  const noMark = w.contextFor({ rows, sent: fixtureSent(fx, now), profile: fx.context.profile, config: fx.context.config, now, env: {}, reofferColumn: false });
+  const wall = rows.find((r) => r.id.endsWith("18"));
+  const s2 = w.summarize(rows, noMark);
+  const p2 = w.recoveryPatches(s2.ids, { now: "T", staleBefore: "S", reofferColumn: false });
+  check("ops: watchdog: without the reoffer column no wall-second-pass and no reoffer marks; every recovery filter refuses a held posting",
+    [w.postingClass(wall, noMark).recover, p2.some((p) => p.key === "wall-second-pass"), p2.some((p) => "reoffered_for" in p.body), patches.every((p) => /send_hold=is\.null/.test(p.path))],
+    ["none", false, false, true]);
   process.env.CATSUMMARY_IMPORT_ONLY = "1";
   const cs = await import("./catsummary.mjs");
   check("ops: the Companies numbers' save keeps the watchdog, maintenance and daily parts", cs.KEPT_PARTS, ["watchdog", "maintenance", "daily"]);
@@ -8408,6 +8416,9 @@ if (process.features?.typescript) {
   check("ops: maintenance: registry entries by severity, cause, recoverability and people touched; nothing performed",
     [by["scheduler:health.yml"]?.severity, by["scheduler:mail.yml"]?.severity, by["scheduler:apply.yml"], by["workflow-failing:apply.yml"]?.severity, by["workflow-interrupted:apply.yml"]?.recoverability, by["queue:stale-claims"]?.affected_people, /leftInHand/.test(by["queue:stale-claims"]?.auto), by["adapter:oracle"]?.severity, by["credentials:mailbox"]?.affected_people, by["mail:processing"]?.affected_people, by["signin:accounts"]?.evidence.accounts, e[0].severity, e.every((x) => x.severity && x.cause && x.recoverability && x.recommendation)],
     ["high", "medium", undefined, "high", "automatic (existing path)", 1, true, "high", 1, 2, 2, "high", true]);
+  check("ops: maintenance: cron's own day rules (7 is Sunday; both day fields restricted: either)", [m.expectedFirings("0 5 * * 7", day, to), m.cronMatches("0 5 1 * 1", new Date("2026-12-07T05:00:00Z")), m.cronMatches("0 5 1 * 1", new Date("2026-12-01T05:00:00Z")), m.cronMatches("0 5 1 * 1", new Date("2026-12-02T05:00:00Z"))], [0, true, true, false]);
+  const nulls = m.dailyMarkdown({ date: "2026-11-30", window_h: 24, people: [{ sent: null, confirmed: null, queued: null }], workflows: {}, entries: [] });
+  check("ops: daily report: a count nobody's round took reads not measured, never 0", [/\| Applications submitted by ApplyNow \| not measured \| not measured \|/.test(nulls), /\| Qualified opportunities queued \| not measured/.test(nulls)], [true, true]);
   check("ops: maintenance: thresholds are configurable", [m.thresholds({}).adapterStops, m.thresholds({ MAINT_ADAPTER_STOPS: "10" }).adapterStops, m.registryEntries({ workflows: {}, people: [person] }, { MAINT_ADAPTER_STOPS: "10" }).some((x) => x.id === "adapter:oracle")], [5, 10, false]);
   const md = m.dailyMarkdown({ date: "2026-11-30", window_h: 24, people: [{ sent: 3, confirmed: 2, queued: 40, summary: { watchdog: { by_class: { answer_wait: 5, claimable: 2 }, answer_loops: { questions: 1 }, resume_pending: 7 }, mine: { employer_records: 120 } } }, { sent: 0, confirmed: 0, queued: 1, summary: null }], workflows: wf, entries: e, prev: { employers: 100 }, premiumCalls: 0 });
   check("ops: daily report: production, estimate and not-measured labels; figures from the counts; no synthetic figure",

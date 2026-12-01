@@ -96,7 +96,7 @@ const lc = (v) => String(v ?? "").toLowerCase().trim();
  * applied_at, submitted_at, apply_mode }); profile ({ autopilot }); config
  * ({ daily_cap, radius_miles }); env (HOLD_SYSTEMS, PER_EMPLOYER_DAILY). Pure.
  */
-export function contextFor({ rows = [], sent = [], profile = {}, config = {}, now = Date.now(), env = {} } = {}) {
+export function contextFor({ rows = [], sent = [], profile = {}, config = {}, now = Date.now(), env = {}, reofferColumn = true } = {}) {
   const since3 = now - 3 * 86_400_000;
   const since14 = now - 14 * 86_400_000;
   const caps = rows.filter((r) => r.help_reason === "captcha");
@@ -153,6 +153,8 @@ export function contextFor({ rows = [], sent = [], profile = {}, config = {}, no
     laneLast,
     lastClaim,
     srLatestDays: srSeen.length ? Math.floor((now - Math.max(...srSeen)) / 86_400_000) : null,
+    // Whether the database has jobs.reoffered_for (fc-thru): without it, as apply.mjs, no wall-second-pass and no reoffer marks.
+    reofferColumn: reofferColumn !== false,
   };
 }
 
@@ -176,8 +178,8 @@ export function postingClass(j, ctx) {
 
   if (j?.status === "applying") {
     if (age < STALE_CLAIM_MIN) return out("in_hand", "claimed by a running round", "next round");
-    // Never moved here once a press is on record: the applier's own round start sets it out as sent and unconfirmed.
-    if (j.submitted_at || r === PRESSING) return out("stale_claim", "claimed, no outcome; Submit pressed (never resent)", "never");
+    // Never moved here once a press or a hold is on record: the applier's own round start sets it out as sent and unconfirmed.
+    if (j.submitted_at || r === PRESSING || j.send_hold || j.confirm_state || j.confirmed_at) return out("stale_claim", "claimed, no outcome; Submit pressed (never resent)", "never");
     return out("stale_claim", "claimed, no outcome; no press on record", "left-in-hand");
   }
   if (pastBeginSubmit(j)) return out("held_may_be_sent", r === "interrupted" ? "a run stopped mid-application" : "Submit was or may have been pressed", "never");
@@ -185,7 +187,7 @@ export function postingClass(j, ctx) {
   if (j?.status === "needs_help") {
     const rule = ruleOf(j);
     if (rule === "employer-wide") {
-      const offer = ruleEvidenceOffers([j], ctx.seen14, { sentPerhaps, mayOfferAgain, reofferColumn: true }).length > 0;
+      const offer = ruleEvidenceOffers([j], ctx.seen14, { sentPerhaps, mayOfferAgain, reofferColumn: ctx.reofferColumn !== false }).length > 0;
       if (offer) return out("wrongly_blocked", "employer-wide rule, fewer than two challenges seen on opened postings", "rule-evidence");
       if (j.reoffered_for === "rule-evidence") return out("wrongly_blocked", "employer-wide rule, evidence gone, already offered once", "none");
       return out("cooldown_warranted", "employer-wide rule on two or more challenges seen", "none");
@@ -214,7 +216,8 @@ export function postingClass(j, ctx) {
   // Queued: the claim's own rules, in its order (claimtrace.mjs claimVerdict).
   const v = claimVerdict(j, ctx);
   if (v === "tried 3 times (attempts)") {
-    if (WALL_SPENT.test(n) && j.reoffered_for !== "wall-second-pass" && !sentPerhaps(j) && mayOfferAgain(j)) return out("requeue_loop", "attempts spent on a sign-in wall", "wall-second-pass");
+    // As apply.mjs wallSpentBack: only where the database can mark it offered once (jobs.reoffered_for).
+    if (WALL_SPENT.test(n) && ctx.reofferColumn !== false && j.reoffered_for !== "wall-second-pass" && !sentPerhaps(j) && mayOfferAgain(j)) return out("requeue_loop", "attempts spent on a sign-in wall", "wall-second-pass");
     return out("requeue_loop", `3 attempts spent (${lastAttempt(j)})`, "none");
   }
   if (v.startsWith("employer resting")) return out("cooldown_warranted", "employer resting: three challenges seen in three days", "next round");
@@ -315,13 +318,14 @@ export const mergedBody = (prev, key, part) => ({ ...(prev && typeof prev === "o
  * marked, each with the applier's own filter: [{ path, body, n }]. Never an
  * id whose record shows a press. Pure (now passed in).
  */
-export function recoveryPatches(ids, { now = new Date().toISOString(), staleBefore } = {}) {
+export function recoveryPatches(ids, { now = new Date().toISOString(), staleBefore, reofferColumn = true } = {}) {
   const out = [];
   const chunks = (list) => { const c = []; for (let i = 0; i < list.length; i += 50) c.push(list.slice(i, i + 50)); return c; };
-  const guard = "&submitted_at=is.null&applied_at=is.null&confirm_state=is.null";
-  for (const part of chunks(ids["rule-evidence"] ?? [])) out.push({ key: "rule-evidence", path: `jobs?id=in.(${part.join(",")})&status=eq.needs_help&help_reason=eq.captcha${guard}`, body: { status: "queued", help_reason: null, last_error: null, attempts: 0, updated_at: now, reoffered_for: "rule-evidence", reoffered_at: now }, n: part.length });
-  for (const part of chunks(ids["wall-second-pass"] ?? [])) out.push({ key: "wall-second-pass", path: `jobs?id=in.(${part.join(",")})&status=eq.queued&attempts=gte.3${guard}`, body: { attempts: 2, reoffered_for: "wall-second-pass", reoffered_at: now, updated_at: now }, n: part.length });
-  for (const part of chunks(ids["left-in-hand"] ?? [])) out.push({ key: "left-in-hand", path: `jobs?id=in.(${part.join(",")})&status=eq.applying&updated_at=lt.${encodeURIComponent(staleBefore)}&submitted_at=is.null&or=(help_reason.is.null,help_reason.neq.${PRESSING})`, body: { ...leftInHand({}, { markKept: true }), updated_at: now }, n: part.length });
+  const guard = "&submitted_at=is.null&send_hold=is.null&applied_at=is.null&confirm_state=is.null";
+  const mark = (key) => (reofferColumn ? { reoffered_for: key, reoffered_at: now } : {});
+  for (const part of chunks(ids["rule-evidence"] ?? [])) out.push({ key: "rule-evidence", path: `jobs?id=in.(${part.join(",")})&status=eq.needs_help&help_reason=eq.captcha${guard}`, body: { status: "queued", help_reason: null, last_error: null, attempts: 0, updated_at: now, ...mark("rule-evidence") }, n: part.length });
+  for (const part of chunks(reofferColumn ? ids["wall-second-pass"] ?? [] : [])) out.push({ key: "wall-second-pass", path: `jobs?id=in.(${part.join(",")})&status=eq.queued&attempts=gte.3${guard}`, body: { attempts: 2, reoffered_for: "wall-second-pass", reoffered_at: now, updated_at: now }, n: part.length });
+  for (const part of chunks(ids["left-in-hand"] ?? [])) out.push({ key: "left-in-hand", path: `jobs?id=in.(${part.join(",")})&status=eq.applying&updated_at=lt.${encodeURIComponent(staleBefore)}&submitted_at=is.null&send_hold=is.null&confirm_state=is.null&confirmed_at=is.null&or=(help_reason.is.null,help_reason.neq.${PRESSING})`, body: { ...leftInHand({}, { markKept: true }), updated_at: now }, n: part.length });
   for (const part of chunks(ids["mail-wait"] ?? [])) out.push({ key: "mail-wait", path: `jobs?id=in.(${part.join(",")})&status=eq.needs_help&help_reason=eq.email_verification&attempts=lt.3${guard}`, body: { status: "queued", help_reason: null, updated_at: now }, n: part.length });
   for (const part of chunks(ids["model-allowance"] ?? [])) out.push({ key: "model-allowance", path: `jobs?id=in.(${part.join(",")})&status=eq.needs_help&help_reason=eq.incomplete${guard}`, body: { status: "queued", help_reason: null, updated_at: now }, n: part.length });
   return out;
@@ -381,26 +385,33 @@ async function main() {
   const base = "id,ats,company,status,help_reason,last_error,attempts,remote,distance_miles,posted_at,found_at,updated_at,applied_at,confirm_state";
   const where = "jobs?status=in.(queued,applying,needs_help)&applied_at=is.null";
   // submitted_at, send_hold and reoffered_for where the database has them (migrations 20261129090000, 20261129171000, fc-thru).
-  const rows = (await pages(`${where}&select=${base},submitted_at,send_hold,reoffered_for`).catch(() => pages(`${where}&select=${base}`)))
+  // Only a column the database does not have (400) moves to a narrower read; any other failure ends the run.
+  const narrower = (next) => (e) => { if (/DB 400/.test(String(e?.message))) return next(); throw e; };
+  let cols = "full";
+  const rows = (await pages(`${where}&select=${base},submitted_at,send_hold,reoffered_for`)
+    .catch(narrower(() => { cols = "no reoffer column"; return pages(`${where}&select=${base},submitted_at,send_hold`); }))
+    .catch(narrower(() => { cols = "no press columns"; return pages(`${where}&select=${base}`); })))
     .filter((r) => r.help_reason !== "apply_yourself");
   hideNames(rows.map((r) => r.company).filter(Boolean));
   const day = new Date(now); day.setUTCHours(0, 0, 0, 0);
   const d = encodeURIComponent(day.toISOString());
   const sent = (await db(`jobs?or=(applied_at.gte.${d},submitted_at.gte.${d})&select=company,ats,applied_at,submitted_at,apply_mode&limit=1000`).catch(() => db(`jobs?applied_at=gte.${d}&select=company,ats,applied_at&limit=1000`).catch(() => []))) ?? [];
-  const ctx = contextFor({ rows, sent, profile, config, now, env });
+  const ctx = contextFor({ rows, sent, profile, config, now, env, reofferColumn: cols === "full" });
   const resumePending = profile?.tailor_resumes === true ? await count("jobs?status=eq.queued&tailored_resume=is.null&select=id").catch(() => null) : null;
   const s = summarize(rows, ctx, { resume_pending: resumePending });
   for (const l of reportLines(s)) console.log(l);
 
-  if (APPLY_RECOVERY) {
+  if (APPLY_RECOVERY && cols === "no press columns") {
+    console.log("  recovery refused: this database does not say whether Submit was pressed (jobs.submitted_at, send_hold); nothing moved");
+  } else if (APPLY_RECOVERY) {
     // By hand only. The applier's own PATCHes, each with its own filter; the database refuses a pressed one in any case.
-    const patches = recoveryPatches(s.ids, { staleBefore: new Date(now - STALE_CLAIM_MIN * 60_000).toISOString() });
-    const done = {};
+    const patches = recoveryPatches(s.ids, { staleBefore: new Date(now - STALE_CLAIM_MIN * 60_000).toISOString(), reofferColumn: cols === "full" });
+    const done = {}, refused = {};
     for (const p of patches) {
-      const back = (await db(p.path, { method: "PATCH", headers: { Prefer: "return=representation" }, body: JSON.stringify(p.body) }).catch(() => null)) ?? [];
+      const back = await db(p.path, { method: "PATCH", headers: { Prefer: "return=representation" }, body: JSON.stringify(p.body) }).catch((e) => { refused[p.key] = `${String(e?.message ?? "error").slice(0, 12)}`; return null; });
       done[p.key] = (done[p.key] ?? 0) + (Array.isArray(back) ? back.length : 0);
     }
-    console.log(`  recovery (--apply), through the existing paths only: ${JSON.stringify(done)}`);
+    console.log(`  recovery (--apply), through the existing paths only: ${JSON.stringify(done)}${Object.keys(refused).length ? `; refused by the database: ${JSON.stringify(refused)}` : ""}`);
   } else {
     console.log("  recovery: report only (--apply not given)");
   }
