@@ -95,16 +95,56 @@ export function secretValue(value) {
   const v = String(value ?? "").trim();
   if (/^\d{3}[- ]?\d{2}[- ]?\d{4}$/.test(v)) return true;
   const digits = v.replace(/[\s-]/g, "");
-  if (/^\d{13,19}$/.test(digits)) {
-    let sum = 0;
-    for (let i = 0; i < digits.length; i++) {
-      let d = Number(digits[digits.length - 1 - i]);
-      if (i % 2 === 1) { d *= 2; if (d > 9) d -= 9; }
-      sum += d;
-    }
-    if (sum % 10 === 0) return true;
+  return /^\d{13,19}$/.test(digits) && luhn(digits);
+}
+
+/** Whether a run of digits passes the card-number check (Luhn). */
+function luhn(digits) {
+  let sum = 0;
+  for (let i = 0; i < digits.length; i++) {
+    let d = Number(digits[digits.length - 1 - i]);
+    if (i % 2 === 1) { d *= 2; if (d > 9) d -= 9; }
+    sum += d;
   }
-  return false;
+  return sum % 10 === 0;
+}
+
+/** What stands where an identifier was, inside a kept answer. */
+export const NOT_KEPT = "[not kept]";
+/** An SSN shape inside longer text: 3-2-4 digits with the same dash or space between, or nine digits alone, not part of a longer number. */
+export const SSN_INSIDE = /(?<![\d+$.,-])(?:\d{3}([- ])\d{2}\1\d{4}|\d{9})(?![\d-]|[.,]\d)/g;
+/** A run of digit groups (single spaces or dashes between) long enough to hold a card number. */
+export const CARD_RUN = /(?<![\d-])\d+(?:[ -]\d+)*(?![\d-])/g;
+
+/**
+ * A kept answer with any SSN shape or payment card number inside it replaced
+ * by "[not kept]" (QA-D3): the same shapes secretValue refuses as a whole
+ * value. A card number is 13 to 19 digits that pass the Luhn check, taken as
+ * whole digit groups (longest first), so a phone number, a postal code, a
+ * year or a salary stays as written. Pure.
+ */
+export function redactInside(value) {
+  const text = String(value ?? "");
+  const cards = text.replace(CARD_RUN, (run) => {
+    const groups = run.split(/[ -]/);
+    if (run.replace(/[ -]/g, "").length < 13) return run;
+    const seps = run.match(/[ -]/g) ?? [];
+    let out = "";
+    let i = 0;
+    while (i < groups.length) {
+      let hit = 0;
+      let digits = "";
+      for (let j = i; j < groups.length && digits.length + groups[j].length <= 19; j++) {
+        digits += groups[j];
+        if (digits.length >= 13 && luhn(digits)) hit = j - i + 1;
+      }
+      out += hit ? NOT_KEPT : groups[i];
+      i += hit || 1;
+      if (i < groups.length) out += seps[i - 1];
+    }
+    return out;
+  });
+  return cards.replace(SSN_INSIDE, NOT_KEPT);
 }
 
 export function keepable(fields) {
@@ -116,7 +156,7 @@ export function keepable(fields) {
     if (!q && !a) continue;
     if (NEVER_KEPT.test(whole) || NEVER_KEPT_WORDS.test(labelWords(whole))) continue;
     if (secretValue(a)) continue;
-    out.push({ q, a, t: String(f?.t ?? "").slice(0, 12) });
+    out.push({ q, a: redactInside(a), t: String(f?.t ?? "").slice(0, 12) });
   }
   return out.slice(0, 150);
 }
