@@ -43,6 +43,7 @@
 import { commutableAnswer } from "./commutable.mjs";
 import { itemCut } from "./stopwords.mjs";
 import { mayName } from "./employerfamily.mjs";
+import { priorFamily } from "./priorfamily.mjs";
 import { workAvailability, asksAvailability, availabilityPicks, availabilityAnswer } from "./availprofile.mjs";
 import { questionKey } from "./normalize.mjs";
 import { resumeRoles, knowledgeAnswer, askableOf } from "./knowledge.mjs";
@@ -304,7 +305,16 @@ function twice(raw, company) {
   return { text: raw, followUp: false };
 }
 
+/**
+ * Operation Zero Blockers (agent 1): the strict reader below, and where it leaves a question
+ * the wordings of prior employment it does not read (priorfamily.mjs; never acquisitions,
+ * predecessors, relatives or a government). The answer is still deducePrior's.
+ */
 export function priorEmployment(question, company = "") {
+  return priorEmploymentStrict(question, company) ?? priorFamily(question, company);
+}
+
+function priorEmploymentStrict(question, company = "") {
   // fc-int2: "Previous employment with X or its affiliates", written as a phrase, is the question it stands for (formintel.mjs).
   const phrased = priorPhraseQuestion(question);
   if (phrased) return priorEmployment(phrased, company);
@@ -340,6 +350,8 @@ export function priorEmployment(question, company = "") {
   // Whom it names: this employer, or another writing of it.
   const residue = entity.replace(/\bthis employer\b/g, " ").replace(/\s+/g, " ").trim();
   const isThis = /\bthis employer\b/.test(entity);
+  // Operation Zero Blockers: "worked with this employer products": its products, never the employer itself.
+  if (isThis && /\bthis employer (?:products?|software|tools?|platforms?|systems?|equipment|technology|technologies|solutions|applications?|apis?|devices?|clients?|customers?|accounts?)\b/.test(entity)) return null;
   if (!isThis && !residue) return null;
   // The other names the question gives the employer ("X Bank, Y or Z"):
   // each a name, never a time or a condition.

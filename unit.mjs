@@ -11254,5 +11254,43 @@ if (process.features?.typescript) {
     [["j1 personal: prior employment at this employer", "j1 personal: U.S. visa sponsorship", "j2 settled now: on record", "j3 one-off"], "the complete-history statement not confirmed", true, 1, 2,
       false, true, "work history: a previous employer's address", "a field id read as part of the question", "a search box or the site's own control", null]);
 }
+{
+  // Operation Zero Blockers (agent 1): prior employment in the wordings production parked on (priorfamily.mjs), answered
+  // "No" only under the confirmed complete-history statement and where no name of the employer's may be on the resume.
+  process.env.RESOLVEALL_IMPORT_ONLY = "1";
+  const ra = await import("./resolveall.mjs");
+  const { priorFamily } = await import("./priorfamily.mjs");
+  const ap = await import("./answerpath.mjs");
+  const resume = "PAT EXAMPLE\nEXPERIENCE\nStore Manager | Northwind Traders | 2021 - Present\nAssistant Manager | Contoso Ltd | 2018 - 2021\nSales Associate | Fabrikam Inc | 2015 - 2018\n";
+  const roles = [{ company: "Northwind Traders", title: "Store Manager", start_date: "2021-01", end_date: "" }, { company: "Contoso Ltd", title: "Assistant Manager", start_date: "2018-01", end_date: "2021-01" }, { company: "Fabrikam Inc", title: "Sales Associate", start_date: "2015-01", end_date: "2018-01" }];
+  const ctx = (company, statements = { resume_complete: "Yes" }, at = "2026-12-01T00:00:00Z") => ({ profile: { resume_text: resume, statements, posting_company: company }, roles, answers: [], selfid: {}, at: { resume_complete: at } });
+  const C = "Globex";
+  const family = [
+    `Have you previously worked for Globex as an employee (not as a contractor)?`, `Have you previously been employed or contracted by Globex Inc., or any of its affiliates?`,
+    `Have you previously been or are you currently employed by Globex?`, `Have you ever worked for Globex in any capacity such as an employee, contractor or intern?`,
+    `Have you been previously employed by our company or any subsidiaries of our company?`, `Are you a current or previous Globex employee?`,
+    `Have you previously or are you currently engaged with Globex as a contractor or employee?`, `Have you previously worked at or consulted for Globex?`,
+    `Are you a previous worker or contractor of Globex or its subsidiaries?`, `Have you previously worked for Globex? By answering yes, you will be routed to the internal application.`,
+    `Please select yes if you have been employed by Globex or any of its affiliates.`, `Are you now or have you ever been a Globex employee?`, `Are you a former Globex team member?`,
+    `Have you previously worked for Globex? If you currently work for Globex, please apply internally.`, `Have you previously worked for this organization?`,
+  ];
+  const never = [
+    `Have you ever worked for Globex or any of Globex's predecessor companies?`, `Have you worked for Globex, including any company acquired by Globex?`, `Have you ever worked for Globex or any of our legacy organizations?`,
+    `Have you ever been employed by the federal government, a contractor of the federal government?`, `Have you ever applied to Globex before?`, `Do you have relatives employed by Globex?`,
+    `Have you ever been employed by a competitor of Globex?`, `Have you worked with Globex products?`, `Have you ever been employed by a staffing agency placed at Globex?`, `Have you ever interviewed with Globex?`,
+    `Have you worked for Globex? If so, when?`, `Have you previously worked for Globex? If yes, please provide dates.`, `Have you ever been employed by Globex or any of`,
+  ];
+  const no = (q, c = ctx(C)) => ra.resolveQuestion(q, ["Yes", "No"], c).answer ?? null;
+  check("priorfamily: every production wording read as prior employment at this employer, and answered No under the confirmed statement only",
+    [family.map((q) => no(q)), family.map((q) => no(q, ctx(C, {}))), family.map((q) => Boolean(priorFamily(q, C) || ap.priorEmployment(q, C)))],
+    [family.map(() => "No"), family.map(() => null), family.map(() => true)]);
+  check("priorfamily: never acquisitions, predecessors, legacy organizations, a government, an application, relatives, a competitor, products, an agency, an interview, a request for details or a cut-short start",
+    never.map((q) => no(q)), never.map(() => null));
+  check("priorfamily: three employers on the resume and a plausible alias: never No for any of them (the person's own history says Yes, or doubt is the person's); the group wording only after it was shown",
+    [no("Have you ever worked for Contoso Holdings?", ctx("Contoso Holdings")), no("Have you previously worked for Northwind?", ctx("Northwind")), no("Have you ever been employed by Fabrikam or any of its companies?", ctx("Fabrikam")),
+      no("Have you ever been employed by NT or any of its affiliates?", ctx("NT")), no("Have you previously been employed or contracted by Globex Inc., or any of its affiliates?", ctx(C, { resume_complete: "Yes" }, "2026-11-01T00:00:00Z")),
+      no("Have you previously been employed or contracted by Globex Inc.?", ctx(C, { resume_complete: "Yes" }, "2026-11-01T00:00:00Z")), ap.askOf("Are you a former Globex team member?", C)],
+    ["Yes", null, "Yes", null, null, "No", "statement:resume_complete"]);
+}
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

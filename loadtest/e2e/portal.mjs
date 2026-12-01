@@ -20,7 +20,11 @@
 //   /apply/<n>?weekend  the same, asking "Are you available to work weekends?"
 //                       (recorded as "weekend"); ?sponsor asks "Will you now or
 //                       in the future require sponsorship for employment visa
-//                       status?" (recorded as "sponsor"); resolve-all scenario
+//                       status?" (recorded as "sponsor"); ?prior asks "Have you
+//                       previously been employed or contracted by Fixture Prior
+//                       Employer <n>, or any of its affiliates?" (recorded as
+//                       "prior"), ?prioralias the same of "Synthetic Outfitters"
+//                       (a name the resume may hold: doubt); resolve-all
 //   /apply/<n>?slow     the ordinary form; a submission is recorded the moment
 //                       it arrives and its answer (the thank-you) is held back
 //                       PORTAL_SLOW_MS (default 60000): Submit pressed, the
@@ -93,6 +97,8 @@ ${/drug/.test(kind) ? `  <p><label for="drug">If offered a position, would you b
      <select id="weekend" name="weekend" required><option value="">Select...</option><option>Yes</option><option>No</option></select></p>
 ` : ""}${/sponsor/.test(kind) ? `  <p><label for="sponsor">Will you now or in the future require sponsorship for employment visa status? *</label>
      <select id="sponsor" name="sponsor" required><option value="">Select...</option><option>Yes</option><option>No</option></select></p>
+` : ""}${/prior/.test(kind) ? `  <p><label for="prior">Have you previously been employed or contracted by ${/prioralias/.test(kind) ? "Synthetic Outfitters" : `Fixture Prior Employer ${n}`}, or any of its affiliates? *</label>
+     <select id="prior" name="prior" required><option value="">Select...</option><option>Yes</option><option>No</option></select></p>
 ` : ""}  <p><button type="submit"${/hold/.test(kind) ? " disabled" : ""}>Submit application</button></p>
 </form>${/hold/.test(kind) ? `<script>setTimeout(() => { document.querySelector("button[type=submit]").disabled = false; }, ${HOLD_MS});</script>` : ""}</body></html>`;
 
@@ -145,14 +151,14 @@ http
       if (USES && ++sessions.get(s.sid).uses >= USES) sessions.delete(s.sid);
       const raw = Buffer.concat(chunks).toString("latin1");
       const field = (name) => (raw.match(new RegExp(`name="${name}"\\r\\n\\r\\n([^\\r]*)`)) ?? [])[1] ?? null;
-      submissions.push({ posting: n, email: field("email"), first: field("first_name"), last: field("last_name"), phone: field("phone"), consent: field("consent"), resumeName: (raw.match(/filename="([^"]+)"/) ?? [])[1] ?? null, authorized: field("authorized"), drug: field("drug"), weekend: field("weekend"), sponsor: field("sponsor"), resume: /filename="[^"]+"/.test(raw), signedInAs: s.email, at: Date.now() });
+      submissions.push({ posting: n, email: field("email"), first: field("first_name"), last: field("last_name"), phone: field("phone"), consent: field("consent"), resumeName: (raw.match(/filename="([^"]+)"/) ?? [])[1] ?? null, authorized: field("authorized"), drug: field("drug"), weekend: field("weekend"), sponsor: field("sponsor"), prior: field("prior"), resume: /filename="[^"]+"/.test(raw), signedInAs: s.email, at: Date.now() });
       return res.writeHead(200, html).end(`<!doctype html><html><body><h1>Thank you for applying!</h1><p>We have received your application for ${roleOf(n)}. Our team will review it and be in touch.</p></body></html>`);
     }
     if (m[1] === "signin") return res.writeHead(404).end("not found");
     if (m[1] === "apply") {
       if (url.searchParams.has("broken")) return res.writeHead(200, { "content-type": "text/html" }).end(`<!doctype html><html><body><h1>Store Associate</h1><p>Applications are handled elsewhere.</p></body></html>`);
       const extra = url.searchParams.has("captcha") ? `<div class="g-recaptcha" data-sitekey="test"></div><iframe title="reCAPTCHA" src="about:blank" style="width:300px;height:80px"></iframe>` : "";
-      const timed = ["hold", "slow", "flaky", "code", "drug", "weekend", "sponsor"].some((k) => url.searchParams.has(k));
+      const timed = ["hold", "slow", "flaky", "code", "drug", "weekend", "sponsor", "prior", "prioralias"].some((k) => url.searchParams.has(k));
       opened.push({ posting: n, kind: url.search, at: Date.now() });
       return res.writeHead(200, { "content-type": "text/html" }).end(timed ? form(n, "", url.search) : form(n, extra));
     }
@@ -172,7 +178,7 @@ http
     }
     const raw = Buffer.concat(chunks).toString("latin1");
     const field = (name) => (raw.match(new RegExp(`name="${name}"\\r\\n\\r\\n([^\\r]*)`)) ?? [])[1] ?? null;
-    submissions.push({ posting: n, email: field("email"), first: field("first_name"), last: field("last_name"), phone: field("phone"), consent: field("consent"), resumeName: (raw.match(/filename="([^"]+)"/) ?? [])[1] ?? null, authorized: field("authorized"), drug: field("drug"), weekend: field("weekend"), sponsor: field("sponsor"), resume: /filename="[^"]+"/.test(raw), at: Date.now() });
+    submissions.push({ posting: n, email: field("email"), first: field("first_name"), last: field("last_name"), phone: field("phone"), consent: field("consent"), resumeName: (raw.match(/filename="([^"]+)"/) ?? [])[1] ?? null, authorized: field("authorized"), drug: field("drug"), weekend: field("weekend"), sponsor: field("sponsor"), prior: field("prior"), resume: /filename="[^"]+"/.test(raw), at: Date.now() });
     const thanks = () => { if (!res.destroyed) res.writeHead(200, { "content-type": "text/html" }).end(`<!doctype html><html><body><h1>Thank you for applying!</h1><p>We have received your application for ${roleOf(n)}. Our team will review it and be in touch.</p></body></html>`); };
     // The employer has it; the confirmation comes late (or, the browser
     // gone, never).

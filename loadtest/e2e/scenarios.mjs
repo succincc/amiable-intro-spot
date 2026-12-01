@@ -811,16 +811,21 @@ SCENARIOS["resolve-all"] = async (n) => {
   const DRUG = "If offered a position, would you be willing to take a pre-employment drug test?";
   const WEEKEND = "Are you available to work weekends?";
   const SPONSOR = "Will you now or in the future require sponsorship for employment visa status?";
+  // Operation Zero Blockers (agent 1): prior employment in a wording only priorfamily.mjs reads, settled "No" only
+  // under the confirmed complete-history statement; never for an employer the resume may name (doubt: "Synthetic" is in the name on it).
+  const PRIOR = (firm) => `Have you previously been employed or contracted by ${firm}, or any of its affiliates?`;
+  const firmOf = (kind, num) => (kind === "prior" ? `Fixture Prior Employer ${num}` : kind === "prioralias" ? "Synthetic Outfitters" : `Synthetic Employer ${num}`);
   const MIGS = ["20261203100000_work_availability.sql", "20261203130000_standing_answers.sql"].map((f) => path.join(ROOT, "supabase/migrations", f));
   const parked = [];
-  // k: 2, 3 open on the drug test; 4 pressed; 5 held; 6 open on weekends; 7 open on sponsorship.
-  const KINDS = [[2, "drug", ""], [3, "drug", ""], [4, "drug", "pressed"], [5, "drug", "held"], [6, "weekend", ""], [7, "sponsor", ""]];
+  // k: 2, 3 open on the drug test; 4 pressed; 5 held; 6 open on weekends; 7 open on sponsorship;
+  // 8 open on prior employment at a firm the resume does not name; 9 the same of a firm it may name.
+  const KINDS = [[2, "drug", ""], [3, "drug", ""], [4, "drug", "pressed"], [5, "drug", "held"], [6, "weekend", ""], [7, "sponsor", ""], [8, "prior", ""], [9, "prioralias", ""]];
   for (const i of people(n)) {
     for (const [k, kind, extra] of KINDS) {
       const num = i * 1000 + k;
-      const stop = kind === "drug" ? DRUG : kind === "weekend" ? WEEKEND : SPONSOR;
+      const stop = kind === "drug" ? DRUG : kind === "weekend" ? WEEKEND : kind === "sponsor" ? SPONSOR : PRIOR(firmOf(kind, num));
       parked.push(`insert into public.jobs (user_id, url, apply_url, title, company, location, remote, description, source, ats, score, status, help_reason, last_error, attempts, posted_at, found_at${extra === "pressed" ? ", submitted_at" : ""}${extra === "held" ? ", send_hold" : ""})
-        values (${q(uid(i))}, ${q(`${PORTAL}/apply/${num}?${kind}`)}, ${q(`${PORTAL}/apply/${num}?${kind}`)}, 'Store Associate', ${q(`Synthetic Employer ${num}`)}, 'Remote', true,
+        values (${q(uid(i))}, ${q(`${PORTAL}/apply/${num}?${kind}`)}, ${q(`${PORTAL}/apply/${num}?${kind}`)}, 'Store Associate', ${q(firmOf(kind, num))}, 'Remote', true,
         'Synthetic Employer is hiring a Store Associate.', 'synthetic', 'none', 9, 'needs_help', 'incomplete',
         ${q(`Filled 6 fields, but 1 required item is still empty — submitting would be rejected. Stopped before clicking: ${stop}`)}, 1, now() - interval '1 day', now()${extra === "pressed" ? ", now() - interval '2 hours'" : ""}${extra === "held" ? ", 'uncertain'" : ""});`);
     }
@@ -836,6 +841,8 @@ SCENARIOS["resolve-all"] = async (n) => {
     "set session_replication_role = replica;",
     `update public.profile set needs_sponsorship = 'No', work_availability = '{"days":["mon","tue","wed","thu","fri","sat","sun"],"shifts":["morning","afternoon","evening"],"full_time":true}'::jsonb, work_availability_at = now() where user_id in (${ids(said)});`,
     ...said.map((i) => `insert into public.review_marks (user_id, item, state, value) values (${q(uid(i))}, 'fact:needs_sponsorship', 'confirmed', 'No') on conflict (user_id, item) do update set state = 'confirmed', value = 'No';`),
+    ...said.map((i) => `insert into public.review_marks (user_id, item, state, value, at) values (${q(uid(i))}, 'statement:resume_complete', 'confirmed', 'Yes', now()) on conflict (user_id, item) do update set state = 'confirmed', value = 'Yes', at = now();`),
+    `delete from public.review_marks where item = 'statement:resume_complete' and user_id in (${ids(others)});`,
     `update public.profile set needs_sponsorship = 'No' where user_id in (${ids(others)});`,
     `delete from public.review_marks where item = 'fact:needs_sponsorship' and user_id in (${ids(others)});`,
     "set session_replication_role = origin;",
@@ -843,7 +850,7 @@ SCENARIOS["resolve-all"] = async (n) => {
   const authorize = `update public.profile set standing_answers = '{"drug_screen":{"value":"Yes","at":"2026-12-01T00:00:00Z"}}'::jsonb where user_id in (${ids(said)});`;
   const migrations = process.env.E2E_MIGRATIONS === "1" ? [] : MIGS.filter((f) => fs.existsSync(f)).map((f) => fs.readFileSync(f, "utf8"));
   await stack(n, 2, { extraSql: [GUARD_SQL, ...migrations, facts, ...parked, authorize].join("\n") });
-  const isParked = (r) => ["drug", "weekend", "sponsor"].includes(r.kind);
+  const isParked = (r) => ["drug", "weekend", "sponsor", "prior", "prioralias"].includes(r.kind);
   const before = rowsOf().filter(isParked);
   // The button's pass, for everyone (each their own rows), before any round.
   const env = guarded(`${TMP}/net-resolveall.jsonl`, { WORKERS: "2", RUN_BUDGET_MIN: "300", RESOLVE_SOURCE: "button" });
@@ -860,24 +867,25 @@ SCENARIOS["resolve-all"] = async (n) => {
   const c = await check(n);
   const pressedOrHeld = (rows) => rows.filter((x) => [4, 5].includes(Number(x.posting) % 1000));
   const queued = (rows) => rows.filter((x) => x.status === "queued");
-  const sentRight = (x) => (kindOf(x) === "drug" ? x.drug === "Yes" : kindOf(x) === "weekend" ? x.weekend === "Yes" : kindOf(x) === "sponsor" ? x.sponsor === "No" : false);
+  const sentRight = (x) => (kindOf(x) === "drug" ? x.drug === "Yes" : kindOf(x) === "weekend" ? x.weekend === "Yes" : kindOf(x) === "sponsor" ? x.sponsor === "No" : kindOf(x) === "prior" ? x.prior === "No" : false);
   return {
     counts: {
       people: n, authorized: said.length, parked: before.length, passExit: pass.status,
-      queuedAfterPass: { authorized: queued(mineOf(afterPass, said)).length, byKind: ["drug", "weekend", "sponsor"].map((k) => `${k} ${queued(mineOf(afterPass, said)).filter((x) => x.kind === k).length}`).join(", "), others: queued(mineOf(afterPass, others)).length },
+      queuedAfterPass: { authorized: queued(mineOf(afterPass, said)).length, byKind: ["drug", "weekend", "sponsor", "prior", "prioralias"].map((k) => `${k} ${queued(mineOf(afterPass, said)).filter((x) => x.kind === k).length}`).join(", "), others: queued(mineOf(afterPass, others)).length },
       passRows, releasedRows, roundExit: r.code, parkedSubmissions: parkedSubs.length,
-      answers: { drug: [...new Set(parkedSubs.filter((x) => kindOf(x) === "drug").map((x) => x.drug))], weekend: [...new Set(parkedSubs.filter((x) => kindOf(x) === "weekend").map((x) => x.weekend))], sponsor: [...new Set(parkedSubs.filter((x) => kindOf(x) === "sponsor").map((x) => x.sponsor))] },
+      answers: { drug: [...new Set(parkedSubs.filter((x) => kindOf(x) === "drug").map((x) => x.drug))], weekend: [...new Set(parkedSubs.filter((x) => kindOf(x) === "weekend").map((x) => x.weekend))], sponsor: [...new Set(parkedSubs.filter((x) => kindOf(x) === "sponsor").map((x) => x.sponsor))], prior: [...new Set(parkedSubs.filter((x) => kindOf(x) === "prior").map((x) => x.prior))] },
       sentTwice: c.sentTwice, wrongPersonsDetails: c.wrongPersonsDetails,
     },
     checks: {
       passRan: pass.status === 0 && passRows === n,
-      releasesOnlyTheAuthorizedAnswerable: queued(mineOf(afterPass, said)).length === said.length * 4 && ["drug", "weekend", "sponsor"].every((k) => queued(mineOf(afterPass, said)).filter((x) => x.kind === k).length === said.length * (k === "drug" ? 2 : 1)) && mineOf(afterPass, others).every((x) => x.status === "needs_help"),
+      releasesOnlyTheAuthorizedAnswerable: queued(mineOf(afterPass, said)).length === said.length * 5 && ["drug", "weekend", "sponsor", "prior"].every((k) => queued(mineOf(afterPass, said)).filter((x) => x.kind === k).length === said.length * (k === "drug" ? 2 : 1)) && mineOf(afterPass, others).every((x) => x.status === "needs_help"),
+      priorNoOnlyUnderTheStatementAndNeverWhereTheResumeMayNameIt: afterPass.filter((x) => x.kind === "prioralias").every((x) => x.status === "needs_help") && mineOf(afterPass, others).filter((x) => x.kind === "prior").every((x) => x.status === "needs_help") && parkedSubs.every((x) => kindOf(x) !== "prioralias"),
       sponsorshipNeverFromAnUnconfirmedDefault: mineOf(afterPass, others).filter((x) => x.kind === "sponsor").every((x) => x.status === "needs_help") && parkedSubs.every((x) => kindOf(x) !== "sponsor" || said.includes(personOfPosting(x.posting) - 1)),
       weekendsOnlyFromConfirmedAvailability: mineOf(afterPass, others).filter((x) => x.kind === "weekend").every((x) => x.status === "needs_help"),
       neverPressedOrHeld: pressedOrHeld(afterPass).every((x) => x.status === "needs_help") && subs.every((x) => ![4, 5].includes(Number(x.posting) % 1000) || !afterPass.some((a) => a.posting === x.posting)),
-      releasedSentOnceWithTheirAnswer: parkedSubs.length === said.length * 4 && parkedSubs.every((x) => sentRight(x) && said.includes(personOfPosting(x.posting) - 1)) && parkedSubs.every((x) => received[x.posting] === 1),
+      releasedSentOnceWithTheirAnswer: parkedSubs.length === said.length * 5 && parkedSubs.every((x) => sentRight(x) && said.includes(personOfPosting(x.posting) - 1)) && parkedSubs.every((x) => received[x.posting] === 1),
       nothingForThoseWhoDidNotSay: parkedSubs.every((x) => !others.includes(personOfPosting(x.posting) - 1)),
-      releasedEqualsRecorded: releasedRows === said.length * 4,
+      releasedEqualsRecorded: releasedRows === said.length * 5,
       nothingTwice: c.sentTwice === 0 && c.wrongPersonsDetails === 0,
       roundComplete: r.code === 0,
     },
