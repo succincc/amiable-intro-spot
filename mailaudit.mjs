@@ -121,6 +121,17 @@ export function auditLines({ plan, jobs = [], mail = [], lib }) {
     lines.push(`  filed as a rejection, read now as something else: ${falseNo.length} ${JSON.stringify(st)}`);
   }
   for (const l of lib.planLines(plan, byId)) lines.push(l);
+  // Interview and offer mail moves an application too: how firmly is it filed? (Report only; its placement is unchanged.)
+  {
+    const firm = {};
+    for (const r of plan.reads) {
+      if (r.selfSent || !r.job_id || !["interview", "offer"].includes(r.category) || !byId.has(r.job_id)) continue;
+      const m = mail.find((x) => x.message_id === r.message_id);
+      const p = m ? lib.placeDecisive(m, jobs, mail.filter((x) => x.thread_id && x.thread_id === m.thread_id && x.message_id !== m.message_id).map((x) => x.job_id).filter(Boolean)) : null;
+      inc(firm, `${r.category}: ${!p ? "not read" : p.id === r.job_id ? `firm (${p.basis})` : p.id ? "the evidence names another application" : p.candidates > 1 ? "on the employer's name alone, several applications there" : "no firm evidence"}`);
+    }
+    lines.push(`  interview and offer mail with an application, how firmly filed (report only): ${JSON.stringify(firm)}`);
+  }
   // Mail no application holds, by why.
   const loose = {};
   for (const r of plan.reads) {

@@ -259,8 +259,11 @@ table of stored class against class now, status-moving readings that change,
 rejections on file now read as something else, rejections missed (filed as
 something else, or with no application), placement, the status changes the
 rules allow by transition, those held back by the precedence, the
-protection count, mail matched to no application by why, and days from
-sending to rejection. `rejectaudit` prints the reconciler's plan alone.
+protection count, mail matched to no application by why, days from
+sending to rejection, and how firmly interview and offer mail is filed (an
+interview filed on the employer's name alone at an employer with several
+applications moves one of them to interview; reported, its placement not
+changed here). `rejectaudit` prints the reconciler's plan alone.
 
 Stored messages carry their bodies (`emails.body`), so no Gmail re-read is
 needed for what is on file. What the audit cannot see: mail an older reader
