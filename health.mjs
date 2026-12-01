@@ -34,7 +34,11 @@ async function probe(name, url, init = {}) {
     const via = res.headers.get("server") ?? "?";
     const ray = res.headers.has("cf-ray") ? "edge ray present" : "no edge ray";
     let kind = "";
-    if (res.status >= 500) {
+    if (init.code) {
+      const t = (await res.text().catch(() => "")).slice(0, 2000);
+      let c = null; try { const j = JSON.parse(t); c = Array.isArray(j) ? `${j.length} row(s)` : (j.code ?? j.error_code ?? null); } catch { /* not JSON */ }
+      kind = c ? ` (answered: ${String(c).slice(0, 24)})` : "";
+    } else if (res.status >= 500) {
       const t = (await res.text().catch(() => "")).slice(0, 4000);
       const m = t.match(/Error code (\d{3})|<title>[^<]*?(\d{3})[^<]*<\/title>/i);
       kind = m ? ` (the edge's page: error ${m[1] ?? m[2]})` : t.startsWith("{") ? " (a JSON error from the service)" : "";
@@ -48,7 +52,7 @@ async function probe(name, url, init = {}) {
   }
 }
 
-const verdict = { edge: false, auth: false, api: false, signin: "not tried", read: "not tried" };
+const verdict = { edge: false, auth: false, api: false, db: false, signin: "not tried", read: "not tried" };
 try {
   const a = await dns.lookup(host, { all: true });
   console.log(`health: DNS for the project's host: ${a.length} address(es)`);
@@ -59,6 +63,9 @@ for (let r = 1; r <= ROUNDS; r++) {
   console.log(`health: round ${r} of ${ROUNDS} at ${new Date().toISOString()}`);
   const h = await probe("auth health", `${URL_}/auth/v1/health`, { headers: { apikey: KEY } });
   const api = await probe("data API", `${URL_}/rest/v1/`, { headers: { apikey: KEY } });
+  // A query the database itself must answer (as anon: no rows, or a refusal in the database's own words).
+  const db = await probe("database through the data API", `${URL_}/rest/v1/companies?select=id&limit=1`, { headers: { apikey: KEY }, code: true });
+  if (db.status && db.status < 500) verdict.db = true;
   if (h.status) verdict.edge = true;
   if (h.status === 200) verdict.auth = true;
   if (api.status && api.status < 500) verdict.api = true;
@@ -75,4 +82,4 @@ for (let r = 1; r <= ROUNDS; r++) {
   }
   if (r < ROUNDS) await new Promise((res) => setTimeout(res, 10_000));
 }
-console.log(`health verdict: edge answers ${verdict.edge ? "yes" : "no"}; sign-in service healthy ${verdict.auth ? "yes" : "no"}; data API answers ${verdict.api ? "yes" : "no"}; sign-in ${verdict.signin}; database read ${verdict.read}`);
+console.log(`health verdict: edge answers ${verdict.edge ? "yes" : "no"}; sign-in service healthy ${verdict.auth ? "yes" : "no"}; data API answers ${verdict.api ? "yes" : "no"}; database answers through it ${verdict.db ? "yes" : "no"}; sign-in ${verdict.signin}; database read ${verdict.read}`);
