@@ -333,7 +333,7 @@ production since 01:42 UTC). Per item:
 | 3 | Overture secondary source, cross-reference, permanent cache | `employerplaces.py` (runtime read, licence checked, attribution per row), `crossReference`, `employerprep.mjs`, apply.yml prep step | unit; the reader re-run against a local GeoParquet stand-in (~03:03 UTC, Overture-shaped columns): the employer's 2 places found, a look-alike name, a PO box and an out-of-state place left out | first real Overture read happens in the first round after the migrations (needs a slot); apply.yml step to go through agent Z |
 | 4 | ADP myjobs queued with route | `ADP_MYJOBS_SAVE` default on; `myjobsRoute` by host; person's routes to apply-yourself with the reason | unit (routes, 2 checks) | first saving run is the scheduled adp.yml after shipping; platxprobe part 4 (ADP's Apply, read-only) needs a slot |
 | 5 | iCIMS research | research written (decisions table) | — (research) | owner decision 7 (partner program) |
-| 6 | Controlled UKG account test | ukg.yml `account_test=true` step, `ukgAccountsAllowed` test mode, `ukgTestRecord` | UKG selftests (below), unit (ukgflow) | run by the coordinator after the hold, in the owner's release order; check `SEAL_KEY` first |
+| 6 | Controlled UKG account test | ukg.yml `account_test=true` step, `ukgAccountsAllowed` test mode, `ukgTestRecord` | UKG selftests 9 of 9 (sign-up with the emailed code, sign-in, wrong code, locked, human check, switched off, the controlled test), unit (ukgflow) | run by the coordinator after the hold, in the owner's release order; check `SEAL_KEY` first |
 
 Production slots requested (none taken): (a) after the two migrations, one
 Paylocity rehearsal (`apply.yml ats=paylocity max_jobs=3 submit=false
@@ -343,7 +343,7 @@ quick=true`, one job) to see the prep step and resolved addresses typed;
 
 ## Tests (local, this branch)
 
-- At this checkpoint (head 624a196 and later; tracker-only commits after): `node unit.mjs` all 869 passed; `SELFTEST_ONLY="paylocity: "` 9 of 9 PASS; `SELFTEST_ONLY="ukg"` see the checkpoint; eslint (engine config) clean on every touched .mjs; vitest employeraddresses 7/7; schemacheck 0 errors; loadtest.yml 46565445033 success (25e0060).
+- At this checkpoint (head 624a196 and later; tracker-only commits after): `node unit.mjs` all 869 passed; `SELFTEST_ONLY="paylocity: "` 9 of 9 PASS; `SELFTEST_ONLY="ukg"` 9 of 9 PASS (the 2 existing UKG cases, 6 account cases, the owner's controlled test); eslint (engine config) clean on every touched .mjs; vitest employeraddresses 7/7; schemacheck 0 errors; loadtest.yml 46565445033 success (25e0060).
 - Earlier (X's hand-back): `node unit.mjs`: all 861 passed (fc/int d469595 alone: 843; + P's fc/plat checks; + 18 here: employer history ×9, paylocity address kinds and work-history entries, platxprobe, adpmyjobs, ukgflow ×4, ukgprobe). One check outside my block changed: the coverage check's UKG row now counts 8 selftest forms that end with the person (was 2), because the UKG account fixtures are written as their own endings.
 - `APPLY_SELFTEST=1 SELFTEST_ONLY="paylocity: "`: 10 of 10 PASS (P's 5; new: confirmed typed; exact branch typed; ambiguous asked and never typed; never a guess; table not there yet), the work-history fixture on production's ids.
 - `APPLY_SELFTEST=1 SELFTEST_ONLY="ukg account"`: 6 of 6 PASS (sign-up + emailed code + registration; sign-in; wrong code; locked; human check; switched off); with the two existing UKG cases (`SELFTEST_ONLY="ukg"`): 8 of 8 PASS.
