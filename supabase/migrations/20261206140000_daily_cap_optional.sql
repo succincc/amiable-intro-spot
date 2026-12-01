@@ -9,10 +9,12 @@
 --     20261130170000_sent_by.sql with only the cap logic changed:
 --       - a number: refused at that many presses today, as before;
 --       - NULL (or no settings row): no personal limit;
---       - always, for everyone, an operational runaway circuit: 120 presses
---         in the last hour refuses ('cap') - far above what a round can do
---         (25-131 s an application a lane, production), so it only stops a
---         loop. An engine safety bound, not a user quota.
+--       - always, for everyone, an operational runaway circuit: 600 presses
+--         in the last hour refuses ('cap'). Far above what the engine can do
+--         for one person (production 25-131 s an application a lane; 20 jobs
+--         at once repo-wide: at best ~2,880 an hour for everybody together),
+--         and above 10,000 a day (417 an hour), so it only stops a loop. An
+--         engine safety bound, not a user quota.
 --     Duplicate protection (submitted_at / send_hold), STOP (autopilot) and
 --     the advisory lock are unchanged. Proven by loadtest/dailycap.sh.
 --
@@ -68,7 +70,7 @@ begin
   if (select count(*) from public.jobs j
        where j.user_id = me and j.id <> p_job
          and j.apply_mode is distinct from 'by_hand'
-         and (j.applied_at >= now() - interval '1 hour' or j.submitted_at >= now() - interval '1 hour')) >= 120 then
+         and (j.applied_at >= now() - interval '1 hour' or j.submitted_at >= now() - interval '1 hour')) >= 600 then
     return 'cap';
   end if;
   update public.jobs

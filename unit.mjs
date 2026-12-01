@@ -10534,5 +10534,19 @@ if (process.features?.typescript) {
   check("model pace: six people side by side on Groq (30 a minute) get 5 a minute each, together within the limit", [each, each * 6 <= 30], [5, true]);
   mp.resetPace();
 }
+// apx/perf: the blocks read the full record once a day (and on any change to blocked.mjs), only new postings between.
+{
+  const fsB = await import("node:fs");
+  const src = fsB.readFileSync(new URL("./block.mjs", import.meta.url), "utf8");
+  const yml = fsB.readFileSync(new URL("./.github/workflows/measure.yml", import.meta.url), "utf8");
+  check("block.mjs: unset, the full record as before; BLOCK_SINCE_HOURS reads only postings found since then, and says so",
+    [/const since = sinceHours > 0 \? `&found_at=gte\.\$\{encodeURIComponent\(new Date\(Date\.now\(\) - sinceHours \* 3_600_000\)\.toISOString\(\)\)\}` : "";/.test(src), /jobs\?select=id,company,url,apply_url,status\$\{since\}&order=id\.asc/.test(src), /the full record once a day/.test(src)],
+    [true, true, true]);
+  check("measure.yml: the marker is per blocked.mjs version and per day; only a writing full read sets it; a missed lookup reads everything",
+    [/key: blockfull-\$\{\{ hashFiles\('blocked\.mjs'\) \}\}-day-\$\{\{ steps\.blockday\.outputs\.day \}\}\n\s+lookup-only: true/.test(yml),
+      /BLOCK_SINCE_HOURS: \$\{\{ steps\.blockfull\.outputs\.cache-hit == 'true' && '48' \|\| '' \}\}/.test(yml),
+      /if \[ -z "\$BLOCK_SINCE_HOURS" \] && \[ "\$APPLY" = "true" \]; then/.test(yml), (yml.match(/blockfull-/g) ?? []).length],
+    [true, true, true, 2]);
+}
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

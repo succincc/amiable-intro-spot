@@ -6,7 +6,7 @@
 #   - the default is gone (NULL: no personal limit); 50 -> NULL; NULL, 2 and
 #     300 kept; applied twice, the same state;
 #   - behaviour: a numeric cap still refuses at that many presses today; NULL
-#     goes past any count; the runaway circuit (120 presses in the last hour)
+#     goes past any count; the runaway circuit (600 presses in the last hour)
 #     refuses for everyone; a posting already pressed is still 'pressed'.
 #   PGHOST=... PGPORT=... DB=apx_perf_cap TPL=cmp_tpl2 bash loadtest/dailycap.sh
 set -euo pipefail
@@ -42,12 +42,12 @@ job() { q "set session_replication_role = replica; insert into public.jobs (user
 press() { q "set request.jwt.claims = '{\"sub\":\"$(U "$1")\",\"role\":\"authenticated\"}'; set request.jwt.claim.sub = '$(U "$1")'; select public.begin_submit('$2', false)" | tail -1; }
 for k in 1 2; do job c3 "submitted_at" "'applied', date_trunc('day', now()) + interval '1 minute'" >/dev/null; done
 for k in 1 2 3 4 5; do job c1 "submitted_at" "'applied', date_trunc('day', now()) + interval '1 minute'" >/dev/null; done
-q "set session_replication_role = replica; insert into public.jobs (user_id, url, title, company, status, submitted_at) select '$(U c2)', 'https://example.test/r' || g, 'Synthetic', 'Synthetic', 'applied', now() - interval '10 minutes' from generate_series(1, 120) g" >/dev/null
+q "set session_replication_role = replica; insert into public.jobs (user_id, url, title, company, status, submitted_at) select '$(U c2)', 'https://example.test/r' || g, 'Synthetic', 'Synthetic', 'applied', now() - interval '10 minutes' from generate_series(1, 600) g" >/dev/null
 r3=$(press c3 "$(job c3 "attempts" "'applying', 1")"); r1=$(press c1 "$(job c1 "attempts" "'applying', 1")"); r2=$(press c2 "$(job c2 "attempts" "'applying', 1")")
 pj=$(job c4 "submitted_at" "'applying', now()"); r4=$(press c4 "$pj")
 [ "$r3" = cap ] || { echo "FAIL numeric cap 2 with 2 pressed: $r3"; fail=1; }
 [ "$r1" = go ] || { echo "FAIL no personal limit with 5 pressed: $r1"; fail=1; }
-[ "$r2" = cap ] || { echo "FAIL runaway circuit at 120 in an hour: $r2"; fail=1; }
+[ "$r2" = cap ] || { echo "FAIL runaway circuit at 600 in an hour: $r2"; fail=1; }
 [ "$r4" = pressed ] || { echo "FAIL an already pressed posting: $r4"; fail=1; }
 echo "dailycap: begin_submit equal apart from the cap logic; default $def; rows $s1 (twice: same); presses: cap 2 -> $r3, no limit -> $r1, runaway -> $r2, pressed again -> $r4"
 [ "$fail" = 0 ] && echo "dailycap: PASS" || { echo "dailycap: FAILED"; exit 1; }
