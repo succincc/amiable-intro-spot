@@ -31,6 +31,13 @@ export type CodeMail = {
   subject?: string | null;
   body?: string | null;
   received_at?: string | null;
+  /**
+   * The topmost Authentication-Results header of the message, the one Gmail's
+   * own servers add ("mx.google.com; dkim=...; spf=...; dmarc=..."). A From
+   * address can be written by anybody; this says whether the portal's domain
+   * vouched for the message (fc/sec, S7).
+   */
+  auth_results?: string | null;
 };
 
 export type CodeAsk = {
@@ -63,6 +70,7 @@ export type Refusal =
   | "another person's mailbox"
   | "not from the portal's sending domain"
   | "a look-alike sending domain"
+  | "the portal's domain did not authenticate it"
   | "before the step was started"
   | "after the window"
   | "expired"
@@ -162,6 +170,33 @@ export function fromPortal(
   const names = allowed.map((d) => d.split(".")[0]!).filter((n) => n.length >= 4);
   if (names.some((n) => host.includes(n))) return "lookalike";
   return "no";
+}
+
+/**
+ * Whether Gmail's own check says the portal's domain sent the message: the
+ * topmost Authentication-Results header is Gmail's (authserv-id
+ * mx.google.com; a header written lower down by a sender is never read), and
+ * in it dmarc=pass for a From domain that is the portal's, or spf=pass for an
+ * envelope sender on the portal's domain. Anything else (no header, fail,
+ * softfail, none, neutral, a pass for another domain) is not authenticated.
+ */
+export function senderAuthenticated(
+  authResults: string | null | undefined,
+  portalDomain: string,
+): boolean {
+  const ar = String(authResults ?? "").replace(/\s+/g, " ").trim();
+  if (!/^mx\.google\.com\s*;/i.test(ar)) return false;
+  const allowed = sendingDomains(portalDomain);
+  const ours = (d: string | undefined) =>
+    Boolean(d) && allowed.some((a) => under(String(d).toLowerCase().replace(/[>.\s]+$/, ""), a));
+  for (const part of ar.split(";").slice(1)) {
+    const p = part.trim();
+    const dmarc = /^dmarc=pass\b.*\bheader\.from=([a-z0-9.-]+)/i.exec(p);
+    if (dmarc && ours(dmarc[1])) return true;
+    const spf = /^spf=pass\b.*\bsmtp\.mailfrom=(?:[^@\s;]*@)?([a-z0-9.-]+)/i.exec(p);
+    if (spf && ours(spf[1])) return true;
+  }
+  return false;
 }
 
 const HUMAN_CHECK =
@@ -281,6 +316,9 @@ export function judgeCodeMail(
   if (from === "lookalike")
     return { ok: false, kind: "phishing_like", why: "a look-alike sending domain" };
   if (from === "no") return { ok: false, kind, why: "not from the portal's sending domain" };
+  // The From line is only words: the portal's domain must vouch for it (S7).
+  if (!senderAuthenticated(mail.auth_results, ask.portalDomain))
+    return { ok: false, kind: "phishing_like", why: "the portal's domain did not authenticate it" };
   if (kind === "unrelated") return { ok: false, kind, why: "not about a candidate account" };
   const started = msOf(ask.startedAt);
   const at = msOf(mail.received_at);

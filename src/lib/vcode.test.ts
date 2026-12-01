@@ -92,6 +92,8 @@ describe("verification codes: only the engine's own step, only the portal's own 
       subject: "Verification Code",
       body: `Your verification code is ${code}. Enter it to create your candidate account.`,
       received_at: new Date(t0 + after).toISOString(),
+      auth_results:
+        "mx.google.com; spf=pass (google.com: domain of noreply@ultipro.com designates 192.0.2.10 as permitted sender) smtp.mailfrom=noreply@ultipro.com; dmarc=pass (p=REJECT) header.from=ultipro.com",
     });
     expect(
       pickCode([m("a", "111111", 30_000), m("b", "222222", 31_000)], ask, t0 + 60_000).ok,
@@ -181,5 +183,23 @@ describe("verification codes: only the engine's own step, only the portal's own 
       deps,
     );
     expect(again.ok).toBe(false);
+  });
+
+  it("takes a code only when Gmail's own check says the portal's domain sent it (S7)", async () => {
+    const { senderAuthenticated } = await import("./vcode");
+    const portal = "recruiting.ultipro.com";
+    expect(senderAuthenticated("mx.google.com; dkim=pass header.i=@ultipro.com; spf=pass smtp.mailfrom=noreply@ultipro.com; dmarc=pass (p=REJECT) header.from=ultipro.com", portal)).toBe(true);
+    expect(senderAuthenticated("mx.google.com; spf=pass (google.com: domain of b@mail.ukg.com designates x) smtp.mailfrom=b@mail.ukg.com; dmarc=none header.from=ukg.com", portal)).toBe(true);
+    for (const forged of [
+      null,
+      "",
+      "relay.spoof.example; dmarc=pass header.from=ultipro.com",
+      "mx.google.com; spf=fail smtp.mailfrom=x@spoof.example; dmarc=fail header.from=ultipro.com",
+      "mx.google.com; spf=softfail smtp.mailfrom=noreply@ultipro.com; dmarc=none header.from=ultipro.com",
+      "mx.google.com; spf=pass smtp.mailfrom=x@spoof.example; dmarc=pass header.from=spoof.example",
+      "mx.google.com; dmarc=pass header.from=ultipro.com.spoof.example",
+      "mx.google.com; spf=neutral smtp.mailfrom=noreply@ultipro.com",
+    ])
+      expect([forged, senderAuthenticated(forged, portal)]).toEqual([forged, false]);
   });
 });

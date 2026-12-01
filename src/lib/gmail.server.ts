@@ -146,6 +146,8 @@ export type FetchedMessage = {
   subject: string;
   body: string;
   received_at: string;
+  /** Gmail's own Authentication-Results (the topmost one), for vcode.ts's sender check. */
+  auth_results?: string;
 };
 
 /**
@@ -186,6 +188,7 @@ export async function fetchMessages(
           subject: header(payload, "Subject"),
           body: extractText(payload).slice(0, 20000),
           received_at: new Date(Number(msg.internalDate ?? Date.now())).toISOString(),
+          auth_results: header(payload, "Authentication-Results").slice(0, 2000),
         };
       }),
     );
