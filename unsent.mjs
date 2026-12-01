@@ -85,6 +85,8 @@ export function unsentClass(j) {
     // By its words even where the note kept only its start (the kind, not the answer, is what is counted).
     kinds = [...new Set(stopsOf(j.last_error).map((s) => leftKind(machineStop(s.item), company, false)))];
   }
+  // Set out unopened by an employer- or system-wide human-check rule: the check is the portal's, never passed here.
+  if (c.group === "set out by a rule, nothing seen on the posting") return { cls: c.group, recover: "a human check: set out by rule, unopened (external)", kinds };
   const recover = c.recover === "the person's answer" ? "the person's answer" : c.recover === "never" ? "nobody here (a person must)" : c.recover === "not to be resent" ? "never resent" : "this program";
   return { cls: `${c.group}`, recover, kinds };
 }
@@ -92,9 +94,29 @@ export function unsentClass(j) {
 /** The kinds a person-only stop is about: none of them this program's to answer. */
 export const PERSON_ONLY_KINDS = new Set(["prior employment", "relative at the employer", "citizenship of listed countries", "topic prior", "topic sponsorship", "topic workauth", "topic citizenship", "topic clearance", "topic selfid", "topic criminal", "topic termination", "topic conflict", "topic restrictive", "topic age", "agreements", "people the person knows at the employer"]);
 
+/**
+ * The finest kind of one unsent posting's hold, under its class: for one set
+ * out by a rule, which rule; for one parked on questions, the kinds of
+ * question together; otherwise the class's own detail with its system. Pure.
+ */
+export function holdDetail(j, u) {
+  const n = String(j?.last_error ?? "");
+  const ats = String(j?.ats || "none");
+  if (u.cls === "set out by a rule, nothing seen on the posting") {
+    if (/asked for a human check on \d+ applications/i.test(n)) return `${ats}: the employer's portal asked for a human check on two or more applications in two weeks (employer-wide rule)`;
+    if (/^SmartRecruiters/i.test(n)) return `${ats}: a system-wide human check met this week (system-wide rule)`;
+    if (/handed to you unopened/i.test(n)) return `${ats}: its system's Submit meets a human check (handed to the person unopened)`;
+    if (/held while one posting/i.test(n)) return `${ats}: held while one posting is opened to see whether the check stands`;
+    return `${ats}: another rule`;
+  }
+  if (u.kinds?.length) return [...u.kinds].sort().join(" + ");
+  if (u.cls.startsWith("queued") || u.cls.startsWith("held")) return ats;
+  try { return `${waitingClass(j).detail}`.replace(/\d+/g, "N").slice(0, 90); } catch { return ats; }
+}
+
 /** Counts over many postings. Pure. */
 export function summarize(rows) {
-  const out = { total: 0, byClass: {}, byRecover: {}, byAts: {}, kindHolds: {}, combos: {}, onlyPersonKinds: 0, withAvailability: 0, availabilityAlone: 0 };
+  const out = { total: 0, byClass: {}, byRecover: {}, byAts: {}, kindHolds: {}, combos: {}, onlyPersonKinds: 0, withAvailability: 0, availabilityAlone: 0, nested: {} };
   const add = (o, k, n = 1) => { o[k] = (o[k] ?? 0) + n; };
   for (const j of rows ?? []) {
     const u = unsentClass(j);
@@ -102,6 +124,9 @@ export function summarize(rows) {
     add(out.byClass, u.cls);
     add(out.byRecover, u.recover);
     add(out.byAts, `${j.ats ?? "none"} / ${u.recover}`);
+    out.nested[u.recover] ??= {};
+    out.nested[u.recover][u.cls] ??= {};
+    add(out.nested[u.recover][u.cls], holdDetail(j, u));
     if (!u.kinds.length) continue;
     for (const k of u.kinds) add(out.kindHolds, k);
     add(out.combos, [...u.kinds].sort().join(" + "));
@@ -147,6 +172,18 @@ async function main() {
   console.log(`unsent and otherwise qualified (queued or set out, never sent; job-board postings the person applies to themselves left out): ${s.total}`);
   console.log(`  by who can move them on: ${JSON.stringify(sorted(s.byRecover))}`);
   console.log(`  by what holds them: ${JSON.stringify(sorted(s.byClass))}`);
+  // Every posting once, so each level adds up to the one above it.
+  {
+    const sum = (o) => Object.values(o).reduce((a, b) => a + (typeof b === "number" ? b : sum(b)), 0);
+    console.log(`  the whole breakdown (each level adds up to the one above; ${sum(s.nested)} in all):`);
+    for (const [rec, classes] of Object.entries(s.nested).sort((a, b) => sum(b[1]) - sum(a[1]))) {
+      console.log(`    ${rec}: ${sum(classes)}`);
+      for (const [cls, details] of Object.entries(classes).sort((a, b) => sum(b[1]) - sum(a[1]))) {
+        console.log(`      ${cls}: ${sum(details)}`);
+        for (const [d, n] of Object.entries(details).sort((a, b) => b[1] - a[1])) console.log(`        ${String(n).padStart(4)} ${d}`);
+      }
+    }
+  }
   console.log(`  by hiring system and who: ${JSON.stringify(sorted(s.byAts, 30))}`);
   console.log(`  parked on questions, postings each kind holds: ${JSON.stringify(sorted(s.kindHolds, 20))}`);
   console.log(`  parked on questions, by the kinds together (most first): ${JSON.stringify(sorted(s.combos, 12))}`);
