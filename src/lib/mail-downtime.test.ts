@@ -36,7 +36,9 @@ function flakyDatabase(jobs: Row[]) {
   const emails = new Map<string, Row>();
   const syncWrites: Row[] = [];
   const down = { data: null, error: { message: "upstream 522: database unreachable" } };
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- a query builder stand-in, as email-ingest.test.ts
   const chain = (result: () => unknown): any => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const self: any = {
       maybeSingle: async () => result(),
       then: (ok: (v: unknown) => unknown, bad?: (e: unknown) => unknown) =>
@@ -136,6 +138,8 @@ const during = [
   },
 ];
 
+const rejection = during[1]!;
+
 describe("mail received while the database is down", () => {
   beforeEach(() => {
     draftReply.mockClear();
@@ -145,7 +149,7 @@ describe("mail received while the database is down", () => {
   it("a reading during the outage files nothing and records no sync point", async () => {
     const db = flakyDatabase(jobs);
     db.state.up = false;
-    const r: any = await ingestMessages(db.supabase, during);
+    const r = await ingestMessages(db.supabase, during);
     expect(r.stored).toBe(0);
     expect(r.errors).toBe(during.length);
     expect(db.emails.size).toBe(0);
@@ -158,7 +162,7 @@ describe("mail received while the database is down", () => {
     await ingestMessages(db.supabase, during);
     db.state.up = true;
     // The next reading's window (6 hours) still holds both messages.
-    const first: any = await ingestMessages(db.supabase, during);
+    const first = await ingestMessages(db.supabase, during);
     expect(first.errors).toBe(0);
     expect(db.emails.size).toBe(2);
     expect(db.emails.get("m-reject")?.["category"]).toBe("rejection");
@@ -174,10 +178,10 @@ describe("mail received while the database is down", () => {
   it("a partial outage (the applications unreadable, the mail writable) files a rejection with no application; the next good reading gives it its application", async () => {
     const db = flakyDatabase(jobs);
     db.state.jobsUp = false;
-    await ingestMessages(db.supabase, [during[1]]);
+    await ingestMessages(db.supabase, [rejection]);
     expect(db.emails.get("m-reject")?.["job_id"] ?? null).toBeNull();
     db.state.jobsUp = true;
-    await ingestMessages(db.supabase, [during[1]]);
+    await ingestMessages(db.supabase, [rejection]);
     expect(db.emails.size).toBe(1);
     expect(db.emails.get("m-reject")?.["job_id"]).toBe("job-ramp");
   });
