@@ -50,6 +50,8 @@ jobs:
           MODE: ${{ github.event.inputs.mode }}
           SEAL_KEY: ${{ github.ref == 'refs/heads/main' && secrets.SEAL_KEY || '' }}
           SEAL_KEY_PREVIOUS: ${{ github.ref == 'refs/heads/main' && secrets.SEAL_KEY_PREVIOUS || '' }}
+          # Unsealing also needs its own key (src/lib/sealscope.server.ts); set only while a way back is wanted.
+          SEAL_UNSEAL_KEY: ${{ github.ref == 'refs/heads/main' && secrets.SEAL_UNSEAL_KEY || '' }}
         run: |
           set -euo pipefail
           safe() { node "${GITHUB_WORKSPACE}/quiet.mjs" 2>/dev/null || echo "(an answer that could not be made safe to print)"; }
@@ -74,6 +76,7 @@ jobs:
           code=$(curl -sS -o /tmp/seal.json -w '%{http_code}' --max-time 120 \
             -X POST "${APP_URL}/api/public/cron/seal" \
             -H "x-engine-key: ${ENGINE_API_KEY}" \
+            -H "x-unseal-key: ${SEAL_UNSEAL_KEY}" \
             -H "Content-Type: application/json" \
             -d "{\"mode\":\"${MODE}\"}" || echo "000")
           echo "HTTP ${code}"

@@ -8,7 +8,11 @@ import { createFileRoute } from "@tanstack/react-router";
  * report  counts, per column: empty, plain, sealed with the current key,
  *         sealed with the previous key, sealed with neither. Changes nothing.
  * seal    seals every plain value with SEAL_KEY.
- * unseal  puts every sealed value back as it was (the way back).
+ * unseal  puts every sealed value back as it was (the way back). The engine
+ *         key alone is not enough for this one (least privilege, 2 Dec 2026):
+ *         it also needs header x-unseal-key equal to SEAL_UNSEAL_KEY, a second
+ *         secret set in the panel's environment only for the time a way back
+ *         is wanted. Unset, unsealing is refused.
  * reseal  after a rotation: opens with either key, seals with the current.
  *
  * Every value written is first opened again in memory and compared with the
@@ -29,6 +33,12 @@ export const Route = createFileRoute("/api/public/cron/seal")({
             mode = body.mode;
         } catch {
           /* no body: report */
+        }
+        if (mode === "unseal") {
+          const { unsealAllowed } = await import("@/lib/sealscope.server");
+          if (!unsealAllowed(request.headers.get("x-unseal-key"), process.env["SEAL_UNSEAL_KEY"])) {
+            return Response.json({ ok: false, error: "unsealing needs its own key as well (SEAL_UNSEAL_KEY); refused" }, { status: 403 });
+          }
         }
         try {
           const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
