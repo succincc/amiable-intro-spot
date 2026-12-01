@@ -93,7 +93,7 @@ import { provisionRound } from "./provision.mjs";
 import { sealKeys, sealPasswordsIn, openPasswordsIn } from "./sealed.mjs";
 import { isCoverLetter, writeCoverLetter } from "./coverletter.mjs";
 import { writeAnswer as writeProse, standsUp } from "./prose.mjs";
-import { jobKey } from "./samejob.mjs";
+import { jobKey, employerKey as sameEmployer } from "./samejob.mjs";
 import { claimPages, stableOrder, pageWindow, passTally, nothingTriedTail } from "./claimpage.mjs";
 import { frameGoneOutcome } from "./framegone.mjs";
 import { isBlocked, BLOCKED_REASON } from "./blocked.mjs";
@@ -17420,6 +17420,9 @@ const main = async () => {
     // asked for a second emailed code.
     const SESSIONS = new Map();
     const companyOf = (j) => String(j?.company ?? j?.id ?? "").toLowerCase().trim();
+    // apx/ats (A8): one application per employer at a time, the employer as one however it is spelt ("Block, Inc." and
+    // "Block"): two workers took one employer under two spellings and each was emailed a code.
+    const busyOf = (j) => sameEmployer(j?.company) || companyOf(j);
 
     async function worker(slot) {
       COST.contexts++;
@@ -17579,7 +17582,7 @@ const main = async () => {
               // opened by the engine's unguarded browser.
               if (OWN_SITE_HOLD && trialScope(row) === "own") { HELD_OWN.add(row.id); continue; }
               if (heldSystem(row)) { HELD_OWN.add(row.id); continue; }
-              if (BUSY_COMPANIES.has(companyOf(row)) || CLAIMING.has(companyOf(row))) continue;
+              if (BUSY_COMPANIES.has(busyOf(row)) || CLAIMING.has(busyOf(row))) continue;
               // An employer whose form stopped one application in this run
               // will stop the next for the same reason — and a portal that
               // emails a code for every attempt sends the owner one each
@@ -17635,7 +17638,7 @@ const main = async () => {
                 }
                 if (same.length) continue; // in another run's hands right now
               }
-              CLAIMING.add(companyOf(row));
+              CLAIMING.add(busyOf(row));
               const won =
                 (await db(`jobs?id=eq.${row.id}&status=eq.queued${SUBMIT.column ? "&submitted_at=is.null" : ""}`, {
                   method: "PATCH",
@@ -17646,8 +17649,8 @@ const main = async () => {
                     updated_at: new Date().toISOString(),
                   }),
                 }).catch(() => null)) ?? [];
-              if (won.length) { job = { ...row, attempts: (row.attempts ?? 0) + 1 }; claimedCo = companyOf(row); { const k = jobKey(row); if (k) IN_HAND_JOBS.add(k); } if (DRY_RUN) REHEARSED.add(row.id); break; }
-              CLAIMING.delete(companyOf(row));
+              if (won.length) { job = { ...row, attempts: (row.attempts ?? 0) + 1 }; claimedCo = busyOf(row); { const k = jobKey(row); if (k) IN_HAND_JOBS.add(k); } if (DRY_RUN) REHEARSED.add(row.id); break; }
+              CLAIMING.delete(busyOf(row));
             }
             }
           }
@@ -17735,7 +17738,7 @@ const main = async () => {
             continue;
           }
 
-          BUSY_COMPANIES.add(companyOf(job));
+          BUSY_COMPANIES.add(busyOf(job));
           if (claimedCo) { CLAIMING.delete(claimedCo); claimedCo = null; }
           try {
             await TAG.run(mine, () => JOB_ATS.run(String(job.ats ?? "none"), async () => {
@@ -17754,7 +17757,7 @@ const main = async () => {
               }
             }));
           } finally {
-            BUSY_COMPANIES.delete(companyOf(job));
+            BUSY_COMPANIES.delete(busyOf(job));
           }
 
           await new Promise((r) => setTimeout(r, 1200 + Math.random() * 1800));

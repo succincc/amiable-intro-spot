@@ -10594,5 +10594,16 @@ if (process.features?.typescript) {
       ["Nothing was submitted", "Thank you for your interest in this role", "The application has not been submitted"].map((n) => g.pressEvidence({ help_reason: "captcha", last_error: n }))],
     [[true, true, true], [false, false, false]]);
 }
+{
+  // apx/ats (A8): two workers on one employer under two spellings. The busy and claiming sets key the employer as one.
+  const { employerKey } = await import("./samejob.mjs");
+  check("A8: one employer however it is spelt (busy/claiming key)",
+    [employerKey("Block, Inc."), employerKey("Block"), employerKey("BLOCK INC"), employerKey("The Home Depot"), employerKey("Home Depot, Inc."), employerKey("Block") === employerKey("Blockchain Co")],
+    ["block", "block", "block", "home depot", "home depot", false]);
+  const src = (await import("node:fs")).readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
+  check("apply (A8): the lane's busy and claiming sets use the normalised employer, every add with its delete",
+    [/const busyOf = \(j\) => sameEmployer\(j\?\.company\) \|\| companyOf\(j\);/.test(src), (src.match(/BUSY_COMPANIES\.(add|delete|has)\(busyOf\((row|job)\)\)/g) ?? []).length, (src.match(/CLAIMING\.(add|delete|has)\(busyOf\(row\)\)/g) ?? []).length, /BUSY_COMPANIES\.(add|delete|has)\(companyOf/.test(src) || /CLAIMING\.(add|has)\(companyOf/.test(src)],
+    [true, 3, 3, false]);
+}
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

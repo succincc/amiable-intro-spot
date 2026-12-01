@@ -92,11 +92,11 @@ Expected outcomes once reached, from their last notes. Not a send forecast, and 
 | QA-D5 | Employer words of a sent application are press evidence | never offered again | built, tested (unit) | submitgate.mjs PRESS_WORDS |
 | A1 | Throughput | sends in production | not proven; needs the next rounds after integration | |
 | A7 | Oracle/iCIMS email step | unchanged (external) | open | |
-| A8 | Two workers, one employer (two spellings) | not done | open | normalise companyOf before claim |
+| A8 | Two workers, one employer (two spellings) | one application per employer at a time, the employer normalised (samejob employerKey) in the lane's busy/claiming sets | built, tested (unit) | apply.mjs busyOf; unit "A8: …" |
 | 5 | Workday stragglers, dropdowns, addresses, education blocks | not done (time) | open | |
 
 ## Continuation
 
 1. After integration, read the next timed rounds' other-lane verdicts. Expect claims of Eightfold, ADP, Paylocity, iCIMS, Pinpoint and SmartRecruiters at non-resting employers.
 2. Read `claimtrace` in the next verify for the SR evidence lines.
-3. A8: normalise employer identity (`companyOf`) before the busy/stalled sets.
+3. A8 across lanes (separate processes) is not covered: two lanes rarely share an employer (lanes are by system).
