@@ -54,6 +54,11 @@ permissions:
   actions: write
   contents: read
 
+# fc-resilience: the database guard's degraded and failed thresholds, one
+# repository variable (docs/RESILIENCE.md, "Thresholds"); unset: the defaults.
+env:
+  AP_DB_LIMITS: ${{ vars.AP_DB_LIMITS }}
+
 jobs:
   # Who is in the line. Each person's sweep then runs as a job of its own,
   # side by side: one after another, two people took thirty-four minutes of a

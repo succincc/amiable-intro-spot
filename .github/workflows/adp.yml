@@ -17,6 +17,11 @@ on:
 concurrency:
   group: ${{ github.ref == 'refs/heads/main' && 'applypilot-adp' || 'dev-prod' }}
   cancel-in-progress: false
+# fc-resilience: the database guard's degraded and failed thresholds, one
+# repository variable (docs/RESILIENCE.md, "Thresholds"); unset: the defaults.
+env:
+  AP_DB_LIMITS: ${{ vars.AP_DB_LIMITS }}
+
 jobs:
   adp:
     runs-on: ubuntu-latest

@@ -8563,5 +8563,19 @@ if (process.features?.typescript) {
       [["20261101000000_old.sql", true, []], ["20261204110000_a.sql", false, []], ["20261204110500_b.sql", false, [["20261204110000_a.sql", ["make_thing", "thing"]]]]], ["email_sync.cur", "make_thing", "thing"],
       { a: "22", b: "runner default" }]);
 }
+{
+  // fc-resilience (docs/RESILIENCE.md, "Thresholds"): the guard's thresholds from one repository variable, reaching every production run.
+  const DL = await import("./dblimits.mjs");
+  const BGm = await import("./budget.mjs");
+  const env = { AP_DB_LIMITS: "AP_DB_STOP_P95_MS=6000, AP_DB_STOP_ERR=0.2;AP_RETRY_CAP=3 PATH=/x AP_DB_TRIP=abc AP_DB_IN_FLIGHT=4", AP_DB_IN_FLIGHT: "8" };
+  const set = DL.expandLimits(env);
+  const fsx = await import("node:fs");
+  const dir = new URL("./.github/workflows/", import.meta.url);
+  const missing = fsx.readdirSync(dir).filter((f) => f.endsWith(".yml")).filter((f) => { const t = fsx.readFileSync(new URL(f, dir), "utf8"); return /forusers\.mjs|breaker\.mjs gate|node apply\.mjs/.test(t) && !/^env:\n {2}AP_DB_LIMITS: \$\{\{ vars\.AP_DB_LIMITS \}\}$/m.test(t); });
+  const fu = fsx.readFileSync(new URL("./forusers.mjs", import.meta.url), "utf8");
+  check("thresholds: AP_DB_LIMITS sets only known keys with numbers, never over a variable set on its own; the guard reads them; every production workflow passes it and forusers expands it",
+    [set.sort(), env.AP_DB_STOP_P95_MS, env.AP_DB_IN_FLIGHT, env.PATH, env.AP_DB_TRIP, BGm.limitsFrom(env).stopP95, BGm.limitsFrom(env).stopErr, BGm.limitsFrom({}).stopP95, DL.expandLimits({}), missing, /^expandLimits\(process\.env\);$/m.test(fu)],
+    [["AP_DB_STOP_ERR", "AP_DB_STOP_P95_MS", "AP_RETRY_CAP"], "6000", "8", undefined, undefined, 6000, 0.2, 8000, [], [], true]);
+}
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

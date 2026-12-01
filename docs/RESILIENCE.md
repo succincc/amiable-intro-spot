@@ -140,6 +140,54 @@ loop stops claiming.
 | Rows read a minute (the disk-I/O budget) | `AP_DB_ROWS_PER_MIN` | 30,000 |
 | Pause after every full page of 1,000 rows | `AP_DB_PAGE_PAUSE_MS` | 250 ms |
 
+## Thresholds
+
+Every threshold that decides "healthy", "degraded" or "failed" is a
+variable with a default in the code. The owner sets them as repository
+variables; agents never do. Unset or empty means the default.
+
+**How they reach the runs.** `RESTORE_*` and `AP_DB_SLOW_PROBE_MS` are
+handed by name to watch.yml, health.yml and every gate step. The guard's
+and the retries' thresholds travel in one variable, `AP_DB_LIMITS`, which
+every production workflow passes at workflow level and `forusers.mjs`
+expands for every job it starts (`dblimits.mjs`; only the keys below,
+numbers only, a variable set on its own wins). Example:
+`AP_DB_LIMITS=AP_DB_STOP_P95_MS=6000,AP_DB_STOP_ERR=0.2`.
+
+| What it decides | Variable | Default | Where |
+|---|---|---|---|
+| Probe: **down** (no answer) | (timeout) | 8 s, two tries | dbhealth.mjs `PROBE.timeoutMs` |
+| Probe: **down** (edge 5xx, e.g. 522) | (status) | any 5xx, twice | dbhealth.mjs `verdictOf` |
+| Probe: **degraded** (slow) | `AP_DB_SLOW_PROBE_MS` | 4,000 ms | dbhealth.mjs, breaker.mjs |
+| Trend: **red** / **amber** over the last 12 records | `AP_DB_SLOW_PROBE_MS` | red: newest down or 1 in 3 down; amber: p95 over the slow line | dbhealth.mjs `trendVerdict` |
+| Widening a restoration stage | `RESTORE_HEALTHY_N` | 3 "up" in a row, and the stage's runs healthy | restore.mjs |
+| Seconds between measurements while restoring | `RESTORE_PROBE_S` | 300 | restore.mjs |
+| Canary round size (postings a person) | `RESTORE_CANARY_MAX_JOBS` | 5 | restore.mjs |
+| Probes while open: backoff | (code) | full jitter, 60 s base, 30 s floor, 20 min cap | breaker.mjs `PROBE_BACKOFF` |
+| Round **degraded**: claim more slowly | `AP_DB_SLOW_P95_MS` / `AP_DB_SLOW_ERR` | p95 2,500 ms / 8 % errors (after 20 calls) | budget.mjs `pressure` |
+| Round **failed**: stop claiming | `AP_DB_STOP_P95_MS` / `AP_DB_STOP_ERR` | p95 8,000 ms / 25 % errors | budget.mjs `pressure` |
+| A call counted slow | `AP_DB_SLOW_MS` | 2,000 ms | budget.mjs |
+| In-process breaker trips | `AP_DB_TRIP` / `AP_DB_COOL_MS` | 5 unreachable in a row / one trial a minute | budget.mjs |
+| Per-process budgets | `AP_DB_PER_MIN`, `AP_DB_IN_FLIGHT`, `AP_DB_ROWS_PER_MIN`, `AP_DB_PAGE_PAUSE_MS` | 600 / 6 / 30,000 / 250 ms | budget.mjs |
+| Retries a run | `AP_RETRY_CAP` / `AP_REST_RETRY_CAP` | 4 sign-in (a lane) / 40 other (a process) | signinretry.mjs |
+| A round of applying is healthy | (code) | succeeded, or gate passed and at most 2 portal lanes failed | restore.mjs `healthyRun` |
+
+**The evidence behind the defaults (few measurements; revisit as records
+accumulate).** health.yml's seven runs to 1 Dec 05:00 UTC: while the
+database answered, the data API took 0.1 s, 0.1 s and 2.1 s and sign-in
+0.2–0.7 s; during the outage (02:26–02:50 UTC) both answered 522 after
+19.3–19.9 s. The 8 s timeout and the 4 s slow line sit between the two, with
+room for the 2.1 s seen at 04:34 (after the restart, under the backlog).
+Lovable's diagnostics after the restart put the costliest reads at about
+1.2 s a call (fitwrite descriptions, 14.56 s over 12), so a round p95 of
+2.5 s is past the costliest normal read, and 8 s is past anything but a
+database that is not keeping up. Three healthy measurements at five-minute
+spacing are 15 minutes of good answers, against an outage of 55 minutes
+with no flapping seen in the record. The error shares are a judgement, not
+a measurement: one request in twelve failing is already unusual for this
+database; one in four means the round is doing harm. Every one of these is
+a variable so that it can follow the record.
+
 ## Disk I/O, connections and latency: what the engine can see
 
 | Signal | Seen by the engine | Seen only on the hosting dashboard |

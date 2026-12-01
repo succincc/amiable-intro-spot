@@ -23,6 +23,11 @@ permissions:
   actions: read
   contents: read
 
+# fc-resilience: the database guard's degraded and failed thresholds, one
+# repository variable (docs/RESILIENCE.md, "Thresholds"); unset: the defaults.
+env:
+  AP_DB_LIMITS: ${{ vars.AP_DB_LIMITS }}
+
 jobs:
   crawl:
     runs-on: ubuntu-latest

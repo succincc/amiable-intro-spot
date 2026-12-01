@@ -7,6 +7,55 @@ only. Nothing was dispatched against production.
 
 Design: `docs/RESILIENCE.md`.
 
+## Status per requirement (updated 1 Dec, 05:50 UTC, after the resume)
+
+Legend: **built** (on the branch), **tested-isolated** (unit checks, e2e,
+loadtest on the isolated stack), **production-verified** (none yet: nothing
+here was run against production), **awaiting-owner**, **blocked**.
+
+### Workstream 5: resilience
+
+| # | Requirement | Acceptance | Status | Evidence |
+|---|---|---|---|---|
+| 1 | DB-health circuit breaker | open on a failed probe, no database work while open, probes on backoff | built, tested-isolated | `breaker.mjs`, `dbhealth.mjs`; unit "resilience: breaker ..."; e2e outage 15/15 (46568094571) |
+| 2 | Breaker wired into the clock and every heavy/production workflow | watch.yml acts on the stage; each production workflow's first step is the gate | built, tested-isolated | watch.yml (breaker clock/wait, allow-list, rerun only after closed, mail only when restored); gate step in apply, sweep, quick, measure, tailor, discover, resolve, natcat, crawl, indexes, nearby, storage, rebuild; unit "watch.yml: the breaker's filter ..." |
+| 3 | Health probe on watch.yml's clock (health.yml's own cron never fired) | health.yml started every clock run (~25 min); breaker reads its latest record | built, tested-isolated | watch.yml `health.yml|0|-`; `breaker.mjs latestHealthRecord`; unit "the clock reads health.yml's record ..."; docs/CI-AUDIT.md |
+| 4 | Coordinated exponential backoff with jitter; no retry storm | full jitter, seeded per job; caps per run | built, tested-isolated | `signinretry.mjs`; unit: 200 simulated outages, at most 6 of 14 lanes in one second |
+| 5 | Production workload budgets; backpressure | per-process requests, rows, in-flight; claim slows/stops on p95/error share | built, tested-isolated | `budget.mjs`, apply.mjs `claimGate`; unit |
+| 6 | Query-latency monitoring | p50/p95/slow/5xx per round; health.yml record + 12-record trend | built, tested-isolated | `budget.mjs DbStats`, `dbhealth.mjs record/trend`, health.yml |
+| 7 | Disk-I/O-aware scheduling | heavy jobs only while health is green; rows-a-minute budget | built, tested-isolated | `restore.mjs allowed` (heavy held unless up), `breaker.mjs allowList`; unit "heavy readers run only while ..." |
+| 8 | Structural development isolation | dev-prod group for branch runs; production secrets only on main except read-only verify; no production workflow cancels | built, tested-isolated | every production workflow; `wfcheck.mjs` fence/groups rules in checks; `budget.mjs readOnlyRefusal`; unit |
+| 9 | Accurate failed-round reporting | could not sign in or read = FAILED, never "0 sent, nothing waiting" | built, tested-isolated | apply.mjs, forusers round verdict, mail.yml, summary.yml; unit "a round whose writes could not be persisted ..."; e2e outage (round exit 75/1, "degraded" said) |
+| 10 | Mailbox catch-up (owner APPROVED) | idempotent by Gmail message id; cursor advanced only after durable recording; classification stays with MAIL (ingest/classify) | built, tested-isolated | `src/lib/mailcatchup.ts` (pure), `mailcatchup.server.ts`, sync route `catchup` mode, `mailcatchup.mjs` in mail.yml, migration 20261204110000 (additive, feature-detected); vitest `src/lib/mailcatchup.test.ts`. Needs: the migration published (owner) |
+| 11 | Interrupted-application reconciliation | never resend uncertain; counts held vs receipts | built, tested-isolated | `reconcile.mjs` (verify.yml); existing interrupted rule; e2e outage: none sent twice, none lost |
+| 12 | Staged recovery | one worker + canary → lanes → heavy; widen only after N healthy in a row | built, tested-isolated | `restore.mjs`, `breaker.mjs duringWait`; unit; e2e outage (canary first, in-hand left alone) |
+| 13 | Evidence-based thresholds, documented and configurable | variable names + code defaults + evidence | built, tested-isolated | docs/RESILIENCE.md "Thresholds"; `AP_DB_LIMITS` (dblimits.mjs) passed by all 36 production workflows, expanded by forusers; `RESTORE_*`, `AP_DB_SLOW_PROBE_MS` by name. Setting them: awaiting-owner |
+| 14 | Temporary heavy-job hold kept | `held_for_db_load` list unchanged | kept | watch.yml identical to main's list |
+| 15 | Fix failing unit checks and natcat.yml | checks green; every workflow parses | done | checks 46578600674 (3a14429): all 5 jobs green; no ".github/workflows/natcat.yml" run since 897c85a; `node wfcheck.mjs`: 52 files, 0 problems |
+
+### Workstreams 23 + 25: CI/CD reliability and integration certification
+
+| # | Requirement | Status | Evidence |
+|---|---|---|---|
+| 16 | Audit every failed/cancelled/timed-out/skipped run 30 Nov – 1 Dec | done | docs/CI-AUDIT.md: 83 runs classified, main vs branch, the 24 emails of 9:49–10:59 PM ET explained one by one |
+| 17 | Downloads: cache + sha256 + bounded retry | built, tested-isolated | `fetchpin.mjs`, e2e.yml; unit (618 → retry → verified); e2e 46579531689 used it |
+| 18 | Workflow validation step | built, tested | `wfcheck.mjs` in checks (panel job); catches both invalid files of the window |
+| 19 | Deterministic test environments | partly | PostgREST pinned by hash; steps needing it wait on it. Open (owner of the test): loadtest claims at 30 workers stops a worker that may hold nothing |
+| 20 | Node 22 job so TypeScript unit blocks run and pass | built, tested | checks `applier-node22`, `UNIT_REQUIRE_TS=1`: 897 passed on Node 22 (46577218457, 46578600674) |
+| 21 | Less redundant execution | built | checks cancel-in-progress only on branches; production workflows never cancel (wfcheck rule) |
+| 22 | Integration-certification script and doc | built, tested | `certify.mjs`, docs/CERTIFY.md; unit; first use: fc/relc 66cb371 NOT certified (no Node 22 run, no e2e/loadtest on that commit) |
+
+### Extended (after primary)
+
+| # | Requirement | Status |
+|---|---|---|
+| 24 | Queue watchdog | not started at this checkpoint |
+| 16 | Maintenance registry | not started |
+| 20 | Backup/DR audit | not started |
+| 18 | Portability design doc | not started |
+
+## Older status table (before the resume, kept for its evidence)
+
 ## Status per requirement
 
 Legend:

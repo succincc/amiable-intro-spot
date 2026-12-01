@@ -27,6 +27,9 @@ import { isTestEmail } from "./testfence.mjs";
 import fs from "node:fs";
 import { signInWithRetry, Unreachable, SUSPENDED_EXIT, suspendedLine } from "./signinretry.mjs";
 import { readLedgers, mergeLedgers, timingLine, roundVerdict } from "./budget.mjs";
+import { expandLimits } from "./dblimits.mjs";
+// fc-resilience: the guard's thresholds from the one repository variable AP_DB_LIMITS, inherited by every job below.
+expandLimits(process.env);
 /** People whose sign-in address is a test address: their rounds carry AP_TEST_ACCOUNT=1. */
 export const TEST_IDS = new Set();
 const QUIET = new URL("./quiet.mjs", import.meta.url).href;

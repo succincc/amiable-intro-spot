@@ -70,6 +70,11 @@ concurrency:
   group: ${{ github.event.inputs.bulk == 'true' && format('applypilot-natcat-bulk-{0}', github.ref) || (github.ref == 'refs/heads/main' && 'applypilot-natcat' || 'dev-prod') }}
   cancel-in-progress: false
 
+# fc-resilience: the database guard's degraded and failed thresholds, one
+# repository variable (docs/RESILIENCE.md, "Thresholds"); unset: the defaults.
+env:
+  AP_DB_LIMITS: ${{ vars.AP_DB_LIMITS }}
+
 jobs:
   natcat:
     if: github.event.inputs.bulk != 'true'
