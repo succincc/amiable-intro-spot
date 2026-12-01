@@ -310,7 +310,7 @@ jobs:
           # per-system readers carry on. Empty this list to lift the hold.
           # Restored one at a time, each after its database use is measured
           # (2 Dec): sweep.yml first (discovery and scoring, every 4 hours).
-          held_for_db_load=" resolve.yml natcat.yml crawl.yml indexes.yml nearby.yml "
+          held_for_db_load=" resolve.yml natcat.yml indexes.yml nearby.yml "
           for line in $jobs_list; do
             wf=$(echo "$line" | cut -d'|' -f1); every=$(echo "$line" | cut -d'|' -f2); give=$(echo "$line" | cut -d'|' -f3)
             case "$held_for_db_load" in *" $wf "*)
