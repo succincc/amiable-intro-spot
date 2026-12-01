@@ -26,6 +26,10 @@ on:
         description: "For the notices audit: the commit whose reader recorded the rows (default: the build live now, by its release marker)"
         required: false
         default: ""
+      published_at:
+        description: "For the notices audit: when the build with the daily catch-up went live (ISO, UTC). The gate is judged only after the first 07:00 UTC catch-up hour since then; rerun it then."
+        required: false
+        default: ""
   schedule:
     - cron: "17 * * * *"
 
@@ -118,6 +122,7 @@ jobs:
           APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
           APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
           AUDIT: ${{ inputs.audit }}
+          NOTICES_PUBLISHED_AT: ${{ inputs.published_at }}
         run: |
           set -uo pipefail
           case "$AUDIT" in
