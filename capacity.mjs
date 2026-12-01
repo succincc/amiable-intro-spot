@@ -66,11 +66,18 @@ export const MEASURED = {
   sweepMinPerPerson: (1804 + 2838) / 2 / 60, // sweep.yml, one job a person: 30.1 and 47.3 min (run 46525168185)
   sweepEveryMin: 240, // watch.yml: sweep.yml|4
   sweepParallel: 4, // sweep.yml max-parallel
-  measureSecFixed: 60, // checkout and node (assumed; the job's own steps are per person)
-  measureSecPerPerson: (237 - 60) / 2, // measure.yml 237 s for 2 people (run 46537582648)
+  // measure.yml 237 s for 2 people (run 46537582648): setup and hand-on 14 s, the
+  // rest in forusers.mjs steps (blocks 10, places 31, measure 98, type 4, score 52,
+  // fit 24 s). Whether it grows with each person or with the owner's large queue
+  // was not measured: an estimate, said as one.
+  measureSecFixed: 14,
+  measureSecPerPerson: (237 - 14) / 2,
   measureEveryMin: 120, // watch.yml: measure.yml|2 (the sweep's hand-on also starts it)
   measureTimeoutMin: 30,
-  tailorSecPerPerson: (203 - 60) / 2, // tailor.yml 203 s for 2 people (run 46544442006)
+  // tailor.yml 203 s for 2 people (run 46544442006): setup and unit checks 33 s,
+  // "Write resumes" (forusers.mjs pretailor.mjs) 166 s. The same caveat.
+  tailorSecFixed: 33,
+  tailorSecPerPerson: 166 / 2,
   tailorEveryMin: 60,
   tailorTimeoutMin: 20,
   discoverTotalMin: 70, // forusers.mjs: discover.mjs shares about seventy minutes, at least one each
@@ -130,7 +137,7 @@ export function demand(people, cfg = configFromEnv({}), m = MEASURED) {
   const sweepJobMin = cfg.sweepShared ? sweepRuns * m.quickMin : N * m.sweepMinPerPerson * sweepRuns;
   const sweepCycleMin = cfg.sweepShared ? m.quickMin : Math.ceil(N / m.sweepParallel) * m.sweepMinPerPerson;
   const measureRunMin = (m.measureSecFixed + N * m.measureSecPerPerson) / 60;
-  const tailorRunMin = (60 + N * m.tailorSecPerPerson) / 60;
+  const tailorRunMin = (m.tailorSecFixed + N * m.tailorSecPerPerson) / 60;
   const discoverEachMin = Math.max(1, Math.min(6, Math.floor((m.discoverTotalMin * 0.9) / N)));
   const discoverRunMin = 1 + N * discoverEachMin;
   const shardsFor = (runMin, timeout) => Math.ceil(runMin / (timeout - 2));
