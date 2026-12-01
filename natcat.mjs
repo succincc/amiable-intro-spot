@@ -677,6 +677,67 @@ export function byRegionReport({ cold = {}, candidates = [], companies = [], job
   return out;
 }
 
+/** A place ("Red Bank, NJ") as its NJ county through the cold tier's city -> county table, else null. */
+export function njCountyOf(place, cityCounty = {}) {
+  const m = String(place ?? "").match(/^\s*([^,]+),\s*(NJ|New Jersey)\b/i);
+  if (!m) return null;
+  const city = m[1].toLowerCase().replace(/[^a-z0-9]+/g, " ").replace(/^(the )?(township|borough|city|town|village) of /, "").replace(/ (township|twp|borough|boro|city|town|village)$/, "").trim();
+  return cityCounty[city] ?? null;
+}
+
+/**
+ * The owner's measured objective (1 Dec 2026): NJ employer coverage against
+ * the Census count of employer establishments (County Business Patterns),
+ * county by county, priority counties first. Six numbers apart, never
+ * added together: CBP employer establishments; cold-tier employers with
+ * evidence of employees; of them with a website; verified careers pages;
+ * actively hiring (verified, a posting placed in the county in 30 days);
+ * actionable vacancies (eligible, not yet sent, dedicated adapter).
+ *   yardstick  manifest.yardstick (cbp_nj_by_county { county: { establishments } })
+ *   nj         manifest.nj.by_county { county: { genuine_employer_evidence, evidence_with_website } }
+ *   cityCounty manifest.nj_city_county; domainCounty { domain: county } from the shortlist
+ * A verified employer is placed by its own domain's county (cold tier), else its first NJ posting's.
+ */
+export function byCountyReport({ yardstick = {}, nj = {}, candidates = [], companies = [], jobs = [], bar = null, paths = {}, held, cityCounty = {}, domainCounty = {} } = {}) {
+  const cbp = yardstick?.cbp_nj_by_county ?? {};
+  const cold = nj?.by_county ?? {};
+  const placed = new Map();
+  for (const c of candidates) {
+    if (c.status !== "ok") continue;
+    const k = employerKey(c.name);
+    let d = null;
+    try { d = domainOf(new URL(String(c.resolved_url ?? c.careers_url ?? "")).hostname); } catch { d = null; }
+    const county = d ? domainCounty[d] ?? null : null;
+    if (k && !placed.has(k)) placed.set(k, county);
+  }
+  const verified = new Set([...placed.keys(), ...companies.filter((c) => c.enabled !== false && c.ats && c.token).map((c) => employerKey(c.name)).filter(Boolean)]);
+  const hiring = new Map();
+  const actionable = new Map();
+  for (const j of jobs) {
+    const k = employerKey(j.company);
+    if (!k || !verified.has(k)) continue;
+    const county = njCountyOf(j.location, cityCounty);
+    if (!county) continue;
+    if (!placed.get(k)) placed.set(k, county);
+    if (!hiring.has(county)) hiring.set(county, new Set());
+    hiring.get(county).add(k);
+    if (!j.applied_at && eligible(j, bar) && pathFor(j.ats, paths, held) === "dedicated adapter") actionable.set(county, (actionable.get(county) ?? 0) + 1);
+  }
+  const verifiedBy = new Map();
+  for (const county of placed.values()) if (county) verifiedBy.set(county, (verifiedBy.get(county) ?? 0) + 1);
+  const counties = [...new Set([...NJ_PRIORITY, ...NJ_AROUND, ...Object.keys(cbp).sort(), ...Object.keys(cold).filter((c) => !c.startsWith("(")).sort()])];
+  return counties.map((county) => {
+    const est = cbp[county]?.establishments ?? null;
+    const ev = cold[county]?.genuine_employer_evidence ?? null;
+    return {
+      county, group: countyGroup(county), cbp_establishments: est, employers_with_evidence: ev,
+      evidence_with_website: cold[county]?.evidence_with_website ?? null, verified_careers_pages: verifiedBy.get(county) ?? 0,
+      actively_hiring: hiring.get(county)?.size ?? 0, actionable_vacancies: actionable.get(county) ?? 0,
+      evidence_vs_cbp: est && ev != null ? Math.round((1000 * ev) / est) / 1000 : null,
+    };
+  });
+}
+
 async function getBody(urls, { json = true } = {}) {
   let last = "";
   for (const url of urls) {
@@ -756,6 +817,18 @@ if (process.env.NATCAT_IMPORT_ONLY !== "1" && process.argv[1]?.endsWith("natcat.
     const manifest = coldManifest();
     const rep = byRegionReport({ cold: manifest?.regions ?? {}, candidates, companies, jobs: jobs30, bar: cfg?.auto_apply_score ?? null, paths, held: heldSystems });
     for (const [g, r] of Object.entries(rep)) console.log(`by region ${g.toLowerCase()}: business locations ${r.business_locations ?? "n/a"} (cold, candidates); unique employers ${r.unique_employers ?? "n/a"}; with a website ${r.with_website ?? "n/a"}; verified careers pages ${r.verified_careers_pages}; actively hiring (verified, a posting placed here in 30 d) ${r.actively_hiring}; actionable vacancies (eligible, not yet sent, dedicated adapter) ${r.actionable_vacancies}`);
+    // The measured objective: NJ coverage against the Census count of employer establishments, priority counties first.
+    if (manifest?.yardstick?.cbp_nj_by_county) {
+      let domainCounty = {};
+      try {
+        const text = zlib.gunzipSync(fs.readFileSync(`${COLD_IN}/shortlist.ndjson.gz`), { maxOutputLength: 64 * 1024 * 1024 }).toString("utf8");
+        for (const line of text.split("\n")) {
+          try { const r = JSON.parse(line); if (r.state === "NJ" && r.county && r.domain) domainCounty[r.domain] = r.county; } catch { /* a bad line is skipped */ }
+        }
+      } catch { domainCounty = {}; }
+      const rows = byCountyReport({ yardstick: manifest.yardstick, nj: manifest.nj ?? {}, candidates, companies, jobs: jobs30, bar: cfg?.auto_apply_score ?? null, paths, held: heldSystems, cityCounty: manifest.nj_city_county ?? {}, domainCounty });
+      for (const r of rows) console.log(`by county ${r.group} ${r.county}: CBP employer establishments ${r.cbp_establishments ?? "n/a"}; employers with evidence of employees ${r.employers_with_evidence ?? "n/a"} (${r.evidence_vs_cbp ?? "n/a"} of CBP); with a website ${r.evidence_with_website ?? "n/a"}; verified careers pages ${r.verified_careers_pages}; actively hiring ${r.actively_hiring}; actionable vacancies ${r.actionable_vacancies}`);
+    }
     if (manifest?.minimised) console.log(`cold tier minimised: ${manifest.minimised.person_like_dropped} person-like record(s) dropped of ${manifest.minimised.records_before}; nj ${Object.values(manifest.minimised.person_like_by_state?.NJ ?? {}).reduce((a, b) => a + b, 0)}, ny ${Object.values(manifest.minimised.person_like_by_state?.NY ?? {}).reduce((a, b) => a + b, 0)}, pa ${Object.values(manifest.minimised.person_like_by_state?.PA ?? {}).reduce((a, b) => a + b, 0)}`);
   } catch (e) {
     console.log(`measure: not read (${String(e?.message ?? e).slice(0, 60)})`);

@@ -51,6 +51,7 @@ LIC = {
     "sec": ("pd", "U.S. government work", "SEC EDGAR company submissions"),
     "cms_more": ("pd", "U.S. government work", "CMS Provider Data Catalog (nursing homes, home health, dialysis)"),
     "census_gov": ("pd", "U.S. government work", "U.S. Census Bureau, 2020 geographic codes"),
+    "nces_ccd": ("pd", "U.S. government work", "NCES Common Core of Data, LEA directory"),
 }
 # Sources whose records may name a person (PERSON_RULE applies to them as to Overture).
 PERSONISH = ("overture", "irs_eo", "sba_ppp", "nppes", "sec")
@@ -525,6 +526,23 @@ def probe(get):
             seen.add(r.get("id"))
             out["data_nj_gov"].append({"query": q, "id": r.get("id"), "name": str(r.get("name"))[:90], "type": r.get("type"), "updated": str(r.get("data_updated_at") or r.get("updatedAt"))[:10],
                                        "licence": m.get("license"), "columns": len(r.get("columns_name") or []), "personal_columns": [c for c in (r.get("columns_name") or []) if re.search(r"owner|officer|agent|first|last|phone|email|contact|person", str(c), re.I)][:6]})
+    # CMS answers 403 to this tool: is it the User-Agent (an honest one in the common "compatible" form) or the runner's address?
+    import urllib.request, urllib.error
+    out["cms_user_agent"] = {}
+    for label, agent in (("plain", "ApplyNow/1.0 (job search tool; reads public employer lists)"), ("short", "ApplyNow/1.0"), ("python first", "Python-urllib/3.12 ApplyNow/1.0"),
+                         ("python then comment", "Python-urllib/3.12 (ApplyNow catalogue; public employer lists)"), ("no comment words", "ApplyNow-catalogue/1.0"), ("none (Python-urllib)", None)):
+        for url in ("https://data.cms.gov/provider-data/api/1/metastore/schemas/dataset/items/xubh-q36u",):
+            try:
+                h = {"Accept": "application/json,text/html;q=0.9,*/*;q=0.5"}
+                if agent:
+                    h["User-Agent"] = agent
+                with urllib.request.urlopen(urllib.request.Request(url, headers=h), timeout=30) as r:
+                    code = r.status
+            except urllib.error.HTTPError as e:
+                code = e.code
+            except Exception as e:
+                code = type(e).__name__
+            out["cms_user_agent"][f"{label} {url.split('/')[-1] or 'provider-data'}"] = code
     for host in ("https://healthapps.nj.gov/robots.txt", "https://www.njportal.com/robots.txt", "https://data.nj.gov/robots.txt"):
         try:
             t = get(host, tries=1, max_bytes=1 << 16).decode("utf-8", "replace")

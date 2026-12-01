@@ -9051,5 +9051,35 @@ if (process.features?.typescript) {
     [rh.ruleEvidenceOffers(rows, seen), rh.ruleEvidenceOffers(rows, seen, { sentPerhaps: (r) => r.id === 1 }), rh.ruleEvidenceOffers(rows, new Map([["Acme", 2], ["Beta", 2]]))],
     [[1], [], []]);
 }
+{
+  process.env.NATCAT_IMPORT_ONLY = "1";
+  const nc = await import("./natcat.mjs");
+  const { spawnSync } = await import("node:child_process");
+  const py = spawnSync("python3", ["-I", "njenrich.py", "--selftest"], { encoding: "utf8" });
+  let en = null;
+  try { en = JSON.parse(py.stdout); } catch { en = null; }
+  check("njenrich: the selftest runs (pure Python, no network)", [py.status, en != null], [0, true]);
+  if (en) {
+    check("njenrich: domains from a name — joined, .net/.org, with nj, hyphenated; none for a name with no distinctive word", en.candidates, [["acmetool.com", "acmetool.net", "acmetoolnj.com", "acme-tool.com"], ["shorehealth.org", "shorehealth.com", "shorehealthnj.org", "shore-health.org"], [], ["smithandjones.com", "smithandjones.net", "smithandjonesnj.com", "smith-and-jones.com"]]);
+    check("njenrich: a front page counts only with the business's name AND its place (city or a ZIP in its ZIP3) or Organization JSON-LD saying so; another place, a parked page never", en.verify, [[true, "name and place on the front page"], [false, "name on the page, not its place"], [false, "parked or placeholder page"], [true, "Organization JSON-LD names it and its place"], [true, "name and place on the front page"], [false, "name on the page, not its place"], [false, "name on the page, not its place"]]);
+    check("njenrich: a city never taken from the business's own name (Spring Lake Golf Club on Long Island) nor from another state's town (Lakewood, Colorado); a redirect to another registrable domain is another site", en.registrable, ["hackensackmeridianhealth.org", "acmetool.com", "middletown.nj.us"]);
+    check("njenrich: NCES CCD school districts from the newest pinned LEA directory file that answers (files.asp lists none to a plain request); NJ and open only; no phone or street read out", en.ccd, [[["Red Bank Borough School District", "http://www.rbb.k12.nj.us", "RED BANK", "07701", ["city", "id", "name", "state", "type", "website", "zip"]]], "ccd_lea_029_2223_w_1a_083023.zip", ["2324: HTTP 404"]]);
+    check("njenrich: own domains only (a listing site never), Form 990 website and employees read, the evidence it gives", [en.own, en.p990.website, en.p990.employees, en.signal990], [["acmetool.com", null, "shorehealth.org", null], "www.shorehealth.org", 312, [0.95, 0.85, 0.75, 0]]);
+  }
+  const yardstick = { cbp_nj_by_county: { Monmouth: { establishments: 20000 }, Bergen: { establishments: 30000 } } };
+  const njc = { by_county: { Monmouth: { genuine_employer_evidence: 13000, evidence_with_website: 6000 }, Bergen: { genuine_employer_evidence: 21000, evidence_with_website: 9000 } } };
+  const rows = nc.byCountyReport({
+    yardstick, nj: njc, cityCounty: { "red bank": "Monmouth", hackensack: "Bergen" }, domainCounty: { "shorehealth.test": "Monmouth" },
+    candidates: [{ name: "Shore Health", status: "ok", careers_url: "https://www.shorehealth.test/careers" }, { name: "Hack Co", status: "ok", careers_url: "https://boards.greenhouse.io/hackco" }],
+    companies: [{ name: "Hack Co", ats: "greenhouse", token: "hackco", enabled: true }],
+    jobs: [{ company: "Hack Co", location: "Hackensack, NJ", score: 9, ats: "greenhouse", applied_at: null }, { company: "Shore Health", location: "Red Bank, NJ", score: 9, ats: "workday", applied_at: "2026-12-01" }, { company: "Nobody", location: "Red Bank, NJ", score: 9 }],
+    bar: 7, paths: { greenhouse: { tier: 3, own: 1 }, workday: { tier: 3, own: 1 } }, held: new Set(),
+  });
+  const pick = (c) => rows.find((r) => r.county === c);
+  check("natcat: the Census objective by county, priority counties first — CBP establishments, employers with evidence (and their share of CBP), with a website, verified careers pages (placed by the cold tier's domain county, else the first NJ posting), actively hiring, actionable vacancies; six numbers apart", [
+    rows.slice(0, 6).map((r) => r.county), [pick("Monmouth").cbp_establishments, pick("Monmouth").employers_with_evidence, pick("Monmouth").evidence_vs_cbp, pick("Monmouth").evidence_with_website, pick("Monmouth").verified_careers_pages, pick("Monmouth").actively_hiring, pick("Monmouth").actionable_vacancies],
+    [pick("Bergen").verified_careers_pages, pick("Bergen").actively_hiring, pick("Bergen").actionable_vacancies, pick("Bergen").group], nc.njCountyOf("Township of Red Bank, New Jersey", { "red bank": "Monmouth" }), nc.njCountyOf("Austin, TX", {}),
+  ], [["Monmouth", "Middlesex", "Ocean", "Mercer", "Somerset", "Union"], [20000, 13000, 0.65, 6000, 1, 1, 0], [1, 1, 1, "rest"], "Monmouth", null]);
+}
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);
