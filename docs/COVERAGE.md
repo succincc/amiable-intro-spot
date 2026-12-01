@@ -32,7 +32,7 @@ runs `coverage.mjs` for each person and prints the same per tier from
 their rows as they stand that day.
 
 <!-- coverage:begin (written by coverage.mjs; do not edit by hand) -->
-74 systems: 9 with a working application workflow, 19 with a reader and no application proven (8 of them seen finding postings in production, 11 checked against made-up answers only), 46 recognised only.
+74 systems: 10 with a working application workflow, 18 with a reader and no application proven (8 of them seen finding postings in production, 10 checked against made-up answers only), 46 recognised only.
 
 Production numbers: the public log of verify.yml run 46312237822 (platforms.mjs: postings by when found, per hiring system), as of 2026-11-29T21:27Z, 2 people together, 30 days. A reader or a path with no production number has not been seen working in production.
 
@@ -47,6 +47,7 @@ Production numbers: the public log of verify.yml run 46312237822 (platforms.mjs:
 | ashby | ats | 3 working application | `quick.mjs` | its public list of postings | unit checks load it; production: 869 found | the general form engine (`apply.mjs`, `formkit.mjs`) | selftest: 4 form(s) sent; selftest: 3 form(s) that end with the person, not a send; production: 3 tried, 1 sent, 0 confirmed |
 | lever | ats | 3 working application | `quick.mjs` | its public list of postings | unit checks load it; production: 114 found | the general form engine (`apply.mjs`, `formkit.mjs`) | selftest: 2 form(s) sent; production: 1 tried, 0 sent, 0 confirmed |
 | icims | ats | 3 working application | `icims.mjs` | its public list of postings | production: 44 found | `apply.mjs`: 1 function(s) of its own (`icimsDoor`) | selftest: 1 form(s) sent; selftest: 1 form(s) that end with the person, not a send; production: 6 tried, 0 sent, 0 confirmed |
+| paylocity | ats | 3 working application | `boards.mjs` | its public list of postings | unit checks load it; production: none yet | the general form engine (`apply.mjs`, `formkit.mjs`) | selftest: 2 form(s) sent; selftest: 2 form(s) that end with the person, not a send; production: none yet |
 | smartrecruiters | ats | 2 working reader | `smartrecruiters.mjs` | its public list of postings | unit checks load it; production: 300 found | the general form engine (`apply.mjs`, `formkit.mjs`) | production: 2 tried, 0 sent, 0 confirmed |
 | jobvite | ats | 2 working reader | `boards.mjs` | its public list of postings | unit checks load it; production: 47 found | none proven | production: 0 tried, 0 sent, 0 confirmed |
 | ukg | ats | 2 working reader | `ukg.mjs` | its public list of postings | production: 38 found | `apply.mjs`: 1 function(s) of its own (`ukgAccount`) | selftest: 2 form(s) that end with the person, not a send; production: 11 tried, 0 sent, 0 confirmed |
@@ -59,7 +60,6 @@ Production numbers: the public log of verify.yml run 46312237822 (platforms.mjs:
 | bullhorn | staffing | 2 reader, not yet seen working in production | `sysread.mjs` | the public job list its own career portal is drawn from (counts as staffing) | fixture `sys-bullhorn-app.json`, `sys-bullhorn.json`; unit checks load it; production: none yet | none proven | production: none yet |
 | jibe | ats | 2 reader, not yet seen working in production | `sysread.mjs` | the career site's public list of jobs (counts as employer system) | fixture `sys-jibe.json`; unit checks load it; production: none yet | none proven | production: none yet |
 | jobdiva | staffing | 2 reader, not yet seen working in production | `sysread.mjs` | the portal's own RSS feed of its newest jobs (counts as staffing) | fixture `sys-jobdiva.rss`; unit checks load it; production: none yet | none proven | production: none yet |
-| paylocity | ats | 2 reader, not yet seen working in production | `boards.mjs` | its public list of postings | unit checks load it; production: none yet | none proven | production: none yet |
 | peopleadmin | edu | 2 reader, not yet seen working in production | `sysread.mjs` | the Atom feed of postings each site publishes (counts as education) | fixture `sys-peopleadmin-posting.html`, `sys-peopleadmin.atom`; unit checks load it; production: none yet | none proven | production: none yet |
 | personio | ats | 2 reader, not yet seen working in production | `sysread.mjs` | the employer's public XML feed of positions (counts as employer system) | fixture `sys-personio.xml`; unit checks load it; production: none yet | none proven | production: none yet |
 | recruitee | ats | 2 reader, not yet seen working in production | `boards.mjs` | its public list of postings | unit checks load it; production: none yet | none proven | production: none yet |

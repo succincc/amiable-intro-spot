@@ -31,6 +31,8 @@ const DATE_UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like
 import { countyOf } from "./geo.mjs";
 import { signInStepShape, readSignInStep } from "./signinstep.mjs";
 import { FIELD_SELECTOR, refusalNames, unanswered as unansweredOf, questionOf, confirmationAddress } from "./formkit.mjs";
+import { stopItems as stopNoteItems } from "./stopnote.mjs";
+import { commutableAnswer } from "./commutable.mjs";
 import { wholeRefused } from "./wording.mjs";
 import { readAgain, allRows } from "./pages.mjs";
 import fs from "node:fs";
@@ -69,6 +71,7 @@ import { ageFrom, ageThreshold, ageAnswer } from "./eligibility.mjs";
 import { aboutUS, compoundAnswer, isCompound, sponsorshipAnswer, postingCountry, PERSONAL_FACT, WORK_AUTH, SPONSOR, GENERAL_YEARS, personOnly, machineAssumed } from "./screening.mjs";
 import { resetRecently, ukgRecovery, ukgRecoveryOffNote } from "./recovery.mjs";
 import { readShape, safeShape, isAdpHost, ADP_SIGNIN_NOTE, SECURITY_QUESTION_RE, SECURITY_QUESTIONS_NOTE } from "./pageshape.mjs";
+import { isPaylocityHost, homeBox, fillHomeBox, paylocityChosen } from "./paylocity.mjs";
 import { useOwnKey } from "./ownkey.mjs";
 import { provisionRound } from "./provision.mjs";
 import { sealKeys, sealPasswordsIn, openPasswordsIn } from "./sealed.mjs";
@@ -1234,6 +1237,8 @@ function answerQuestion(label, p) {
   // Sharing a personal social profile with an employer is nobody's default.
   if (/willing to share your (facebook|twitter|instagram|tiktok|x|social)/i.test(String(label))) return "No";
   if (has(label, "background check", "drug screen", "drug test")) return p.can_background_check;
+  // "Do you reside within a commutable distance to one of the locations?": the posting measured inside the person's own radius (commutable.mjs).
+  { const c = commutableAnswer(label, p ? POSTING.get(p) : null, KNOW.search?.radius_miles); if (c) return c; }
   // Commuting is the premise of this whole system — it only ever offers jobs
   // inside the radius the user set — so yes is their own stated position.
   if (has(label, "commute", "commuting")) return "Yes";
@@ -6373,7 +6378,9 @@ function refusedScreen(filled, blockedBy, unknown) {
     status: "needs_help",
     help_reason: "incomplete",
     filled,
-    note: `Filled ${filled} fields, then the portal refused to move past this screen over: ${(names.length ? names : blockedBy).join("; ")}`.slice(0, 300),
+    // An item's own semicolons (a list of the employer's companies) are not
+    // item breaks: the answers path reads the note by them (answerpath.mjs stopsOf).
+    note: `Filled ${filled} fields, then the portal refused to move past this screen over: ${(names.length ? names : blockedBy).map((n) => String(n).replace(/[;|]/g, ",")).join("; ")}`.slice(0, 300),
   };
 }
 
@@ -11607,6 +11614,8 @@ async function applyToJobOnce(context, job, profile, answers) {
     // What the portal itself refused to move past, in its own words. Worth
     // more than any guess the applier makes about whether a form is complete.
     let blockedBy = [];
+    // The refusal of the screen the form is on now (cleared when a screen moves on): what a stop note adds (stopnote.mjs).
+    let refusedHere = [];
 
     // --- fill, across multiple pages if needed ---
     let retries = 0;
@@ -12500,6 +12509,15 @@ async function applyToJobOnce(context, job, profile, answers) {
             // country on the full list — "Afghanistan", in a rehearsal.
             // oracleAddress chooses it by its exact name instead.
             if (combo && /\.oraclecloud\.com$/i.test(hostOf(page.url()) ?? "") && /^country\b/.test(label) && !/phone|code/.test(label)) {
+              continue;
+            }
+
+            // Paylocity's home address block (paylocity.mjs): its line takes
+            // what is typed; its pick-ones are chosen only by an exact line.
+            if (combo && isPaylocityHost(hostOf(page.url())) && homeBox(await el.getAttribute("id").catch(() => null))) {
+              const got = await fillHomeBox(page, el, want);
+              console.log(`    paylocity: "${label.slice(0, 20)}" ${got.how}`);
+              if (got.ok) filled++;
               continue;
             }
 
@@ -13797,6 +13815,7 @@ async function applyToJobOnce(context, job, profile, answers) {
           .filter(Boolean)
           .slice(0, 4);
       }
+      refusedHere = moved.ok ? [] : moved.rejected?.length ? moved.rejected : refusedHere;
 
       if (moved.ok) {
         retries = 0;
@@ -14029,6 +14048,8 @@ async function applyToJobOnce(context, job, profile, answers) {
           })
           .catch(() => null);
         if (drawnBeside) continue;
+        // Paylocity's pick-one draws its choice beside an empty box (paylocity.mjs).
+        if (isPaylocityHost(hostOf(page.url())) && (await paylocityChosen(el))) continue;
 
         // "unnamed field" names nothing and cannot be acted on. Fall back to
         // whatever the markup does carry before giving up on it.
@@ -14170,6 +14191,10 @@ async function applyToJobOnce(context, job, profile, answers) {
     }
 
     if (missing.length) {
+      // With the portal's own unanswered refusals of this screen first (stopnote.mjs).
+      const named = [...new Set(stopNoteItems(missing, refusedHere, [...unknown, ...unanswered.map(String)]))];
+      if (named.length > missing.length) console.log(`    the screen was also refused over ${named.length - missing.length} question(s) with no answer on file; named in the note`);
+      missing.splice(0, missing.length, ...named);
       const list = [...new Set(missing)].slice(0, 5).join("; ");
       return {
         status: "needs_help",

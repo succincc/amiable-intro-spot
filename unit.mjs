@@ -7813,5 +7813,171 @@ if (process.features?.typescript) {
   const cold = nc.coldEmployers([JSON.stringify({ name: "Example Shore Health", domain: "shorehealth.test", state: "NJ", source: "overture", class: "health", locations: 3, size: 0, promise: 80, county: "Monmouth", signal: 0.95 })]);
   check("natcat: the shortlist's county and employer signal carried to the allocation", [cold[0].county, cold[0].signal, nc.countyGroup("Monmouth County"), nc.countyGroup("Hudson"), nc.countyGroup(null)], ["Monmouth", 0.95, "priority", "around", "rest"]);
 }
+{
+  // ADP's career-centre lists: asked at a spaced pace, a 429 waited out once
+  // (Retry-After, bounded), a second ending the asking for the round; the
+  // lists shared by the job's later rounds (adppace.mjs).
+  const ap = await import("./adppace.mjs");
+  check("adppace: Retry-After read as seconds or a date, bounded; none is a minute", [
+    ap.retryAfterMs("30"), ap.retryAfterMs("900"), ap.retryAfterMs(""), ap.retryAfterMs("Mon, 30 Nov 2026 23:00:10 GMT", { now: Date.parse("2026-11-30T23:00:00Z") }), ap.retryAfterMs("soon"),
+  ], [30_000, 120_000, 60_000, 10_000, 60_000]);
+  const answers = [200, 429, 200, 429, 429, 200];
+  const slept = [];
+  let t = 0;
+  const fake = async () => { const s = answers.shift() ?? 200; return { status: s, text: async () => (s === 200 ? "{\"jobRequisitions\":[]}" : "slow down"), headers: { get: (h) => (h === "retry-after" && s === 429 ? "5" : null) } }; };
+  const { ask, state } = ap.pacedAsker({ fetchImpl: fake, sleep: async (ms) => { slept.push(ms); t += ms; }, gap: 1000, now: () => t });
+  const got = [];
+  for (let i = 0; i < 5; i++) got.push((await ask("https://example.test/list")).status);
+  check("adppace: spaced asks; one 429 waited out and asked again; a 429 straight after the wait ends the round's asking without another request", [got, state.asked, state.waited, state.slowed, slept.filter((ms) => ms === 5000).length], [[200, 200, 429, 429, 429], 5, 2, true, 2]);
+  const fs = await import("node:fs");
+  const os = await import("node:os");
+  const dir = fs.mkdtempSync(`${os.tmpdir()}/adppace-`);
+  const file = ap.cacheFile({ ADP_CACHE_DIR: dir });
+  let now = 1000;
+  const c1 = ap.openCache(file, { now: () => now });
+  c1.put(`list:${ap.centreKey({ cid: "ABC", ccId: "1" })}`, [{ itemID: "9" }]);
+  c1.save();
+  const c2 = ap.openCache(file, { now: () => now + 60_000 });
+  const c3 = ap.openCache(file, { now: () => now + 4 * 3600_000 });
+  fs.writeFileSync(`${dir}/broken.json`, "{not json");
+  check("adppace: a list asked for in one round is read by the next round of the job; an old one is not; a broken file is no cache", [c2.get("list:abc|1")?.length, c3.get("list:abc|1"), ap.openCache(`${dir}/broken.json`).get("list:abc|1")], [1, undefined, undefined]);
+  fs.rmSync(dir, { recursive: true, force: true });
+}
+{
+  // The research probe prints shapes only: boxes by kind, markers, and path
+  // parts it knows; an employer's own slug or an id is "#" (sysprobe.mjs).
+  process.env.SYSPROBE_IMPORT_ONLY = "1";
+  const sp = await import("./sysprobe.mjs");
+  const sh = sp.pageShape(`<form><input name="a"><input type="hidden" name="h"><input type="password"><input type="file"><div class="g-recaptcha"></div><button>Sign In</button></form>`, 200);
+  check("sysprobe: a page's shape (boxes by kind, hidden left out, markers) and a path with the employer's slug and ids masked", [
+    sh.forms, sh.inputs, sh.markers.includes("passwordBox"), sh.markers.includes("recaptcha"), sh.markers.includes("signIn"),
+    sp.pathShape("https://myjobs.adp.com/acmebank/cx/job-listing"), sp.pathShape("https://recruiting.paylocity.com/Recruiting/Jobs/Apply/4411"),
+    sp.paylocityData(`<script>window.pageData = {"Job":{"JobId":1},"Questions":[],"ElectronicSignature":true};</script>`)?.parts, sp.paylocityData("<p>none</p>"),
+  ], [1, { text: 1, password: 1, file: 1 }, true, true, true, "#/cx/job-listing", "Recruiting/Jobs/Apply/#", ["questions", "signature"], null]);
+}
+{
+  // Paylocity's home address block (paylocity.mjs): only its three boxes by
+  // id; a drawn prompt is no answer; a line is the answer only when its
+  // words are exactly the answer (a state by name or code).
+  const pl = await import("./paylocity.mjs");
+  check("paylocity: the home block's boxes by id only; a prompt drawn is no answer; a state line by its name or code, never a near one", [
+    pl.homeBox("public-site-address-address-1"), pl.homeBox("public-site-address-us-state"), pl.homeBox("public-site-address-address-1-h1"), pl.homeBox(null),
+    pl.drawnChoice("United States"), pl.drawnChoice("Select a state"), pl.drawnChoice("  "), pl.drawnChoice("This field is required"),
+    pl.sameChoice("New Jersey", "NJ"), pl.sameChoice("NJ", "New Jersey"), pl.sameChoice("New Mexico", "NJ"), pl.sameChoice("New York", "New Jersey"), pl.sameChoice("United States of America", "United States"), pl.sameChoice("United Kingdom", "United States"),
+    pl.isPaylocityHost("recruiting.paylocity.com"), pl.isPaylocityHost("paylocity.com.example.test"),
+  ], ["line", "pick", null, null, "United States", "", "", "", true, true, false, false, true, false, true, false]);
+}
+{
+  // fc-thru: a stop note names the portal's own unanswered refusals of the screen it stopped on (stopnote.mjs).
+  const sn = await import("./stopnote.mjs");
+  const ap = await import("./answerpath.mjs");
+  const sponsor = "Will you now or at any point require sponsorship or are currently on a work permit/visa?";
+  const missing = ["what days are you available to work? any day monday tuesday [fieldset]", "what times are you available to work? any time morning [fieldset]"];
+  const refused = [
+    { id: "errorHeading", tag: "DIV", label: "", shows: `Error-${sponsor} The field ${sponsor} is req` },
+    { label: sponsor.toLowerCase(), tag: "BUTTON", id: "primaryQuestionnaire--x" },
+    { label: "what days are you available to work? any day monday tuesday", tag: "FIELDSET" },
+  ];
+  const open = [sponsor.toLowerCase()];
+  const items = sn.stopItems(missing, refused, open);
+  check("stopnote: the refused screen's unanswered question comes first, the empty groups after, each once", items, [sponsor, ...missing]);
+  check("stopnote: a refused item the applier answered (not open) is not added; no refusal changes nothing",
+    [sn.stopItems(missing, refused, []), sn.stopItems(missing, [], open), sn.stopItems([], refused, open)],
+    [missing, missing, [sponsor, "what days are you available to work? any day monday tuesday"].slice(0, 1)]);
+  check("stopnote: the portal's 'The field … is required' sentence is taken off, a question's own words kept",
+    [sn.refusedQuestion(`${sponsor} The field ${sponsor} is required and must have a value.`), sn.refusedQuestion("Years of experience in the field?")],
+    [sponsor, "Years of experience in the field?"]);
+  const note = `Filled 7 fields, but 3 required items are still empty — submitting would be rejected. Stopped before clicking: ${items.slice(0, 5).join("; ")}`.slice(0, 300);
+  const stops = ap.stopsOf(note).map((x) => x.item);
+  check("stopnote: the answers path reads the sponsorship question off the note, so an availability answer alone does not send it back",
+    [stops.some((x) => /sponsorship/i.test(x)), ap.planPosting({ company: "Acme", last_error: note }, { profile: { needs_sponsorship: "" } }).answerable],
+    [true, false]);
+  const src = (await import("node:fs")).readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
+  check("stopnote: wired where the empty items are named, with the refusal of this screen only (cleared when a screen moves on)",
+    [/stopNoteItems\(missing, refusedHere,/.test(src), /refusedHere = moved\.ok \? \[\] :/.test(src)], [true, true]);
+}
+{
+  // fc-thru: a screen refused only over the person's own questions waits on the person (platforms.mjs).
+  process.env.PLATFORMS_IMPORT_ONLY = "1";
+  const pf = await import("./platforms.mjs");
+  const prior = { help_reason: "incomplete", last_error: "Filled 14 fields, then the portal refused to move past this screen over: Have you previously worked for Acme? The field Have you previously worked for Acme? is required and must have a value.; candidateispreviousworker candidateispreviousworker have you previously worked for acme" };
+  const postal = { help_reason: "incomplete", last_error: "Filled 9 fields, then the portal refused to move past this screen over: Enter a postal code in the correct format" };
+  check("platforms: refused over prior employment alone is the person's answer; over a postal code format still a defect", [pf.stopClass(prior), pf.stopClass(postal)], ["a person's answer", "defect or portal fault"]);
+}
+{
+  // fc-thru: every unsent posting by who can move it on (unsent.mjs), counts and kinds only.
+  process.env.UNSENT_IMPORT_ONLY = "1";
+  const un = await import("./unsent.mjs");
+  const rows = [
+    { status: "needs_help", help_reason: "incomplete", ats: "workday", company: "Acme", last_error: "Filled 14 fields, then the portal refused to move past this screen over: Have you previously worked for Acme? The field Have you previously worked for Acme? is required and must have a value.; candidateispreviousworker candidateispreviousworker have you previously worked for acme" },
+    { status: "needs_help", help_reason: "incomplete", ats: "workday", company: "Beta", last_error: "Filled 7 fields, but 2 required items are still empty — submitting would be rejected. Stopped before clicking: what days are you available to work? any day monday tuesday ; what times are you available to work? any time morning after" },
+    { status: "queued", ats: "workday", distance_miles: null },
+    { status: "queued", ats: "eightfold", distance_miles: 3, attempts: 0 },
+    { status: "needs_help", help_reason: "incomplete", ats: "workday", company: "G", send_hold: "uncertain", last_error: "Filled 3 fields, but 1 required item is still empty — submitting would be rejected. Stopped before clicking: are you over 18?" },
+  ];
+  const s = un.summarize(rows);
+  check("unsent: queued without a distance, claimable, held (never resent), parked on the person's prior employment, parked on availability alone",
+    [s.byRecover, s.onlyPersonKinds, s.availabilityAlone, s.kindHolds["prior employment"]],
+    [{ "the person's answer": 2, "this program (measuring)": 1, "the next round": 1, "never resent": 1 }, 1, 1, 1]);
+}
+{
+  // fc-thru: a Workday place written "Town-ST-ZIP" reads as the town; why a queued posting has no distance, by kind (unsent.mjs placeWhy).
+  const geo = await import("./geo.mjs");
+  process.env.UNSENT_IMPORT_ONLY = "1";
+  const un = await import("./unsent.mjs");
+  const a = geo.readLocation("Princeton-NJ-08540");
+  const b = geo.readLocation("Princeton-NJ");
+  check("geo: Town-ST-ZIP reads as Town-ST; a state alone, a count of places and a bare common town name stay unread",
+    [a.places.length === 1 && a.places[0].lat === b.places[0]?.lat, geo.readLocation("US-NJ").places.length, geo.readLocation("Springfield").places.length],
+    [true, 0, 0]);
+  check("unsent: placeWhy names the kind only",
+    [un.placeWhy("3 Locations"), un.placeWhy("Princeton-NJ"), un.placeWhy("US-NJ"), un.placeWhy("Springfield"), un.placeWhy("")],
+    ["a count of places, the posting's record not read yet", "readable now (a town the list holds): measuring's next turn", "a state alone", "a town's name the list holds in 5 or more states, no state written", "no location on record"]);
+}
+{
+  // fc-thru: why a saved answer is left unused as not the person's, by kind only (unsent.mjs withheldWhy, as apply.mjs notTheirsNow).
+  process.env.UNSENT_IMPORT_ONLY = "1";
+  const un = await import("./unsent.mjs");
+  check("unsent: the person's own answer is used; a legacy sponsorship answer and a legacy relatives answer are withheld, said by kind",
+    [un.withheldWhy({ question: "Will you now or in the future require visa sponsorship?", provenance: "person" }),
+      un.withheldWhy({ question: "Will you now or in the future require visa sponsorship?", provenance: "legacy" }),
+      un.withheldWhy({ question: "Do you have any relatives working for this company?", provenance: "legacy" }),
+      un.withheldWhy({ question: "How many years of retail experience do you have?", provenance: "legacy" })],
+    [null, "legacy | fact needs_sponsorship", "legacy | a person-only topic", null]);
+}
+{
+  // fc-thru: "reside within a commutable distance" answered Yes only from a posting measured inside the person's radius (commutable.mjs).
+  const cm = await import("./commutable.mjs");
+  const q = "Do you currently reside within a commutable distance to one of the locations listed?";
+  check("commutable: Yes inside the radius; nothing beyond it, unmeasured, remote, no radius, a relocation question or a plain location question",
+    [cm.commutableAnswer(q, { distance_miles: 12 }, 25), cm.commutableAnswer(q, { distance_miles: 31 }, 25), cm.commutableAnswer(q, { distance_miles: null }, 25),
+      cm.commutableAnswer(q, { distance_miles: 3, remote: true }, 25), cm.commutableAnswer(q, { distance_miles: 3 }, 0),
+      cm.commutableAnswer("Are you willing to relocate to within a commutable distance?", { distance_miles: 3 }, 25),
+      cm.commutableAnswer("Do you reside in the location for which you are applying?", { distance_miles: 3 }, 25)],
+    ["Yes", null, null, null, null, null, null]);
+  const src = (await import("node:fs")).readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
+  check("commutable: asked in answerQuestion before the commute rule, with the posting and the person's radius",
+    /commutableAnswer\(label, p \? POSTING\.get\(p\) : null, KNOW\.search\?\.radius_miles\)[\s\S]{0,240}if \(has\(label, "commute", "commuting"\)\) return "Yes";/.test(src), true);
+}
+{
+  // fc-thru: a parked posting whose one stop is "reside within a commutable distance" goes back once measured inside the radius (answerpath.mjs, answerback.mjs).
+  const ap = await import("./answerpath.mjs");
+  const note = "Filled 9 fields, then the portal refused to move past this screen over 1 question(s) with no answer on file (they are on the Answers page). Stopped on: Do you currently reside within a commutable distance to one of the locations?";
+  const job = (d, remote = false) => ({ status: "needs_help", help_reason: "incomplete", company: "Acme", last_error: note, distance_miles: d, remote });
+  check("answerpath: answerable inside the radius; not beyond it, unmeasured or remote",
+    [ap.answerableNow(job(8), { search: { radius_miles: 25 } }), ap.answerableNow(job(40), { search: { radius_miles: 25 } }), ap.answerableNow(job(null), { search: { radius_miles: 25 } }), ap.answerableNow(job(8, true), { search: { radius_miles: 25 } })],
+    [true, false, false, false]);
+  const src = (await import("node:fs")).readFileSync(new URL("./answerback.mjs", import.meta.url), "utf8");
+  check("answerback: reads the posting's distance for it", /location,distance_miles,remote,status/.test(src), true);
+}
+{
+  // fc-thru: a refused item's own semicolons (the employer's companies listed) are not item breaks in the note (apply.mjs refusedScreen).
+  const src = (await import("node:fs")).readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
+  check("refusedScreen: each refused item's semicolons and bars written as commas before the items are joined",
+    /\(names\.length \? names : blockedBy\)\.map\(\(n\) => String\(n\)\.replace\(\/\[;\|\]\/g, ","\)\)\.join\("; "\)/.test(src), true);
+  const ap = await import("./answerpath.mjs");
+  const item = "Have you ever worked for Acme Companies, Inc. including Acme Stores; Acme of Canada, Ltd.; Beta Supply, Inc.?";
+  check("answerpath: such a note reads as one question, not four", ap.stopsOf(`Filled 3 fields, then the portal refused to move past this screen over: ${item.replace(/[;|]/g, ",")}`).length, 1);
+}
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

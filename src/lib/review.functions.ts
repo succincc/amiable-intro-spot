@@ -96,9 +96,11 @@ export const confirmShownFacts = createServerFn({ method: "POST" })
   }))
   .handler(async ({ context, data }): Promise<SaveResult> => {
     const { saveReviewItem } = await import("@/lib/review.server");
+    // Never a sensitive fact in a bulk confirmation: the person answers those one at a time (bulkconfirm.ts).
+    const { bulkConfirmable } = await import("@/lib/bulkconfirm");
     let saved = 0;
     let reconsidered = 0;
-    for (const i of data.items) {
+    for (const i of bulkConfirmable(data.items).confirm) {
       const r = await saveReviewItem(context.supabase as unknown as Db, { key: i.key, answer: i.answer, skip: false });
       if (!r.ok) return saved ? { ok: false, message: `${saved} confirmed; then: ${r.message}` } : r;
       saved += r.saved;

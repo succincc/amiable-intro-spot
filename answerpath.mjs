@@ -40,6 +40,7 @@
  * same one item (src/lib/answerpath.ts), held to the same examples
  * (loadtest/answer-path.json).
  */
+import { commutableAnswer } from "./commutable.mjs";
 import { questionKey } from "./normalize.mjs";
 import { resumeRoles, knowledgeAnswer, askableOf } from "./knowledge.mjs";
 import { statementFor, statementAnswer, factOfQuestion, FACT_ITEM } from "./factgate.mjs";
@@ -591,6 +592,12 @@ export function planAnswer(question, options = [], ctx = {}) {
       if (v) return { source: k.class === "verified" || k.class === "employer-specific" ? "verified" : "derived", answer: v, ask: null, modelCalls: 0, why: k.rule ?? null };
     }
   } catch { /* on to what follows */ }
+  // "Do you reside within a commutable distance to one of the locations?":
+  // the posting measured inside the person's own radius (commutable.mjs).
+  {
+    const c = commutableAnswer(question, ctx.posting ?? null, ctx.search?.radius_miles);
+    if (c && (!lines.length || fits(c))) return { source: "derived", answer: lines.length ? fits(c) : c, ask: null, modelCalls: 0, why: "the posting is measured inside the person's own radius" };
+  }
   // A held default fact, named on a parked posting as its own question
   // (factgate.mjs FACT_ITEM): answered from the fact once the person has
   // confirmed it (it is then on file as theirs).

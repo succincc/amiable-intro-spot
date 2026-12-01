@@ -18,6 +18,10 @@
 // ============================================================================
 
 import { getAccessToken } from "@/lib/google.server";
+import { googleBase } from "@/lib/testfence";
+
+/** Google's calendar API, or its loopback stand-in on a test stack only (testfence.ts googleBase). */
+export const calendarApi = () => googleBase("https://www.googleapis.com/calendar/v3", "GOOGLE_CALENDAR_STANDIN_URL");
 
 export type Busy = { start: string; end: string };
 
@@ -26,7 +30,7 @@ export async function busyBetween(supabase: any, from: Date, to: Date): Promise<
   const token = await getAccessToken(supabase);
   if (!token) return null;
   try {
-    const res = await fetch("https://www.googleapis.com/calendar/v3/freeBusy", {
+    const res = await fetch(`${calendarApi()}/freeBusy`, {
       method: "POST",
       headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
       body: JSON.stringify({ timeMin: from.toISOString(), timeMax: to.toISOString(), items: [{ id: "primary" }] }),
