@@ -1066,15 +1066,17 @@ def main():
             con.execute(f"copy (select l.* from loc l left join prev p using (location_id) where l.state = '{st}' and (p.location_id is null or p.rec_hash <> l.rec_hash)) to '{os.path.join(a.out, f'delta-{st}.parquet')}' (format parquet, compression zstd)")
     # Counted apart, per state: business locations, unique employers, with a website.
     by_state = {}
-    for st, locs, emps, web in con.execute("select l.state, count(*), count(distinct l.employer_key), count(distinct l.employer_key) filter (where l.domain is not null) from loc l group by 1 order by 1").fetchall():
+    # An employer has a website when its own record gives one or enrichment found it (emp.domain); counted where its locations are.
+    con.execute("create or replace table wl as select l.state, l.employer_key, (l.domain is not null or e.domain is not null) as web from loc l left join (select employer_key, domain from emp) e using (employer_key)")
+    for st, locs, emps, web in con.execute("select state, count(*), count(distinct employer_key), count(distinct employer_key) filter (where web) from wl group by 1 order by 1").fetchall():
         by_state[st] = {"locations": locs, "employers": emps, "employers_with_website": web}
     by_src = {}
     for so, st, n in con.execute("select source, state, count(*) from loc group by 1, 2 order by 1, 2").fetchall():
         by_src.setdefault(so, {})[st] = n
-    tot = con.execute("select count(*), count(distinct employer_key), count(distinct employer_key) filter (where domain is not null) from loc").fetchone()
+    tot = con.execute("select count(*), count(distinct employer_key), count(distinct employer_key) filter (where web) from wl").fetchone()
     region = {}
     for name, sts in (("NJ", ["NJ"]), ("NY", ["NY"]), ("PA", ["PA"]), ("east_coast", states)):
-        r = con.execute(f"select count(*), count(distinct employer_key), count(distinct employer_key) filter (where domain is not null) from loc where state in ({','.join(repr(s) for s in sts)})").fetchone()
+        r = con.execute(f"select count(*), count(distinct employer_key), count(distinct employer_key) filter (where web) from wl where state in ({','.join(repr(s) for s in sts)})").fetchone()
         region[name] = {"locations": r[0], "employers": r[1], "employers_with_website": r[2]}
     # NJ apart: by county (from city and ZIP3), what the NJ sources added after dedup, and the genuine-employer share
     # (employers with strong evidence: emp_signal 0.6 or more, i.e. a regulated institution, a filer with revenue or
