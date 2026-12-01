@@ -33,9 +33,17 @@ on:
 permissions:
   contents: read
 
+# fc-resilience (docs/RESILIENCE.md): a run from a branch that may touch
+# production waits its turn in one group shared by every such run (dev-prod),
+# and production secrets reach only runs from main.
 concurrency:
-  group: holdfail
+  group: ${{ github.ref == 'refs/heads/main' && 'holdfail' || 'dev-prod' }}
   cancel-in-progress: false
+
+# fc-resilience: the database guard's degraded and failed thresholds, one
+# repository variable (docs/RESILIENCE.md, "Thresholds"); unset: the defaults.
+env:
+  AP_DB_LIMITS: ${{ vars.AP_DB_LIMITS }}
 
 jobs:
   report:
@@ -51,16 +59,16 @@ jobs:
         env:
           SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co
           SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
-          APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
-          APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
+          APPLYPILOT_EMAIL: ${{ github.ref == 'refs/heads/main' && secrets.APPLYPILOT_EMAIL || '' }}
+          APPLYPILOT_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.APPLYPILOT_PASSWORD || '' }}
         run: node forusers.mjs holdaudit.mjs
       - name: Failed employers by class (counts only)
         if: startsWith(github.event.inputs.mode, 'failures')
         env:
           SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co
           SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
-          APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
-          APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
+          APPLYPILOT_EMAIL: ${{ github.ref == 'refs/heads/main' && secrets.APPLYPILOT_EMAIL || '' }}
+          APPLYPILOT_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.APPLYPILOT_PASSWORD || '' }}
           FAILAUDIT_BUDGET: ${{ github.event.inputs.budget }}
           FAILAUDIT_WRITE: ${{ github.event.inputs.mode == 'failures-write' && '1' || '' }}
         run: node failaudit.mjs ${{ github.event.inputs.mode == 'failures-recheck' && 'recheck' || 'report' }}
