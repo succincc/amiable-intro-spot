@@ -11183,5 +11183,25 @@ if (process.features?.typescript) {
     check("mailreconcile: with one message an application nothing follows", [calm.rejectWrites.length, calm.follow.rejectWrites.length + calm.follow.refiles.length], [1, 0]);
   }
 }
+{
+  // formstate.mjs, QA-D3 residual (brk/sec): an SSN or card number INSIDE a longer kept answer is replaced, ordinary numbers stay.
+  const ev = await import("./formstate.mjs");
+  const kept = ev.keepable([
+    { q: "Anything else?", a: "My SSN is 123-45-6789, thanks", t: "text" },
+    { q: "Notes", a: "pay with 4111 1111 1111 1111 exp 2027; or 4111111111111111.", t: "text" },
+    { q: "Notes 2", a: "SSN #123 45 6789 / 123456789", t: "text" },
+    { q: "Reference", a: "4111 1111 1111 1111", t: "text" },
+  ]);
+  const ordinary = ["Phone (555) 010-2345 or 555-010-2345 or 5550102345 or +1 555 010 2345", "zip 07102 and 07102-1234", "2019 to 2024, salary $120,000 or 120000 or 85,000.50",
+    "id 4111111111111112", "two phones 555 010 2345 555 010 9999", "$123456789 revenue; 1,234,567,890 users", "6 years; 40 hours; start 2027-01-04", ""];
+  check("evidence: an SSN or a card number inside a longer answer is replaced by [not kept]; a value that is one is still dropped whole",
+    kept.map((f) => f.a),
+    ["My SSN is [not kept], thanks", "pay with [not kept] exp 2027; or [not kept].", "SSN #[not kept] / [not kept]"]);
+  check("evidence: phone numbers, postal codes, years, dates, salaries and a 16-digit number that is no card stay as written",
+    ordinary.map((v) => ev.redactInside(v)), ordinary);
+  const ts = (await import("node:fs")).readFileSync(new URL("./src/lib/appevidence.ts", import.meta.url), "utf8");
+  check("evidence: the panel's shaping carries the same two shapes and replaces inside shown values",
+    [ts.includes(`SSN_INSIDE = ${ev.SSN_INSIDE};`), ts.includes(`CARD_RUN = ${ev.CARD_RUN};`), /value: redactInside\(value\),/.test(ts)], [true, true, true]);
+}
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

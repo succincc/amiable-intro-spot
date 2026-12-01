@@ -408,6 +408,8 @@ jobs:
             psql -U postgres -d apn_seciso -q -v ON_ERROR_STOP=1 -f "supabase/migrations/$m"
           done
           psql -U postgres -d apn_seciso -v ON_ERROR_STOP=1 -qtA -f loadtest/sec-isolation.test.sql 2>&1 | grep -E "ok:|FAILED|sec-isolation"
+          # The database advisor's families as catalogue facts (docs/SECURITY-ADVISORIES.md): a new function or table that adds to one fails here.
+          psql -U postgres -d apn_seciso -v ON_ERROR_STOP=1 -qtA -f loadtest/advisories.test.sql
       # Lovable Cloud applied the first five of the overnight migrations and stopped at the sixth (2 Dec 2026).
       # This builds exactly that state, then applies the remaining ones in the order docs/LOVABLE-OVERDRIVE.md
       # gives Lovable (read from the document itself), each twice; no new table may reference the managed users
