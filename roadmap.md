@@ -77,7 +77,7 @@
 # Booking transition activation #22
 - [x] Sync GitHub main at a691456 and confirm only 20261208120000_booking_transitions.sql is requested.
 - [x] Apply booking migration #22 verbatim as Drizzle 0117 and regenerate full database types; #23 and urgent-notices-live were not applied.
-- [ ] Run build, application tests, unit, wiring, schema, and booking authorization checks (build OK; booking exploit refused and legitimate path passed; basic scan 0 findings; remaining checks running).
-- [ ] Publish with zero basic-scan findings and verify the exact live build marker.
-- [ ] Run the full deep security scan against the exact published release and report every finding, advisory, failure, and discrepancy.
-- [ ] Keep OUTREACH_SEND_KEY and SEAL_UNSEAL_KEY unset.
+- [x] Checks completed: build harness OK (no manual build), Vitest 1110 passed/40 skipped, unit 1258 passed, wiring 0 dangling (one uncalled function), schema 0 errors/0 behind; booking regression passed.
+- [x] Publish requested with zero basic findings; live panel marker 2026-12-01-9c5b67a9dce5 matches local fingerprint (panel unchanged; migration verified separately).
+- [x] Deep scan of 6c993ac completed: three Critical findings, one retained booking Warning; report includes all 52 security/configuration and 6 performance advisories, stale scanner results, and recovered HTTP 403.
+- [x] OUTREACH_SEND_KEY and SEAL_UNSEAL_KEY left unset; #23 and urgent-notices-live left unapplied.
