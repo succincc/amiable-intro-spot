@@ -42,7 +42,7 @@ async function probe(name, url, init = {}) {
       const t = (await res.text().catch(() => "")).slice(0, 4000);
       const m = t.match(/Error code (\d{3})|<title>[^<]*?(\d{3})[^<]*<\/title>/i);
       kind = m ? ` (the edge's page: error ${m[1] ?? m[2]})` : t.startsWith("{") ? " (a JSON error from the service)" : "";
-    } else await res.body?.cancel().catch(() => {});
+    } else if (!init.keep) await res.body?.cancel().catch(() => {});
     console.log(`  ${name}: ${res.status} in ${(ms / 1000).toFixed(1)} s, via ${via}, ${ray}${kind}`);
     return { status: res.status, ms, res };
   } catch (e) {
@@ -71,7 +71,7 @@ for (let r = 1; r <= ROUNDS; r++) {
   if (api.status && api.status < 500) verdict.api = true;
   if (r === 1 && EMAIL && PASS) {
     const s = await probe("sign-in", `${URL_}/auth/v1/token?grant_type=password`, {
-      method: "POST", headers: { apikey: KEY, "Content-Type": "application/json" }, body: JSON.stringify({ email: EMAIL, password: PASS }),
+      method: "POST", headers: { apikey: KEY, "Content-Type": "application/json" }, body: JSON.stringify({ email: EMAIL, password: PASS }), keep: true,
     });
     verdict.signin = s.status === 200 ? "ok" : `failed ${s.status || "no answer"}`;
     if (s.status === 200) {

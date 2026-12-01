@@ -253,8 +253,19 @@ jobs:
             # shellcheck disable=SC2086
             gh workflow run "$1" --repo "$REPO" $args >/dev/null 2>&1
           }
+          # TEMPORARY database-load hold (1 Dec, after the 02:02-02:57 UTC outage
+          # and Lovable's 03:30 UTC high-load notice): the heavy readers and
+          # catalogue jobs are not started until the database is verified
+          # healthy. Applying, fresh discovery, scoring, tailoring, mail and the
+          # per-system readers carry on. Empty this list to lift the hold.
+          held_for_db_load=" sweep.yml discover.yml resolve.yml natcat.yml crawl.yml indexes.yml nearby.yml "
           for line in $jobs_list; do
             wf=$(echo "$line" | cut -d'|' -f1); every=$(echo "$line" | cut -d'|' -f2); give=$(echo "$line" | cut -d'|' -f3)
+            case "$held_for_db_load" in *" $wf "*)
+              echo "| $wf | - | - | held: database load |" >> "$GITHUB_STEP_SUMMARY"
+              echo "$wf: held while the database load is verified"
+              continue;;
+            esac
             only_hour=$(echo "$line" | cut -s -d'|' -f4)
             if [ -n "$only_hour" ] && [ "$(date -u +%-H)" != "$only_hour" ]; then
               echo "| $wf | - | - | not its hour |" >> "$GITHUB_STEP_SUMMARY"

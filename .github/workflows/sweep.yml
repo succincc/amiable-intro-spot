@@ -24,8 +24,9 @@ on:
   # the runners are busiest then.
   # Every two hours. Each run now reads every employer rather than a slice,
   # so this is also how often a new posting can be noticed.
-  schedule:
-    - cron: "37 1,3,5,7,9,11,13,15,17,19,21,23 * * *"
+  # TEMPORARY database-load hold (1 Dec): schedule paused; restore these lines to lift it.
+  # schedule:
+  #   - cron: "37 1,3,5,7,9,11,13,15,17,19,21,23 * * *"
   workflow_dispatch:
     inputs:
       only:
