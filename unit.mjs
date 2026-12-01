@@ -9819,5 +9819,18 @@ if (process.features?.typescript) {
   check("thru3: apply.mjs: a block's date box answered before the latest-role reader, and its 'I currently work here' by the block's own role",
     [/const want =\s*blockWant \?\?/.test(src), /const w = wb \? roleForBlock\(wb, rolesFor\(profile\)\) : await workHistory\(profile, job\);/.test(src)], [true, true]);
 }
+{
+  // fc-thru3: wdhistory.mjs (report only): which sent Workday applications the old work-history reader may have reached.
+  process.env.WDHISTORY_IMPORT_ONLY = "1";
+  const h = await import("./wdhistory.mjs");
+  const two = "Sam Fixture\nsam.fixture@example.com\nPrinceton, NJ\nOperations Lead\nPrinceton, NJ\nCurrent Co\nMar 2021 - Present\nRan the dock schedule for a team of twelve people every week\nDock Associate\nEdison, NJ\nPrior Co\nJun 2016 - Dec 2020\nMoved freight for the team daily across two busy docks\n";
+  const ended = two.replace("Mar 2021 - Present", "Mar 2021 - Jan 2025");
+  const sent = (o) => ({ applied_at: "2026-11-28T15:00:00Z", apply_mode: null, tailored_resume: null, last_error: null, ...o });
+  const t = h.tally([sent({}), sent({}), sent({ apply_mode: "by_hand" }), sent({ applied_at: "2026-11-20T10:00:00Z" }), sent({ applied_at: "2026-11-30T12:00:00Z", last_error: "Filled 29 fields, then the portal refused to move past this screen over: To Must end after start date" })], two);
+  const t2 = h.tally([sent({})], ended);
+  check("thru3: wdhistory: sent Workday applications by the old reader's preconditions; by hand and before the first commit apart; work-history stops and the log window counted; counts only",
+    [t.sent, t.byClass["2+ roles, latest current: any unticked block could have been ticked current"], t2.byClass["2+ roles, latest ended: empty date boxes of other blocks could have taken the latest role's dates"], t.byClass["not filled by the engine"], t.byClass["sent before the first commit on record (code not known)"], t.metWorkStop, t.inLogWindow, JSON.stringify(t).includes("Current Co")],
+    [5, 3, 1, 1, 1, 1, 1, false]);
+}
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);
