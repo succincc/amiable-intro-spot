@@ -106,18 +106,33 @@ export function checkWorkflow(file, text, yaml) {
   }
   // This repository's isolation rules.
   const prodRefs = [...text.matchAll(/\$\{\{([^}]*\bsecrets\.([A-Z_0-9]+)[^}]*)\}\}/g)].filter((m) => PROD_SECRETS.some((k) => new RegExp(`\\bsecrets\\.${k}\\b`).test(m[1])));
+  // apx/sec (1 Dec 2026): fenced means the secret is on the main side of the `&&` only; nothing
+  // after the first top-level `||` (the branch side) names a secret.
+  const fenced = (e) => {
+    const m0 = /^\s*github\.ref == 'refs\/heads\/main' && /.exec(e);
+    if (!m0) return false;
+    // The main side runs to the first `||` outside brackets; the rest is what a branch run gets.
+    const rest = e.slice(m0[0].length);
+    let depth = 0, k = 0;
+    for (; k < rest.length; k++) {
+      if (rest[k] === "(") depth++;
+      else if (rest[k] === ")") depth--;
+      else if (depth === 0 && rest.startsWith("||", k)) break;
+    }
+    return !/\bsecrets\./.test(rest.slice(k));
+  };
   // apx/sec (1 Dec 2026): on the read-only path only the sign-in may go unfenced;
   // the engine, seal and state keys can write, seal or send mail, so they never do.
   const SIGN_IN_ONLY = ["APPLYPILOT_EMAIL", "APPLYPILOT_PASSWORD"];
   const writeKeys = (m) => PROD_SECRETS.filter((k) => !SIGN_IN_ONLY.includes(k)).some((k) => new RegExp(`\\bsecrets\\.${k}\\b`).test(m[1]));
   if (prodRefs.length && READ_ONLY_PATHS.includes(base)) {
     for (const m of prodRefs.filter(writeKeys)) {
-      if (!/^\s*github\.ref == 'refs\/heads\/main' && /.test(m[1])) errs.push(`fence: a production key that can write is handed to branch runs on the read-only path (${m[0].replace(/\s+/g, " ").slice(0, 90)})`);
+      if (!fenced(m[1])) errs.push(`fence: a production key that can write is handed to branch runs on the read-only path (${m[0].replace(/\s+/g, " ").slice(0, 90)})`);
     }
   }
   if (prodRefs.length && !READ_ONLY_PATHS.includes(base)) {
     for (const m of prodRefs) {
-      if (!/^\s*github\.ref == 'refs\/heads\/main' && /.test(m[1])) errs.push(`fence: a production secret is handed to branch runs (${m[0].replace(/\s+/g, " ").slice(0, 90)})`);
+      if (!fenced(m[1])) errs.push(`fence: a production secret is handed to branch runs (${m[0].replace(/\s+/g, " ").slice(0, 90)})`);
     }
   }
   if (prodRefs.length) {

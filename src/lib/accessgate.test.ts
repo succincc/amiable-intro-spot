@@ -37,10 +37,11 @@ function fakeDb(
             count: attempts.filter((a) => a.bucket === f["bucket"] && a.at >= v).length,
           });
         },
-        insert: (row: { bucket: string; at: string }) => (
-          attempts.push(row),
-          Promise.resolve({ error: null })
-        ),
+        insert: (row: { bucket: string; at: string }) => {
+          if (opts.missingAttempts) return Promise.resolve(gone);
+          attempts.push(row);
+          return Promise.resolve({ error: null });
+        },
         delete: () => ({
           lt: (_c: string, v: string) => {
             for (let i = attempts.length - 1; i >= 0; i--)
@@ -80,7 +81,7 @@ describe("the public door's guard (S5)", () => {
     );
     expect(route).not.toMatch(/already a login/i);
     expect(route).not.toMatch(/status: 409/);
-    expect(route).toMatch(/if \(gate\.alreadyThere\(said\)\) return taken\(\);/);
+    expect(route).toMatch(/if \(gate\.alreadyThere\(said\)\) \{\s+await gate\.evenOut\(db\);\s+return taken\(\);/);
     expect(route.match(/return taken\(\);/g)?.length).toBe(2);
     expect(alreadyThere("A user with this email address has already been registered")).toBe(true);
     expect(alreadyThere("Password should be at least 8 characters")).toBe(false);
@@ -98,17 +99,41 @@ describe("the public door's guard (S5)", () => {
     expect(showReference("ABCD2345")).toBe("ABCD-2345");
   });
 
-  it("buckets a caller by a keyed hash of its address, never the address", () => {
-    const a = callerBucket(H({ "x-forwarded-for": "203.0.113.7, 10.0.0.1" }), "k1");
+  it("buckets a caller by a keyed hash of the edge's own address, never the address, never a shared bucket", () => {
+    const KEY = "a-server-secret-of-some-length";
+    const a = callerBucket(H({ "cf-connecting-ip": "203.0.113.7" }), KEY);
     expect(a).toMatch(/^[0-9a-f]{32}$/);
     expect(a).not.toContain("203");
-    expect(callerBucket(H({ "x-forwarded-for": "203.0.113.7" }), "k1")).toBe(a);
-    expect(callerBucket(H({ "x-forwarded-for": "203.0.113.7" }), "k2")).not.toBe(a);
-    expect(callerBucket(H({ "x-forwarded-for": "203.0.113.8" }), "k1")).not.toBe(a);
+    expect(callerBucket(H({ "cf-connecting-ip": "203.0.113.7" }), KEY)).toBe(a);
+    expect(callerBucket(H({ "cf-connecting-ip": "203.0.113.7" }), KEY + "2")).not.toBe(a);
+    expect(callerBucket(H({ "cf-connecting-ip": "203.0.113.8" }), KEY)).not.toBe(a);
+    // Headers a caller can write are not read: no fresh allowance per made-up address.
+    expect(callerAddress(H({ "x-forwarded-for": "203.0.113.7", "x-real-ip": "203.0.113.9" }))).toBe(
+      "",
+    );
     expect(
       callerAddress(H({ "cf-connecting-ip": "198.51.100.1", "x-forwarded-for": "203.0.113.7" })),
     ).toBe("198.51.100.1");
-    expect(callerAddress(H({}))).toBe("");
+    expect(callerAddress(H({ "cf-connecting-ip": "<script>" }))).toBe("");
+    // No address or no key: no bucket at all (the global limit holds), never one shared by everybody.
+    expect(callerBucket(H({}), KEY)).toBeNull();
+    expect(callerBucket(H({ "cf-connecting-ip": "203.0.113.7" }), undefined)).toBeNull();
+    expect(callerBucket(H({ "cf-connecting-ip": "203.0.113.7" }), "short")).toBeNull();
+  });
+
+  it("a burst at once cannot all read a count of zero", async () => {
+    const { db } = fakeDb();
+    const now = Date.parse("2026-12-01T17:00:00Z");
+    const burst = await Promise.all(
+      Array.from({ length: 10 }, (_, i) => noteAttempt(db, "e".repeat(32), now + i)),
+    );
+    expect(burst.filter((r) => r.allowed).length).toBeLessThanOrEqual(PER_CALLER_HOUR);
+  });
+
+  it("without a bucket the per-caller limit is simply not in force", async () => {
+    const { db, attempts } = fakeDb();
+    expect(await noteAttempt(db, null)).toEqual({ allowed: true, table: false });
+    expect(attempts.length).toBe(0);
   });
 
   it("lets a caller make a few requests, then refuses that caller only", async () => {

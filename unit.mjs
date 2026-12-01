@@ -10473,8 +10473,11 @@ if (process.features?.typescript) {
       fenceErr("verify.yml", { K: "${{ secrets.QUICK_STATE_KEY || secrets.ENGINE_API_KEY }}" }),
       fenceErr("verify.yml", { K: "${{ github.ref == 'refs/heads/main' && (secrets.QUICK_STATE_KEY || secrets.ENGINE_API_KEY) || '' }}" }),
       fenceErr("verify.yml", { S: "${{ secrets.SEAL_KEY }}" }),
-      fenceErr("a.yml", { K: "${{ secrets.ENGINE_API_KEY }}" })],
-    [false, true, false, true, true]);
+      fenceErr("a.yml", { K: "${{ secrets.ENGINE_API_KEY }}" }),
+      fenceErr("a.yml", { K: "${{ github.ref == 'refs/heads/main' && 'x' || secrets.ENGINE_API_KEY }}" }),
+      fenceErr("verify.yml", { K: "${{ github.ref == 'refs/heads/main' && 'x' || (secrets.QUICK_STATE_KEY || secrets.ENGINE_API_KEY) }}" }),
+      fenceErr("a.yml", { K: "${{ github.ref == 'refs/heads/main' && secrets.ENGINE_API_KEY || '' }}" })],
+    [false, true, false, true, true, true, true, false]);
   // apx/sec: Ubuntu's package servers time out now and then (1 Dec: two apply lanes and a checks job lost to
   // "Could not wait for server fd"); every workflow's browser install is tried three times, as apply.yml's.
   const fsm = await import("node:fs");

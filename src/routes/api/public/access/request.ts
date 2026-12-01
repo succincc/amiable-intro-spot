@@ -60,6 +60,8 @@ export const Route = createFileRoute("/api/public/access/request")({
           const bucketKey =
             process.env["ACCESS_BUCKET_KEY"] || process.env["SUPABASE_SERVICE_ROLE_KEY"];
           const mine = await gate.noteAttempt(db, gate.callerBucket(request.headers, bucketKey));
+          // Counts only, never the caller: the per-caller limit is not in force (no edge address, key or table).
+          if (!mine.table) console.warn("access request: per-caller limit not in force");
           if (!mine.allowed) {
             return Response.json(
               { ok: false, message: "Requests are not being taken right now. Try again later." },
@@ -102,7 +104,10 @@ export const Route = createFileRoute("/api/public/access/request")({
           if (made.error || !made.data.user) {
             const said = String(made.error?.message ?? "");
             // Answered as a new request is: the door never says who has a login.
-            if (gate.alreadyThere(said)) return taken();
+            if (gate.alreadyThere(said)) {
+              await gate.evenOut(db);
+              return taken();
+            }
             return Response.json(
               { ok: false, message: said.slice(0, 160) || "The request could not be made." },
               { status: 400 },

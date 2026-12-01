@@ -54,32 +54,28 @@ export function showReference(ref: string): string {
   return `${ref.slice(0, 4)}-${ref.slice(4)}`;
 }
 
-/** The caller's network address as the host passes it on, or "" when none is given. */
+/**
+ * The caller's network address, only as the edge itself sets it
+ * (`cf-connecting-ip`: Cloudflare overwrites whatever the caller sent), or ""
+ * where there is none. `x-forwarded-for` and `x-real-ip` are not read: a
+ * caller can write them, and each made-up address would be a fresh allowance.
+ */
 export function callerAddress(headers: Headers): string {
-  const first = (v: string | null) =>
-    String(v ?? "")
-      .split(",")[0]!
-      .trim();
-  return (
-    first(headers.get("cf-connecting-ip")) ||
-    first(headers.get("x-real-ip")) ||
-    first(headers.get("x-forwarded-for")) ||
-    ""
-  ).slice(0, 64);
+  const v = String(headers.get("cf-connecting-ip") ?? "").trim();
+  return /^[0-9a-fA-F:.]{2,45}$/.test(v) ? v : "";
 }
 
 /**
  * The caller's bucket: a keyed hash of its address (never the address). The
  * key is the server's own secret, so a stored bucket cannot be turned back
- * into an address by trying them all. A caller with no address shares one
- * bucket with every other such caller (the global limit still applies).
+ * into an address by trying them all. Null (no per-caller limit; the global
+ * limit still holds) where there is no address or no key: callers are never
+ * lumped into one shared bucket, and nothing reversible is stored.
  */
-export function callerBucket(headers: Headers, key: string | undefined): string {
-  const addr = callerAddress(headers) || "unknown";
-  return createHmac("sha256", `access-bucket:${key ?? ""}`)
-    .update(addr)
-    .digest("hex")
-    .slice(0, 32);
+export function callerBucket(headers: Headers, key: string | undefined): string | null {
+  const addr = callerAddress(headers);
+  if (!addr || !key || key.length < 16) return null;
+  return createHmac("sha256", `access-bucket:${key}`).update(addr).digest("hex").slice(0, 32);
 }
 
 /** Whether a caller with these counts may make one more request. */
@@ -92,23 +88,45 @@ export function alreadyThere(message: unknown): boolean {
   return /already|registered|exists/i.test(String(message ?? ""));
 }
 
+/**
+ * One read the length of a members write, for the path that files nothing
+ * (an address that has a login), so the two answers take about as long.
+ */
+export async function evenOut(db: Any): Promise<void> {
+  try {
+    await db
+      .from("members")
+      .select("user_id", { count: "exact", head: true })
+      .eq("user_id", "00000000-0000-4000-8000-000000000000");
+  } catch {
+    /* only time is spent here */
+  }
+}
+
 const missing = (e: Any) =>
   /PGRST20[45]|does not exist|schema cache|column .* not found|42P01|42703/i.test(
     String(e?.code ?? "") + " " + String(e?.message ?? ""),
   );
 
 /**
- * Count the caller's requests and note this one. Returns
- * { allowed } — allowed false only when the table answered and the caller is
- * over its allowance; a database without the table (or a failed read) lets
- * the request through to the global limit, as before.
+ * Note this request, then count the caller's (this one included), so that a
+ * burst of requests at once cannot all read a count of zero. Returns
+ * { allowed } — false only when the table answered and the caller is over
+ * its allowance; a database without the table, a failed write or read, or no
+ * bucket lets the request through to the global limit, as before (`table`
+ * says whether the per-caller limit was in force).
  */
 export async function noteAttempt(
   db: Any,
-  bucket: string,
+  bucket: string | null,
   now = Date.now(),
 ): Promise<{ allowed: boolean; table: boolean }> {
+  if (!bucket) return { allowed: true, table: false };
   try {
+    const put = await db
+      .from("access_attempts")
+      .insert({ bucket, at: new Date(now).toISOString() });
+    if (put?.error) return { allowed: true, table: false };
     const hourAgo = new Date(now - 3_600_000).toISOString();
     const dayAgo = new Date(now - 86_400_000).toISOString();
     const [h, d] = await Promise.all([
@@ -123,10 +141,10 @@ export async function noteAttempt(
         .eq("bucket", bucket)
         .gte("at", dayAgo),
     ]);
-    if (h.error || d.error)
-      return { allowed: true, table: !(missing(h.error) || missing(d.error)) };
-    if (!callerAllowed(h.count ?? 0, d.count ?? 0)) return { allowed: false, table: true };
-    await db.from("access_attempts").insert({ bucket, at: new Date(now).toISOString() });
+    if (h.error || d.error) return { allowed: true, table: false };
+    // The counts include this request: allowed while they were under the limit before it.
+    if (!callerAllowed((h.count ?? 1) - 1, (d.count ?? 1) - 1))
+      return { allowed: false, table: true };
     // What is older than two days is of no use to the limit: let it go.
     await db
       .from("access_attempts")
