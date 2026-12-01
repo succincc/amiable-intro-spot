@@ -83,6 +83,96 @@ How to read the columns:
 | 24 | LinkedIn profile optimization | ✘ | n/a | | Careerflow (M) | Inferior; out of scope (no LinkedIn automation) | Optional text-only suggestions from the resume, with no LinkedIn access | yes |
 | 25 | Price to the person | Free (zero mandatory cost; free AI providers) | P | rules | $0 (Simplify, Teal, Huntr free tiers) to $999 a year (LazyApply) for auto-apply | Superior | none | n/a |
 
+## Demonstrated evidence, side by side (owner directive: "absolute dominance")
+
+The goal is a platform that is demonstrably more effective, not a longer
+feature list. So this section keeps three kinds of figure apart:
+
+- **real outcomes**: production rounds, with their run ids;
+- **configured capacity / catalogue size**: what could happen, not what did;
+- **synthetic results**: CI, e2e or selftest runs on fictional people. These are never counted as outcomes.
+
+Rates are shown with Wilson 95% intervals.
+
+**Competitor side.** No figure in the sources read was published together with an independent verification, so every competitor number is a **marketing claim, unverified** (M) or **third-party report, unverified** (R). That covers:
+
+- daily volumes (LazyApply 15/150/1,500; JobCopilot 20/50);
+- user counts (Simplify: 15M / 100M / 200M on different pages of its own);
+- interview claims (Sorce: "hundreds of interviews per day").
+
+### Our real outcomes (production)
+
+| Measure | Value | Source |
+|---|---|---|
+| Sent of attempted, last 7 days | 42/111 = 37.8% (29.4–47.1%) | verify 46663994183 |
+| Employer-confirmed of sent, last 7 days | 33/42 = 78.6% (64.1–88.3%) | verify 46663994183 |
+| Interviews of sent, last 7 days | 0/42 (0–8.4%). Too few to tell. | verify 46663994183 |
+| Rejections of sent, last 7 days | 1/42 (0.4–12.3%) | verify 46663994183 |
+| Sent today | 0/21 tried (0–15.5%) | rounds 46659772891, 46669245410, 46670952786, 46675957985 |
+| Why today's 21 were not sent | 15 questions the record does not hold; 3 human checks after the press (recorded, never resent); 2 portal sign-ins; 1 program defect | FINAL-ACTIVATION-REPORT 3.1 |
+| Answer saves | 10 saved, 0 refused; p95 317 ms | 8:45 AM round 46659772891 |
+| Duplicate or uncertain resends | 0. Every "Submit was or may have been pressed" is held, never resent. | watchdog classes; report section 1 |
+| Database health in rounds | 0 database errors; p95 317 ms; 0 5xx | report section 1 |
+
+### Configured capacity and catalogue (not outcomes)
+
+| Measure | Value |
+|---|---|
+| Owner cap | 300 a day |
+| Catalogue | 350,167 NJ employers in the catalogue release |
+| Eligible postings per 1,000 employers added | 11 from the catalogue; 466 from public feeds |
+| Queue | 168 queued (104 SmartRecruiters, held by rule) |
+| Resolver pace | about 1,900 employers a day |
+
+### Synthetic (not outcomes)
+
+| Measure | Value |
+|---|---|
+| Certification on the release commit | e2e scenarios 15/15 |
+| This branch | checks 46703275328 success; e2e 46703375021 success (sizes 2 and 5, start-stop) |
+| Isolated panel journeys | 12 steps passed, 3 findings (docs/LOVABLE-APEX.md Part 3) |
+
+### Per capability
+
+Values in the "Theirs" column:
+
+- **M**: marketing claim, unverified;
+- **R**: third-party report, unverified;
+- **none published**: nothing found.
+
+| # | Capability | Ours, demonstrated | Theirs, demonstrated | Verdict |
+|---|---|---|---|---|
+| 1 | Unattended submission | 42 sent and 33 employer-confirmed in 7 days (verify 46663994183); 0 of 21 today | Volumes and interview claims M/R only | **Unproven** comparison. We are measurably behind our own last week today (supply- and answer-bound). |
+| 2 | Hiring-system breadth | Lanes with sends in production (per-system counts not broken out in the report) | Simplify "100+ portals" (M) | **Unproven / likely behind** in breadth (iCIMS, Ashby, BambooHR, JazzHR, UKG held or refused) |
+| 4 | Truthful answers (never guessed) | 15 of 21 stops today were questions not on the record, stopped rather than guessed. 0 inferred answers marked confirmed (provenance rule). | LazyApply wrong-answer complaints (R); no rival publishes a no-guess rule | **Ahead on accuracy** (a demonstrated stop-rather-than-guess). **Behind on completion** because of it. |
+| 5 | One-time answers / Resolve All | 10 saves, 0 refused, p95 317 ms; released 0 today (3.3) | Simplify+ answers (M) | **Unproven.** The release path has 0 production releases so far. |
+| 6 | Resume tailoring | In-house tailoring approved after a comparison (owner); production rows not read here | Jobright, Teal, Huntr (M) | **Unproven** effect on outcomes for anyone |
+| 8 | Review before submit | Review queue exists; no production count read here | JobCopilot, Sprout review mode (R) | **Behind** (no filled-form preview) |
+| 10 | No duplicate or uncertain resend | 3 human checks after the press today: held, never resent | none published | **Ahead** (demonstrated safeguard; rivals publish nothing) |
+| 11 | Retained submission evidence | Migration 18 applied in production; reader built and RLS-checked in isolation; drawer waits on Lovable | none published | **Ahead in design, unproven in production** until a press writes a row and the drawer shows it |
+| 12 | Mailbox: receipts | 33 employer confirmations matched in 7 days | Simplify Gmail integration (M) | **Ahead** on demonstrated confirmation tracking; rivals publish no figure |
+| 13 | Interview scheduling replies | 0 interviews in 7 days, so 0 exercised | none published | **Unproven** |
+| 18 | Human checks / CAPTCHA | 3 handed off today, never bypassed | not published | **Ahead on compliance; unproven on completion** |
+| 20 | Discovery supply | Most lanes "nothing waiting"; 368 new postings from 43,000 employer reads (sweep) | Sorce/Sprout breadth (M) | **Behind** today (supply-bound) |
+| 21 | Geography kept | The remote-only gap was found and fixed on this branch (unit and CI only) | not published | **Unproven** until merged and a remote-only round runs |
+| 25 | Cost to the person | $0 mandatory (rule) | $0 tiers (Simplify, Teal, Huntr) to $999 a year (LazyApply) (M/R) | **Ahead** for auto-apply at $0 (prices are M/R) |
+
+### Where we stand
+
+- **Measurably ahead:** these are demonstrated in production and no rival publishes a figure.
+  - Stop-rather-than-guess on protected answers.
+  - No duplicate or uncertain resends.
+  - Employer-confirmation tracking: 33/42 confirmed.
+  - Zero-cost operation.
+- **Measurably behind:**
+  - Throughput today: 0/21 sent. The causes are answers only the person holds (B1) and supply (most lanes empty; 104 of 168 queued held by rule).
+  - Hiring-system breadth compared with autofill tools.
+  - No preview of the filled form before the press.
+- **Unproven, on both sides:** interviews per application.
+  - Ours: 0/42 is too few to tell.
+  - Theirs: marketing only.
+  - Fixing this takes an equal-cohort measurement over at least 2 weeks after supply and answers are unblocked. Report it with intervals, and never as a cause from an immature cohort.
+
 ## What to do first (zero cost, in order)
 
 1. **Merge the remote-only fix and publish LOVABLE-APEX steps 1–6.** This covers rows 21, 11, 5 and 8.
