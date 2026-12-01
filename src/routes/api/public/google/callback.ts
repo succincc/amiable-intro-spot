@@ -18,11 +18,13 @@ export const Route = createFileRoute("/api/public/google/callback")({
         const error = url.searchParams.get("error");
         const base = url.origin;
 
+        // Every answer also clears the connect cookie (one use).
         const back = (message: string, ok: boolean) =>
           new Response(null, {
             status: 302,
             headers: {
               Location: `${base}/settings?gmail=${ok ? "connected" : "failed"}&detail=${encodeURIComponent(message)}`,
+              "Set-Cookie": "apn_gconnect=; Path=/api/public/google/callback; Max-Age=0; HttpOnly; SameSite=Lax",
             },
           });
 
@@ -41,12 +43,15 @@ export const Route = createFileRoute("/api/public/google/callback")({
         if (!code) return back("Google sent no authorisation code.", false);
 
         const { supabaseAdmin: everybody } = await import("@/integrations/supabase/client.server");
-        const { exchangeCode, expiryFrom, readState } = await import("@/lib/google.server");
+        const { exchangeCode, expiryFrom, readState, stateBound } = await import("@/lib/google.server");
         const { forUser, personFor } = await import("@/lib/scope.server");
 
         // Whose mailbox this is: the person who started the connection, as
-        // sealed into the state, and only if they have a workspace.
-        const named = await readState(url.searchParams.get("state"));
+        // sealed into the state, only if this is the browser that started it
+        // (the connect cookie; a consent address passed to somebody else
+        // connects nothing), and only if they have a workspace.
+        const state = url.searchParams.get("state");
+        const named = (await stateBound(state, request.headers.get("cookie"))) ? await readState(state) : null;
         const who = named ? await personFor(everybody, new Request(request.url, { headers: { "x-act-as": named } })) : null;
         if (!who) return back("This connection was not started from your panel, or took too long. Press connect again.", false);
         const supabaseAdmin = forUser(everybody, who);
