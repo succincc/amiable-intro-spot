@@ -26,6 +26,8 @@ nothing here is proven in production.
 | 4 | Conversion cohorts by maturity (E7 workstream 14) | response and interview rates with intervals; "too few to tell"; no rate from an immature cohort | built, unit | `cohorts.mjs maturityOf, maturityLines`; response rate beside the interview rate in every cohort line; unit "cohorts by maturity" |
 | 5 | Recruiter visibility opt-in only (D9) | nothing public by default; permissions | verified, no change | `recruiter_visibility.enabled/public_page` default false; anon revoked; RLS own rows + active member; public view needs `PUBLIC_PORTFOLIO_PAGES=1` AND enabled AND public_page AND not revoked; `loadtest/visibility.test.sql` PASS on a fresh `apx_rec_` database; `visibility*.test.ts` |
 
+| 6 | Stale docs D3/D4 | RESILIENCE.md and fc-resilience.md agree with what is built | done | RESILIENCE.md "Gmail during downtime" and the reconciliation bullet; fc-resilience.md second-table rows 10, 11 marked superseded. Production verification of the cursor still open (read one mail.yml run) |
+
 ## Production slot (for the coordinator; owner approved)
 
 One run, main, after this branch is merged:
