@@ -67,6 +67,7 @@ import { intelKind } from "./knowledge.mjs";
 import { fieldAnswer, workHistoryAddressAsked, historyAddressesReady } from "./fieldanswer.mjs";
 import { recordAnswer } from "./recordanswer.mjs";
 import { withoutMachineTail } from "./labeltail.mjs";
+import { onceAsked } from "./labelagain.mjs";
 import { addressFor, rolesFrom, loadStored } from "./employerhistory.mjs";
 import { refusedIntoPass, REFUSED_KEY } from "./refusedback.mjs";
 import { cleanLabel, notApplicationField, howHeardAnswer, discoveryOf, ageThreshold, ageAnswer, hoursAsked, hoursAnswer, citizenshipBare, citizenshipGroupAsked, citizenshipOtherAsked, citizenshipAnswer, licenceLettersAsked, licenceLettersAnswer, priorPhraseQuestion, termsAuthorized, gpaAsked, gpaAnswer, middleNameAnswer, timeZoneAnswer, contactMethodAnswer } from "./formintel.mjs";
@@ -545,6 +546,7 @@ export function contractOf(r, question0, options = [], ctx0 = {}) {
   const lines = (options ?? []).map((o) => String(o ?? "").trim()).filter(Boolean);
   const p = ctx0.profile ?? {};
   const company = String(p.posting_company ?? ctx0.posting?.company ?? "");
+  question0 = onceAsked(withoutMachineTail(question0));
   const question = cleanLabel(question0) || String(question0 ?? "");
   const needsPerson = r.source === "person" || !String(r.answer ?? "").trim();
   const why = String(r.why ?? "");
@@ -582,7 +584,9 @@ function resolveLayers(question0, options = [], ctx0 = {}) {
   // fc-int2: the question as a person reads it (formintel.mjs): machine names off; "previous employment with X" as the question it is.
   // ren/exe's labeltail.mjs, once at the engine's entry so every reader benefits: the control's own machine names
   // after the question ("...affiliates? prior prior") are not part of what is asked.
-  question0 = withoutMachineTail(question0);
+  // asr/rec (labelagain.mjs): the question once, where the stored label says it again (its validation message, its
+  // accessible name with the emphasised words left out): never weighed as a second question.
+  question0 = onceAsked(withoutMachineTail(question0));
   const question = priorPhraseQuestion(cleanLabel(question0) || question0) ?? (cleanLabel(question0) || String(question0 ?? ""));
   const ctx = { ...ctx0, intel: ctx0.intel ?? intelOn(), profile: { ...(ctx0.profile ?? {}), selfid: ctx0.profile?.selfid ?? ctx0.selfid ?? {} } };
   const p = ctx.profile;

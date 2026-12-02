@@ -44,7 +44,7 @@ import { commutableAnswer } from "./commutable.mjs";
 import { withoutMachineTail } from "./labeltail.mjs";
 import { itemCut, WHOLE_RE } from "./stopwords.mjs";
 import { mayName } from "./employerfamily.mjs";
-import { priorFamily } from "./priorfamily.mjs";
+import { priorFamily, useSameFirm } from "./priorfamily.mjs";
 import { workAvailability, asksAvailability, availabilityPicks, availabilityAnswer } from "./availprofile.mjs";
 import { questionKey } from "./normalize.mjs";
 import { resumeRoles, knowledgeAnswer, askableOf } from "./knowledge.mjs";
@@ -162,6 +162,8 @@ export function sameFirm(a, b) {
   const fa = namesOf([a]).map(joined);
   return namesOf([b]).some((n) => fa.includes(joined(n)));
 }
+
+useSameFirm(sameFirm);
 
 const GENERIC_TAIL = new Set(["bank", "health", "healthcare", "financial", "services", "us", "usa", "america", "international", "global", "corporate", "worldwide", "enterprises", "systems", "technologies", "solutions"]);
 
@@ -520,6 +522,18 @@ export function deducePriorFamily(question, p = {}, roles = [], statementAt = nu
   const r = deducePrior(plainPrior(fam), p, roles, statementAt);
   if (!r?.answer) return null;
   if (r.answer === "Yes" && (fam.variant === "capacity" || fam.followUp)) return null;
+  // asr/rec: the other names the question gives the employer (its brands in brackets, a parent, a name the posting
+  // does not carry): a "No" only where the resume and the work history name none of them either, in any spelling;
+  // named anywhere, it is the person's (never a "Yes" from a name the posting does not carry).
+  const others = (fam.names ?? []).slice(1);
+  if (others.length) {
+    const text = String(p?.resume_text ?? "");
+    const words = questionKey(text).split(" ");
+    const history = workHistory(roles, text);
+    const all = namesOf(others);
+    if (!all.length || all.some((w) => joined(w).length < 3 || hasWords(words, w) || history.some((h) => historyNames(h, w))) || others.some((n) => mayName(text, n))) return null;
+    if (r.answer !== "No") return null;
+  }
   return { ...r, why: `${r.why} (read as: ${plainPrior(fam)})` };
 }
 

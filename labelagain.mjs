@@ -1,0 +1,79 @@
+/**
+ * labelagain.mjs: a question as the form asks it once, where the stored label says it again.
+ *
+ * Production, 2 Dec 2026 (the masked wordings of the answers audit): a third of the wordings no reader took were one
+ * question followed by itself in a form's own machinery, which every reader then weighed as a second question:
+ *   - the field's validation message: "Will you require sponsorship? The field Will you require sponsorship? is required";
+ *   - the accessible name read after the label with the form's emphasised words left out ("Will you now or in the
+ *     future require sponsorship for employment visa status? Will you now or in the future require for visa status?");
+ *   - a select's placeholder ("...brand?* Select..").
+ * onceAsked returns the first question alone only where what follows is nothing but that: the same words in the same
+ * order (every word of the tail is a word of the question, in order, at least three of them and at least a third of
+ * the question), never where the tail brings a word of its own or the copy drops a "not", "no" or "never" (a form
+ * that asks the question and its opposite is read as it stands). Otherwise the label is returned unchanged. Pure.
+ */
+/** A label's words as written: lower case, without punctuation (never normalize.mjs questionKey: its spellings join words, and a copy cut short must still match). */
+const wordsOf = (t) => String(t ?? "").toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/['\u2019]/g, "").replace(/[^a-z0-9+ ]+/g, " ").split(" ").filter(Boolean);
+
+const NEGATION = new Set(["not", "no", "never", "non", "without", "unless", "except"]);
+const PLACEHOLDER = /(?:\*\s*)?(?:select|choose|please select)\s*(?:\.{2,}|…|one)?\s*(?:required)?\s*$/i;
+const FIELD_HEAD = /^(?:the\s+field|field)(?:\s+|$)/i;
+const FIELD_TAIL = /\s*(?:is|are)(?:\s+(?:a\s+)?(?:required|mandatory|missing|invalid|empty|blank)(?:\s+field)?\.?)?\s*$|\s+(?:must be (?:completed|answered|filled(?: in| out)?)|cannot be (?:empty|blank)|requires an answer)\.?\s*$/i;
+
+/** Every word of `part`, in order, among the words of `whole` (which may go on): the words `whole` has that `part` left out, or null. */
+function leftOut(part, whole, cutShort = false) {
+  const dropped = [];
+  let j = 0;
+  for (let i = 0; i < part.length; i++) {
+    const w = part[i];
+    // The last word of a label cut short by the store ("...or in th"): the start of the word it was.
+    const same = (x) => x === w || (cutShort && i === part.length - 1 && x.startsWith(w));
+    while (j < whole.length && !same(whole[j])) dropped.push(whole[j++]);
+    if (j >= whole.length) return null;
+    j++;
+  }
+  return dropped;
+}
+
+export function onceAsked(label) {
+  const raw = String(label ?? "").replace(/\s+/g, " ").trim();
+  const at = raw.indexOf("?");
+  if (at < 0 || at === raw.length - 1) return raw;
+  const first = raw.slice(0, at + 1);
+  let rest = raw.slice(at + 1).trim();
+  const fk = wordsOf(first);
+  if (fk.length < 3) return raw;
+  // A select's placeholder after the question.
+  const noPlace = rest.replace(PLACEHOLDER, "").trim();
+  if (!noPlace.replace(/[*\s.]+/g, "")) return first;
+  rest = noPlace || rest;
+  // The validation message after anything else the label says ("...? Current employees apply internally. The field Have you ... is required").
+  {
+    const m = [...rest.matchAll(/(?:^|\s)the field\b/gi)].at(-1);
+    if (m && m.index > 0) {
+      const tail = rest.slice(m.index).trim().replace(FIELD_HEAD, "").replace(FIELD_TAIL, "");
+      const tk = wordsOf(tail);
+      // The message says the whole label again (the question and what follows it), perhaps cut short.
+      const pre = wordsOf(`${first} ${rest.slice(0, m.index)}`);
+      const d = leftOut(tk, pre.slice(0, tk.length + 2), !/[?.]$/.test(tail));
+      if (d && d.length <= 2 && !d.some((w) => NEGATION.has(w))) return `${first} ${rest.slice(0, m.index).trim()}`.trim();
+    }
+  }
+  const field = FIELD_HEAD.test(rest);
+  if (field) rest = rest.replace(FIELD_HEAD, "");
+  // One copy, or several; each may be the last and cut short.
+  const copies = rest.split(/(?<=\?)\s+/).map((x) => x.replace(FIELD_HEAD, "").trim()).filter(Boolean);
+  for (let i = 0; i < copies.length; i++) {
+    let c = copies[i];
+    if (i === copies.length - 1 && (field || FIELD_HEAD.test(rest))) c = c.replace(FIELD_TAIL, "");
+    else if (i === copies.length - 1) c = c.replace(/\s+is (?:a )?(?:required|mandatory)(?: field)?\.?\s*$/i, "");
+    const ck = wordsOf(c);
+    if (!ck.length) continue;
+    const dropped = leftOut(ck, fk, i === copies.length - 1 && !/[?.]$/.test(c));
+    if (!dropped) return raw;
+    if (ck.length < 3 || ck.length * 3 < Math.min(fk.length, 30)) return field && ck.length >= 2 && leftOut(ck, fk.slice(0, ck.length), true)?.length === 0 ? first : raw;
+    if (dropped.some((w) => NEGATION.has(w))) return raw;
+    if (ck[0] !== fk[0] && !field) return raw;
+  }
+  return first;
+}

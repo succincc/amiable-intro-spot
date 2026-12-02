@@ -91,6 +91,17 @@ export const CASES = [
   ["held", false, "Are you over 18 with reliable transportation?", YN, S, null, "", { over_18: "Yes" }],
   ["held", false, "Can you pass a background check and are you willing to relocate?", YN, S, null],
   ["label", true, "Will you now or in the future require visa sponsorship to work in the United States? sponsorship_q7 sponsorship_q7", YN, S, "No"],
+  // Operation Assurance (agent REC): held-out for production recognition (labelagain.mjs, priorfamily.mjs), in wordings of no unit check.
+  ["prior", true, "Have you previously been employed by Stellar Hardware or any of its direct or indirect subsidiaries? If yes, please complete the questions that follow.", YN, S, "No"],
+  ["prior", true, "Were you ever employed by a Stellar Hardware company? This includes Stellar Hardware, Bayview Pharmacy and Corner Tools.", YN, S, null],
+  ["prior", true, "Have you worked for Stellar Hardware before? (Stellar Tools, Corner Hardware)", YN, S, "No"],
+  ["prior", true, "Have you worked for Stellar Hardware before? (Stellar Tools, Corner Hardware)", YN, S, null, "nofacts"],
+  ["prior", true, "Have you ever worked for Stellar Hardware or a company acquired by Stellar Hardware (e.g. Corner Tools)?", YN, S, null],
+  ["prior", true, "Have you ever been employed by Stellar Hardware? Current team members must apply through the internal careers site.", YN, S, "No"],
+  ["prior", true, "Have you worked for Stellar Hardware in the past? If yes, please state your dates of employment.", YN, S, null],
+  ["sponsorship", true, "Do you require visa sponsorship to work for Stellar Hardware in the United States? Do you require visa to work for Stellar Hardware in the United States?", YN, S, "No"],
+  ["sponsorship", true, "Do you require visa sponsorship to work for Stellar Hardware in the United States? Do you require visa to work for Stellar Hardware in the United States?", YN, S, null, "nofacts"],
+  ["workauth", true, "Are you legally authorized to work in the United States? The field Are you legally authorized to work in the United States? is required", YN, S, "Yes"],
 ];
 
 const side = () => ({ answered: 0, correct: 0, wrong: 0, wrongLegal: 0, left: 0 });

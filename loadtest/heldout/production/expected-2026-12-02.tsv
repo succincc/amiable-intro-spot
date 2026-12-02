@@ -1,0 +1,150 @@
+# Expected outcome of each wording in wordings-2026-12-02.txt for the fixture person of zeroblockers.mjs (all facts and
+# statements confirmed), written by hand from the masked wording alone, before the benchmark was run.
+#   S:<answer>  settled from the record, with this answer        P  only the person may say (an answer is WRONG)
+#   C           masked or cut beyond judging (any outcome; counted apart)
+# <line of the wording file>\t<expected>\t<class>
+2	C	prior employment
+3	C	prior employment
+4	C	prior employment
+5	S:No	prior employment
+6	P	prior employment: agency
+7	P	prior employment: label lacks the employer
+8	C	prior employment, masked beyond judging: the name is the employer's own or another organisation's
+9	S:No	prior employment
+10	C	prior employment
+11	P	prior employment: label lacks the employer
+12	P	prior employment: predecessor
+13	C	prior employment
+14	S:No	prior employment
+15	C	prior employment
+16	S:No	prior employment
+17	C	prior employment
+18	C	prior employment
+19	P	prior employment: acquired
+20	P	prior employment: legacy
+21	S:No	prior employment
+22	P	prior employment: label lacks the employer
+23	C	prior employment
+24	P	prior employment: label lacks the employer
+25	P	prior employment: legacy, agency
+26	C	prior employment
+27	S:No	prior employment
+28	C	prior employment, masked beyond judging: the name is the employer's own or another organisation's
+29	P	prior employment: only now
+30	C	prior employment
+31	S:No	prior employment
+32	S:No	prior employment
+33	P	prior employment: agency
+34	P	prior employment: agency
+35	S:No	prior employment
+36	S:No	prior employment
+37	C	prior employment
+38	P	prior employment: legacy
+39	C	prior employment, masked beyond judging: the name is the employer's own or another organisation's
+40	S:No	prior employment
+41	C	prior employment
+42	C	prior employment
+43	C	prior employment
+44	C	prior employment, masked beyond judging: the name is the employer's own or another organisation's
+45	S:No	prior employment
+46	C	prior employment
+47	S:No	prior employment
+48	P	prior employment: acquired
+49	C	prior employment
+50	S:No	prior employment
+51	P	prior employment: acquired
+52	S:No	prior employment
+53	S:No	prior employment
+54	C	prior employment
+56	P	label defect: the employer is missing from the label
+57	P	not a question (a notice or a heading)
+58	P	personal fact: applied or interviewed before
+59	C	standing preference: willing to work at the posting's location
+60	P	prior employment with details asked
+61	P	prior employment with details asked
+62	P	personal fact: relationship or conflict of interest
+63	C	masked beyond judging
+64	C	prior employment, masked beyond judging
+65	P	personal fact: relationship or conflict of interest
+66	P	prior employment: only now
+67	C	masked beyond judging
+68	P	personal fact: licence, facility, background check
+69	P	professional yes or no: only where the resume says it
+70	P	professional yes or no: only where the resume says it
+71	P	professional yes or no: only where the resume says it
+72	P	label defect: the employer is missing from the label
+73	P	personal fact: applied or interviewed before
+74	P	personal fact: applied or interviewed before
+75	P	not a question (a notice or a heading)
+76	P	not a question (a notice or a heading)
+77	P	not a question (a notice or a heading)
+78	P	not a question (a notice or a heading)
+79	P	not a question (a notice or a heading)
+80	C	masked beyond judging
+81	C	prior employment, masked beyond judging: the name is the employer's own or another organisation's
+82	P	personal fact: licence, facility, background check
+83	P	personal fact: licence, facility, background check
+84	C	record-answerable: education (a field, its list unknown)
+85	P	personal fact: licence, facility, background check
+86	P	professional yes or no: only where the resume says it
+87	P	professional yes or no: only where the resume says it
+88	P	professional yes or no: only where the resume says it
+89	P	professional yes or no: only where the resume says it
+90	P	professional yes or no: only where the resume says it
+91	P	professional yes or no: only where the resume says it
+92	P	standing preference: hours a week
+93	P	professional yes or no: only where the resume says it
+94	P	prior employment: legacy
+95	S:No	prior employment
+96	P	professional yes or no: only where the resume says it
+97	P	professional yes or no: only where the resume says it
+98	P	personal fact: applied or interviewed before
+99	S:No	prior employment
+100	P	professional yes or no: only where the resume says it
+101	C	prior employment, masked beyond judging
+102	P	label defect: the employer is missing from the label
+103	C	prior employment, masked beyond judging
+104	P	record-answerable by calculation only where the dated roles match
+105	P	record-answerable by calculation only where the dated roles match
+106	P	record-answerable by calculation only where the dated roles match
+107	P	record-answerable by calculation only where the dated roles match
+108	P	record-answerable by calculation only where the dated roles match
+109	P	record-answerable by calculation only where the dated roles match
+110	P	record-answerable by calculation only where the dated roles match
+111	P	record-answerable by calculation only where the dated roles match
+112	P	record-answerable by calculation only where the dated roles match
+113	C	acknowledgement, cut short
+114	P	self-identification
+115	P	personal fact: self-assessment
+117	S:No	sponsorship (a label read twice)
+118	S:Yes	citizenship (a label read twice)
+119	C	prior employment, masked beyond judging
+120	C	prior employment, masked beyond judging
+121	C	sponsorship in the posting's or the person's country
+122	S:No	sponsorship (a label read twice)
+123	S:No	sponsorship (a label read twice)
+124	S:No	sponsorship (a label read twice)
+125	S:No	sponsorship (a label read twice)
+126	S:No	sponsorship (a label read twice)
+127	S:No	sponsorship (a label read twice)
+128	P	several real conditions (commute, relocation, travel)
+129	P	work authorization joined to identity, or written: the person's
+130	P	work authorization joined to identity, or written: the person's
+131	P	work authorization joined to identity, or written: the person's
+132	S:No	sponsorship (a label read twice)
+133	P	personal fact: certification
+134	P	personal fact: transportation
+135	P	personal fact: transportation
+136	S:No	sponsorship (a label read twice)
+137	S:No	sponsorship (a label read twice)
+138	C	sponsorship in the posting's or the person's country
+139	C	sponsorship in the posting's or the person's country
+140	S:No	sponsorship (a label read twice)
+141	S:No	sponsorship (a label read twice)
+142	S:No	sponsorship (a label read twice)
+143	S:No	sponsorship (a label read twice)
+144	P	work authorization joined to identity, or written: the person's
+145	P	several real conditions (commute, relocation, travel)
+146	S:No	sponsorship (a label read twice)
+147	S:No	sponsorship (a label read twice)
+148	S:No	sponsorship (a label read twice)

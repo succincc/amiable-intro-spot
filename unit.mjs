@@ -12731,6 +12731,75 @@ if (process.features?.typescript) {
     cj.filter((j) => j.name !== G.GATE_JOB && j.steps.some((x) => x.lines.join("\n").includes(G.SHARED.unit))).map((j) => [j.name, j.steps.some((x) => /playwright@/.test(x.lines.join("\n"))), j.steps.some((x) => x.lines.join("\n").includes(G.SHARED.unit) && /UNIT_REQUIRE_PROBES: "1"/.test(x.lines.join("\n")))]),
     [["applier", true, true], ["applier-node22", true, true]]);
 }
+{
+  // Operation Assurance (agent REC): production recognition. The masked production wordings of 2 Dec 2026 showed three
+  // things no reader took: a label that says its question again (labelagain.mjs), prior employment followed by an
+  // instruction or by the employer's other names (priorfamily.mjs), and both at once. Development wordings here; the
+  // held-out ones are loadtest/heldout/accuracy.mjs and the even lines of loadtest/heldout/production.
+  process.env.RESOLVEALL_IMPORT_ONLY = "1";
+  const { onceAsked } = await import("./labelagain.mjs");
+  const { priorFamily, priorFamilyWhy } = await import("./priorfamily.mjs");
+  const AP = await import("./answerpath.mjs");
+  const ra = await import("./resolveall.mjs");
+  const Q = "Will you now or in the future require sponsorship for employment visa status?";
+  check("label said again: the validation message, the accessible name with words left out, a placeholder and a copy cut short are the one question; a second question, a follow-up or a copy that drops a 'not' is left whole", [
+    onceAsked(`${Q} Will you now or in the future require for visa status?`), onceAsked(`${Q} The field ${Q} is required`), onceAsked(`${Q} the field will you now or in th`),
+    onceAsked("Are you an employee of Acme Parts or an Acme brand?* Select.."), onceAsked(`${Q} Will you now or in the future require for visa sta`),
+    onceAsked("Have you worked for Acme Parts? Current employees: apply internally. The field Have you worked for Acme Parts? Current emp"),
+    onceAsked("Have you worked for Acme Parts? If so, when?"), onceAsked("Have you worked for Acme Parts before? Have you applied to Acme Parts before?"),
+    onceAsked("Are you not subject to a non-compete agreement? Are you subject to a non-compete agreement?"), onceAsked("Are you over 18? Are you"), onceAsked("Preferred name"),
+  ], [Q, Q, Q, "Are you an employee of Acme Parts or an Acme brand?", Q, "Have you worked for Acme Parts? Current employees: apply internally.",
+    "Have you worked for Acme Parts? If so, when?", "Have you worked for Acme Parts before? Have you applied to Acme Parts before?",
+    "Are you not subject to a non-compete agreement? Are you subject to a non-compete agreement?", "Are you over 18? Are you", "Preferred name"]);
+  const C = "Acme Parts";
+  const read = (q) => { const r = priorFamily(q, C); return r ? [r.group, r.variant, Boolean(r.followUp), r.names.slice(1)] : priorFamilyWhy(q, C).gate; };
+  check("prior employment, by pattern: an instruction after the question (answer the questions below, a note for current employees, a list of subsidiaries elsewhere, another field) is no follow-up to answer; the employer's other names are read as names to look for", [
+    read("Have you previously worked for Acme Parts as an employee (not a contractor)? If so, please answer the following questions to the best of your ability."),
+    read("Were you previously employed by Acme Parts? If yes, please answer the additional questions. Please note: if you are a current Acme Parts employee (staff or student worker), please cancel this job application."),
+    read("Are you currently, or have you previously been employed by the Acme Parts, or any of our subsidiaries? For a complete listing of subsidiaries, please click here. This does not apply if you are an active contractor."),
+    read("Have you worked for Acme Parts? By answering yes, you will be required to provide details on your previous employment for verification."),
+    read("Have you been employed by an Acme Parts brand? This includes Acme Parts, Bolt's 33, Gearhouse and Sprocket Supply."),
+    read("Have you ever been employed by Acme Parts or any of its brands before? (B.J. Gears, Gearhouse) in any capacity (Sprocket)."),
+    read("Have you been employed or contracted by Acme Parts, or any of its direct and indirect parent(s), subsidiaries, and affiliates?"),
+    read("Have you previously been employed by Acme Parts or engaged as a contingent resource?"),
+    read("Have you previously worked for Acme Parts (including as a contractor or intern)? Current Acme Parts employees are required to apply through the internal portal."),
+    read("Have you ever worked for Acme? The field Have you ever worked for Acme? is required"),
+  ], [[false, "capacity", true, []], [false, "any", true, []], [true, "capacity", true, []], [false, "any", true, []],
+    [true, "any", true, ["bolts 33", "gearhouse", "sprocket supply"]], [true, "any", true, ["bj gears", "gearhouse", "sprocket"]], [true, "any", false, []], [false, "any", false, []], [false, "any", true, []], [false, "any", false, []]]);
+  check("prior employment, what stays the person's: acquisitions, predecessors, legacy companies, an agency, a government, relatives, applications, interviews, details asked here, a termination, another organisation, a tool, a job title, a label in title case", [
+    "Have you ever worked for Acme Parts or any company it has acquired (e.g. Gearhouse)?", "Have you ever worked for Acme Parts or any of its predecessor companies?", "Have you ever been employed by Acme Parts or any of its legacy companies?",
+    "Have you ever worked for Acme Parts directly or through an agency?", "Have you ever worked for Acme Parts or a government entity?", "Have you or a relative ever worked for Acme Parts?", "Have you applied for employment with Acme Parts previously?",
+    "Have you ever interviewed with Acme Parts?", "Have you ever worked for Acme Parts? If so, when?", "Have you ever worked for Acme Parts? Please Explain.", "Have you worked at Acme Parts before? (Dates)", "Have you ever been employed and Terminated by Acme Parts?",
+    "Have you ever worked for Beta Foods?", "Have you worked with Excel?", "Have you ever worked for Acme Parts as a Driver?",
+    "Have you ever been employed by Acme Parts? If yes, please provide the dates and your manager.", "Have you worked for or its affiliated practices?",
+  ].map((q) => priorFamily(q, C) ?? AP.priorEmploymentStrict(q, C)).concat(["Have you worked for Acme Parts? (Fired employees may not reapply)", "Have You Ever Worked For Acme Parts Or Gearhouse Tools?"].map((q) => priorFamily(q, C))), Array(19).fill(null));
+  // The answer: "No" only under the confirmed complete-history statement, never where the resume may name the employer or a name the question lists.
+  const at = "2026-12-01T12:00:00Z";
+  const person = (resume, said = "Yes") => ({ posting_company: C, resume_text: resume, statements: said ? { resume_complete: said } : {} });
+  const fam = (q, resume, said) => (AP.deducePrior(q, person(resume, said), [], said === undefined || said ? at : null) ?? AP.deducePriorFamily(q, person(resume, said), [], said === undefined || said ? at : null))?.answer ?? null;
+  const brands = "Have you been employed by an Acme Parts brand? This includes Acme Parts, Bolt's 33, Gearhouse and Sprocket Supply.";
+  const goOn = "Have you worked for Acme Parts as an employee (not a contractor)? If so, please answer the following questions to the best of your ability.";
+  check("prior employment, the answer: No only under the confirmed complete-history statement; never without it, never where the resume names the employer or one of the names the question lists (in any spelling), and never a Yes where details would follow", [
+    fam(brands, "Cashier, Lakeside Grocers, 2019 - 2024"), fam(brands, "Cashier, Lakeside Grocers, 2019 - 2024", null), fam(brands, "Stock clerk, Gearhouse, 2019 - 2024"), fam(brands, "Stock clerk, Sprocket Supply Co, 2019 - 2024"),
+    fam(goOn, "Cashier, Lakeside Grocers, 2019 - 2024"), fam(goOn, "Cashier, Acme Parts, 2019 - 2024"), fam(goOn, "Cashier, Lakeside Grocers, 2019 - 2024", null),
+  ], ["No", null, null, null, "No", null, null]);
+  // Through the one engine, as production stands: the owner has confirmed sponsorship only.
+  const ctx = { profile: { posting_company: C, needs_sponsorship: "No", resume_text: "Cashier, Lakeside Grocers, 2019 - 2024", statements: {} }, facts: { needs_sponsorship: "No" }, roles: [], answers: [], selfid: {}, at: {}, posting: { company: C, title: "Store Associate" } };
+  const ans = (q, c = ctx) => { const r = ra.resolveQuestion(q, ["Yes", "No"], c); return r.source === "person" ? null : r.answer; };
+  check("the engine, on a label said again: the sponsorship fact answers the one question (it was weighed as two conditions and left); without the fact, and where the copy turns the question round, it is the person's", [
+    ans(`${Q} Will you now or in the future require for visa status?`), ans("Will you now, or in the future, require visa sponsorship? The field Will you now, or in th"),
+    ans(`${Q} Will you now or in the future require for visa status?`, { ...ctx, profile: { ...ctx.profile, needs_sponsorship: null }, facts: {} }),
+    ans("Will you not require sponsorship and are you authorized to work? Will you require sponsorship and are you authorized to work?"),
+    ans(`${goOn}`),
+  ], ["No", "No", null, null, null]);
+  // The production-derived benchmark is a permanent check: no wrong answer, and the share settled never falls below what was certified.
+  const { spawnSync } = await import("node:child_process");
+  const run = spawnSync(process.execPath, [new URL("./loadtest/heldout/production.mjs", import.meta.url).pathname], { encoding: "utf8" });
+  const m = String(run.stdout).match(/settled (\d+) of (\d+) \([\d.]+%\), postings (\d+) of (\d+) \([\d.]+%\); wrong (\d+)/);
+  const stands = String(run.stdout).match(/as production stands[^:]*: settled (\d+) wordings on (\d+) postings/);
+  check("production wordings (loadtest/heldout/production): no wrong answer on any masked production wording, and the share settled does not fall below the certified one",
+    [run.status, m ? [Number(m[5]), Number(m[1]) >= 40, Number(m[3]) >= 106, Number(m[2])] : null, stands ? Number(stands[2]) >= 36 : null], [0, [0, true, true, 145], true]);
+}
 
 // Assurance (agent EXE): certification runs what production runs (gateenv.mjs). A step of any workflow that runs a
 // root script where nothing is installed must be an environment checks.yml's gate-env job reproduces, and no module
