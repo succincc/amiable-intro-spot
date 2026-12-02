@@ -15,7 +15,7 @@
  * Counts only in the log; never a question, an answer or an employer.
  */
 import "./quiet.mjs";
-import { answerableNow, statementsWithTimes, wordingOffer, stopsOf, BACK_KEY, WORDING_KEY } from "./answerpath.mjs";
+import { answerableNow, statementsWithTimes, wordingOffer, wordingKeyFor, stopsOf, BACK_KEY, WORDING_KEY, WORDING_WHOLE_KEY } from "./answerpath.mjs";
 import { wordingRows } from "./wording.mjs";
 import { allRows } from "./pages.mjs";
 import { greenhouseWholeWordings, readJson, waitingRow } from "./ghwording.mjs";
@@ -110,13 +110,18 @@ export async function answerableBack(o) {
       .filter((r) => !taken.has(r.id) && !(o.sentPerhaps?.(r) ?? false) && (o.mayOfferAgain?.(r) ?? true))
       .filter((r) => { try { return wordingOffer(r, ctx); } catch { return false; } })
       .slice(0, Number(o.wordingLimit ?? 8));
-    if (once.length) {
-      const ok = await db(`jobs?id=in.(${once.map((r) => r.id).join(",")})&status=eq.needs_help&help_reason=eq.incomplete&applied_at=is.null&confirm_state=is.null&confirmed_at=is.null&send_hold=is.null${o.submitColumn ? "&submitted_at=is.null" : ""}&or=(reoffered_for.is.null,reoffered_for.not.in.(${BACK_KEY},${WORDING_KEY}))`, {
+    // Each under the key its note calls for (answerpath.mjs wordingKeyFor): a note written before items were
+    // named whole takes the second key, and may have spent the first one already.
+    for (const key of [WORDING_KEY, WORDING_WHOLE_KEY]) {
+      const mine = once.filter((r) => wordingKeyFor(r) === key);
+      if (!mine.length) continue;
+      const spent = key === WORDING_KEY ? `${BACK_KEY},${WORDING_KEY},${WORDING_WHOLE_KEY}` : `${BACK_KEY},${WORDING_WHOLE_KEY}`;
+      const ok = await db(`jobs?id=in.(${mine.map((r) => r.id).join(",")})&status=eq.needs_help&help_reason=eq.incomplete&applied_at=is.null&confirm_state=is.null&confirmed_at=is.null&send_hold=is.null${o.submitColumn ? "&submitted_at=is.null" : ""}&or=(reoffered_for.is.null,reoffered_for.not.in.(${spent}))`, {
         method: "PATCH",
         headers: { Prefer: "return=minimal" },
-        body: JSON.stringify({ status: "queued", help_reason: null, attempts: 0, updated_at: new Date().toISOString(), reoffered_for: WORDING_KEY, reoffered_at: new Date().toISOString() }),
+        body: JSON.stringify({ status: "queued", help_reason: null, attempts: 0, updated_at: new Date().toISOString(), reoffered_for: key, reoffered_at: new Date().toISOString() }),
       }).then(() => true).catch(() => false);
-      if (ok) reread = once.length;
+      if (ok) reread += mine.length;
     }
     console.log(`answer path: parked only on questions cut short with no whole writing on record: offered once more to read them whole ${reread}`);
     if (reread) o.used?.("parked postings offered once to read cut-short questions whole", reread);

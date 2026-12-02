@@ -6517,7 +6517,23 @@ quiet.hideJob({ company: "ZQ" });
     P.wordingOffer(job({ reoffered_for: P.WORDING_KEY }), ctx),
     P.wordingOffer(job({ reoffered_for: P.BACK_KEY }), ctx),
     P.wordingOffer(job({ last_error: "Filled 4 fields, but 1 required item is still empty — submitting would be rejected. Stopped before clicking: Are you willing to work weekends?" }), ctx),
-  ], [true, false, false, false, false, false, false]);
+  ], [true, false, false, false, true, false, false]);
+  // ren/night: the first offer (30 Nov) predates whole notes (1 Dec). A note without the whole mark is offered once more under
+  // its own key, also where other items wait on the person; a note with the mark keeps the first rule; the second key ends it.
+  const cutItem = "Do you hold any of the following state issued certifications rel".padEnd(60, "x").slice(0, 60);
+  const wholeNote = `Filled 4 fields, but 1 required item is still empty — submitting would be rejected. Each item is named whole. Stopped before clicking: ${"Describe the certification you hold and the state that issued it, in your own words, for our records".padEnd(299, "x")}…`;
+  check("answer path (ren/night): a note written before items were named whole is offered once more, under its own key", [
+    P.wordingKeyFor(job()),
+    P.wordingKeyFor(job({ last_error: wholeNote })),
+    P.wordingOffer(job({ reoffered_for: P.WORDING_KEY }), ctx),
+    P.wordingOffer(job({ reoffered_for: P.WORDING_WHOLE_KEY }), ctx),
+    P.wordingOffer(job({ reoffered_for: P.WORDING_KEY, last_error: wholeNote }), ctx),
+    P.wordingOffer(job({ reoffered_for: P.WORDING_WHOLE_KEY, last_error: wholeNote }), ctx),
+    P.wordingOffer(job({ last_error: `Filled 4 fields, then the portal refused to move past this screen over: Have you ever been convicted of a felony?; ${cutItem}` }), ctx),
+    P.wordingOffer(job({ reoffered_for: P.BACK_KEY, last_error: `Filled 4 fields, then the portal refused to move past this screen over: Have you ever been convicted of a felony?; ${cutItem}` }), ctx),
+    P.wordingOffer(job({ reoffered_for: P.WORDING_KEY, submitted_at: "2026-11-30T00:00:00Z" }), ctx),
+    (await import("node:fs")).readFileSync(new URL("./answerback.mjs", import.meta.url), "utf8").includes("for (const key of [WORDING_KEY, WORDING_WHOLE_KEY])"),
+  ], [P.WORDING_WHOLE_KEY, P.WORDING_KEY, true, false, false, false, true, false, false, true]);
   // The applier's option rules in the plan: a line they settle from the record; never a topic only the person speaks to.
   // How the posting was found is its record's (owner decision, 1 Dec; formintel.mjs): an employer-site posting here.
   const pa = (q, opts, profile = {}) => P.planAnswer(q, opts, { profile: { posting_company: "Acme Parts", ...profile }, posting: { company: "Acme Parts", source: "greenhouse" } }).source;

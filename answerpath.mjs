@@ -41,7 +41,7 @@
  * (loadtest/answer-path.json).
  */
 import { commutableAnswer } from "./commutable.mjs";
-import { itemCut } from "./stopwords.mjs";
+import { itemCut, WHOLE_RE } from "./stopwords.mjs";
 import { mayName } from "./employerfamily.mjs";
 import { priorFamily } from "./priorfamily.mjs";
 import { workAvailability, asksAvailability, availabilityPicks, availabilityAnswer } from "./availprofile.mjs";
@@ -970,13 +970,33 @@ export function answerableNow(job, ctx = {}) {
  * the applier answers what it reads, and parks it again on what it cannot.
  */
 export const WORDING_KEY = "answer-wording";
+/**
+ * ren/night: the once-only offer above shipped (a0a00d0, 30 Nov) a day before
+ * the applier wrote each item whole (d90f86b, 1 Dec, stopwords.mjs WHOLE_MARK).
+ * A posting offered in between was read again by an applier that still cut
+ * its items, and its one offer was spent for nothing. A note without the
+ * whole mark was therefore written before the fix, whatever was offered: it
+ * is offered once more, under its own key, and here also where other items
+ * wait on the person (the visit records every question whole, so the person
+ * is asked the real question and the record can settle it). A note carrying
+ * the mark is never offered by this second key.
+ */
+export const WORDING_WHOLE_KEY = "answer-wording-whole";
 export function wordingOffer(job, ctx = {}) {
   if (!ctx.reoffer || !job || job.status !== "needs_help" || job.help_reason !== "incomplete") return false;
   if (job.applied_at || job.confirm_state || job.confirmed_at || job.submitted_at || job.send_hold) return false;
-  if (job.reoffered_for === BACK_KEY || job.reoffered_for === WORDING_KEY) return false;
   const note = String(job.last_error ?? "");
+  const beforeWhole = !WHOLE_RE.test(note);
+  if (job.reoffered_for === WORDING_WHOLE_KEY) return false;
+  if (job.reoffered_for === BACK_KEY) return false;
+  if (job.reoffered_for === WORDING_KEY && !beforeWhole) return false;
   if (/Submit was pressed|was pressed|\[waiting on the free model allowance\]/i.test(note)) return false;
   const plan = planPosting(job, ctx);
   const left = plan.items.filter((i) => i.source === "person");
-  return left.length > 0 && left.every((i) => i.cut);
+  if (!left.length) return false;
+  return beforeWhole ? left.some((i) => i.cut) : left.every((i) => i.cut);
+}
+/** The key an offer by wordingOffer is recorded under: the second key for a note written before items were named whole. Pure. */
+export function wordingKeyFor(job) {
+  return WHOLE_RE.test(String(job?.last_error ?? "")) ? WORDING_KEY : WORDING_WHOLE_KEY;
 }
