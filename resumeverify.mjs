@@ -35,10 +35,34 @@ import { recordText, qualificationCoverage, analyzePosting } from "./resumerecor
 const squash = (s) => String(s ?? "").toLowerCase().replace(/&/g, "and").replace(/[^a-z0-9]+/g, "");
 const words = (s) => (String(s ?? "").toLowerCase().replace(/&/g, " and ").match(/[a-z0-9]+/g) ?? []).filter((w) => w.length > 1);
 
+/**
+ * pdfjs 6 calls Promise.withResolvers, which Node 20 does not have (Node 22 does). The applier runs on
+ * Node 20: there every read failed with "Promise.withResolvers is not a function", was counted as a
+ * resume that does not read back, and the person's own resume replaced the tailored page on every
+ * application from 30 Nov to 2 Dec 2026 (50 of 50 read-backs in four rounds of 2 Dec, none passing).
+ * The standard's own definition, added only where it is missing.
+ */
+export function ensureWithResolvers(P = Promise) {
+  if (typeof P.withResolvers !== "function") {
+    Object.defineProperty(P, "withResolvers", {
+      configurable: true,
+      writable: true,
+      value: function withResolvers() {
+        let resolve;
+        let reject;
+        const promise = new this((a, b) => { resolve = a; reject = b; });
+        return { promise, resolve, reject };
+      },
+    });
+  }
+  return P;
+}
+
 let PDFJS;
 /** pdfjs, from the repository's own dependencies or the runner's side install; null where neither is there. */
 export async function loadPdfjs() {
   if (PDFJS !== undefined) return PDFJS;
+  ensureWithResolvers();
   const tries = ["pdfjs-dist/legacy/build/pdf.mjs", nodePath.join(os.homedir(), "pdfjs", "node_modules", "pdfjs-dist", "legacy", "build", "pdf.mjs")];
   for (const t of tries) {
     try {
@@ -56,8 +80,11 @@ export async function loadPdfjs() {
  * Lines are rebuilt from pdfjs's positioned runs: same baseline, left to
  * right; baselines top to bottom, page by page.
  */
-export async function extractPdfText(bufferOrPath) {
-  const pdfjs = await loadPdfjs();
+export async function extractPdfText(bufferOrPath, { pdfjs: given } = {}) {
+  const pdfjs = given === undefined ? await loadPdfjs() : given;
+  // A reader that breaks says nothing about the file: the next reader is asked, and with none left
+  // the file is "not checked" (reader null), never a resume with ten things wrong.
+  let broke = null;
   if (pdfjs) {
     try {
       const data = typeof bufferOrPath === "string" ? new Uint8Array((await import("node:fs")).readFileSync(bufferOrPath)) : new Uint8Array(bufferOrPath);
@@ -82,16 +109,17 @@ export async function extractPdfText(bufferOrPath) {
       await Promise.resolve(task.destroy?.()).catch(() => {});
       return { reader: "pdfjs", pages: doc.numPages, lines: lines.filter(Boolean), text: lines.filter(Boolean).join("\n") };
     } catch (e) {
-      return { reader: "pdfjs", error: String(e?.message ?? e).slice(0, 80), lines: [], text: "" };
+      broke = `pdfjs: ${String(e?.message ?? e).slice(0, 80)}`;
     }
   }
-  if (typeof bufferOrPath !== "string") return { reader: null, lines: [], text: "" };
+  const unread = { reader: null, lines: [], text: "", ...(broke ? { error: broke } : {}) };
+  if (typeof bufferOrPath !== "string") return unread;
   try {
     const out = execFileSync("pdftotext", ["-enc", "UTF-8", bufferOrPath, "-"], { encoding: "utf8", timeout: 20_000, maxBuffer: 8_000_000, stdio: ["ignore", "pipe", "ignore"] });
     const lines = out.split("\n").map((l) => l.replace(/\s+/g, " ").trim()).filter(Boolean);
     return { reader: "pdftotext", pages: (out.match(/\f/g) ?? []).length || 1, lines, text: lines.join("\n") };
   } catch {
-    return { reader: null, lines: [], text: "" };
+    return unread;
   }
 }
 
@@ -166,7 +194,7 @@ export function verifyExtracted({ got, expected, record, job = null, profile = {
   // Payroll Specialist role at ..."): naming them claims nothing.
   const source = [recordText(record), job?.title, job?.company].filter(Boolean).join("\n");
   const flatGot = squash(got?.text);
-  if (!got?.reader) return { ok: false, checked: false, problems: ["no PDF reader on this machine"], claims, extraction: { reader: null } };
+  if (!got?.reader) return { ok: false, checked: false, problems: [got?.error ? "the PDF reader broke on this machine" : "no PDF reader on this machine"], claims, extraction: { reader: null, ...(got?.error ? { error: got.error } : {}) } };
   if (!got.text || flatGot.length < 80) problems.push("almost no text can be read out of it");
   if (/\(cid:\d+\)/.test(got.text) || (got.text.match(/�/g) ?? []).length > 5) problems.push("its letters read back as codes");
 
