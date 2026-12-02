@@ -11793,6 +11793,41 @@ if (process.features?.typescript) {
     d.map((x) => x.day), d.map((x) => x.sent), d[1].bySystem, d[1].stops, d[1].byReason,
   ], [["2026-11-30", "2026-12-01"], [1, 2], { oracle: 2 }, 1, { incomplete: 1 }]);
 }
+{
+  // Operation Renaissance (INT): the audit's wordings (backlogclass.mjs maskWording, wordingLines). An employer's
+  // question may be printed; the employer, a person, an email, a phone, a link and any long number may not.
+  process.env.RESOLVEALL_IMPORT_ONLY = "1";
+  process.env.BACKLOGCLASS_IMPORT_ONLY = "1";
+  const bl = await import("./backlogclass.mjs");
+  const m = bl.maskWording;
+  const masked = [
+    m("Have you ever worked for Globex Corporation or any of its affiliates, including Initrode?", "Globex Corporation"),
+    m("Were you referred by John Smith? Email j.smith@globex.example or call (732) 555-0100, badge 4455667, see https://globex.example/x", "Acme Health Systems, Inc."),
+    m("Have You Previously Been Employed By Acme Health", "Acme Health Systems, Inc."),
+    m("Has Pat Example worked at our company before 2019, or for GLOBEX?", "Globex", ["Pat", "Example"]),
+    m("Are you 18 or older and able to lift 50 pounds?", "Vandelay"),
+  ];
+  const items = [
+    { jobId: "a", cls: "personal: prior employment at this employer", why: "the deduction does not read this phrasing", wording: masked[0] },
+    { jobId: "b", cls: "personal: prior employment at this employer", why: "the deduction does not read this phrasing", wording: masked[0] },
+    { jobId: "c", cls: "personal: prior employment at this employer", why: "the complete-history statement not confirmed", wording: "never shown" },
+    { jobId: "d", cls: "one-off", why: "x", wording: masked[4] },
+    { jobId: "e", cls: "settled now: on record", why: null, wording: null },
+    ...Array.from({ length: 70 }, (_, i) => ({ jobId: `o${i}`, cls: "one-off", why: "x", wording: `one off wording ${i % 65} of many` })),
+  ];
+  const lines = bl.wordingLines(items);
+  check("backlogclass wordings: the employer reads [the employer] (whole name, short name, capitals); a person, an email, a phone, a link and a long number are struck; small numbers stay; one line per distinct wording with its postings, capped per class",
+    [masked, masked.some((w) => /globex|initrode|acme|smith|john|pat\b|example|732|555|0100|4455667|2019|@|https/i.test(w)),
+      lines.filter((l) => l.includes("[prior employment")).map((l) => l.replace(/^backlog wording /, "")), lines.some((l) => l.includes("never shown")),
+      lines.filter((l) => l.startsWith("backlog wording [one-off]")).length, lines.find((l) => l.startsWith("backlog wordings: one-off")), lines.filter((l) => l.startsWith("backlog wording [several")).length],
+    [["have you ever worked for [the employer] or any of its affiliates, including [name]?",
+      "were you referred by [name]? email [email] or call [number], badge [number], see [link]",
+      "have you previously been employed by [the employer]",
+      "has [name] worked at [the employer] before [number], or for [the employer]?",
+      "are you 18 or older and able to lift 50 pounds?"], false,
+    ["[prior employment, no reader recognises the wording] on 2: have you ever worked for [the employer] or any of its affiliates, including [name]?"], false,
+    60, "backlog wordings: one-off: distinct 66, shown 60, postings 71", 0]);
+}
 
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);
