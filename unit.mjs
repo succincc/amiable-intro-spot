@@ -11615,7 +11615,7 @@ if (process.features?.typescript) {
     [late.ok, /did not answer within \d+s/.test(late.reason), soon.ok, /^ Last step reached: signing in or registering, \d+s before\.$/.test(pc.lastPhase({ id: "u1" })), pc.lastPhase({ id: "nobody" })],
     [false, true, true, true, ""]);
   pc.forgetPhase({ id: "u1" });
-  n = (src.match(/const account = await bounded\(ensureAccount\(page, profile, job\), SIGNIN_MS, signInLate\);/g) ?? []).length;
+  n = (src.match(/const account = await bounded\(ensureAccount\(page, profile, job\), SIGNIN_MS, signInLateOn\(page\)\);/g) ?? []).length;
   check("phasecap: every sign-in the applier starts is bounded; the budget's give-up names where it was",
     [n, (src.match(/const account = await ensureAccount\(/g) ?? []).length, /which usually means a widget that never settles\.\$\{lastPhase\(job\)\}`/.test(src)],
     [3, 0, true]);

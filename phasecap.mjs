@@ -49,7 +49,21 @@ export function bounded(work, ms, late) {
 }
 
 /** How long a portal's sign-in or registration may take before it is said not to answer. */
-export const SIGNIN_MS = Math.max(30, Number(process.env.SIGNIN_BUDGET_SEC ?? 180)) * 1000;
+export const SIGNIN_MS = (() => {
+  const n = Number(process.env.SIGNIN_BUDGET_SEC ?? 180);
+  return Math.max(30, Number.isFinite(n) ? n : 180) * 1000;
+})();
+
+/**
+ * The late answer for a sign-in on `page`: the tab is closed first, so the sign-in still running on it can press or
+ * type nothing more (code review), then ensureAccount's shape for "did not answer".
+ */
+export function signInLateOn(page) {
+  return () => {
+    try { page?.close?.().catch?.(() => {}); } catch { /* already gone */ }
+    return signInLate();
+  };
+}
 
 /** The outcome of a sign-in that did not answer in time (ensureAccount's shape). */
 export function signInLate() {

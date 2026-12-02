@@ -116,7 +116,7 @@ import { applierAnswer, unchosenDecline } from "./resolveall.mjs";
 import { noteIntent, verifyForm, verifySummary } from "./formverify.mjs"; // closure REL: the form read back before every press
 import { priorFamilyAnswer } from "./priorapply.mjs"; // closure REL: prior employment in the family wordings
 import { screenShape, isEmptyShape, giveScreenTime, EMPTY_SCREEN_NOTE } from "./blankscreen.mjs"; // closure REL: a screen drawn late
-import { stepReached, lastPhase, forgetPhase, bounded, SIGNIN_MS, signInLate } from "./phasecap.mjs";
+import { stepReached, lastPhase, forgetPhase, bounded, SIGNIN_MS, signInLateOn } from "./phasecap.mjs";
 import { protectedAsk, fallbackMay } from "./legalguard.mjs"; // closure REL: no default answers a legally significant question // closure REL: no phase holds the whole budget
 import { verdictOf, rpcMissing, fallbackVerdict, heldOutcome, settleAfterPress, leftInHand, finalWords, FIELD_REFUSAL, gateSummary, PRESSING, NOT_PRESSED, mayOfferAgain, mayRetryMail, sentPerhaps, foundAlreadyApplied, FOUND_APPLIED } from "./submitgate.mjs";
 
@@ -12130,7 +12130,7 @@ async function applyToJobOnce(context, job, profile, answers) {
         };
       }
       stepReached(job, "signing in or registering"); // closure REL (phasecap.mjs): a sign-in that never answers ends here, said as that
-      const account = await bounded(ensureAccount(page, profile, job), SIGNIN_MS, signInLate);
+      const account = await bounded(ensureAccount(page, profile, job), SIGNIN_MS, signInLateOn(page));
       if (!account.ok) {
         return {
           status: "needs_help",
@@ -14901,7 +14901,7 @@ async function applyToJobOnce(context, job, profile, answers) {
       // required password field that is still empty IS the wall, whenever it
       // chose to appear.
       stepReached(job, "signing in or registering"); // closure REL (phasecap.mjs): a sign-in that never answers ends here, said as that
-      const account = await bounded(ensureAccount(page, profile, job), SIGNIN_MS, signInLate);
+      const account = await bounded(ensureAccount(page, profile, job), SIGNIN_MS, signInLateOn(page));
       if (!account.ok) {
         return {
           status: "needs_help",
@@ -15037,7 +15037,7 @@ async function applyToJobOnce(context, job, profile, answers) {
           if (adp) return adp;
           if (profile.create_accounts === true) {
             stepReached(job, "signing in or registering"); // closure REL (phasecap.mjs): a sign-in that never answers ends here, said as that
-            const account = await bounded(ensureAccount(page, profile, job), SIGNIN_MS, signInLate);
+            const account = await bounded(ensureAccount(page, profile, job), SIGNIN_MS, signInLateOn(page));
             console.log(
               `    registering at that wall: ${account.ok ? "got in" : account.reason}`,
             );
