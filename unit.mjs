@@ -12630,5 +12630,16 @@ if (process.features?.typescript) {
   ], [true, "run record: 5000 run(s) on GitHub's record, 4100 older than 72 h", "run record: 12 run(s) on GitHub's record, 0 older than 72 h", "run record: not read this time", "run record: not read this time"]);
 }
 
+// Assurance (agent LIFE): a quiet mailbox is not "behind"; behind is said only where a pass left something unread.
+{
+  const MC = await import("./mailcatchup.mjs");
+  const base = { ok: true, listed: 1, already: 0, read: 1, filed: 0, errors: 0, behind_h: 11, persisted: true, saved: 0 };
+  check("mail catch-up: the cursor's age is 'behind' only with more to read, a stop at an unrecorded message, or an error", [
+    MC.age(base), MC.age({ ...base, more: true }), MC.age({ ...base, stopped_at_unrecorded: true }), MC.age({ ...base, errors: 2 }), MC.age({}),
+    MC.said(base), MC.verdict(200, base), MC.verdict(200, { ...base, more: true }),
+  ], ["read up to now (the newest message on record arrived 11 h ago)", "11 h behind", "11 h behind", "11 h behind", "read up to now (the newest message on record arrived 0 h ago)",
+    "listed 1, already on file 0, read 1, filed 0, errors 0; read up to now (the newest message on record arrived 11 h ago); cursor saved 0 time(s)", "done", "more"]);
+}
+
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);
