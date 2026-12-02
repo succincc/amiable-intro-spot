@@ -67,10 +67,12 @@ const ALL = ["ai-quota", "signin-refused", "session-expired", "start-stop", "key
 const SCALE = ["partition", "fair-order", "backpressure"];
 // Scoped engine credentials (docs/ENGINE-CREDENTIALS.md): the cut-over path end to end, asked for by name.
 const ENGINE_PATH = ["engine-login"];
+// closure REL: the pass's field release (ZB_FIELD_RELEASE for this scenario's own processes), asked for by name.
+const FIELD_RELEASE = ["resolve-all-release"];
 const asked = String(process.argv[2] || "all");
 const WANT = asked === "all" ? ALL : asked.split(",").map((s) => s.trim()).filter(Boolean);
 const N = Math.max(2, Number(process.argv[3] || process.env.E2E_SCENARIO_PEOPLE || 5));
-for (const w of WANT) if (!ALL.includes(w) && !SCALE.includes(w) && !ENGINE_PATH.includes(w)) { console.error(`unknown scenario: ${w} (known: ${[...ALL, ...SCALE, ...ENGINE_PATH].join(", ")})`); process.exit(2); }
+for (const w of WANT) if (!ALL.includes(w) && !SCALE.includes(w) && !ENGINE_PATH.includes(w) && !FIELD_RELEASE.includes(w)) { console.error(`unknown scenario: ${w} (known: ${[...ALL, ...SCALE, ...ENGINE_PATH, ...FIELD_RELEASE].join(", ")})`); process.exit(2); }
 
 // ---------------------------------------------------------------------------
 // Synthetic people, keys and secrets
