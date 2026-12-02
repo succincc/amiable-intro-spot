@@ -18,12 +18,14 @@
 export function workdayPage(mode = "") {
   // closure REL: the posting as production met it (46763564700): Apply, then Apply Manually, which opens the
   // application step at its own address, drawn late ("late" below).
-  if (mode === "latepost") {
+  // Renaissance (holds report A'): "latechromepost" is the same, the step's first load drawing only the portal's own
+  // header (a language picker, Settings, the signed-in account's button) and no application step.
+  if (mode === "latepost" || mode === "latechromepost") {
     return `<!doctype html><html><head><title>Dock Lead</title></head><body>
 <div data-automation-id="jobPostingPage"><h2 data-automation-id="jobPostingHeader">Dock Lead</h2>
 <p>Posted Today</p><div data-automation-id="jobPostingDescription"><p>Job description: lead the dock team; receiving, scheduling and inventory counts.</p></div>
 <a role="button" href="#" id="apply" data-automation-id="adventureButton">Apply</a>
-<div id="how" hidden><a role="button" data-automation-id="applyManually" href="/en-US/External/job/Princeton-NJ/Dock-Lead_R1/apply/applyManually?mode=late">Apply Manually</a></div></div>
+<div id="how" hidden><a role="button" data-automation-id="applyManually" href="/en-US/External/job/Princeton-NJ/Dock-Lead_R1/apply/applyManually?mode=${mode.replace("post", "")}">Apply Manually</a></div></div>
 <script>document.getElementById("apply").addEventListener("click", (e) => { e.preventDefault(); document.getElementById("how").hidden = false; });</script>
 </body></html>`;
   }
@@ -35,8 +37,8 @@ export function workdayPage(mode = "") {
   .hidden { display: none; }
   footer { margin-top: 24px; }
 </style></head><body>
-${mode === "late" ? '<h1 id="late-heading">Apply Manually</h1>' : ""}
-<div data-automation-id="applyFlowPage"${mode === "late" ? ' style="display:none"' : ""}>
+${mode === "late" ? '<h1 id="late-heading">Apply Manually</h1>' : mode === "latechrome" ? '<div id="late-heading"><button type="button">English</button> <button type="button">Settings</button> <button type="button">sam.fixture@example.com</button><h1>Apply Manually</h1></div>' : ""}
+<div data-automation-id="applyFlowPage"${/^late(chrome)?$/.test(mode) ? ' style="display:none"' : ""}>
   <h2 data-automation-id="jobPostingHeader">Dock Lead</h2>
   <ol data-automation-id="progressBar"></ol>
   <div id="errors" data-automation-id="errorBanner" class="hidden"></div>
@@ -282,7 +284,7 @@ screen();
 // closure REL: "late" is Workday's Apply Manually step as production met it (46763564700): one heading and nothing
 // else, the document complete. Its first load never draws the step (a script that failed to start); loaded again,
 // it draws it. Filed on fin/int as "No submit button found after filling 0 fields ... no buttons; 0 box(es)".
-if (MODE === "late") {
+if (MODE === "late" || MODE === "latechrome") {
   let seen = false;
   try { seen = sessionStorage.getItem("wd-late-seen") === "1"; sessionStorage.setItem("wd-late-seen", "1"); } catch { seen = false; }
   if (seen) { document.getElementById("late-heading")?.remove(); document.querySelector('[data-automation-id="applyFlowPage"]').style.display = ""; }

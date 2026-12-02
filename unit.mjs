@@ -11790,7 +11790,7 @@ if (process.features?.typescript) {
     [true, false, false, false]);
   const src = fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
   check("blankscreen: the step loop gives an empty screen its time and a reload once; the stop after it is the empty screen's own note",
-    [/const shape = await screenShape\(form\);[\s\S]{0,400}const bareAccountStep = !!shape && shape\.boxes === 0 && \/create account\|sign in\/i\.test\(String\(seen\?\.step \?\? ""\)\);\s*if \(\(isEmptyShape\(shape\) \|\| bareAccountStep\) && !BLANK_GIVEN\.has\(job\.id\)\) \{\s*BLANK_GIVEN\.add\(job\.id\);\s*const given = await giveScreenTime\(page, form\);/.test(src),
+    [/const shape = await screenShape\(form\);[\s\S]{0,400}const bareAccountStep = !!shape && shape\.boxes === 0 && \/create account\|sign in\/i\.test\(String\(seen\?\.step \?\? ""\)\);[\s\S]{0,200}if \(\(isEmptyShape\(shape\) \|\| bareAccountStep \|\| isChromeOnly\(shape\)\) && !BLANK_GIVEN\.has\(job\.id\)\) \{\s*BLANK_GIVEN\.add\(job\.id\);\s*const given = await giveScreenTime\(page, form\);/.test(src),
       /if \(filled === 0 && BLANK_GIVEN\.has\(job\.id\) && isEmptyShape\(await screenShape\(form\)\)\) \{[\s\S]{0,160}note: `\$\{EMPTY_SCREEN_NOTE\}\$\{offeredNote\}`/.test(src),
       /No submit button found/.test(b.EMPTY_SCREEN_NOTE)],
     [true, true, false]);
@@ -11983,6 +11983,219 @@ if (process.features?.typescript) {
     [par.status, pm ? [Number(pm[1]) === Number(pm[2]), Number(pm[2]) >= 48, Number(pm[3])] : null], [0, [true, true, 0]]);
   check("accuracy set (independent of both readers): no wrong answer from the pass or the applier, none legally significant, and the two agree on every case",
     [acc.status, am ? [Number(am[3]), Number(am[4]), Number(am[8]), Number(am[9]), Number(am[11]) === Number(am[12]), Number(am[1]) >= 15, Number(am[6]) >= 15] : null], [0, [0, 0, 0, 0, true, true, true]]);
+}
+
+// Renaissance (agent EXE, pre-flight P1-A): the fixes of 1 and 2 Dec are in the retry registry, each offered once to
+// the postings marked at the stop it answers (note shapes: holds report, audit 46776117059), never to one pressed,
+// held, sent or uncertain; and a fix cannot be added without saying where its backlog is (refixed.mjs unaccounted).
+{
+  const R = await import("./refixed.mjs");
+  const g = await import("./submitgate.mjs");
+  const fs = await import("node:fs");
+  const M = ` [${R.MARK}: not retried again]`;
+  const NP = ` ${g.NOT_PRESSED}`;
+  const row = (ats, help_reason, note, more = {}) => ({ ats, status: "needs_help", help_reason, last_error: note + M, updated_at: "2026-12-01T20:00:00Z", ...more });
+  const offer = (r) => (R.markedOfferable(r) ? R.refixedStop(r)?.key ?? null : null);
+  const shapes = [
+    row("workday", "error", `No submit button found after filling 0 fields. The page offered: no buttons; 0 box(es).${NP}`),
+    row("eightfold", "error", `No submit button found after filling 0 fields. The page offered: no buttons; 0 box(es).${NP}`),
+    row("workday", "no_form", "Never reached an application form — the page has no fields on it at all. It is most likely still the job description."),
+    row("workday", "error", `Gave up after 420s on this form. It is still being filled when every other application has finished, which usually means a widget that never settles.${NP}`),
+    row("greenhouse", "incomplete", "Filled 9 fields, but 2 required items are still empty — submitting would be rejected. Stopped before clicking: country country country phone; phone"),
+    row("greenhouse", "error", `SELECT ANSWER | Required field | YesNo | SELECT ALL THAT APPLY | Required field${NP}`),
+    row("oracle", "error", `(2 out of 2 issues) | (2 out of 2 issues) | You need to add or fix some info before submitting your job application.${NP}`),
+    row("none", "error", `Please enter all required fields: Please enter all required fields: Please enter email address.${NP}`),
+    row("icims", "error", `frame.$$: Frame was detached${NP}`),
+    row("pinpoint", "incomplete", "Filled 7 fields, but 1 required item is still empty. Stopped before clicking: country (offered no options)"),
+    row("paylocity", "error", `Please select an option${NP}`),
+  ];
+  check("refixed: each fix of 1 and 2 Dec is offered once to the postings marked at its stop, by the holds report's note shapes", [
+    shapes.map(offer),
+    // offered already for that fix: never again; marked after the fix reached main: not this fix's
+    // (a stop naming a country box is also the later control fix's, profile-field-controls: another fix, once more)
+    shapes.map((r) => offer({ ...r, reoffered_for: offer(r) })).filter((k) => k && !["workday-account-step", "profile-field-controls"].includes(k)),
+    shapes.map((r) => offer({ ...r, updated_at: "2026-12-02T03:00:00Z" })).filter((k) => k && k !== "profile-field-controls"),
+    // another system's same words are not this fix's
+    offer(row("greenhouse", "error", `Gave up after 420s on this form.${NP}`)), offer(row("lever", "incomplete", "Stopped before clicking: country country country phone")),
+    offer(row("oracle", "no_form", "Never reached an application form")),
+  ], [
+    ["workday-empty-screen", "workday-empty-screen", "workday-bare-step", "signin-time-limit", "greenhouse-phone-country", "readback-required", "readback-required", "readback-required", "icims-frame-detached", "pinpoint-pick-lists", "paylocity-how-heard"],
+    [], [], null, "profile-field-controls", null,
+  ]);
+  const pressedEtc = (r) => [
+    { ...r, submitted_at: "2026-12-01T19:00:00Z" }, { ...r, applied_at: "2026-12-01T19:00:00Z" }, { ...r, confirm_state: "pending" }, { ...r, confirmed_at: "2026-12-01T19:00:00Z" },
+    { ...r, help_reason: "unconfirmed" }, { ...r, help_reason: "interrupted" }, { ...r, send_hold: "uncertain" }, { ...r, status: "applied" }, { ...r, status: "queued" },
+    // an error with no word that Submit was not pressed may have been pressed: never offered
+    ...(r.help_reason === "error" ? [{ ...r, last_error: r.last_error.replace(NP, "") }] : []),
+    { ...r, help_reason: "error", last_error: `Search for Jobs page is loaded${M}` },
+  ];
+  check("refixed: none of them is ever offered to a posting pressed, held, sent or uncertain", [
+    shapes.flatMap(pressedEtc).filter((r) => offer(r) && !(r.last_error.startsWith("Never reached") || /^No submit button/.test(r.last_error) || /^Gave up/.test(r.last_error)) ).length,
+    // the pre-press stops (no form reached, no Submit found, given up before a press) keep their own guard: a press on record still refuses
+    shapes.flatMap((r) => [{ ...r, submitted_at: "2026-12-01T19:00:00Z" }, { ...r, applied_at: "x" }, { ...r, confirm_state: "pending" }, { ...r, send_hold: "uncertain" }, { ...r, help_reason: "unconfirmed" }]).filter(offer).length,
+  ], [0, 0]);
+  const src = fs.readFileSync(new URL("./selftest.mjs", import.meta.url), "utf8");
+  const applying = JSON.parse(fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8").match(/const APPLYING_CODE = (\[[^\]]*\])/)[1]);
+  const withCase = src.replace(/^(\s+)name: "workday late:/m, '$1name: "workday late: a second fixture for a new fix",\n$1name: "workday late:');
+  const withGroup = src.replace(/^(\s+)name: "workday late:/m, '$1name: "new portal fix: a stop that no longer happens",\n$1name: "workday late:');
+  check("refixed: a fix cannot be added without accounting for its backlog (a new fixture, fixture group or applying module names its registry entry or why no parked posting waits)", [
+    R.unaccounted(src, applying),
+    R.unaccounted(withCase, applying).length, /workday late.*3 case\(s\) in the selftest, 2 accounted/.test(R.unaccounted(withCase, applying)[0] ?? ""),
+    R.unaccounted(withGroup, applying).some((x) => /"new portal fix": not listed/.test(x)),
+    R.unaccounted(src, [...applying, "newfix.mjs"]).some((x) => /newfix\.mjs: not listed/.test(x)),
+    R.unaccounted(src, applying, { fixtures: { ...R.FIXTURE_BACKLOG, "workday late": { n: 1, refixed: ["no-such-key"] } } }).some((x) => /no-such-key/.test(x)),
+    R.unaccounted(src, applying, { fixtures: { ...R.FIXTURE_BACKLOG, "workday late": { n: 1, none: "n/a" } } }).length > 0,
+    R.unaccounted(src, applying, { keys: [...R.REFIXED, ...R.UNPROVEN].map((f) => f.key).concat("orphan-fix") }).some((x) => /orphan-fix: named by no/.test(x)),
+    R.REFIXED.every((f) => Number.isFinite(Date.parse(f.at)) && f.why.length > 30 && f.note instanceof RegExp && f.ats instanceof RegExp),
+  ], [[], 1, true, true, true, true, true, true, true]);
+}
+
+// Renaissance (agent EXE): a question as the applier reads it carries the control's own machine names after it
+// ("...affiliates? prior prior"). The family prior-employment rule, shared by the pass and the applier, reads the
+// question without them; words meant for a person after the question still make it a follow-up (theirs to answer).
+{
+  const { withoutMachineTail } = await import("./labeltail.mjs");
+  const A = await import("./answerpath.mjs");
+  const Q = "Have you previously been employed or contracted by Northfield Supply, or any of its affiliates?";
+  const p = { posting_company: "Northfield Supply", resume_text: "Sam Fixture\nEXPERIENCE\nOwner, Fixture Goods LLC, 2019 - 2025\nEDUCATION\nB.S. Business, Rutgers University, 2018", statements: { resume_complete: "Yes" } };
+  const at = "2026-12-02T10:00:00Z";
+  const fam = (q, pp = p, when = at) => A.deducePriorFamily(q, pp, [], when)?.answer ?? null;
+  check("labeltail: only a control's machine names are taken off the end of a question, never words for a person", [
+    withoutMachineTail(`${Q} prior prior`), withoutMachineTail(`${Q} question_4417 question_4417`), withoutMachineTail(`${Q} cards[a1][field0] cards[a1][field0]`), withoutMachineTail(`${Q} priorEmployment`),
+    withoutMachineTail(`${Q} If yes, please explain`), withoutMachineTail(`${Q} prior`), withoutMachineTail("no question mark prior prior"), withoutMachineTail(`${Q} a b c d e f_1 g_2`),
+  ], [Q, Q, Q, Q, `${Q} If yes, please explain`, `${Q} prior`, "no question mark prior prior", `${Q} a b c d e f_1 g_2`]);
+  check("labeltail: the family prior rule answers the question as the form's control names it, only under the confirmed statement, and never a follow-up", [
+    fam(Q), fam(`${Q} prior prior`), fam(`${Q.toLowerCase()} prior prior`), fam(`${Q} question_4417 question_4417`),
+    fam(`${Q} prior prior`, { ...p, statements: {} }), fam(`${Q} prior prior`, p, null),
+    fam(`${Q} If yes, please provide dates`), fam(`${Q} prior prior`, { ...p, posting_company: "Fixture Goods" }),
+  ], ["No", "No", "No", "No", null, null, null, null]);
+}
+
+// Renaissance (agent EXE, handover 9.5): an education block's date boxes are answered from the education the resume
+// states, never from a job; and the fix is in the retry registry for the stops that named a profile field's control.
+{
+  const E = await import("./edublock.mjs");
+  const R = await import("./refixed.mjs");
+  const resume = "Sam Fixture\nPrinceton, NJ\n\nEXPERIENCE\nOwner, Fixture Goods LLC, 2019 - 2025\nManaged vendors.\n\nEDUCATION\nB.S. Business, Rutgers University, 2018\nA.A., Mercer College, Sep 2012 - May 2014\n\nSKILLS\nExcel 2019";
+  const ed = E.educationOf(resume);
+  check("edublock: an education date box takes only what that education's own line states; a month or a start it does not state is left", [
+    ed.length, E.eduDateValue("end date year edu_end_year end-date-year-0", ed, 0), E.eduDateValue("end date month end-date-month-0", ed, 0), E.eduDateValue("start date year start-date-year-0", ed, 0),
+    E.eduDateValue("end date year", ed, 1), E.eduDateValue("end date month", ed, 1), E.eduDateValue("start date year", ed, 1), E.eduDateValue("start date month", ed, 1),
+    E.eduDateValue("graduation year", ed, 0), E.eduDateValue("end date year", ed, 5), E.eduDateValue("end date year", E.educationOf("no education heading here 2020"), 0),
+    E.eduDateBox("when can you start? start date year"), E.eduDateBox("date signed year"),
+  ], [2, "2018", null, null, "2014", "5", "2012", "9", "2018", null, null, null, null]);
+  check("edublock: a school that is no university or college is read from the resume's own Education heading, never the diploma's words or a job's", [
+    E.schoolOf("Person 1 Synthetic\n\nEXPERIENCE\nStore Associate, Example Retail, 2021 - present\n\nEDUCATION\nHigh School Diploma, Example High School, 2019"),
+    E.schoolOf("EDUCATION\nLincoln Technical Institute | Certificate in HVAC | 2015"), E.schoolOf("EDUCATION\nHigh School Diploma, 2019"), E.schoolOf("EDUCATION\nGED, 2010"),
+    E.schoolOf("EXPERIENCE\nTeacher, Example High School, 2010 - 2015"), E.schoolOf(resume), E.schoolOf(resume, 1),
+  ], ["Example High School", "Lincoln Technical Institute", null, null, null, "Rutgers University", "Mercer College"]);
+  const M = ` [${R.MARK}: not retried again]`;
+  const stop = (items, ats = "greenhouse") => ({ ats, status: "needs_help", help_reason: "incomplete", updated_at: "2026-12-02T12:00:00Z", last_error: `Filled 9 fields, but 1 required item is still empty — submitting would be rejected. Stopped before clicking: ${items}${M}` });
+  const key = (r) => (R.markedOfferable(r) ? R.refixedStop(r)?.key ?? null : null);
+  check("refixed: a stop naming a profile field's own control is offered once for the control fixes; a question that merely says country or state is not", [
+    key(stop("select input-7 state")), key(stop("degree")), key(stop("first name first_name; end date month end-date-month-0")), key(stop("country united states public-site-address-country", "paylocity")),
+    key(stop("middle name")), key(stop("school or university school school")) === "profile-field-controls" ? "profile-field-controls" : "school not matched", key({ ...stop("degree"), reoffered_for: "profile-field-controls" }), key({ ...stop("degree"), submitted_at: "2026-12-02T11:00:00Z" }),
+    key(stop("are you legally authorized to work in the country in which this job is located?")), key(stop("in which state do you currently reside?")), key(stop("do you hold a bachelor's degree in accounting?")),
+  ], ["profile-field-controls", "profile-field-controls", "profile-field-controls", "profile-field-controls", "profile-field-controls", "profile-field-controls", null, null, null, null, null]);
+}
+
+// Renaissance (agent EXE, pre-flight P3-A): on the fill path a failed action is counted, by screen, control kind and
+// cause, for the posting in hand; never a label, a value or the page's words; and no fill action in apply.mjs
+// throws its error away again.
+{
+  const F = await import("./fillerrors.mjs");
+  const { stepReached, forgetPhase } = await import("./phasecap.mjs");
+  const fs = await import("node:fs");
+  const job = { id: "unit-fill-1" };
+  const seen = await F.fillScope(job, async () => {
+    const a = await Promise.reject(new Error("locator.fill: Timeout 3000ms exceeded. waiting for locator('#ssn-123-45-6789')")).catch(F.lost("box"));
+    stepReached(job, "filling screen 2");
+    const b = await Promise.reject(new Error("elementHandle.click: Element is not attached to the DOM")).catch(F.lost("press", null));
+    await Promise.reject(new Error("elementHandle.click: Element is not attached to the DOM")).catch(F.lost("press", null));
+    await Promise.reject(new Error("outbound: not typed (a frame off the posting's own sites)")).catch(F.lost("upload"));
+    return { a, b, counts: F.fillCounts(), said: F.fillSummary() };
+  });
+  forgetPhase(job);
+  const outside = await Promise.reject(new Error("x")).catch(F.lost("box", 7));
+  const src = fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
+  const thrownAway = src.match(/\.(fill|type|pressSequentially|selectOption|check|uncheck|setInputFiles|goto|reload)\((?:[^()\n]|\([^()\n]*\))*\)\s*\.catch\(\(\) => (\{\}|null)\)/g) ?? [];
+  check("fillerrors: a failed fill action is counted by screen, control and cause and returns what the old catch returned; nothing of the page's words is kept", [
+    seen.a, seen.b, seen.counts.total,
+    seen.counts.counts, /6789|ssn|locator|#/.test(seen.said), /^fill path: 4 action\(s\) the page did not take/.test(seen.said),
+    outside, F.fillSummary(null), F.fillSummary({ total: 0, counts: {} }),
+    [F.causeOf(new Error("Timeout 30000ms exceeded")), F.causeOf(new Error("Target page, context or browser has been closed")), F.causeOf(new Error("<div> intercepts pointer events")), F.causeOf(new Error("element is not visible")), F.causeOf(new Error("did not find some options")), F.causeOf(new Error("net::ERR_ABORTED")), F.causeOf("anything else")],
+    thrownAway.length, (src.match(/\.catch\(lost\("/g) ?? []).length >= 270,
+  ], [
+    undefined, null, 4,
+    { "before the form | box | timeout": 1, "filling screen 2 | press | redrawn": 2, "filling screen 2 | upload | held by outbound protection": 1 }, false, true,
+    7, "", "",
+    ["timeout", "page closed", "covered", "not visible", "no such line", "navigation", "other"],
+    0, true,
+  ]);
+}
+
+// Renaissance (agent EXE, question capture end to end): no step after the form is read cuts a question again. The
+// applier kept a label to 200 characters before the answers row's own 300, cut a marked stop's note to 300 and a
+// note naming held facts to 600 (stopwords.mjs itemCut still reads those lengths on older notes).
+{
+  const fs = await import("node:fs");
+  const src = fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
+  const W = await import("./stopwords.mjs");
+  const qs = ["Are you legally authorized to work in the United States? authorized authorized", "Will you now or in the future require sponsorship for employment visa status? sponsor sponsor", "Have you previously been employed or contracted by Synthetic Employer 1000, or any of its affiliates? prior prior", "Are you at least 18 years of age?", "Do you have any relatives currently employed by Synthetic Employer 1000? relatives relatives", "Are you willing to relocate for this position? relocate relocate", "Are you at least 18 years of age and legally authorized to work in the United States? both both"];
+  const note = W.missingNote(15, qs, []);
+  const long = "x".repeat(340);
+  check("capture: a stop on seven questions names each whole, and nothing in the applier cuts a question or a note silently afterwards", [
+    qs.every((q) => note.includes(q)), note.length > 600, note.length <= W.NOTE_MAX, W.fitNote(note) === note,
+    // past the note's length: cut at an item's end, never inside a question
+    /; $|[a-z?]$/.test(W.fitNote(`${note}; ${"another question that is long ".repeat(60)}`, 900)) && W.fitNote(`${note}; tail tail`, note.length + 4) === note,
+    W.wholeItem(long).length === W.ITEM_MAX && W.wholeItem(long).endsWith("…"), W.wholeItem("a; b | c"),
+    (src.match(/question: [^,\n]*\.slice\(0, 200\)/g) ?? []).length,
+    /named\.slice\(0, 600\)/.test(src), /outcome\.note \?\? ""\)\.slice\(0, 300\)\} \$\{NO_FORM_AGAIN\}`;\s*used\("posting that stopped the same way again/.test(src),
+    (src.match(/patch\.last_error = fitNote\(named\)/g) ?? []).length,
+  ], [true, true, true, true, true, true, "a, b , c", 0, false, false, 2]);
+}
+
+// Renaissance (agent EXE, holds report class A'): a portal step that drew only its own header (a language picker,
+// Settings, the account's button) is no application step: given its time like an empty screen; a screen with any
+// other button, or a box, is never taken for one; and the two production postings' stop is in the registry.
+{
+  const B = await import("./blankscreen.mjs");
+  const R = await import("./refixed.mjs");
+  const g = await import("./submitgate.mjs");
+  const shape = (words, boxes = 0) => ({ controls: words.length, boxes, words, busy: 0, heading: "", title: "" });
+  check("blankscreen: only a portal's own header and no box is nothing drawn; anything else to press, or a box, is a screen", [
+    B.isChromeOnly(shape(["English", "Settings", "sam.fixture@example.com"])), B.isChromeOnly(shape(["Settings", "person@example.test"])), B.isChromeOnly(shape(["Français (France)", "Settings"])),
+    B.isChromeOnly(shape(["English", "Settings", "Apply Manually"])), B.isChromeOnly(shape(["English", "Sign In"])), B.isChromeOnly(shape(["English", "Settings"], 1)), B.isChromeOnly(shape([])),
+    B.isChromeOnly({ controls: 14, boxes: 0, words: Array(12).fill("Settings") }), B.isChromeOnly(shape(["Submit"])), B.isChromeOnly(null),
+    B.nothingDrawn(shape([])), B.nothingDrawn(shape(["English", "Settings"])), B.nothingDrawn(shape(["Next"])), B.isEmptyShape(shape(["English"])),
+    /No submit button/.test(B.HEADER_ONLY_NOTE),
+  ], [true, true, true, false, false, false, false, false, false, false, true, true, false, false, false]);
+  const M = ` [${R.MARK}: not retried again]`;
+  const row = (note, more = {}) => ({ ats: "workday", status: "needs_help", help_reason: "error", updated_at: "2026-12-02T12:00:00Z", last_error: `${note} ${g.NOT_PRESSED}${M}`, ...more });
+  const key = (r) => (R.markedOfferable(r) ? R.refixedStop(r)?.key ?? null : null);
+  check("refixed: a Workday stop on its header's buttons alone is offered once for the header fix; not one with fields filled, another portal's, one offered already or one pressed", [
+    key(row("No submit button found after filling 0 fields. The page offered: button//on/English | button//on/Settings | button//on/<address>; 0 box(es).")),
+    key(row("No submit button found after filling 0 fields. The page offered: button//on/Settings | button//on/<address> | button//on/English; 0 box(es).")),
+    key(row("No submit button found after filling 4 fields. The page offered: button//on/English | button//on/Settings; 0 box(es).")),
+    key(row("No submit button found after filling 0 fields. The page offered: button//on/English | button//on/Settings; 3 box(es).")),
+    key(row("No submit button found after filling 0 fields. The page offered: button//on/English | button//on/Settings; 0 box(es).", { ats: "oracle" })),
+    key(row("No submit button found after filling 0 fields. The page offered: button//on/English | button//on/Settings; 0 box(es).", { reoffered_for: "workday-header-only" })),
+    key(row("No submit button found after filling 0 fields. The page offered: button//on/English | button//on/Settings; 0 box(es).", { submitted_at: "2026-12-02T11:00:00Z" })),
+  ], ["workday-header-only", "workday-header-only", null, null, null, null, null]);
+}
+
+// Renaissance (agent EXE, the iCIMS rehearsal design): the outbound guard's per-posting tally names a host only by
+// its class (a hiring system's shared domain, a vendor's kind, "another site"), never a host that could name an employer.
+{
+  const O = await import("./outbound.mjs");
+  const fs = await import("node:fs");
+  const src = fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
+  check("outbound: a host is tallied by its class only; the iCIMS email step prints the tally where it stops and passes over nothing", [
+    O.hostClass("https://careers-example.icims.com/jobs/1/login"), O.hostClass("https://c.icims.com/x.js"), O.hostClass("https://newassets.hcaptcha.com/captcha/v1/x"),
+    O.hostClass("https://www.google-analytics.com/collect"), O.hostClass("https://o1.ingest.sentry.io/api/1/"), O.hostClass("https://careers.example-employer.com/cookie-check"), O.hostClass("not a url"),
+    O.outboundHosts({ id: "none" }),
+    /if \(door\.stop\) \{[\s\S]{0,700}outboundHosts\(job\)[\s\S]{0,400}return door\.stop;\s*\}/.test(src),
+  ], ["icims.com", "icims.com", "human-check provider", "analytics", "error telemetry", "another site", "no host", {}, true]);
 }
 
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);

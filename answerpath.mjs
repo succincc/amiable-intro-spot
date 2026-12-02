@@ -41,6 +41,7 @@
  * (loadtest/answer-path.json).
  */
 import { commutableAnswer } from "./commutable.mjs";
+import { withoutMachineTail } from "./labeltail.mjs";
 import { itemCut, WHOLE_RE } from "./stopwords.mjs";
 import { mayName } from "./employerfamily.mjs";
 import { priorFamily } from "./priorfamily.mjs";
@@ -510,6 +511,9 @@ export function plainPrior(fam) {
 export function deducePriorFamily(question, p = {}, roles = [], statementAt = null) {
   const company = String(p?.posting_company ?? "").trim();
   if (!company) return null;
+  // ren/exe (labeltail.mjs): the control's own machine names after the question ("...affiliates? prior prior", as the
+  // applier reads a label and writes a stop note) are not a follow-up instruction; the pass and the applier alike.
+  question = withoutMachineTail(question);
   if (priorEmploymentStrict(question, company)) return null;
   const fam = priorFamily(question, company);
   if (!fam) return null;

@@ -31,6 +31,13 @@ export const MARK = "the same again after a retry";
 /** The stops a parked posting may be offered again from, after a change (apply.mjs requeueStaleParked). */
 export const RETRYABLE_PARKED = ["incomplete", "error", "no_form", "login"];
 
+/** When the Breakthrough release (Pinpoint lists, Paylocity how-heard) reached main: ee6bd4f. */
+const BREAKTHROUGH = "2026-12-01T22:11:38Z";
+/** When the closure release (read-back, empty screen, sign-in limit, legal guard) reached main: d7adbe9. */
+const CLOSURE = "2026-12-02T02:24:14Z";
+/** The end of Operation Renaissance (22:05 UTC, 2 Dec): its own fixes reach main at or after this. */
+const RENAISSANCE = "2026-12-02T22:05:00Z";
+
 export const REFIXED = [
   {
     key: "sf-registration",
@@ -101,6 +108,82 @@ export const REFIXED = [
     note: /this portal's sign-in already refused an earlier job in this run/,
     ats: /./,
     at: "2026-12-01T08:00:00Z",
+  },
+  // Renaissance (2 Dec): the fixes of the Breakthrough and closure releases, which shipped with no entry
+  // (pre-flight P1-A). Note shapes are the holds report's (audit 46776117059; cl-rel.md). Each is offered
+  // once; a posting whose Submit was or may have been pressed is never offered (markedOfferable).
+  {
+    key: "pinpoint-pick-lists",
+    why: "Pinpoint's pick-one boxes drawn over hidden lists, their lines carrying no roles, are opened and read (selftest: pinpoint)",
+    note: /offered no options/i,
+    ats: /^pinpoint$/i,
+    at: BREAKTHROUGH,
+  },
+  {
+    key: "paylocity-how-heard",
+    why: "Paylocity's how-did-you-hear box, named only by its machine name, is answered from where the posting was found (selftest: paylocity how heard)",
+    note: /Please select an option|how did you hear|howDidYouHearAboutUs/i,
+    ats: /^paylocity$/i,
+    at: BREAKTHROUGH,
+  },
+  {
+    key: "icims-frame-detached",
+    why: "iCIMS: a frame loaded again before a press is put back once, not filed as this program's defect (framegone.mjs)",
+    note: /Frame was detached|frame got detached/i,
+    ats: /^icims$/i,
+    at: CLOSURE,
+  },
+  {
+    key: "workday-empty-screen",
+    why: "a portal's application step drawn with nothing on it is given its time and one reload, and said as an empty screen if it stays so (blankscreen.mjs; selftest: workday late)",
+    note: /^No submit button found after filling \d+ fields\. The page offered: no buttons; \d+ box\(es\)\./,
+    ats: /^(workday|eightfold)$/i,
+    at: CLOSURE,
+  },
+  {
+    key: "workday-bare-step",
+    why: "Workday's Create Account/Sign In step drawn without its account widget gets the same wait and reload before it is called a page with no form (blankscreen.mjs)",
+    note: /^Never reached an application form/,
+    ats: /^workday$/i,
+    at: CLOSURE,
+  },
+  {
+    key: "signin-time-limit",
+    why: "a Workday sign-in that never answers ends at its own limit and is said as a sign-in, not as a form given up on after the whole budget (phasecap.mjs)",
+    note: /^Gave up after \d+ ?s\b/,
+    ats: /^workday$/i,
+    at: CLOSURE,
+  },
+  {
+    key: "greenhouse-phone-country",
+    why: "Greenhouse's phone country, a react-select under the select prefix (select__single-value), is read as chosen; the number redrawn empty is typed again on read-back (selftest: readback)",
+    note: /\bcountry country country\b/i,
+    ats: /^greenhouse$/i,
+    at: CLOSURE,
+  },
+  {
+    key: "readback-required",
+    why: "a form is read back before the press: a required field left empty stops it there and is named for the person, never pressed and refused by the employer (formverify.mjs; selftest: readback)",
+    note: /\bRequired field\b|^\(\d+ out of \d+ issues\)|^Please enter all required fields/,
+    ats: /./,
+    at: CLOSURE,
+  },
+  // Renaissance, agent EXE (this operation's own fixes; dated at the operation's end: a posting marked by the older
+  // code before these reach main is offered once, and jobs.reoffered_for keeps it to once).
+  {
+    key: "workday-header-only",
+    why: "a portal step that drew only its own header (a language picker, Settings, the account's button) and no application step is given its time and one reload like an empty screen, and said as that if it stays so (blankscreen.mjs isChromeOnly; selftest: workday late)",
+    note: /^No submit button found after filling 0 fields\. The page offered: (?=[^;]*\bSettings\b)[^;]*; 0 box\(es\)\./,
+    ats: /^workday$/i,
+    at: RENAISSANCE,
+  },
+  {
+    key: "profile-field-controls",
+    why: "a profile field the record holds, left empty: a state, a country or a degree drawn as a list, a school that is no university or college, and an education block's date boxes answered from the education on the resume, never a job's (edublock.mjs; selftest: profile controls, realistic form)",
+    // An item that is a field's own name (no question mark in it): "select input-7 state", "degree", "end date month ...".
+    note: /Stopped before clicking: (?:[^\n]*; )?(?:please select |select )?(?:[\w-]+ )?(?:state|province|country|degree|school(?: or university| name)?|(?:end|start)[- ]date[- ]?(?:month|year)|first name|middle name)\b[^;?\n]{0,60}(?:;|$| \[)/i,
+    ats: /./,
+    at: RENAISSANCE,
   },
 ];
 
@@ -201,6 +284,8 @@ export function markedOfferable(row) {
   if (!row || (row.status !== undefined && row.status !== "needs_help")) return false;
   if (!RETRYABLE_PARKED.includes(String(row.help_reason ?? ""))) return false;
   if (!String(row.last_error ?? "").includes(MARK)) return false;
+  // A send held as uncertain (jobs.send_hold, where the row carries it; the database refuses its requeue too).
+  if (row.send_hold) return false;
   if (row.applied_at || row.confirm_state || row.confirmed_at || row.submitted_at) return false;
   return !sentPerhaps(row) && mayOfferAgain(row);
 }
@@ -227,4 +312,121 @@ export function stopClass(row, fix = null) {
   if (why === "incomplete") return "questions without an answer on file";
   if (why === "validation_error" || why === "error") return "error";
   return why || "other";
+}
+
+/**
+ * Every fix accounts for its backlog (pre-flight P1-A: the fixes of 2 Dec shipped with no entry above, and
+ * the postings that provoked them stayed parked). Two lists a unit check holds against the code:
+ *
+ *   FIXTURE_BACKLOG  every selftest fixture group (the words before the first colon or comma of a case's
+ *                    name), with how many cases it has: the REFIXED / UNPROVEN keys its fix is registered
+ *                    under, or `none` with the reason no parked posting waits on it. A new fixture, or a
+ *                    new group, fails the check until this list says which.
+ *   MODULE_BACKLOG   every file whose change puts parked postings back (apply.mjs APPLYING_CODE): the
+ *                    same. A new fix module fails the check until it is listed.
+ */
+const CAPABILITY = "a capability or a safeguard's fixture, not the fix of a recorded stop: no posting is marked on a note it changes";
+const UNMARKED = "its stops are not among those marked as repeated (not RETRYABLE_PARKED, or held for the person): the commit-time requeue and the person's own answer reach them";
+export const FIXTURE_BACKLOG = {
+  "paylocity": { n: 10, none: "Paylocity's adapter as first built (no parked Paylocity posting predates it); its one later stop fix is under 'paylocity how heard'" },
+  "ukg account": { n: 8, none: "UKG accounts are the owner's decision (UKG_ACCOUNTS off): their postings wait on that, never on a retry" },
+  "fault": { n: 7, none: CAPABILITY },
+  "ashby": { n: 7, none: "Ashby is handed over at Submit (HANDOFF_SYSTEMS): held by the owner's setting, offered by the applier once no setting names the system" },
+  "former default": { n: 6, none: UNMARKED },
+  "readback": { n: 4, refixed: ["greenhouse-phone-country", "readback-required"] },
+  "pinpoint": { n: 4, refixed: ["pinpoint-pick-lists"] },
+  "workday": { n: 3, none: CAPABILITY },
+  "paylocity how heard": { n: 3, refixed: ["paylocity-how-heard"] },
+  "fall-back reader": { n: 3, none: "the fall-back reader offers its own postings by its entry conditions (agent.mjs reofferable), not through this registry" },
+  "check at Submit": { n: 3, none: "human checks are never retried as such (RETRYABLE_PARKED); capability changes offer once through humangate.mjs CAPABILITIES" },
+  "board page": { n: 3, refixed: ["board-apply-link"] },
+  "board form": { n: 3, none: CAPABILITY },
+  "workday sign-in step": { n: 3, refixed: ["workday-account-step"] },
+  "ukg": { n: 2, none: "account recovery on a UKG board is the person's step (recovery_off): not a stop a retry changes" },
+  "icims": { n: 2, refixed: ["icims-door", "door-email-step", "icims-frame-detached"] },
+  // Its two fixes: labeltail.mjs changes what the answer pass settles (the pass releases those postings, answerback.mjs);
+  // a school that is no college left empty (edublock.mjs schoolOf) is a stop naming a profile field's control.
+  "realistic form": { n: 4, refixed: ["profile-field-controls"] },
+  "profile controls": { n: 1, refixed: ["profile-field-controls"] },
+  "workday late": { n: 2, refixed: ["workday-empty-screen", "workday-bare-step", "workday-header-only"] },
+  "table form": { n: 1, none: CAPABILITY },
+  "successfactors": { n: 1, refixed: ["sf-registration", "sf-walled"] },
+  "stop": { n: 1, none: CAPABILITY },
+  "security questions": { n: 1, refixed: ["security-questions"] },
+  "regions form": { n: 1, none: CAPABILITY },
+  "portal down": { n: 1, refixed: ["workday-maintenance"] },
+  "plain form": { n: 1, none: CAPABILITY },
+  "own site": { n: 1, refixed: ["board-signup-wall"] },
+  "oracle": { n: 1, refixed: ["oracle-apply-now", "oracle-email-first"] },
+  "lever choice cards": { n: 1, none: CAPABILITY },
+  "lever cards": { n: 1, none: CAPABILITY },
+  "iframe form": { n: 1, none: CAPABILITY },
+  "hidden steps": { n: 1, none: CAPABILITY },
+  "greenhouse board": { n: 1, none: CAPABILITY },
+  "fall-back reader trial": { n: 1, none: "the trial puts its own lane's postings back for its run (apply.mjs trialPutBack)" },
+  "evidence": { n: 1, none: "a sent-unconfirmed posting is never offered again" },
+  "board route": { n: 1, none: CAPABILITY },
+  "adp": { n: 1, none: "ADP's own sign-in is the person's (owner_signin): not a stop a retry changes" },
+  "account": { n: 1, none: CAPABILITY },
+};
+const PART = "a part of the applier older than this list: its recorded stop fixes are the entries named under their fixture groups";
+export const MODULE_BACKLOG = {
+  "apply.mjs": { refixed: ["oracle-apply-now", "oracle-email-first", "board-apply-link", "security-questions", "workday-maintenance", "workday-account-step", "walled-not-tried"] },
+  "humancheck.mjs": { refixed: ["icims-door", "door-email-step"] },
+  "resumeread.mjs": { none: PART }, "sealed.mjs": { none: PART }, "answers.mjs": { none: PART }, "normalize.mjs": { none: PART },
+  "tailor.mjs": { none: PART }, "ats.mjs": { none: PART }, "quality.mjs": { none: PART }, "candidate.mjs": { none: PART },
+  "fromprofile.mjs": { none: PART }, "untrusted.mjs": { none: PART }, "geo.mjs": { none: PART }, "gone.mjs": { none: PART },
+  "samejob.mjs": { none: PART }, "school.mjs": { none: PART }, "coverletter.mjs": { none: PART }, "boardroute.mjs": { refixed: ["board-apply-link"] },
+  "pageshape.mjs": { none: PART }, "recovery.mjs": { none: PART }, "refixed.mjs": { none: "this registry itself" }, "submitgate.mjs": { none: "the press guard: it only ever withholds an offer" },
+  "formkit.mjs": { none: PART }, "agent.mjs": { none: "the fall-back reader offers its own postings by its entry conditions (agent.mjs reofferable)" },
+  "answerpath.mjs": { none: "answers: a posting stopped on a question is released by the answer (answerback.mjs), never by a retry" },
+  "answerback.mjs": { none: "answers: the release itself" },
+  "wording.mjs": { none: "answers: a posting stopped on a question is released by the answer (answerback.mjs), never by a retry" },
+  "outbound.mjs": { none: "outbound protection only refuses; what it refuses is held, not retried" },
+  "leftafter.mjs": { none: "a press that left the form is sent-unconfirmed: never offered again" },
+  "signupwall.mjs": { refixed: ["board-signup-wall"] },
+  "syshandoff.mjs": { none: "handed over at Submit by the owner's setting (HANDOFF_SYSTEMS), offered when the setting changes" },
+  "signinstep.mjs": { refixed: ["workday-account-step"] },
+  "prose.mjs": { none: "written answers: released by the answer path, never by a retry" },
+  "formverify.mjs": { refixed: ["greenhouse-phone-country", "readback-required"] },
+  "priorapply.mjs": { none: "prior-employment answers: released by the answer path (answerback.mjs) under the person's confirmed statement" },
+  "blankscreen.mjs": { refixed: ["workday-empty-screen", "workday-bare-step", "workday-header-only"] },
+  "phasecap.mjs": { refixed: ["signin-time-limit"] },
+  "labeltail.mjs": { none: "a question read without the control's machine names after it: the postings it helps are stopped on a question and released by the answer pass (answerback.mjs), never by a retry" },
+  "edublock.mjs": { refixed: ["profile-field-controls"] },
+  "fillerrors.mjs": { none: "it only counts what the fill path could not do and changes no outcome: no stop becomes passable by it" },
+  "legalguard.mjs": { none: "the guard only withholds a guessed answer: a posting it stops waits for the person's own answer and is released by the answer path; no stop becomes passable by a retry" },
+};
+
+/**
+ * What the two lists leave unaccounted for, given the selftest's source and the applier's file list: an
+ * array of sentences, empty when every fix names its backlog. Pure (unit.mjs).
+ */
+export function unaccounted(selftestSource, applyingCode, { fixtures = FIXTURE_BACKLOG, modules = MODULE_BACKLOG, keys = [...REFIXED, ...UNPROVEN].map((f) => f.key) } = {}) {
+  const out = [];
+  const known = new Set(keys);
+  const sound = (name, e) => {
+    if (!e) return `${name}: not listed`;
+    const named = Array.isArray(e.refixed) && e.refixed.length > 0;
+    const reasoned = typeof e.none === "string" && e.none.trim().length >= 20;
+    if (named === reasoned) return `${name}: names neither (or both of) a registered fix and a reason no parked posting waits on it`;
+    const lost = named ? e.refixed.filter((k) => !known.has(k)) : [];
+    return lost.length ? `${name}: names ${lost.join(", ")}, which the registry does not hold` : null;
+  };
+  const groups = {};
+  for (const m of String(selftestSource ?? "").matchAll(/^\s+name: "([^":,]{1,40})[:,]/gm)) groups[m[1]] = (groups[m[1]] ?? 0) + 1;
+  const cases = (String(selftestSource ?? "").match(/^\s+name: "/gm) ?? []).length;
+  const grouped = Object.values(groups).reduce((a, b) => a + b, 0);
+  if (grouped !== cases) out.push(`selftest: ${cases - grouped} case(s) whose name begins with no group`);
+  for (const [g, n] of Object.entries(groups)) {
+    const bad = sound(`fixture group "${g}"`, fixtures[g]);
+    if (bad) out.push(bad);
+    else if (fixtures[g].n !== n) out.push(`fixture group "${g}": ${n} case(s) in the selftest, ${fixtures[g].n} accounted for (a fixture added for a fix names its registry entry, or why no parked posting waits on it)`);
+  }
+  for (const g of Object.keys(fixtures)) if (!groups[g]) out.push(`fixture group "${g}": listed, not in the selftest`);
+  for (const f of applyingCode ?? []) { const bad = sound(`applying module ${f}`, modules[f]); if (bad) out.push(bad); }
+  for (const f of Object.keys(modules)) if (!(applyingCode ?? []).includes(f)) out.push(`applying module ${f}: listed, not among the applier's files`);
+  const used = new Set([...Object.values(fixtures), ...Object.values(modules)].flatMap((e) => e.refixed ?? []));
+  for (const k of keys) if (!used.has(k)) out.push(`registered fix ${k}: named by no fixture group or module`);
+  return out;
 }
