@@ -792,3 +792,134 @@ e2e passes** (fast-forward `cda897d`); otherwise it stays on the branch.
   application was confirmed sent today.
 - The requirement counts in section 2 stand: 20 of 167 are fully proven in
   production.
+
+## 10. Final Execution Closure and the security supplement (2 Dec 2026)
+
+Release: branch `cl/int`, certified head `d7adbe9`. It contains main `5832f19` plus the Zero Blockers integration and four new branches:
+
+- **cl/rel:** closed-loop form read-back, the legal guard and holds-report fixes.
+- **cl/ans:** answer coverage.
+- **cl/sec:** engine login, trusted evidence and the audits.
+- **cl/acc:** logins held until approval.
+
+Certification of `d7adbe9` covers checks, loadtest and e2e with every scenario and every migration. Its results are recorded in 10.6.
+
+Status words: built / isolated (tested off production) / on main / published / proven in production.
+
+### 10.1 Closed loop: a settled answer is never proof the form holds it
+
+**Built, isolated:**
+
+- **Read-back.** `formverify.mjs` reads every field back from every frame after each screen: native lists, react-select and drawn lists, radio groups, tick boxes, text, dates and phone numbers. It also reads custom drop-downs on every adapter, including Workday prompts and Oracle lists.
+- **Repair.** A field that lost its value is re-entered once, by another way, and read again.
+- **Hard gate.** `beforeFinalSubmit` runs `formReadBack` before `begin_submit`, before the press mark and before the outbound and human-check checks. If a required field is empty, or an entered answer did not stay, nothing is pressed or recorded: the posting becomes needs_help/incomplete with each item named.
+  - Every press goes through it. `begin_submit` is called in one place only (unit check).
+  - `assessrun.mjs` bypassed the gate; it is now gated.
+- **Two shared root causes fixed:**
+  - A required native list was read as answered from a neighbouring list (the e2e 46764767219 press).
+  - React-select's prefixed `select__single-value` was not recognised. This caused production's "country country country phone" on every Greenhouse stop.
+- **Evidence:**
+  - Selftest "readback": fin/int sent a form with an empty required list; cl/rel parks it. Greenhouse phone country: fin/int stops as production did; cl/rel sends it once.
+  - e2e scenario `released-unfilled`: 10 postings released with an unfillable prior-employment box. 0 were pressed and 0 received; all 10 were needs_help naming the question. The 10 ordinary postings were each sent once, every one read back before Submit.
+
+### 10.2 Legal guard (a legally significant guess removed)
+
+- **Found by agent ANS's parity probe.** The applier's last resort answered "Yes" to "Have you ever worked for X?". `defaultYesNo` took the employer's first word and searched the whole resume for it: "Fixture Labs" matched the person "Sam Fixture", and "Example Freight" matched an email address.
+- **Fix: `legalguard.mjs`.** Prior employment, sponsorship, citizenship, work authorization, criminal, clearance, termination, restrictive agreements, conflict and self-identification are never answered by a default, by a resume word search or by a list's first line.
+- **Proof.** Selftest "answering": fin/int answers "Yes" and cl/rel leaves the question to the person (70 of 70 pass). fin/int's Workday work-experience fixture had passed only on that guess.
+
+### 10.3 Answer coverage (agent ANS)
+
+- **Written questions.** The 12 written questions filed as errors are now inside the pass. They are answered from the person's own resume lines, released once only, and only when nothing was sent.
+- **Other citizenship** is answered from the `other_citizenship` statement, and only where the citizenship on file is the one asked about.
+- **Held-out set: 53 cases, 18 resolved, 0 wrong (0 legally significant).**
+  - With `ZB_FIELD_RELEASE=1`: 24 resolved.
+  - ENG's held-out set: 18/18. heldout.mjs: 200/200.
+- **The 27 unresolved cases of the original 37:**
+  - 18 are the person's own facts.
+  - 9 are withheld by design.
+  - 0 are avoidable intelligence failures.
+- **Applier side.** The applier now reads `review_marks.at`, so the strict group prior-employment wording is filled (e2e: 3/3 "No").
+- **Still withheld:** the new family wordings, which failed e2e 46774755476 (released, not filled), and profile-field releases (`ZB_FIELD_RELEASE`, off). The `resolve-all-release` scenario tests the latter.
+
+### 10.4 The 39 programming defects (holds report, audit run 46776117059 on main, read-only)
+
+The watchdog reported 55. 32 more were reclassified as external: the portal's own unseen check (Eightfold 18, Oracle 8, iCIMS 6).
+
+| Class | Count | State |
+|---|---|---|
+| A. Workday "No submit button … no buttons; 0 boxes", plus 1 Eightfold | 12 | **fixed, isolated** (`blankscreen.mjs`: wait, reload once, wait; selftest "workday late": fin/int fails as in production, cl/rel sends once) |
+| A'. Workday "only Settings/English/address buttons" | 2 | open (not reproduced) |
+| B. "Gave up after 420 s" | 5 | Workday 3 **fixed** (`phasecap.mjs`: sign-in bounded at 180 s; give-ups name the step); Greenhouse 1 and Paylocity 1 open (the step marker will name them) |
+| C. Greenhouse custom Yes/No and multi-select questions (one employer) | 7 | covered by the gate; questions named for the person; production cause not reproduced |
+| D. "Never reached a form" | 4 | Workday 2 fixed by the same wait-and-reload (no fixture); Greenhouse 2 open |
+| E. Oracle | 3 | 1 covered by the gate (unproven on Oracle's markup); 2 open |
+| F. Other | 4 | 1 covered by the gate; SuccessFactors registration 2 open; iCIMS detached frame 1 already handled |
+
+- **iCIMS "Please Enable Cookies"** is not caused by the browser. A cross-site frame's cookies are kept, as in Chrome. The next step is one rehearsal on an iCIMS posting that prints the outbound guard's per-host tally.
+- **Not built:** degree and end-date filling, state/country and first/middle-name fixtures. The gate names any of them that are left empty.
+
+### 10.5 Security supplement (deep scan of 6c993ac: three Critical findings, one retained Warning)
+
+| Finding | Fix | State |
+|---|---|---|
+| C1. Pre-approval account creation (`access/request.ts`) | `accesshold.server.ts`. A login made by the access door is held (Auth ban) from creation until approval, and held again if the owner denies or revokes it. `decideMember` applies the change at once; the scheduled tick's `syncHolds` catches every other path and every login made before the fix. The owner, logins with no request row and bans made elsewhere are never touched. | built, vitest 8/8 (mocked Auth), checks pass. **Email ownership is still unproven: owner decision I11 (needs an Auth mail path).** |
+| C2. Fabricated confirmation emails (`emails`, `sync_job_from_email`) | Migration #24 `20261209100000_trusted_evidence.sql`, `ap_trusted_writer()`. A member's own API session cannot insert mail or change its content or filing. The status trigger runs only for trusted writers, so a replay moves nothing. | built; `loadtest/trusted-evidence.test.sql`: 19 fabrications allowed on fin/int, 19 refused on cl/sec; a legitimate receipt still confirms |
+| C3. Scores and queue (`jobs`, `route_scored_job`) | A member cannot write `applied_at`, `submitted_at`, `confirmed_at`, `confirm_state`, `send_hold`, `submit_confidence`, `user_id`, or move status into or out of applying/applied/interview/offer/rejected. `route_scored_job` routes only postings waiting on their score. | built, same test. The panel's only status write ("skip") still works. Owner and member capabilities stay equal because the engine does the trusted writes for everyone. |
+| Booking Warning (retained) | Migration #22 is live; Lovable verified the exploit is refused. #24 lets a member only stop or cancel, never set the time or the press. BK001 is kept. | built |
+| Systemic audit | Inventory of every privileged trigger and function that reads member-writable columns; see `docs/completion/cl-sec.md`. | done |
+
+Other Priority 5 items:
+
+- **Engine login.** The engine-login scenario failed because the probe's answer was masked by the runner's log filter. It now travels on fd 3. e2e passes engine-login, start-stop, resolve-all and held-fact.
+- **Portal password.**
+  - Window: 27 Nov 02:41 UTC to 1 Dec 22:48 UTC.
+  - A member could read it back in Settings.
+  - No evidence it was ever logged.
+  - It is now never the panel password, in any round.
+- **Read-only audits** (`secaudit.yml`, main only):
+  - `check=portal`: run **before** the password rotation;
+  - `check=outreach`: the 20 historical messages;
+  - `check=provenance`;
+  - `check=booking`.
+
+### 10.6 Certification of the exact release candidate
+
+Release candidate `d7adbe9`, isolated and synthetic. Nothing here is proven in production.
+
+- **checks 46794841648: success.** Applier on Node 20 and Node 22, the full fixture selftest, window and panel.
+- **loadtest 46794844858: success.** Includes `trusted-evidence.test.sql` (19 of 19 fabrications refused) and `booking-steps.test.sql`.
+- **e2e 46794848024: success, 16 of 16 scenarios passed, with every migration applied:**
+  - ai-quota, signin-refused, session-expired, start-stop, key rotation, backup-restore, fair-share, repeated rounds
+  - stop-at-submit, cap-at-submit, uncertain-after-submit, killed-mid-submit, signal-at-submit
+  - held-fact, resolve-all, released-unfilled (0 pressed, 10 read back)
+- **The engine-login scenario** passed on cl/sec with the same code: e2e 46772602611 and 46776428334.
+- **ZB_FIELD_RELEASE stays off.** Scenario `resolve-all-release` (cl/rel 649eb16, not in this release; e2e 46796594850) shows that with the switch on, a residence question is released but the applier does not enter it. The read-back gate held all 5, and nothing was sent. Continuation: make the applier enter profile-field answers (`applierAnswer` → `fieldAnswer`), then re-run that scenario.
+
+### 10.7 Production accounting (Priority 6)
+
+- **The two applications the counter reported** are real Oracle submissions. Round 46576443947, lane `apply (oracle)`, about 04:40 UTC on 1 Dec, which was 11:40 PM ET on 30 Nov.
+  - Oracle's own check showed no required field open.
+  - The final Submit was pressed once each and the outcome was "applied".
+  - They are not duplicates or miscounts. Employer receipts have not yet been matched in the logs.
+- **The counter's day.** `applications_today()` counts from `date_trunc('day', now())`, the UTC day, while the panel shows New York time. Between 7 PM and midnight ET the panel's "today" is the next day. This is a display defect; the fix is to count by the person's time zone.
+- **"of 300".** This is the owner's stored `search_config.daily_cap = 300`, the owner's own setting. NULL means no personal limit, and the code has no limit of its own. It was not changed.
+
+### 10.8 Remaining, with reasons
+
+- **Facts only the person can give:**
+  - prior employment, about 208 postings;
+  - sponsorship, about 51;
+  - citizenship, about 14;
+  - addresses without a confirmed row, 10;
+  - the one-time checklist in `docs/ONE-TIME-CHECKLIST.md`.
+- **Owner decisions:**
+  - email-ownership proof for access requests (I11);
+  - UKG and ADP signed-in boards (20 postings);
+  - Ashby and JazzHR handed over at Submit (47).
+- **Open defects:**
+  - holds classes A', B (2), D (Greenhouse 2), E (2) and F (SuccessFactors 2);
+  - degree, end dates, state/country and names;
+  - iCIMS rehearsal;
+  - the counter's time zone.
+- **Not proven in production:** everything in sections 10.1 to 10.5, until it is merged, published and measured.
