@@ -28,7 +28,7 @@ import { pathToFileURL } from "node:url";
 guardLogs();
 
 /** The parts of a person's panel_summary row other engine steps keep (fc/ops): kept as they are when this one saves. */
-export const KEPT_PARTS = ["watchdog", "maintenance", "daily"];
+export const KEPT_PARTS = ["watchdog", "maintenance", "daily", "days"];
 
 export const SOURCES = { measured: "production measurement", manifest: "published-release manifest", estimate: "estimate" };
 

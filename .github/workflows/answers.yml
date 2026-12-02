@@ -18,6 +18,10 @@ on:
         default: "none"
         type: choice
         options: ["none", "report", "apply"]
+      pass:
+        description: "The whole Resolve All pass, as the clock starts it every six hours (watch.yml): true, or leave false"
+        required: false
+        default: "false"
 
 # fc-resilience (docs/RESILIENCE.md): a run from a branch that may touch
 # production waits its turn in one group shared by every such run (dev-prod),
@@ -29,6 +33,8 @@ concurrency:
 
 permissions:
   contents: read
+  # The clock's pass looks whether an application round is running (below), and the breaker's gate reads the clock's state.
+  actions: read
 
 # fc-resilience: the database guard's degraded and failed thresholds, one
 # repository variable (docs/RESILIENCE.md, "Thresholds"); unset: the defaults.
@@ -44,6 +50,36 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "20"
+      # The clock's pass only (watch.yml, every six hours): behind the same
+      # database breaker as every other job the clock starts, and never
+      # beside an application round. A round that is queued or running has
+      # the questions in hand (answerback.mjs runs in it); this run then ends
+      # having done nothing, and the clock offers the pass again next look.
+      - name: The clock's pass, the database breaker's gate
+        id: passgate
+        if: ${{ github.event.inputs.pass == 'true' }}
+        env:
+          SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co
+          SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          AP_DB_SLOW_PROBE_MS: ${{ vars.AP_DB_SLOW_PROBE_MS }}
+        run: node breaker.mjs gate answers.yml
+      - name: The clock's pass gives way to an application round
+        id: giveway
+        if: ${{ github.event.inputs.pass == 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -uo pipefail
+          rounds=$(gh api "repos/$REPO/actions/workflows/apply.yml/runs?per_page=20" --jq '[.workflow_runs[] | select(.status != "completed")] | length' 2>/dev/null || echo 1)
+          if [ "${rounds:-1}" != "0" ]; then
+            echo "an application round is queued or running, or could not be counted; the pass waits for the clock's next look"
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "no application round is running; the pass goes on"
+          fi
       - name: The applier's one dependency, without its browser
         env:
           PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
@@ -57,7 +93,7 @@ jobs:
           ln -sfn "$HOME/pw/node_modules" "$GITHUB_WORKSPACE/node_modules"
       - name: Go through the questions
         # Not when the cleaner is started by hand: its report reads only, and its apply is the whole of that run.
-        if: ${{ github.event_name != 'workflow_dispatch' || github.event.inputs.clean == 'none' || github.event.inputs.clean == '' }}
+        if: ${{ (github.event_name != 'workflow_dispatch' || github.event.inputs.clean == 'none' || github.event.inputs.clean == '') && steps.giveway.outputs.skip != 'true' }}
         env:
           SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co
           SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
@@ -83,7 +119,8 @@ jobs:
       # (never one pressed or held; the claim's cap, STOP and radius still
       # apply); what is left kept for the panel. Each person's own rows.
       - name: Resolve All, for the panel's button
-        if: ${{ !cancelled() && github.event.action == 'resolve' }}
+        # Also the clock's (input "pass"): the same pass, recorded as a round's and not as a press of the button.
+        if: ${{ !cancelled() && (github.event.action == 'resolve' || (github.event.inputs.pass == 'true' && (github.event.inputs.clean == 'none' || github.event.inputs.clean == ''))) && steps.giveway.outputs.skip != 'true' && steps.passgate.outcome != 'failure' }}
         env:
           SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co
           SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
@@ -91,7 +128,7 @@ jobs:
           APPLYPILOT_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.APPLYPILOT_PASSWORD || '' }}
           ENGINE_EMAIL: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_EMAIL || '' }}
           ENGINE_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_PASSWORD || '' }}
-          RESOLVE_SOURCE: button
+          RESOLVE_SOURCE: ${{ github.event.action == 'resolve' && 'button' || 'round' }}
         run: node forusers.mjs resolveall.mjs pass
       # fc-int2: the question backlog cleaner, started by hand only (input "clean"); each approved person's own rows; counts only.
       - name: The question backlog, cleaned (by hand only)

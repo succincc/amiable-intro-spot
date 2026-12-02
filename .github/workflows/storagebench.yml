@@ -47,3 +47,8 @@ jobs:
         env:
           FRESH_DUMP: ${{ runner.temp }}/region.jsonl
         run: node storagebench.mjs
+      # ren/sys (pre-flight P3-B): archivebench.mjs was run by nothing; the figures archive.mjs and growth.mjs
+      # quote come from it. Made-up data from a seeded generator: no database, no network. About a minute.
+      - name: The archive files' size by codec (made-up data; reproducible)
+        if: ${{ !cancelled() }}
+        run: node archivebench.mjs --rate light --months 1

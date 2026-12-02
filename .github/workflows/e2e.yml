@@ -254,6 +254,22 @@ jobs:
         run: |
           set -o pipefail
           node loadtest/e2e/paneltests.mjs | tee "$RUNNER_TEMP/paneltests.txt"
+      # ren/sys (pre-flight P3-B): the assessment lane's database side (assesslane.e2e.mjs) was run by nothing. Its
+      # own database with the production structure and every migration, the real database API and the stand-in
+      # sign-in (loadtest/assesslane.run.mjs): the engine as production runs it (the owner acting for each person),
+      # claimed once, the gate once, STOP, the hand-off, and nothing of one person reaching the other.
+      - name: Assessment lane, the database side on the real database API
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          node rebuild.mjs sql supabase/baseline/schema.json "$RUNNER_TEMP/rebuild-assess.sql"
+          psql -U postgres -q -c "drop database if exists assess_x" -c "create database assess_x"
+          psql -U postgres -d assess_x -q -f loadtest/supabase-shim.sql
+          psql -U postgres -d assess_x -q -v ON_ERROR_STOP=1 -f "$RUNNER_TEMP/rebuild-assess.sql"
+          for m in $(ls supabase/migrations | awk '$0 >= "20261128060000"'); do
+            psql -U postgres -d assess_x -q -v ON_ERROR_STOP=1 -f "supabase/migrations/$m"
+          done
+          ASSESS_DB=assess_x ASSESS_AUTH_PASSWORD=loadtest-only node loadtest/assesslane.run.mjs | tee "$RUNNER_TEMP/assesslane.txt"
       # SYNTHETIC benchmark (by hand only, off unless asked): per size, CPU,
       # memory, database growth and the phases of each application.
       - name: SYNTHETIC benchmark per size

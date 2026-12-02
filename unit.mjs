@@ -9712,7 +9712,7 @@ if (process.features?.typescript) {
     ["none", false, false, true]);
   process.env.CATSUMMARY_IMPORT_ONLY = "1";
   const cs = await import("./catsummary.mjs");
-  check("ops: the Companies numbers' save keeps the watchdog, maintenance and daily parts", cs.KEPT_PARTS, ["watchdog", "maintenance", "daily"]);
+  check("ops: the Companies numbers' save keeps the watchdog, maintenance and daily parts, and the alarm's day-by-day history (ren/sys)", cs.KEPT_PARTS, ["watchdog", "maintenance", "daily", "days"]);
 }
 {
   // fc/ops: the maintenance registry and the day's report (maintreg.mjs): cron schedules read and counted (commented-out
@@ -11315,7 +11315,22 @@ if (process.features?.typescript) {
       T("I consent to sharing my data with third parties"), T("I consent to the use of AI to screen my application"), T("I consent to my interview being recorded"), T("Disputes go to binding arbitration"), T("I agree to Fixture Mutual retaining my data for other roles"),
       fi.termsAuthorized({}, "I consent to the processing of my personal data for future opportunities").ok,
       fi.termsAuthorized({}, "Privacy statement", "We may run a background check after an offer, as the law allows.").ok],
-    ["true privacy_notice", "false marketing", "false personal", "false personal", "false ai_screening", "false interview_recording", "false personal", "false personal", false, true]);
+    // Operation Renaissance: keeping the data for other roles is still never ticked on its own; it is now its own kind,
+    // asked once as the standing answer future_roles (below), not a new question on every posting.
+    ["true privacy_notice", "false marketing", "false personal", "false personal", "false ai_screening", "false interview_recording", "false personal", "false future_roles", false, true]);
+  {
+    const AT9 = "2026-12-02T00:00:00Z";
+    const st9 = await import("./standing.mjs");
+    process.env.RESOLVEALL_IMPORT_ONLY = "1";
+    const ra9 = await import("./resolveall.mjs");
+    const Q9 = "I consent to the processing of my personal data for future opportunities";
+    check("terms: the two consents beyond applying wait on one standing answer each (ai_screening, future_roles), asked once, and are given only on the person's dated Yes",
+      [fi.termsAuthorized({}, Q9).key, fi.termsAuthorized({ standing_answers: { future_roles: { value: "Yes", at: AT9 } } }, Q9).ok, fi.termsAuthorized({ standing_answers: { future_roles: { value: "No", at: AT9 } } }, Q9).ok,
+        st9.standingAsked(Q9), st9.standingAsked("I consent to the use of AI to screen my application"),
+        ra9.resolveQuestion(Q9, [], { profile: {} }).ask, ra9.applierAnswer(Q9, {}), ra9.applierAnswer(Q9, { standing_answers: { future_roles: { value: "Yes", at: AT9 } } }),
+        ra9.resolveQuestion("I consent to the use of AI to screen my application", [], { profile: {} }).ask, ra9.applierAnswer("I consent to the use of AI to screen my application", { standing_answers: { ai_screening: { value: "Yes", at: AT9 } } })],
+      ["future_roles", true, false, ["future_roles"], ["ai_screening"], "standing:future_roles", null, "Yes", "standing:ai_screening", "Yes"]);
+  }
   const src = (await import("node:fs")).readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
   process.env.RESOLVEALL_IMPORT_ONLY = "1";
   const raT = await import("./resolveall.mjs");
@@ -11969,6 +11984,35 @@ if (process.features?.typescript) {
     [true, false, false, false, false, false]);
 }
 {
+  // Operation Renaissance (INT, coverage): candidate information the record answers and no reader read (recordanswer.mjs),
+  // from the record only; dev wordings here, held-out wordings in loadtest/heldout/accuracy.mjs.
+  const { recordAnswer, currentRole, latestRole, roleMonths } = await import("./recordanswer.mjs");
+  const now = new Date("2026-12-02T00:00:00Z");
+  const roles = [{ company: "Northwind Traders", title: "Store Manager", start_date: "2021-01", end_date: "" }, { company: "Contoso Ltd", title: "Assistant Manager", start_date: "2018-01", end_date: "2021-01" }];
+  const p = { city: "Trenton", state: "NJ", country: "United States", address: "12 Elm St", education_level: "Associate degree", preferred_name: "", resume_text: "EDUCATION\nAssociate of Science, Mercer County Community College, 2017" };
+  const R = (q, o = [], pp = p, rr = roles) => recordAnswer(q, o, pp, rr, now)?.answer ?? null;
+  const YN = ["Yes", "No"];
+  check("record answers: residence in one state (never a name that is also a city or a country), the city and street, the current and the latest role, how long at an employer on the record, education; nothing where the record is silent",
+    [R("Do you live in New Jersey?", YN), R("Do you live in Ohio?", YN), R("Do you live in New York?", YN), R("Do you live in Georgia?", YN), R("Do you live in New Jersey?", YN, { ...p, state: "" }), R("Do you live in New Jersey?", YN, { ...p, country: "Canada" }),
+      R("What city do you live in?"), R("Street address"), R("Preferred name"), R("Preferred name", [], { ...p, preferred_name: "Pat" }),
+      R("Current employer"), R("Current job title"), R("Most recent employer"), R("Current employer", [], p, [...roles, { company: "Fabrikam", title: "Clerk", start_date: "2022-05", end_date: "" }]),
+      R("How many years did you work at Contoso Ltd?"), R("How long did you work at Contoso?"), R("How long did you work at Globex?"), R("How long did you work at Contoso?", [], p, [{ company: "Contoso Ltd", title: "x", start_date: "", end_date: "2021-01" }]),
+      R("What is your highest level of education?"), R("Highest level of education completed", ["High school", "Associate's degree", "Bachelor's degree"]), R("Highest level of education completed", ["Bachelor's degree", "Master's degree"]),
+      R("Do you have a high school diploma or GED?", YN), R("Do you have a high school diploma or GED?", YN, { resume_text: "Clerk, Fixture Goods, 2020 - Present" }),
+      R("Do you have a high school diploma or GED?", YN, { resume_text: "Clerk, Fixture Goods, 2020 - Present. Skills: MS Office, BA tools, MBA-level reporting" }),
+      R("What is your desired salary?"), R("Have you ever worked for Contoso?", YN),
+      currentRole(roles)?.company, latestRole(roles)?.company, roleMonths(roles[1], now), roleMonths({ start_date: "2021-01", end_date: "2020-01" }, now)],
+    ["Yes", "No", null, null, null, null, "Trenton", "12 Elm St", null, "Pat", "Northwind Traders", "Store Manager", "Northwind Traders", null,
+      "3", "3 years", null, null, "Associate degree", "Associate's degree", null, "Yes", null, null, null, null, "Northwind Traders", "Northwind Traders", 36, null]);
+  process.env.RESOLVEALL_IMPORT_ONLY = "1";
+  const ra = await import("./resolveall.mjs");
+  const ctx = { profile: { ...p, posting_company: "Contoso Ltd" }, roles, answers: [], selfid: {}, at: {} };
+  check("record answers: in the engine only under the field release (as the profile's own readings), for the pass and the applier alike, and never over prior employment or pay",
+    [ra.resolveQuestion("Current employer", [], { ...ctx, fieldRelease: true }).answer, ra.resolveQuestion("Current employer", [], { ...ctx, fieldRelease: false }).source, ra.applierAnswer("Current employer", ctx.profile, {}, roles, {}),
+      ra.resolveQuestion("How long have you worked at Contoso Ltd?", [], { ...ctx, fieldRelease: true }).source, ra.resolveQuestion("What is your desired salary?", [], { ...ctx, fieldRelease: true }).source],
+    ["Northwind Traders", "person", "Northwind Traders", "person", "person"]);
+}
+{
   // Operation Renaissance (INT): parity between the pass and the applier is REQUIRED (loadtest/heldout/parity.mjs: every
   // held-out case, the applier's real question chain in apply.mjs against the pass, landed on the form's list), and an
   // independent accuracy set (accuracy.mjs: expected answers written from the fixture record, not from either reader)
@@ -11976,7 +12020,7 @@ if (process.features?.typescript) {
   const { spawnSync } = await import("node:child_process");
   const run = (f) => spawnSync(process.execPath, [new URL(f, import.meta.url).pathname], { encoding: "utf8", env: { ...process.env, CANDIDATE_INTEL: "1" } });
   const par = run("./loadtest/heldout/parity.mjs");
-  const pm = String(par.stdout).match(/parity: same (\d+) of (\d+); different (\d+)/);
+  const pm = String(par.stdout).match(/pass and applier: same (\d+) of (\d+); different (\d+)/);
   const acc = run("./loadtest/heldout/accuracy.mjs");
   const am = String(acc.stdout).match(/pass answered (\d+), correct (\d+), wrong (\d+) \(legally significant (\d+)\), left (\d+); applier answered (\d+), correct (\d+), wrong (\d+) \(legally significant (\d+)\), left (\d+); the two agree on (\d+) of (\d+)/);
   check("parity (required): the applier's own question chain gives the pass's answer on every held-out case, neither declining what the other answers",
@@ -12205,6 +12249,240 @@ if (process.features?.typescript) {
     O.outboundHosts({ id: "none" }),
     /if \(door\.stop\) \{[\s\S]{0,700}outboundHosts\(job\)[\s\S]{0,400}return door\.stop;\s*\}/.test(src),
   ], ["icims.com", "icims.com", "human-check provider", "analytics", "error telemetry", "another site", "no host", {}, true]);
+}
+{
+  // Operation Renaissance (INT): a held personal fact is never inferred, a fact answers only the question it is about,
+  // and the control's machine names after a question are not part of it (ren/exe labeltail.mjs, at the engine's entry).
+  process.env.RESOLVEALL_IMPORT_ONLY = "1";
+  const ra = await import("./resolveall.mjs");
+  const src = (await import("node:fs")).readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
+  const degree = { resume_text: "PAT EXAMPLE\nEDUCATION\nBachelor of Science, State University, 2015", posting_company: "Globex" };
+  const A = (q, p) => ra.applierAnswer(q, p, {}, [], {});
+  const held = { ...degree, over_18: "Yes", can_background_check: "Yes", willing_to_relocate: "No", state: "PA", country: "United States", needs_sponsorship: "No", work_authorized: "Yes" };
+  check("held facts: age is never read off a degree on the resume, in the engine or in the applier's own rule; a fact joined to a second condition is the person's; two names of one fact are one condition",
+    [A("Are you at least 18 years of age?", degree), A("Are you at least 18 years of age?", { ...degree, over_18: "Yes" }), A("Are you willing to relocate?", degree), A("Can you pass a background check?", degree),
+      /const over = p\.over_18 \?\? ageSays\(p\) \?\? null;/.test(src), /\(bachelor\|associate\|master\)\('\?s\)\?\\b\|\\bB\\\.\?\[AS\]\\\.\?\\b\|\\bA\\\.\?\[AS\]\\\.\?\\b\/\.test\(String\(p\.resume_text/.test(src),
+      A("Do you live in New Jersey and are you at least 18?", held), A("Are you over 18 with reliable transportation?", held), A("Are you 18 years of age and older?", held),
+      A("Are you willing to undergo a background check and drug screen?", held), A("Are you willing to relocate with your family?", held),
+      ra.secondCondition("are you at least 18 years of age"), ra.secondCondition("are you authorized to work in us with or without sponsorship"), Boolean(ra.secondCondition("are you over 18 with reliable transportation"))],
+    [null, "Yes", null, null, true, false, null, null, "Yes", "Yes", "No", null, null, true]);
+  check("engine entry: the control's machine names after the question are set aside for every reader; words meant for a person are read as before",
+    [A("Will you now or in the future require visa sponsorship? sponsor_q7 sponsor_q7", held), A("Are you willing to relocate? relocate relocate", held), A("Are you willing to relocate? If yes, please explain where.", held)],
+    // (The last: an "if yes" follow-up after a fact that is a No changes nothing; read as before.)
+    ["No", "No", "No"]);
+}
+
+{
+  // ren/sys (pre-flight P2-A, P2-C): the clock's hold list is empty or every entry carries a dated reason, and
+  // a reason never outlives its hold; the whole Resolve All pass is on the clock, last, never beside a round.
+  const fsC = await import("node:fs");
+  const CJ = await import("./clockjobs.mjs");
+  const watch = fsC.readFileSync(new URL("./.github/workflows/watch.yml", import.meta.url), "utf8");
+  const answers = fsC.readFileSync(new URL("./.github/workflows/answers.yml", import.meta.url), "utf8");
+  const jobs = CJ.clockJobs(watch);
+  const hold = CJ.holdList(watch);
+  check("clock (ren/sys): the hold list is empty, or each held job carries a dated reason and is a job the clock starts; no reason without its hold",
+    [hold.problems, hold.held.every((wf) => /^\d{4}-\d{2}-\d{2}$/.test(hold.reasons[wf]?.since ?? ""))], [[], true]);
+  const made = (list, lines) => CJ.holdList(`jobs_list="\n a.yml|6|-\n b.yml|1|-\n"\n${lines}\nheld_for_db_load="${list}"`).problems.length;
+  check("clock (ren/sys): a hold with no reason, a reason with no hold, a date that is not a day, a held job the clock does not start are each refused; a dated hold and an empty list pass",
+    [made(" a.yml ", ""), made(" ", "# hold: a.yml | since 2026-12-01 | database load, one measured run"), made(" a.yml ", "# hold: a.yml | since yesterday | database load, one measured run"),
+      made(" z.yml ", "# hold: z.yml | since 2026-12-01 | database load, one measured run"), made(" a.yml ", "# hold: a.yml | since 2026-12-01 | database load, one measured run"), made(" ", "")],
+    [1, 1, 1, 1, 0, 0]);
+  const last = jobs[jobs.length - 1];
+  const at = (wf) => jobs.findIndex((j) => j.wf === wf);
+  check("clock (ren/sys): the whole pass is on the clock every six hours, listed after applying and measuring, given way to a round in the clock and in its own job, behind the breaker's gate, and never recorded as a press of the button",
+    [last?.wf, last?.everyH, last?.give, at("apply.yml") >= 0 && at("apply.yml") < at("answers.yml"), at("measure.yml") < at("answers.yml"),
+      /if \[ "\$wf" = "answers\.yml" \]; then[\s\S]{0,700}round_live[\s\S]{0,400}continue/.test(watch),
+      /inputs\.pass == 'true'[\s\S]{0,400}node breaker\.mjs gate answers\.yml/.test(answers), /id: giveway/.test(answers) && /steps\.passgate\.outcome != 'failure'/.test(answers),
+      (answers.match(/steps\.giveway\.outputs\.skip != 'true'/g) ?? []).length, /RESOLVE_SOURCE: \$\{\{ github\.event\.action == 'resolve' && 'button' \|\| 'round' \}\}/.test(answers),
+      /group: \$\{\{ github\.ref == 'refs\/heads\/main' && 'applypilot-answers' \|\| 'dev-prod' \}\}\n\s+cancel-in-progress: false/.test(answers)],
+    ["answers.yml", 6, "pass=true", true, true, true, true, true, 2, true, true]);
+  check("clock (ren/sys): a job's turn is a run from main only (a branch's certification run is nobody's turn), for applying and for every other job",
+    (watch.match(/select\(\.head_branch == "main"\)/g) ?? []).length, 2);
+  const now = Date.parse("2026-12-02T18:00:00Z");
+  const ago = (h) => new Date(now - h * 3_600_000).toISOString();
+  check("clock (ren/sys): missed runs: late past twice the period (the every-look job by the clock's own period, the one-hour-a-day job by a day), held jobs left out, never-run told apart",
+    CJ.overdue([{ wf: "a.yml", everyH: 1, hour: null }, { wf: "b.yml", everyH: 6, hour: null }, { wf: "h.yml", everyH: 0, hour: null }, { wf: "s.yml", everyH: 20, hour: 12 }, { wf: "x.yml", everyH: 6, hour: null }, { wf: "n.yml", everyH: 4, hour: null }],
+      { "a.yml": ago(3), "b.yml": ago(11), "h.yml": ago(2), "s.yml": ago(30), "x.yml": ago(100) }, now, ["x.yml"]),
+    { late: [{ wf: "a.yml", hours: 3, period: 1 }, { wf: "h.yml", hours: 2, period: 25 / 60 }], never: ["n.yml"] });
+}
+
+{
+  // ren/sys (handover 9.8 items 4 and 5): the production alarm's four signs from counts, told once a change, and the
+  // day's line kept beside the other parts of the summary row (catsummary.mjs keeps it when it saves).
+  process.env.PRODALARM_IMPORT_ONLY = "1";
+  const A = await import("./prodalarm.mjs");
+  const CS = await import("./catsummary.mjs");
+  const now = Date.parse("2026-12-02T18:00:00Z");
+  const ago = (h) => new Date(now - h * 3_600_000).toISOString();
+  const lane = (tried, sent, stops = {}, rehearsal = false) => ({ tried, sent, stops, rehearsal });
+  const rounds = [
+    { started_at: ago(1), status: "done", lanes: { workday: lane(0, 0), oracle: lane(0, 0) } },
+    { started_at: ago(2), status: "done", lanes: { workday: lane(0, 0) } },
+    { started_at: ago(3), status: "done", lanes: { workday: lane(0, 0) } },
+    { started_at: ago(5), status: "done", lanes: { workday: lane(20, 1, { "the person's to answer": 15, "this program's to fix": 4 }), dry: lane(9, 0, { x: 9 }, true) } },
+    { started_at: ago(30), status: "done", lanes: { workday: lane(50, 30) } },
+  ];
+  const f = A.roundFigures(rounds, now);
+  check("alarm: a person's rounds: tried and stops of the last 24 h (rehearsals left out), the newest three finished rounds all empty is starved; one lane that tried is not",
+    [f.rounds24, f.tried24, f.stops, f.starved, A.roundFigures([{ ...rounds[0], lanes: { workday: lane(1, 0) } }, rounds[1], rounds[2]], now).starved, A.roundFigures(rounds.slice(0, 2), now).starved, A.topStop(f.stops)],
+    [4, 20, { "the person's to answer": 15, "this program's to fix": 4 }, true, false, false, { word: "the person's to answer", n: 15 }]);
+  const fell = { autopilot: true, sent24: 2, sent7: 210, tried24: 40, queued: 300, rounds24: 20, starved: false, stops: { "the person's to answer": 38 } };
+  const s29 = A.signsOf([fell, { autopilot: false, sent24: 0, sent7: 0, tried24: 0, queued: 9, rounds24: 0, starved: true, stops: {} }]);
+  check("alarm: 29 Nov as it was (2 sent against 30 a day, 40 tried) raises low-sending and names the top stop; a person with autopilot off raises nothing",
+    [s29.signs, s29.totals.mean7, s29.top, /2 sent in the last 24 h against a daily mean of 30 .* with 40 tried; the top stop: the person's to answer \(38\)/.test(s29.lines[0])],
+    [["low-sending"], 30, { word: "the person's to answer", n: 38 }, true]);
+  check("alarm: too few to tell raises nothing (a mean under two a day; under five tried); a healthy day raises nothing; starved, no rounds and a late job each raise their own sign",
+    [A.signsOf([{ ...fell, sent7: 7, sent24: 0 }]).signs, A.signsOf([{ ...fell, tried24: 3 }]).signs, A.signsOf([{ ...fell, sent24: 28 }]).signs,
+      A.signsOf([{ ...fell, sent24: 28, starved: true }]).signs, A.signsOf([{ ...fell, sent24: 28, starved: true, queued: 0 }]).signs, A.signsOf([{ ...fell, sent24: 28, rounds24: 0, tried24: 0 }]).signs,
+      A.signsOf([{ ...fell, sent24: 28 }], { late: [{ wf: "apply.yml", hours: 5, period: 1 }], never: [] }).signs, A.signsOf([], { late: [], never: [] }).signs],
+    [[], [], [], ["starved"], [], ["no-rounds"], ["late-job"], []]);
+  const t = A.titleFor(["starved", "low-sending"]);
+  check("alarm: the owner is told once a change: opened at the first sign, nothing while the same signs stand (in any order), one comment when the set changes, closed when it clears, nothing when there was nothing",
+    [A.issuePlan(null, ["low-sending"]).act, A.issuePlan({ number: 1, title: t }, ["low-sending", "starved"]).act, A.issuePlan({ number: 1, title: t }, ["starved"]).act, A.issuePlan({ number: 1, title: t }, []).act, A.issuePlan(null, []).act],
+    ["open", "none", "change", "close", "none"]);
+  const kept = A.mergeDays({ "2026-12-01": { sent: 2, tried: 40 }, "2026-07-01": { sent: 9 }, junk: 1 }, { "2026-12-01": { sent: 1, top: "x" }, "2026-12-02": { sent: 0, tried: 12 } }, now);
+  check("alarm: the kept history: a day's sent count never goes down, days past the window and anything that is not a day dropped, in order; the summary row's other steps keep it",
+    [kept, A.sentDays([{ applied_at: "2026-11-30T23:59:00Z" }, { applied_at: "2026-12-01T00:00:00Z" }, { applied_at: "2026-12-01T05:00:00Z" }, { applied_at: "bad" }]), CS.KEPT_PARTS.includes("days"), A.stopWord("the person's to answer"), A.stopWord("Acme <b>")],
+    [{ "2026-12-01": { sent: 2, tried: 40, top: "x" }, "2026-12-02": { sent: 0, tried: 12 } }, { "2026-11-30": { sent: 1 }, "2026-12-01": { sent: 2 } }, true, "the person's to answer", "another reason"]);
+  const hy = (await import("node:fs")).readFileSync(new URL("./.github/workflows/health.yml", import.meta.url), "utf8");
+  check("alarm: health.yml runs it on main only, about once an hour, never failing the probe, telling only from main, with the summary step and the issue step after the breaker's record",
+    [(hy.match(/steps\.alarmturn\.outputs\.due == 'true'/g) ?? []).length, /id: alarmturn\n\s+if: \$\{\{ !cancelled\(\) && github\.ref == 'refs\/heads\/main' \}\}/.test(hy) && /if \[ "\$DB_STATE" != "up" \]/.test(hy) && /id: dbprobe/.test(hy), (hy.match(/continue-on-error: true/g) ?? []).length >= 3,
+      hy.indexOf("node dbhealth.mjs record") < hy.indexOf("node forusers.mjs prodalarm.mjs"), /issues: write/.test(hy)],
+    [2, true, true, true, true]);
+}
+
+{
+  // ren/sys (pre-flight P2-B): cleanup.yml deletes nothing without the typed confirmation and never a run of the
+  // last 14 days. Its own shell lines, run with a stand-in gh: what is asked for deletion in each case.
+  const { spawnSync } = await import("node:child_process");
+  const fsK = await import("node:fs");
+  const osK = await import("node:os");
+  const y = fsK.readFileSync(new URL("./.github/workflows/cleanup.yml", import.meta.url), "utf8");
+  const sh = y.slice(y.indexOf("          set -uo pipefail")).split("\n").map((l) => l.replace(/^ {10}/, "")).join("\n");
+  const dir = fsK.mkdtempSync(`${osK.tmpdir()}/cleanup-`);
+  const day = (n) => new Date(Date.now() - n * 86_400_000).toISOString().replace(/\.\d+Z$/, "Z");
+  // The stand-in answers the listing with runs 1 (40 days old), 2 (15 days), 3 (13 days), 4 (today), whatever was asked, and records each deletion.
+  fsK.writeFileSync(`${dir}/gh`, `#!/bin/bash\nif [ "$2" = "-X" ]; then echo "$4" >> "${dir}/deleted"; exit 0; fi\njqe=""; while [ $# -gt 0 ]; do if [ "$1" = "--jq" ]; then jqe="$2"; fi; shift; done\necho '{"workflow_runs":[{"id":1,"created_at":"${day(40)}"},{"id":2,"created_at":"${day(15)}"},{"id":3,"created_at":"${day(13)}"},{"id":4,"created_at":"${day(0)}"}]}' | jq -r "$jqe"\n`, { mode: 0o755 });
+  const run = (confirm, keep) => {
+    fsK.rmSync(`${dir}/deleted`, { force: true });
+    const r = spawnSync("bash", ["-c", sh], { encoding: "utf8", env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, REPO: "o/r", RUN_ID: "99", CONFIRM: confirm, KEEP_DAYS: keep } });
+    let gone = [];
+    try { gone = fsK.readFileSync(`${dir}/deleted`, "utf8").trim().split("\n").map((l) => l.split("/").pop()); } catch { /* nothing was deleted */ }
+    return [r.status, gone];
+  };
+  const OK = "delete runs older than the days kept";
+  check("cleanup: nothing without the typed confirmation (empty, 'yes', nearly right); with it only runs older than 14 days; a smaller or unreadable number of days is 14; a larger one is kept",
+    [run("", "14"), run("yes", "0"), run("Delete runs older than the days kept", "14"), run(OK, "14"), run(OK, "0"), run(OK, "x"), run(OK, "30"),
+      /workflow_dispatch:\n\s+inputs:\n\s+confirm:/.test(y), /schedule:/.test(y)],
+    [[0, []], [0, []], [0, []], [0, ["1", "2"]], [0, ["1", "2"]], [0, ["1", "2"]], [0, ["1"]], true, false]);
+  fsK.rmSync(dir, { recursive: true, force: true });
+}
+
+{
+  // ren/sys: the provenance signs broken down by what the code can tell apart (read-only; counts only), and the
+  // audit's reads paged (a list cut at a thousand read as receipts that were not there).
+  const SA = await import("./secaudit.mjs");
+  const jobs = [
+    { id: "a", status: "applied", confirm_state: "confirmed", applied_at: "2026-12-01T10:00:00Z", submitted_at: "2026-12-01T10:00:00Z", apply_mode: null },
+    { id: "b", status: "applied", confirm_state: "confirmed", applied_at: "2026-12-01T10:00:00Z", submitted_at: null, apply_mode: "found_applied" },
+    { id: "c", status: "applied", confirm_state: "confirmed", applied_at: "2026-12-01T10:00:00Z", submitted_at: "2026-12-01T10:00:00Z", apply_mode: "by_hand" },
+    { id: "d", status: "applied", confirm_state: "confirmed", applied_at: "2026-11-29T03:00:00Z", submitted_at: null, apply_mode: null },
+    { id: "e", status: "rejected", confirm_state: "confirmed", applied_at: "2026-11-30T03:00:00Z", submitted_at: null, apply_mode: null },
+    { id: "f", status: "applied", confirm_state: "pending", applied_at: "2026-11-20T03:00:00Z", submitted_at: null, apply_mode: null },
+  ];
+  const rc = (job_id, received_at, category = "confirmation") => ({ message_id: "18c2f0a1b2c3d4e5", from_addr: "x@employer.example", received_at, category, direction: "in", job_id });
+  const mail = [rc("a", "2026-12-01T03:00:00Z"), rc("b", "2026-11-20T10:00:00Z"), rc("c", "2026-11-28T10:00:00Z"), rc("d", "2026-11-29T03:05:00Z"), rc("e", "2026-11-30T04:00:00Z", "rejection")];
+  const b = SA.provenanceBreakdown(mail, jobs);
+  check("secaudit provenance breakdown: older receipts by sender and gap and against which record; confirmed with no receipt by sender, other mail filed or none, with an outcome; no press record by day, status and confirmation",
+    [b.olderThanApplication, b.confirmedNoReceipt, b.sentNoPress],
+    [{ bySender: { engine: 1, found_applied: 1, by_hand: 1 }, byGap: { "under a day": 1, "over 7 days": 1, "1 to 7 days": 1 }, againstPressRecord: 2, againstAppliedOnly: 1 },
+      { bySender: { engine: 1 }, otherMailFiled: 1, noMailFiled: 0, withOutcome: 1 },
+      { byDay: { "2026-11-29": 1, "2026-11-30": 1 }, confirmed: 2, notConfirmed: 0, byStatus: { applied: 1, rejected: 1 } }]);
+  const c = SA.provenanceOf(mail, jobs, []);
+  const sum = (o) => Object.values(o).reduce((x, y) => x + y, 0);
+  const src = (await import("node:fs")).readFileSync(new URL("./secaudit.mjs", import.meta.url), "utf8");
+  check("secaudit provenance breakdown: each part adds up to its sign; two people's parts add count by count; the audit reads every row (no single request for more than a thousand), and writes nothing",
+    [sum(b.olderThanApplication.bySender) === c.olderThanApplication, sum(b.confirmedNoReceipt.bySender) === c.confirmedNoReceipt, sum(b.sentNoPress.byDay) === c.sentNoPress,
+      SA.addBreakdown(b, b).olderThanApplication.bySender, SA.addBreakdown({}, b).sentNoPress.confirmed,
+      /limit=20000|method:/.test(src.slice(src.indexOf('if (what === "provenance")'), src.indexOf('if (what === "booking")'))), /allRows\(/.test(src.slice(src.indexOf('if (what === "provenance")'), src.indexOf('if (what === "booking")')))],
+    [true, true, true, { engine: 2, found_applied: 2, by_hand: 2 }, 2, false, true]);
+}
+
+{
+  // ren/sys (pre-flight P3-B): every root module is invoked by something that runs (a workflow, an import or a
+  // start from another module, a test driver, the package's scripts), or is listed here as standing alone on
+  // purpose, with why. A mention in a comment is not an invocation. A listed module that has since been wired
+  // must come off the list.
+  const fsM = await import("node:fs");
+  const pathM = await import("node:path");
+  const here = new URL(".", import.meta.url).pathname;
+  /** Started by hand on purpose; each with its reason. */
+  const STANDALONE = {};
+  const walk = (dir, keep, out = []) => {
+    let names = [];
+    try { names = fsM.readdirSync(pathM.join(here, dir), { withFileTypes: true }); } catch { return out; }
+    for (const e of names) {
+      if (e.name === "node_modules" || e.name === "results") continue;
+      const rel = pathM.join(dir, e.name);
+      if (e.isDirectory()) walk(rel, keep, out); else if (keep.test(e.name)) out.push(rel);
+    }
+    return out;
+  };
+  const roots = fsM.readdirSync(here).filter((f) => f.endsWith(".mjs")).sort();
+  const code = [...roots, ...walk("loadtest", /\.(mjs|sh)$/), ...walk("src", /\.ts$/), ...walk("extension", /\.js$/), "package.json"];
+  const flows = walk(".github/workflows", /\.yml$/);
+  const read = (p) => { try { return fsM.readFileSync(pathM.join(here, p), "utf8"); } catch { return ""; } };
+  const noComments = (t, yml) => t.split("\n").filter((l) => (yml ? !/^\s*#/.test(l) : !/^\s*(\/\/|\*|\/\*)/.test(l))).join("\n");
+  const codeText = Object.fromEntries(code.map((p) => [p, noComments(read(p), false)]));
+  const flowText = flows.map((p) => noComments(read(p), true)).join("\n");
+  const esc = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const invoked = (f) => {
+    const n = esc(f);
+    if (new RegExp(`(?<![\\w./-])${n}`).test(flowText)) return true;
+    const quoted = new RegExp(`["'\`](\\./|\\.\\./|\\.\\./\\.\\./)?${n}["'\`]`);
+    const started = new RegExp(`node\\s+(--\\S+\\s+)*(\\./)?${n}`);
+    return Object.entries(codeText).some(([p, t]) => p !== f && (quoted.test(t) || started.test(t)));
+  };
+  const loose = roots.filter((f) => !invoked(f));
+  check("modules (ren/sys): every root module is invoked by a workflow, another module, a test driver or the package's scripts, or is listed as standing alone on purpose with its reason; nothing listed that is wired",
+    [loose.filter((f) => !STANDALONE[f]), Object.keys(STANDALONE).filter((f) => !loose.includes(f)), Object.values(STANDALONE).every((why) => String(why).length >= 20)],
+    [[], [], true]);
+  check("modules (ren/sys): the five named in the pre-flight are wired by name: the assessment lane's database test in e2e.yml through its runner, the fallback audit in audit.yml, the archive benchmark in storagebench.yml",
+    [/node loadtest\/assesslane\.run\.mjs/.test(read(".github/workflows/e2e.yml")), /"assesslane\.e2e\.mjs"/.test(read("loadtest/assesslane.run.mjs")), /node fallbackaudit\.mjs logs/.test(read(".github/workflows/audit.yml")),
+      /node archivebench\.mjs/.test(read(".github/workflows/storagebench.yml"))],
+    [true, true, true, true]);
+}
+{
+  // ren/sys (pre-flight P3-B): lifecycleaudit.mjs was run by nothing. The mail reader on the held-out made-up
+  // mail (loadtest/mail-corpus6.mjs), every push: no status-moving reading wrong, and the share read right
+  // never under the recorded floor (71 of 75 on 2 Dec 2026). Reads the panel's TypeScript: Node 22.
+  if (process.features?.typescript) {
+    const LA = await import("./lifecycleaudit.mjs");
+    const { heldOut6Corpus } = await import("./loadtest/mail-corpus6.mjs");
+    const corpus = heldOut6Corpus();
+    const m = await LA.measure(corpus);
+    const wrongMoves = m.moving.filter((g, i) => g !== "no move" && g !== m.want[i]).length;
+    const moved = m.moving.filter((g) => g !== "no move").length;
+    check("mail reader, held-out made-up mail (lifecycleaudit.mjs): 75 messages, no status-moving reading wrong, at least 40 moved, read right never under the recorded floor of 71",
+      [corpus.length, wrongMoves, moved >= 40, corpus.length - m.wrong.length >= 71], [75, 0, true, true]);
+  }
+}
+
+{
+  // ren/sys: a step's script that carries an expression is one string GitHub reads to 21,000 characters and no
+  // further; past it the whole file is unread (watch.yml on a branch, 2 Dec). wfcheck refuses one; the clock's
+  // own script carries no expression at all (its values come through env) and stays under the limit either way.
+  const WF = await import("./wfcheck.mjs");
+  const y = { load: (x) => JSON.parse(x) };
+  const wf = (run) => JSON.stringify({ name: "x", on: { workflow_dispatch: {} }, jobs: { j: { "runs-on": "ubuntu-latest", steps: [{ run }] } } });
+  const long = "echo a\n".repeat(3000);
+  const watch = (await import("node:fs")).readFileSync(new URL("./.github/workflows/watch.yml", import.meta.url), "utf8");
+  const look = watch.slice(watch.indexOf("        run: |", watch.indexOf("- name: Look at every job, then hand on")), watch.indexOf("- name: Keep the time, then hand on"));
+  check("wfcheck: a script over the limit that carries an expression is refused; the same script without one, and a short one with one, pass; the clock's look carries no expression and is under the limit",
+    [WF.checkWorkflow("a.yml", wf(`${long}echo \${{ github.ref }}`), y).some((e) => /^limits: .* carries an expression/.test(e)), WF.checkWorkflow("a.yml", wf(long), y), WF.checkWorkflow("a.yml", wf("echo ${{ github.ref }}"), y),
+      /\$\{\{/.test(look.split("\n").filter((l) => !/^\s*#/.test(l)).join("\n")), look.split("\n").map((l) => l.replace(/^ {10}/, "")).join("\n").length < WF.MAX_EXPRESSION_CHARS, look.length > 5000],
+    [true, [], [], false, true, true]);
 }
 
 // Renaissance (agent EXE): after a change to the applying code, the stops that are this program's own are read first

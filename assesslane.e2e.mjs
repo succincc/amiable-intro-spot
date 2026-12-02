@@ -19,6 +19,10 @@ import { completionPatch } from "./assessexec.mjs";
 const REST = process.env.E2E_REST_URL;
 const DB = process.env.E2E_DB;
 if (!REST || !DB) { console.log("assesslane.e2e: skipped (E2E_REST_URL and E2E_DB not set)"); process.exit(0); }
+// The engine as production runs it (assess.yml: forusers.mjs assessrun.mjs): the owner's login acting for each
+// person (x-act-as). A person's own session may not claim or press once the trusted-evidence guards are there
+// (migration 20261209100000): that is asserted below where the database has them.
+const O = "00000000-0000-4000-8000-0000000000c0";
 const A = "00000000-0000-4000-8000-0000000000a1";
 const B = "00000000-0000-4000-8000-0000000000b2";
 const jid = (n) => `00000000-0000-4000-9000-${String(n).padStart(12, "0")}`;
@@ -37,8 +41,10 @@ delete from public.assessments where user_id in ('${A}','${B}');
 delete from public.jobs where user_id in ('${A}','${B}');
 delete from public.profile where user_id in ('${A}','${B}');
 delete from public.members where user_id in ('${A}','${B}');
-delete from auth.users where id in ('${A}','${B}');
-insert into auth.users (id, email) values ('${A}', 'lane-alpha@example.test'), ('${B}', 'lane-bravo@example.test');
+delete from public.app_owner where user_id = '${O}';
+delete from auth.users where id in ('${A}','${B}','${O}');
+insert into auth.users (id, email) values ('${A}', 'lane-alpha@example.test'), ('${B}', 'lane-bravo@example.test'), ('${O}', 'lane-owner@example.test');
+insert into public.app_owner (user_id) select '${O}' where not exists (select 1 from public.app_owner);
 insert into public.members (user_id, email, full_name, status) values ('${A}', 'lane-alpha@example.test', 'Synthetic Alpha', 'approved'), ('${B}', 'lane-bravo@example.test', 'Synthetic Bravo', 'approved');
 insert into public.profile (user_id, autopilot) values ('${A}', true), ('${B}', true);
 insert into public.jobs (id, user_id, url, title, company, status, help_reason) values
@@ -54,8 +60,11 @@ insert into public.assessments (id, user_id, message_id, job_id, queued_job_id, 
 `);
 
 const env = (email, password) => ({ SUPABASE_URL: REST, SUPABASE_ANON_KEY: "anon", APPLYPILOT_EMAIL: email, APPLYPILOT_PASSWORD: password });
-const a = await restDb(env("lane-alpha@example.test", "alpha-local"));
-const b = await restDb(env("lane-bravo@example.test", "bravo-local"));
+const a = await restDb({ ...env("lane-owner@example.test", "owner-local"), AP_ACT_AS: A });
+const b = await restDb({ ...env("lane-owner@example.test", "owner-local"), AP_ACT_AS: B });
+// Each person's own session, for what a person's own session may and may not do.
+const ownA = await restDb(env("lane-alpha@example.test", "alpha-local"));
+const guarded = psql("select count(*) from pg_trigger where tgname = 'trg_zz_jobs_trusted' and not tgisinternal") === "1";
 
 // Each sees their own.
 const mine = await a.openAssessments();
@@ -67,6 +76,9 @@ check((await a.autopilot()) === true, "STOP read: autopilot on");
 const a1 = mine.find((x) => x.id === aid(1));
 const t1 = await a.taskJob(a1);
 check(Boolean(t1?.id) && psql(`select queued_job_id from public.assessments where id='${aid(1)}'`) === t1.id, "the questionnaire's job row made and kept on the record");
+// A person's own session sees its own assessments, and (with the guards) cannot claim: only the engine sends.
+check((await ownA.openAssessments()).length === 3, "A's own session sees A's open assessments");
+if (guarded) check((await ownA.claim(t1.id)) === false && psql(`select status from public.jobs where id='${t1.id}'`) === "queued", "with the trusted-evidence guards, a person's own session cannot claim");
 check((await a.claim(t1.id)) === true && (await a.claim(t1.id)) === false, "claimed once");
 check((await b.claim(t1.id)) === false, "B cannot claim A's");
 check((await a.beginSubmit(t1.id)) === "go" && (await a.beginSubmit(t1.id)) === "pressed", "begin_submit: go once, then pressed");

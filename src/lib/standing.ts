@@ -21,6 +21,7 @@ export type StandingKey =
   | "age_21"
   | "interview_recording"
   | "ai_screening"
+  | "future_roles"
   | "how_heard";
 
 export type StandingEntry = { value: string; at: string };
@@ -74,6 +75,11 @@ export const STANDING: Record<StandingKey, { label: string; kind: StandingKind }
   ai_screening: {
     label:
       "May ApplyNow agree for you that an employer may use an AI or automated tool to review your application?",
+    kind: "ack",
+  },
+  future_roles: {
+    label:
+      "May ApplyNow agree for you that an employer may keep your application details to consider you for its other or future roles?",
     kind: "ack",
   },
   how_heard: {

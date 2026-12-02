@@ -114,7 +114,7 @@ import { BOARDS, boardOf, boardOfPosting, carriedAddress, systemOf, handoffRecor
 import { heldFacts, asVerified, statementsFrom, statementAnswer, statementFor, noteWithFacts, factOfQuestion, PERSON_TOPIC, FACT_ITEM } from "./factgate.mjs";
 import { deducePrior, statementsWithTimes, writtenSound } from "./answerpath.mjs";
 import { answerableBack } from "./answerback.mjs";
-import { applierAnswer } from "./resolveall.mjs";
+import { applierAnswer, secondCondition } from "./resolveall.mjs";
 import { noteIntent, verifyForm, verifySummary } from "./formverify.mjs"; // closure REL: the form read back before every press
 import { screenShape, isEmptyShape, isChromeOnly, giveScreenTime, EMPTY_SCREEN_NOTE, HEADER_ONLY_NOTE } from "./blankscreen.mjs"; // closure REL: a screen drawn late
 import { stepReached, lastPhase, forgetPhase, bounded, SIGNIN_MS, signInLateOn } from "./phasecap.mjs";
@@ -1358,9 +1358,11 @@ function answerQuestion(label, p) {
       || WORK_AUTH.test(questionKey(label)) || STUDENT_STATUS.test(String(label))) {
     return null;
   }
-  // "Are you 18 or over?" has as many wordings as there are forms. Where the
-  // panel holds no answer, a resume that shows a finished college degree
-  // settles it; nothing else is taken as proof.
+  // An age joined to a second condition ("at least 18 and do you live in New Jersey", "over 18 with reliable
+  // transportation") is never answered from the age alone: the engine weighed it above and left it to the person.
+  if (/\b(1[4-9]|2[01]|eighteen)\b/i.test(String(label)) && secondCondition(questionKey(label, p?.posting_company ?? ""))) return null;
+  // "Are you 18 or over?" has as many wordings as there are forms. From the
+  // person's own answer or their date of birth on file only; held, it is theirs.
   // Any other age ("at least 21", "16 or older", "under 19?"): what the
   // record settles (eligibility.mjs: the date of birth, or a saved over-18
   // answer where that alone decides it), and otherwise nothing from here.
@@ -1376,7 +1378,9 @@ function answerQuestion(label, p) {
   if (ageThreshold(label)?.n === 18 || (has(label, "18 years", "over 18", "age of majority", "at least 18", "18 or over", "18 or older", "18 and over", "18 and older", "18+", "eighteen",
                  "age of 18", "18 or above", "18 and above", "under 18", "legal working age") &&
                  !/experience|worked|employment history|in business|in the industry|in this role|of service|\b18 ?(hours?|hrs|miles?|pounds?|lbs?|months?|credits?)\b/i.test(String(label)))) {
-    const over = p.over_18 ?? ageSays(p) ?? (/\b(bachelor|associate|master)('?s)?\b|\bB\.?[AS]\.?\b|\bA\.?[AS]\.?\b/.test(String(p.resume_text ?? "")) ? "Yes" : null);
+    // Age is a held personal fact: only the person's own answer or their date of birth on file says it. Nothing
+    // inferred answers it while it is held (until 2 Dec a degree named on the resume was read as being over 18).
+    const over = p.over_18 ?? ageSays(p) ?? null;
     // "Are you under the age of 18?" is the same question turned round.
     if (over != null && /\b(under|younger than|below|less than)\b[^.?]{0,24}\b(18|eighteen)\b/i.test(String(label))) {
       return /^(y|true)/i.test(String(over)) ? "No" : "Yes";
