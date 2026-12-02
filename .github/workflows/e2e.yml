@@ -56,6 +56,10 @@ on:
         description: "Every migration since the baseline applied first, as production has them, with a spread of fit adjustments on every posting (ranking certification): true or false"
         required: false
         default: "false"
+      without:
+        description: "Deployment compatibility (needs with_migrations): the newest migrations left out of the size tests, by timestamp, comma-separated (production today: 20261208110000,20261209100000,20261210100000)"
+        required: false
+        default: ""
       engine_login:
         description: "Scoped engine credentials: every round with the engine login provisioned (needs with_migrations; the cut-over path, docs/ENGINE-CREDENTIALS.md): true or false"
         required: false
@@ -140,6 +144,8 @@ jobs:
         env:
           E2E_PARALLEL: ${{ github.event.inputs.parallel }}
           E2E_ONLY_SIZES: ${{ github.event.inputs.only_sizes == 'true' && '1' || '' }}
+          # Only the size tests: the steps below that need a migration keep every one.
+          E2E_WITHOUT: ${{ github.event.inputs.without }}
         # pipefail: a fault the run reports fails the step (tee alone hid it).
         run: |
           set -o pipefail

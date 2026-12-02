@@ -1423,6 +1423,25 @@ export type Database = {
         }
         Relationships: []
       }
+      engine_identity: {
+        Row: {
+          created_at: string
+          login_id: string
+          note: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          login_id: string
+          note?: string | null
+        }
+        Update: {
+          created_at?: string
+          login_id?: string
+          note?: string | null
+        }
+        Relationships: []
+      }
       experience: {
         Row: {
           company: string
@@ -3041,6 +3060,7 @@ export type Database = {
       admin_overview: { Args: Record<PropertyKey, never>; Returns: Json }
       admin_reset_workspace: { Args: { p_user: string }; Returns: string }
       age_from: { Args: { dob: string }; Returns: number }
+      ap_trusted_writer: { Args: Record<PropertyKey, never>; Returns: boolean }
       app_uid: { Args: Record<PropertyKey, never>; Returns: string }
       app_uid_or_owner: { Args: Record<PropertyKey, never>; Returns: string }
       applications_today: { Args: Record<PropertyKey, never>; Returns: number }
@@ -3286,6 +3306,14 @@ export type Database = {
         Args: { max_rows?: number; step: string }
         Returns: Json
       }
+      engine_members: {
+        Args: { p_limit?: number; p_offset?: number }
+        Returns: {
+          email: string
+          user_id: string
+        }[]
+      }
+      engine_owner: { Args: Record<PropertyKey, never>; Returns: string }
       ensure_workspace: { Args: Record<PropertyKey, never>; Returns: string }
       find_answer: {
         Args: { q: string }
@@ -3307,6 +3335,7 @@ export type Database = {
       is_active_member: { Args: Record<PropertyKey, never>; Returns: boolean }
       is_app_owner: { Args: Record<PropertyKey, never>; Returns: boolean }
       is_board_host: { Args: { h: string }; Returns: boolean }
+      is_engine: { Args: Record<PropertyKey, never>; Returns: boolean }
       mail_reconcile: {
         Args: {
           p_job?: string
@@ -3327,6 +3356,7 @@ export type Database = {
       }
       make_workspace: { Args: { p_user: string }; Returns: undefined }
       note_says_pressed: { Args: { note: string }; Returns: boolean }
+      person_day_start: { Args: Record<PropertyKey, never>; Returns: string }
       person_statements: { Args: { uid: string }; Returns: Json }
       posting_texts_gc: {
         Args: { p_dry?: boolean; p_max?: number }

@@ -96,7 +96,15 @@ export async function stack(n, per, { extraSql = "", portalEnv = {} } = {}) {
   // E2E_MIGRATIONS=1: every migration since the baseline first, as production
   // has them (plus any held one in the folder: to certify it before it is applied).
   if (process.env.E2E_MIGRATIONS === "1") {
-    fs.writeFileSync(`${TMP}/migrations.sql`, fs.readdirSync(path.join(ROOT, "supabase/migrations")).filter((f) => f.endsWith(".sql") && f >= "20261128060000").sort()
+    // E2E_WITHOUT: migrations left out by timestamp, comma-separated (deployment compatibility: the engine on a
+    // database where migrations are on main and not yet applied, as production stands: #23 and #24 are not, #22
+    // (20261208120000, later by its timestamp) is). Each name must match one migration; the rest must apply cleanly.
+    const all = fs.readdirSync(path.join(ROOT, "supabase/migrations")).filter((f) => f.endsWith(".sql") && f >= "20261128060000").sort();
+    const without = String(process.env.E2E_WITHOUT ?? "").split(",").map((x) => x.trim()).filter(Boolean);
+    const left = all.filter((f) => without.some((w) => f.startsWith(w)));
+    if (left.length !== without.length) throw new Error(`E2E_WITHOUT: each name must match one migration (${left.length} of ${without.length} matched)`);
+    if (left.length) console.log(`  stack: ${all.length - left.length} of ${all.length} migrations applied; left out as production has them: ${left.map((f) => f.slice(0, 14)).join(", ")}`);
+    fs.writeFileSync(`${TMP}/migrations.sql`, all.filter((f) => !left.includes(f))
       .map((f) => fs.readFileSync(path.join(ROOT, "supabase/migrations", f), "utf8")).join("\n"));
     psqlFile(`${TMP}/migrations.sql`);
   }

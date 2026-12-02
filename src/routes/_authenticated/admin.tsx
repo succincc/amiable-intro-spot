@@ -6,7 +6,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { Btn, ErrorLine } from "@/components/mission-control/async-state";
 import { supabase } from "@/integrations/supabase/client";
 import { FILTERS, ago, missing, narrow, totals, type Filter, type Person, type Sort } from "@/lib/admin";
-import { removeMember } from "@/lib/members.functions";
+import { decideMember, removeMember } from "@/lib/members.functions";
 import { provisionReport } from "@/lib/provision.functions";
 import type { ProviderState } from "@/lib/provision";
 
@@ -103,6 +103,7 @@ function AiCapacityCard() {
 function Admin() {
   const qc = useQueryClient();
   const remove = useServerFn(removeMember);
+  const decideRequest = useServerFn(decideMember);
   const [filter, setFilter] = useState<Filter>("all");
   const [sort, setSort] = useState<Sort>("newest");
   const [words, setWords] = useState("");
@@ -164,7 +165,10 @@ function Admin() {
   }
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const members = () => supabase.from("members" as never) as any;
-  const decide = (p: Person, status: "approved" | "denied") => act(p.user_id, () => members().update({ status, decided_at: new Date().toISOString() }).eq("user_id", p.user_id));
+  const decide = (p: Person, status: "approved" | "denied") => act(p.user_id, async () => {
+    const result = await decideRequest({ data: { user_id: p.user_id, status } });
+    return result.ok ? undefined : { error: { message: result.message } };
+  });
 
   if (q.isLoading) return <p className="p-4 text-xs text-muted-foreground">loading…</p>;
   if (q.error) return <div className="p-4"><ErrorLine error={q.error} /></div>;

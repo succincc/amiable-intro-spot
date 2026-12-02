@@ -81,3 +81,12 @@
 - [x] Publish requested with zero basic findings; live panel marker 2026-12-01-9c5b67a9dce5 matches local fingerprint (panel unchanged; migration verified separately).
 - [x] Deep scan of 6c993ac completed: three Critical findings, one retained booking Warning; report includes all 52 security/configuration and 6 performance advisories, stale scanner results, and recovered HTTP 403.
 - [x] OUTREACH_SEND_KEY and SEAL_UNSEAL_KEY left unset; #23 and urgent-notices-live left unapplied.
+
+# Answer Once interface update at 3332970
+- [x] Confirm the workspace is exactly GitHub main commit 3332970 with no existing edits.
+- [x] Route admin approval and denial through decideMember; preserve rename and show refusals.
+- [x] Replace banned sign-in errors with the owner-approval waiting message.
+- [x] Add the Answer once section using only existing review and standing-answer functions, with no preselected answers.
+- [x] Run build, 1,118 application tests and 1,364 engine checks; wiring and schema checks are clean, and desktop/mobile browser checks passed without saving real answers.
+- [x] Fresh basic security scan found no issues; three existing critical deep-scan findings were surfaced for the owner's publish decision.
+- [ ] Commit, publish after that decision, and verify the live build marker.
