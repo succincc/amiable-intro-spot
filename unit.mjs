@@ -12547,6 +12547,9 @@ if (process.features?.typescript) {
     why(wf("18", "      - name: Read\n        run: node peek.mjs\n")),
     why(wf("20", "      - name: Unit checks\n        run: node unit.mjs\n"), { ...cover, shared: ["parse"] }),
     why(wf("20", "      - name: Read\n        run: node peek.mjs\n")),
+    // a matrix this reader cannot list is never dropped: its Node is "unknown", which the job does not reproduce
+    why(wf("${{ matrix.version }}", "      - name: Read\n        run: node peek.mjs\n")),
+    G.workflowJobs("jobs:\n  one: # the first\n    steps:\n      - run: node a.mjs\n  two:\n    steps:\n      - run: node b.mjs\n").map((j) => j.name),
     why("", { ...cover, bare: false }).length, why("", { ...cover, lists: false }).length,
     // a script after the install is not bare; one before it is; a script handed to another script counts; a comment does not
     bare(wf("20", "      - name: Before\n        run: node forusers.mjs holdaudit.mjs\n      - name: Install\n        run: |\n          npm install --no-audit playwright@1.63.0\n      - name: After\n        run: node apply.mjs\n")),
@@ -12554,7 +12557,7 @@ if (process.features?.typescript) {
     // the real file: the gate-env job is bare, lists, and runs the gate's two checks in the gate's order
     (() => { const c = fs.readFileSync(new URL("./.github/workflows/checks.yml", import.meta.url), "utf8"); const j = G.workflowJobs(c).find((x) => x.name === G.GATE_JOB); const b = j.steps.map((x) => x.lines.join("\n")); return [G.gateCover(c).bare, G.gateCover(c).lists, b.findIndex((x) => x.includes(G.SHARED.parse)) < b.findIndex((x) => x.includes(G.SHARED.unit)), /UNIT_REQUIRE_PROBES/.test(b.join("\n"))]; })(),
     (() => { const a = G.workflowJobs(fs.readFileSync(new URL("./.github/workflows/apply.yml", import.meta.url), "utf8")).find((x) => x.name === "gate"); const b = a.steps.map((x) => x.lines.join("\n")); const i = b.findIndex((x) => /npm install/.test(x)); return [a.node, b.findIndex((x) => x.includes(G.SHARED.parse)) < b.findIndex((x) => x.includes(G.SHARED.unit)), b.findIndex((x) => x.includes(G.SHARED.unit)) < i]; })(),
-  ], [["Node 18 is not in gate-env"], ['gate-env does not run "node unit.mjs"'], [], 1, 1, [["20", "forusers.mjs,holdaudit.mjs", ""]], [["22", "quiet.mjs", ""]], [true, true, true, false], ["20", true, true]]);
+  ], [["Node 18 is not in gate-env"], ['gate-env does not run "node unit.mjs"'], [], ["Node unknown is not in gate-env"], ["one", "two"], 1, 1, [["20", "forusers.mjs,holdaudit.mjs", ""]], [["22", "quiet.mjs", ""]], [true, true, true, false], ["20", true, true]]);
   const files = {
     // (single quotes inside: an older check above reads this file's own double-quoted imports)
     "a.mjs": "import { b } from './b.mjs';\nimport fs from 'node:fs';\n",
