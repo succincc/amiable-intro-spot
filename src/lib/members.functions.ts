@@ -55,3 +55,61 @@ export const removeMember = createServerFn({ method: "POST" })
       };
     return { ok: true as const };
   });
+
+// The owner's answer to a request, and the login following it at once
+// (accesshold.server.ts): approved releases the login, denied (refused or
+// suspended) holds it again so its session cannot be refreshed. Owner only;
+// never the owner's own row. The panel's direct update of members.status is
+// still honoured by the scheduled tick's syncHolds, within one tick.
+export const decideMember = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: { user_id: string; status: "approved" | "denied" }) => d)
+  .handler(async ({ context, data }) => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const sb = context.supabase as any;
+    const { data: owner, error } = await sb.rpc("is_app_owner");
+    if (error || owner !== true)
+      return { ok: false as const, message: "Only the owner can do this." };
+    const id = String(data?.user_id ?? "");
+    const status = data?.status;
+    if (status !== "approved" && status !== "denied")
+      return { ok: false as const, message: "The answer is approved or denied." };
+    if (!/^[0-9a-f-]{36}$/i.test(id) || id === context.userId)
+      return { ok: false as const, message: "Not a request that can be answered." };
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const admin = supabaseAdmin as any;
+    const { data: isOwner } = await admin.from("app_owner").select("user_id").eq("user_id", id).maybeSingle();
+    if (isOwner) return { ok: false as const, message: "Not a request that can be answered." };
+    // The row first, as the owner (row-level security decides), then the login.
+    const { data: rows, error: upd } = await sb
+      .from("members")
+      .update({ status, decided_at: new Date().toISOString() })
+      .eq("user_id", id)
+      .select("user_id");
+    if (upd || !rows?.length) return { ok: false as const, message: "That request was not found." };
+    const { setHold } = await import("@/lib/accesshold.server");
+    const failed = await setHold(supabaseAdmin.auth.admin, id, status !== "approved");
+    if (failed)
+      return {
+        ok: false as const,
+        message: "The answer is saved; the login will follow it within the next scheduled check.",
+      };
+    return { ok: true as const };
+  });
+
+// Bring every login into line with the request list now (owner only): the
+// same as the scheduled tick does. Counts only.
+export const syncAccessHolds = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const sb = context.supabase as any;
+    const { data: owner, error } = await sb.rpc("is_app_owner");
+    if (error || owner !== true)
+      return { ok: false as const, held: 0, released: 0, failed: 0, message: "Only the owner can do this." };
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { syncHolds } = await import("@/lib/accesshold.server");
+    const r = await syncHolds(supabaseAdmin, supabaseAdmin.auth.admin);
+    return { ...r, ok: r.ok as boolean };
+  });
