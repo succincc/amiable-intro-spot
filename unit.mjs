@@ -11819,5 +11819,69 @@ if (process.features?.typescript) {
   ], [["2026-11-30", "2026-12-01"], [1, 2], { oracle: 2 }, 1, { incomplete: 1 }]);
 }
 
+// Renaissance (agent EXE, pre-flight P1-A): the fixes of 1 and 2 Dec are in the retry registry, each offered once to
+// the postings marked at the stop it answers (note shapes: holds report, audit 46776117059), never to one pressed,
+// held, sent or uncertain; and a fix cannot be added without saying where its backlog is (refixed.mjs unaccounted).
+{
+  const R = await import("./refixed.mjs");
+  const g = await import("./submitgate.mjs");
+  const fs = await import("node:fs");
+  const M = ` [${R.MARK}: not retried again]`;
+  const NP = ` ${g.NOT_PRESSED}`;
+  const row = (ats, help_reason, note, more = {}) => ({ ats, status: "needs_help", help_reason, last_error: note + M, updated_at: "2026-12-01T20:00:00Z", ...more });
+  const offer = (r) => (R.markedOfferable(r) ? R.refixedStop(r)?.key ?? null : null);
+  const shapes = [
+    row("workday", "error", `No submit button found after filling 0 fields. The page offered: no buttons; 0 box(es).${NP}`),
+    row("eightfold", "error", `No submit button found after filling 0 fields. The page offered: no buttons; 0 box(es).${NP}`),
+    row("workday", "no_form", "Never reached an application form — the page has no fields on it at all. It is most likely still the job description."),
+    row("workday", "error", `Gave up after 420s on this form. It is still being filled when every other application has finished, which usually means a widget that never settles.${NP}`),
+    row("greenhouse", "incomplete", "Filled 9 fields, but 2 required items are still empty — submitting would be rejected. Stopped before clicking: country country country phone; phone"),
+    row("greenhouse", "error", `SELECT ANSWER | Required field | YesNo | SELECT ALL THAT APPLY | Required field${NP}`),
+    row("oracle", "error", `(2 out of 2 issues) | (2 out of 2 issues) | You need to add or fix some info before submitting your job application.${NP}`),
+    row("none", "error", `Please enter all required fields: Please enter all required fields: Please enter email address.${NP}`),
+    row("icims", "error", `frame.$$: Frame was detached${NP}`),
+    row("pinpoint", "incomplete", "Filled 7 fields, but 1 required item is still empty. Stopped before clicking: country (offered no options)"),
+    row("paylocity", "error", `Please select an option${NP}`),
+  ];
+  check("refixed: each fix of 1 and 2 Dec is offered once to the postings marked at its stop, by the holds report's note shapes", [
+    shapes.map(offer),
+    // offered already for that fix: never again; marked after the fix reached main: not this fix's
+    shapes.map((r) => offer({ ...r, reoffered_for: offer(r) })).filter((k) => k && !["workday-account-step"].includes(k)),
+    shapes.map((r) => offer({ ...r, updated_at: "2026-12-02T03:00:00Z" })).filter(Boolean),
+    // another system's same words are not this fix's
+    offer(row("greenhouse", "error", `Gave up after 420s on this form.${NP}`)), offer(row("lever", "incomplete", "Stopped before clicking: country country country phone")),
+    offer(row("oracle", "no_form", "Never reached an application form")),
+  ], [
+    ["workday-empty-screen", "workday-empty-screen", "workday-bare-step", "signin-time-limit", "greenhouse-phone-country", "readback-required", "readback-required", "readback-required", "icims-frame-detached", "pinpoint-pick-lists", "paylocity-how-heard"],
+    [], [], null, null, null,
+  ]);
+  const pressedEtc = (r) => [
+    { ...r, submitted_at: "2026-12-01T19:00:00Z" }, { ...r, applied_at: "2026-12-01T19:00:00Z" }, { ...r, confirm_state: "pending" }, { ...r, confirmed_at: "2026-12-01T19:00:00Z" },
+    { ...r, help_reason: "unconfirmed" }, { ...r, help_reason: "interrupted" }, { ...r, send_hold: "uncertain" }, { ...r, status: "applied" }, { ...r, status: "queued" },
+    // an error with no word that Submit was not pressed may have been pressed: never offered
+    ...(r.help_reason === "error" ? [{ ...r, last_error: r.last_error.replace(NP, "") }] : []),
+    { ...r, help_reason: "error", last_error: `Search for Jobs page is loaded${M}` },
+  ];
+  check("refixed: none of them is ever offered to a posting pressed, held, sent or uncertain", [
+    shapes.flatMap(pressedEtc).filter((r) => offer(r) && !(r.last_error.startsWith("Never reached") || /^No submit button/.test(r.last_error) || /^Gave up/.test(r.last_error)) ).length,
+    // the pre-press stops (no form reached, no Submit found, given up before a press) keep their own guard: a press on record still refuses
+    shapes.flatMap((r) => [{ ...r, submitted_at: "2026-12-01T19:00:00Z" }, { ...r, applied_at: "x" }, { ...r, confirm_state: "pending" }, { ...r, send_hold: "uncertain" }, { ...r, help_reason: "unconfirmed" }]).filter(offer).length,
+  ], [0, 0]);
+  const src = fs.readFileSync(new URL("./selftest.mjs", import.meta.url), "utf8");
+  const applying = JSON.parse(fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8").match(/const APPLYING_CODE = (\[[^\]]*\])/)[1]);
+  const withCase = src.replace(/^(\s+)name: "workday late:/m, '$1name: "workday late: a second fixture for a new fix",\n$1name: "workday late:');
+  const withGroup = src.replace(/^(\s+)name: "workday late:/m, '$1name: "new portal fix: a stop that no longer happens",\n$1name: "workday late:');
+  check("refixed: a fix cannot be added without accounting for its backlog (a new fixture, fixture group or applying module names its registry entry or why no parked posting waits)", [
+    R.unaccounted(src, applying),
+    R.unaccounted(withCase, applying).length, /workday late.*2 case/.test(R.unaccounted(withCase, applying)[0] ?? ""),
+    R.unaccounted(withGroup, applying).some((x) => /"new portal fix": not listed/.test(x)),
+    R.unaccounted(src, [...applying, "newfix.mjs"]).some((x) => /newfix\.mjs: not listed/.test(x)),
+    R.unaccounted(src, applying, { fixtures: { ...R.FIXTURE_BACKLOG, "workday late": { n: 1, refixed: ["no-such-key"] } } }).some((x) => /no-such-key/.test(x)),
+    R.unaccounted(src, applying, { fixtures: { ...R.FIXTURE_BACKLOG, "workday late": { n: 1, none: "n/a" } } }).length > 0,
+    R.unaccounted(src, applying, { keys: [...R.REFIXED, ...R.UNPROVEN].map((f) => f.key).concat("orphan-fix") }).some((x) => /orphan-fix: named by no/.test(x)),
+    R.REFIXED.every((f) => Number.isFinite(Date.parse(f.at)) && f.why.length > 30 && f.note instanceof RegExp && f.ats instanceof RegExp),
+  ], [[], 1, true, true, true, true, true, true, true]);
+}
+
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

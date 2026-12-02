@@ -888,18 +888,24 @@ SCENARIOS["resolve-all"] = async (n) => {
     },
     checks: {
       passRan: pass.status === 0 && passRows === n,
-      releasesOnlyTheAuthorizedAnswerable: queued(mineOf(afterPass, said)).length === said.length * 5 && ["drug", "weekend", "sponsor", "priorstrict"].every((k) => queued(mineOf(afterPass, said)).filter((x) => x.kind === k).length === said.length * (k === "drug" ? 2 : 1)) && mineOf(afterPass, others).every((x) => x.status === "needs_help"),
-      // A wording only priorfamily.mjs reads is recognized, never released, until the applier fills it on the form
-      // (run 46764767219: released, it was parked again, one pressed with the box empty); a doubtful name never.
-      priorNeverReleasedOnAWordingTheApplierDoesNotRead: afterPass.filter((x) => x.kind === "prior" || x.kind === "prioralias").every((x) => x.status === "needs_help") && parkedSubs.every((x) => kindOf(x) !== "prior" && kindOf(x) !== "prioralias"),
+      releasesOnlyTheAuthorizedAnswerable: queued(mineOf(afterPass, said)).length === said.length * 6 && ["drug", "weekend", "sponsor", "prior", "priorstrict"].every((k) => queued(mineOf(afterPass, said)).filter((x) => x.kind === k).length === said.length * (k === "drug" ? 2 : 1)) && mineOf(afterPass, others).every((x) => x.status === "needs_help"),
+      // Renaissance: a wording only priorfamily.mjs reads is settled by the one rule the pass and the applier share
+      // (answerpath.mjs deducePriorFamily): released for those who confirmed their complete-history statement and
+      // sent "No" exactly once each; never for those who did not say; and an employer the resume may name
+      // ("prioralias") is never released and never sent, for anyone. (Before: withheld, run 46764767219.)
+      familyPriorReleasedAndSentNoOnce: mineOf(afterPass, said).filter((x) => x.kind === "prior").length === said.length && mineOf(afterPass, said).filter((x) => x.kind === "prior").every((x) => x.status === "queued")
+        && mineOf(afterPass, others).filter((x) => x.kind === "prior").every((x) => x.status === "needs_help")
+        && parkedSubs.filter((x) => kindOf(x) === "prior").length === said.length
+        && parkedSubs.filter((x) => kindOf(x) === "prior").every((x) => x.prior === "No" && received[x.posting] === 1 && said.includes(personOfPosting(x.posting) - 1)),
+      aliasPriorNeverReleasedNeverSent: afterPass.filter((x) => x.kind === "prioralias").length === n && afterPass.filter((x) => x.kind === "prioralias").every((x) => x.status === "needs_help") && subs.every((x) => kindOf(x) !== "prioralias") && rowsOf().filter((x) => x.kind === "prioralias").every((x) => x.status === "needs_help" && !x.pressedAt),
       // cl/ans: the strict group wording, released under the statement and sent "No" by the applier; never for those who did not say.
       strictGroupPriorReleasedAndSentNo: mineOf(afterPass, said).filter((x) => x.kind === "priorstrict").every((x) => x.status === "queued") && mineOf(afterPass, others).filter((x) => x.kind === "priorstrict").every((x) => x.status === "needs_help") && parkedSubs.filter((x) => kindOf(x) === "priorstrict").length === said.length && parkedSubs.every((x) => kindOf(x) !== "priorstrict" || x.prior === "No"),
       sponsorshipNeverFromAnUnconfirmedDefault: mineOf(afterPass, others).filter((x) => x.kind === "sponsor").every((x) => x.status === "needs_help") && parkedSubs.every((x) => kindOf(x) !== "sponsor" || said.includes(personOfPosting(x.posting) - 1)),
       weekendsOnlyFromConfirmedAvailability: mineOf(afterPass, others).filter((x) => x.kind === "weekend").every((x) => x.status === "needs_help"),
       neverPressedOrHeld: pressedOrHeld(afterPass).every((x) => x.status === "needs_help") && subs.every((x) => ![4, 5].includes(Number(x.posting) % 1000) || !afterPass.some((a) => a.posting === x.posting)),
-      releasedSentOnceWithTheirAnswer: parkedSubs.length === said.length * 5 && parkedSubs.every((x) => sentRight(x) && said.includes(personOfPosting(x.posting) - 1)) && parkedSubs.every((x) => received[x.posting] === 1),
+      releasedSentOnceWithTheirAnswer: parkedSubs.length === said.length * 6 && parkedSubs.every((x) => sentRight(x) && said.includes(personOfPosting(x.posting) - 1)) && parkedSubs.every((x) => received[x.posting] === 1),
       nothingForThoseWhoDidNotSay: parkedSubs.every((x) => !others.includes(personOfPosting(x.posting) - 1)),
-      releasedEqualsRecorded: releasedRows === said.length * 5,
+      releasedEqualsRecorded: releasedRows === said.length * 6,
       nothingTwice: c.sentTwice === 0 && c.wrongPersonsDetails === 0,
       roundComplete: r.code === 0,
     },
