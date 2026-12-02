@@ -27,9 +27,11 @@ const VOCAB = new Set(("have has had are were was is do did will you your ever p
   "been be employed employ employee employees employment worked work working interned intern interns internship contracted contract contractor contractors " +
   "consulted consultant consultants engaged served performed provided services service done a an as or and either in capacity such including include includes not excluding except but " +
   "other otherwise regular full part time temporary temp seasonal contingent worker workers co op coop staff member members team associate associates for at by with of to the " +
-  "any type kind there ie eg e g basis paid unpaid hourly salaried").split(" "));
+  "any type kind there ie eg e g basis paid unpaid hourly salaried " +
+  // cl/ans: "held a position with X, whether as an employee, a contractor or an intern"
+  "held position job role whether").split(" "));
 /** A verb or noun of working somewhere: one must be there. */
-const WORKING = /\b(employed|employee|employees|employment|worked|work|working|interned|intern|internship|contracted|contractor|consulted|consultant|engaged|served|performed services|provided services|worker|team member|associate)\b/;
+const WORKING = /\b(held an? (?:position|job|role)|employed|employee|employees|employment|worked|work|working|interned|intern|internship|contracted|contractor|consulted|consultant|engaged|served|performed services|provided services|worker|team member|associate)\b/;
 /** What the complete-history statement does not speak to. */
 const UNCOVERED = /\b(acquir\w*|predecessors?|successors?|legacy|merged|merger|formerly|previously known|spun off|spin off|relatives?|family members?|spouse|household|government|federal|state|military|client|customer|vendor|supplier|competitor|applied|application|interview\w*|referred|candidate|volunteer\w*|student|school|university|college|board|director|officer|shareholder|union|agency|staffing)\b/;
 /** The employer's own group, said in the many ways forms say it. */

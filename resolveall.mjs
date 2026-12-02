@@ -63,7 +63,8 @@ import { ageAnswer as eligibilityAge } from "./eligibility.mjs";
 import { legalTopic, workAuthFromFacts, factAsked } from "./legaltopic.mjs";
 import { fieldAnswer, workHistoryAddressAsked, historyAddressesReady } from "./fieldanswer.mjs";
 import { addressFor, rolesFrom, loadStored } from "./employerhistory.mjs";
-import { cleanLabel, notApplicationField, howHeardAnswer, discoveryOf, ageThreshold, ageAnswer, hoursAsked, hoursAnswer, citizenshipBare, citizenshipGroupAsked, citizenshipAnswer, licenceLettersAsked, licenceLettersAnswer, priorPhraseQuestion, termsAuthorized, gpaAsked, gpaAnswer, middleNameAnswer, timeZoneAnswer, contactMethodAnswer } from "./formintel.mjs";
+import { refusedIntoPass, REFUSED_KEY } from "./refusedback.mjs";
+import { cleanLabel, notApplicationField, howHeardAnswer, discoveryOf, ageThreshold, ageAnswer, hoursAsked, hoursAnswer, citizenshipBare, citizenshipGroupAsked, citizenshipOtherAsked, citizenshipAnswer, licenceLettersAsked, licenceLettersAnswer, priorPhraseQuestion, termsAuthorized, gpaAsked, gpaAnswer, middleNameAnswer, timeZoneAnswer, contactMethodAnswer } from "./formintel.mjs";
 
 // ---------------------------------------------------------------------------
 // Open-ended prose (agent A2, prose.mjs): in-house first, loaded once.
@@ -393,10 +394,10 @@ export function formIntelAnswer(question, lines = [], { profile = {}, posting = 
     if (g) return { source: "verified", answer: g.answer, why: g.why };
     return { ask: "q:grade point average", why: "a grade average the education record does not show" };
   }
-  if (citizenshipBare(question) || citizenshipGroupAsked(question)) {
+  if (citizenshipBare(question) || citizenshipGroupAsked(question) || citizenshipOtherAsked(question)) {
     const c = citizenshipAnswer(question, lines, { confirmed: String(p.citizenship ?? "").trim() || null, statements: p.statements ?? {} });
     if (c) return { source: "verified", answer: c.answer, why: c.why };
-    return { ask: String(p.citizenship ?? "").trim() && citizenshipGroupAsked(question) ? "statement:other_citizenship" : "profile:citizenship", why: "a citizenship the person has not said" };
+    return { ask: String(p.citizenship ?? "").trim() && (citizenshipGroupAsked(question) || citizenshipOtherAsked(question)) ? "statement:other_citizenship" : "profile:citizenship", why: "a citizenship the person has not said" };
   }
   if (licenceLettersAsked(question)) {
     const l = licenceLettersAnswer(question, p);
@@ -624,7 +625,11 @@ export function resolvePosting(job, ctx = {}) {
  * holding it (ctx.ruleHeld). As answerpath.mjs answerableNow's guards.
  */
 export function mayRelease(job, ctx = {}) {
-  if (!job || job.status !== "needs_help" || job.help_reason !== "incomplete") return false;
+  // cl/ans: refused by the form over its own required questions and filed "error" (refusedback.mjs): read into the
+  // pass, released once only, and only where the re-offer can be written on it.
+  const refused = job?.refusedForm === true && job?.help_reason === "error";
+  if (!job || job.status !== "needs_help" || (job.help_reason !== "incomplete" && !refused)) return false;
+  if (refused && (!ctx.reoffer || job.reoffered_for === REFUSED_KEY)) return false;
   if (job.applied_at || job.confirm_state || job.confirmed_at || job.submitted_at || job.send_hold) return false;
   const note = String(job.last_error ?? "");
   if (/Submit was pressed|was pressed|\[waiting on the free model allowance\]/i.test(note)) return false;
@@ -722,7 +727,11 @@ export async function readRecord(db, { submitColumn = true, reofferColumn = true
     opt[c] = await has(c);
     if (opt[c]) cols.push(c);
   }
-  const jobs = (await allRows(db, `jobs?status=eq.needs_help&help_reason=eq.incomplete&applied_at=is.null&select=${cols.join(",")}&order=score.desc.nullslast`, 20000).catch(() => [])) ?? [];
+  const parked = (await allRows(db, `jobs?status=eq.needs_help&help_reason=eq.incomplete&applied_at=is.null&select=${cols.join(",")}&order=score.desc.nullslast`, 20000).catch(() => [])) ?? [];
+  // cl/ans: postings the form refused over its own required questions, filed "error": read into the pass with their
+  // questions as the note the pass reads (refusedback.mjs); any other "error" posting stays where it is.
+  const refusedRows = (await allRows(db, `jobs?status=eq.needs_help&help_reason=eq.error&applied_at=is.null&confirm_state=is.null&select=${cols.join(",")}&order=score.desc.nullslast`, 2000).catch(() => [])) ?? [];
+  const jobs = [...parked, ...refusedRows.map(refusedIntoPass).filter(Boolean)];
   const every = (await allRows(db, "answers?select=q_key,question,answer,confirmed,options,generated,provenance", 20000).catch(() => allRows(db, "answers?select=q_key,question,answer,confirmed,options,generated", 20000).catch(() => []))) ?? [];
   const roles = (await db("experience?select=company,title,start_date,end_date,details,location&limit=60").catch(() => db("experience?select=company,title,start_date,end_date,details&limit=60").catch(() => db("experience?select=company,title,start_date,end_date&limit=60").catch(() => [])))) ?? [];
   // The person's previous employers' addresses (employerhistory.mjs; null where the table is not there).
@@ -774,8 +783,23 @@ export async function resolvePass(o) {
   const ready = plans.filter(({ job, plan }) => plan.answerable && mayRelease(job, ctx) && (o.mayOfferAgain?.(job) ?? true));
   let released = 0;
   if (!o.dryRun && o.db) {
-    for (let i = 0; i < ready.length; i += 50) {
-      const ids = ready.slice(i, i + 50).map(({ job }) => job.id);
+    // cl/ans: the refused-over-questions ones (help_reason "error", refusedback.mjs) are released apart, guarded on that.
+    const refusedReady = ready.filter(({ job }) => job.refusedForm === true);
+    for (let i = 0; i < refusedReady.length; i += 50) {
+      const ids = refusedReady.slice(i, i + 50).map(({ job }) => job.id);
+      const c = rec.columns ?? {};
+      const guard = `${c.confirmed_at === false ? "" : "&confirmed_at=is.null"}${c.send_hold === false ? "" : "&send_hold=is.null"}${c.submitted_at === false || o.submitColumn === false ? "" : "&submitted_at=is.null"}`;
+      const ok = await o.db(`jobs?id=in.(${ids.join(",")})&status=eq.needs_help&help_reason=eq.error&applied_at=is.null&confirm_state=is.null${guard}&or=(reoffered_for.is.null,reoffered_for.neq.${REFUSED_KEY})`, {
+        method: "PATCH",
+        headers: { Prefer: "return=minimal" },
+        body: JSON.stringify({ status: "queued", help_reason: null, attempts: 0, updated_at: new Date().toISOString(), reoffered_for: REFUSED_KEY, reoffered_at: new Date().toISOString() }),
+      }).then(() => true).catch(() => false);
+      if (!ok) break;
+      released += ids.length;
+    }
+    const plainReady = ready.filter(({ job }) => job.refusedForm !== true);
+    for (let i = 0; i < plainReady.length; i += 50) {
+      const ids = plainReady.slice(i, i + 50).map(({ job }) => job.id);
       const c = rec.columns ?? {};
       const guard = `${c.confirmed_at === false ? "" : "&confirmed_at=is.null"}${c.send_hold === false ? "" : "&send_hold=is.null"}${c.submitted_at === false || o.submitColumn === false ? "" : "&submitted_at=is.null"}`;
       const ok = await o.db(`jobs?id=in.(${ids.join(",")})&status=eq.needs_help&help_reason=eq.incomplete&applied_at=is.null&confirm_state=is.null${guard}`, {

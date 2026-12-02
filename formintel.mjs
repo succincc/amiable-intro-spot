@@ -328,6 +328,17 @@ export function citizenshipGroupAsked(question) {
 }
 
 /**
+ * cl/ans: "Are you a citizen of any country other than the United States?", "Do you hold dual citizenship?":
+ * { country } (the country named; "*" for dual citizenship), or null. Pure.
+ */
+export function citizenshipOtherAsked(question) {
+  const k = questionKey(question).replace(/\b(currently|presently|now|also)\b/g, " ").replace(/\s+/g, " ").trim();
+  if (/^(?:do you (?:hold|have)|are you an?) (?:dual|multiple) (?:citizenship|citizen|nationality|national|citizenships|nationalities)$/.test(k)) return { country: "*" };
+  const m = k.match(/^(?:are you|do you hold|do you have) (?:a |an )?(?:citizen|national|citizenship|nationality)(?: of| in)? (?:any )?(?:other )?(?:country|countries|nation|nations)(?: other than| besides| apart from| except(?: for)?) (?:the )?([a-z .]{2,40})$/);
+  return m ? { country: m[1].trim() } : null;
+}
+
+/**
  * A citizenship question answered from what the person said: their
  * confirmed citizenship (`confirmed`, provenance.mjs confirmedFact) for the
  * bare question; for a group, Yes where it holds that citizenship, No only
@@ -342,6 +353,17 @@ export function citizenshipAnswer(question, lines = [], { confirmed = null, stat
     const own = citizenshipOnFile({ citizenship: confirmed });
     const hits = ls.filter((o) => own && citizenshipOnFile({ citizenship: o }) === own);
     return hits.length === 1 ? { answer: hits[0], why: "the citizenship the person said, as the form's list writes it" } : null;
+  }
+  // cl/ans: "a citizen of any country other than the United States", "dual citizenship": the person's own statement
+  // (other_citizenship, asked of the citizenship in their profile), only where the country named is that citizenship.
+  const other = citizenshipOtherAsked(question);
+  if (other) {
+    const said = statements?.other_citizenship;
+    if (!(said === "Yes" || said === "No")) return null;
+    const mine = citizenshipOnFile({ citizenship: confirmed });
+    if (!mine || (other.country !== "*" && citizenshipOnFile({ citizenship: other.country }) !== mine)) return null;
+    const pick = ls.length ? (ls.find((o) => o.toLowerCase() === said.toLowerCase()) ?? null) : said;
+    return pick ? { answer: pick, why: "the person said whether they hold a citizenship other than the one in their profile" } : null;
   }
   const group = citizenshipGroupAsked(question);
   if (!group) return null;

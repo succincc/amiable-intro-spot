@@ -68,6 +68,13 @@ leaves none out.
 - Applying the 42/64 share to the about 208 prior-employment postings: about 135 have the question settled
   (estimate). Postings freed by this answer alone: an estimate of about 110 to 135.
 
+**cl/ans finding (1-2 Dec).** The applier read the person's statements without their times (`review_marks`
+without `at`), so it could never answer a group wording ("or its affiliates") that the pass, reading `at`, settles.
+cl/ans now reads `at` in apply.mjs (one query, feature-detected). That alone did **not** make the applier fill the
+family wording: e2e 46774755476 (the switch to `priorEmployment` tried) released 3, sent 0, one pressed with the
+box empty (synthetic), so the switch was reverted. The e2e now also carries a strict group wording (`priorstrict`),
+which the pass has released since fin/aud, to show whether the applier fills it.
+
 **Continuation (agent RUN, apply.mjs).** Find why `answerQuestion` does not reach `deduce` for "Have you
 previously been employed or contracted by X, or any of its affiliates? *" on the synthetic portal: e2e
 `resolve-all`, kind `prior`, prints `priorAfterRound`. Then switch `deducePrior` in answerpath.mjs from
@@ -197,11 +204,12 @@ These are asked per posting. They are never answered from a preference, prose or
 ## The 12 written questions
 
 The 12 "a written question nothing on file answers" postings are filed `help_reason = error`, not
-`incomplete`. The form refused them after Submit was pressed. The Resolve All pass, by design, never reads
-those. The analyzer counts them (`backlog: filed as a program error over the form's own required
-questions`).
+`incomplete`: the form refused them after Submit was pressed, the form still standing, so nothing went and the
+press came off the record (`apply.mjs` clears `submitted_at` on `formRefused`; `submitgate.mjs`).
 
-Releasing them is a page-side and submit-gate decision (agent RUN, `submitgate.mjs`):
-
-- a refused press must be shown not to have sent the application before anything is offered again;
-- the questions themselves are within the in-house writer's reach (`prose.mjs`), from the posting and the verified record.
+**cl/ans: they are now in the Resolve All pass** (`refusedback.mjs`). Where every notice the form gave is a
+question's own label, the pass reads those questions and answers them as any other: written ones by the in-house
+writer (`prose.mjs`), from the person's own resume lines and the posting, checked as the applier checks before
+typing. It releases the posting **once** (`reoffered_for = refused-written`), and only with every guard null
+(applied, confirm_state, confirmed_at, send_hold, submitted_at). A story only the person can tell ("tell us about a
+time", "why are you leaving") stays theirs. The analyzer line says how many are read in and how many are settled.

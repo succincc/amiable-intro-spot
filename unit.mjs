@@ -11446,7 +11446,7 @@ if (process.features?.typescript) {
   ];
   const no = (q, c = ctx(C)) => ra.resolveQuestion(q, ["Yes", "No"], c).answer ?? null;
   // Recognized as prior employment (one item, statement:resume_complete), but not answered: the live applier does not
-  // fill these wordings yet (e2e 46764767219), so a posting is never released on them.
+  // fill these wordings yet (e2e 46764767219, and again with the statement times read: cl/ans e2e 46774755476), so a posting is never released on them.
   check("priorfamily: every production wording recognized as prior employment at this employer (one item), and not yet answered by the pass",
     [family.map((q) => no(q)), family.map((q) => Boolean(priorFamily(q, C) || ap.priorEmployment(q, C))), family.map((q) => ap.askOf(q, C))],
     [family.map((q) => (ap.priorEmploymentStrict(q, C) ? "No" : null)), family.map(() => true), family.map(() => "statement:resume_complete")]);
@@ -11600,6 +11600,58 @@ if (process.features?.typescript) {
   check("secaudit provenance: receipts with signs counted (not Gmail's id, own sender, no sender, no time, older than the application); confirmed with no receipt; outcome with no mail; sent with no press",
     [c.receipts, c.flaggedReceipts, c.notGmailId, c.ownSender, c.noSender, c.noTime, c.olderThanApplication, c.confirmedNoReceipt, c.outcomeNoMail, c.sentNoPress],
     [3, 2, 1, 1, 1, 1, 1, 1, 1, 1]);
+}
+{
+  // cl/ans (closure): postings the form refused over its own required questions, filed "error", are read into the
+  // Resolve All pass (refusedback.mjs): every notice must be a question's own label; released once, only with the
+  // re-offer column, never one pressed, held, sent or receipted.
+  const { refusedQuestionsOf, refusedIntoPass, REFUSED_KEY } = await import("./refusedback.mjs");
+  const ra = await import("./resolveall.mjs");
+  const base = { id: 1, status: "needs_help", help_reason: "error", last_error: "Why do you want to work at Example Co? * | Please describe your relevant experience for this role. *" };
+  const into = refusedIntoPass(base);
+  check("refusedback: a refused form's notices read as its questions; anything else stays filed as an error",
+    [refusedQuestionsOf(base.last_error), refusedQuestionsOf("Why are you interested in this role? is required"), refusedQuestionsOf("Phone number is invalid"),
+      refusedQuestionsOf("This field is required"), refusedQuestionsOf("TypeError: x is undefined | Why? *"), refusedQuestionsOf("Clicked submit; It may have gone through, so it is not sent again from here."),
+      into?.last_error, refusedIntoPass({ ...base, submitted_at: "2026-12-01T00:00:00Z" }), refusedIntoPass({ ...base, confirm_state: "pending" }), refusedIntoPass({ ...base, send_hold: "x" }), refusedIntoPass({ ...base, help_reason: "incomplete" })],
+    [["Why do you want to work at Example Co?", "Please describe your relevant experience for this role."], ["Why are you interested in this role?"], null, null, null, null,
+      "stopped on: Why do you want to work at Example Co?; Please describe your relevant experience for this role.", null, null, null, null]);
+  check("refusedback: released by the pass once only, and only where the re-offer can be marked on it",
+    [ra.mayRelease(into, { reoffer: true }), ra.mayRelease(into, { reoffer: false }), ra.mayRelease({ ...into, reoffered_for: REFUSED_KEY }, { reoffer: true }), ra.mayRelease({ ...base }, { reoffer: true })],
+    [true, false, false, false]);
+  const src = (await import("node:fs")).readFileSync(new URL("./resolveall.mjs", import.meta.url), "utf8");
+  check("refusedback: the release of a refused one is guarded on help_reason error, the press, the hold and the once-only mark",
+    /help_reason=eq\.error&applied_at=is\.null&confirm_state=is\.null\$\{guard\}&or=\(reoffered_for\.is\.null,reoffered_for\.neq\.\$\{REFUSED_KEY\}\)/.test(src), true);
+}
+{
+  // cl/ans (closure): a written question answered in-house where the role rows on file carry no lines of their own:
+  // the person's own resume lines under that same employer and title, never anything else (prose.mjs personOf).
+  const P = await import("./prose.mjs");
+  const ra = await import("./resolveall.mjs");
+  await ra.loadProse();
+  const resume = "Casey Example\nEXPERIENCE\nShift Lead, Northfield Market, 2019 - present\n- Opened and closed the store; trained 6 new cashiers.\nStock Clerk, Elm Hardware, 2016 - 2019\n\nEDUCATION\nHigh School Diploma, 2016";
+  const roles = [{ company: "Northfield Market", title: "Shift Lead", start_date: "2019-02", end_date: "" }, { company: "Elm Hardware", title: "Stock Clerk", start_date: "2016-05", end_date: "2019-01" }];
+  const person = P.personOf({ profile: { resume_text: resume }, roles, resume_text: resume });
+  const ctx = { profile: { full_name: "Casey Example", resume_text: resume, posting_company: "Example Co" }, roles, answers: [], selfid: {}, at: {}, posting: { company: "Example Co", title: "Store Associate" } };
+  const w = ra.resolveQuestion("Why do you want to work at Example Co?", [], ctx);
+  const t = ra.resolveQuestion("Tell us about a time you resolved a conflict with a coworker.", [], ctx);
+  const sentences = String(w.answer ?? "").split(/(?<=\.)\s+/);
+  check("prose: role rows without lines take the resume's own lines for that role; the answer quotes only them; a story only the person can tell stays theirs",
+    [person.roles.map((r) => r.lines.map((l) => l.text)), w.source, sentences.some((x) => /opened and closed the store; trained 6 new cashiers/i.test(x)), /\b(passion|love|excited|always wanted)\b/i.test(String(w.answer)), t.source],
+    [[["Opened and closed the store; trained 6 new cashiers."], []], "generated", true, false, "person"]);
+}
+{
+  // cl/ans (closure): "a citizen of any country other than X", "dual citizenship": the person's other_citizenship
+  // statement, only where X is the citizenship in their profile; never without both said.
+  const { citizenshipOtherAsked, citizenshipAnswer } = await import("./formintel.mjs");
+  const said = (v) => ({ confirmed: "United States", statements: v ? { other_citizenship: v } : {} });
+  const q = "Are you a citizen of any country other than the United States?";
+  check("formintel: other citizenship from the person's statement, of the citizenship on file only",
+    [citizenshipOtherAsked(q), citizenshipOtherAsked("Do you hold dual citizenship?"), citizenshipOtherAsked("Are you a U.S. citizen?"),
+      citizenshipAnswer(q, ["Yes", "No"], said("No"))?.answer, citizenshipAnswer(q, ["Yes", "No"], said("Yes"))?.answer, citizenshipAnswer(q, ["Yes", "No"], said(null)) ?? null,
+      citizenshipAnswer(q, ["Yes", "No"], { confirmed: null, statements: { other_citizenship: "No" } }) ?? null,
+      citizenshipAnswer("Are you a citizen of any country other than Canada?", ["Yes", "No"], said("No")) ?? null,
+      citizenshipAnswer("Do you hold dual citizenship?", [], said("No"))?.answer],
+    [{ country: "us" }, { country: "*" }, null, "No", "Yes", null, null, null, "No"]);
 }
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

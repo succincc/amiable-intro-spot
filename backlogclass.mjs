@@ -273,7 +273,11 @@ async function main() {
   // Another pathway: postings filed as a program error over the form's own required questions (stuck.mjs).
   const errs = (await allRows(db, "jobs?status=eq.needs_help&help_reason=eq.error&select=id,last_error,submitted_at,confirm_state&order=id.asc", 20000).catch(() => [])) ?? [];
   const asked = errs.filter((j) => /\?\s*\*|\* \|/.test(String(j.last_error ?? "")));
-  console.log(`backlog: filed as a program error over the form's own required questions ${asked.length} (written questions among them ${asked.filter((j) => /\b(why|describe|tell us|explain)\b/i.test(String(j.last_error ?? ""))).length}; Submit pressed or held ${asked.filter((j) => j.submitted_at || j.confirm_state).length}); the Resolve All pass does not read these (help_reason error)`);
+  // cl/ans: those whose every notice is a question's own label are read into the Resolve All pass (refusedback.mjs).
+  const intoPass = rec.jobs.filter((j) => j.refusedForm === true);
+  let settledIn = 0;
+  for (const j of intoPass) { try { if (resolvePosting(j, rec.ctx).answerable) settledIn++; } catch { /* not counted */ } }
+  console.log(`backlog: filed as a program error over the form's own required questions ${asked.length} (written questions among them ${asked.filter((j) => /\b(why|describe|tell us|explain)\b/i.test(String(j.last_error ?? ""))).length}; Submit pressed or held ${asked.filter((j) => j.submitted_at || j.confirm_state).length}); read into the Resolve All pass ${intoPass.length}, every question settled ${settledIn} (released once, refusedback.mjs; also counted in the classes above); the rest are not readable as questions and stay filed as errors`);
 }
 
 if (process.env.BACKLOGCLASS_IMPORT_ONLY !== "1" && /backlogclass\.mjs$/.test(process.argv[1] ?? "")) {
