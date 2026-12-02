@@ -35,6 +35,8 @@ export const RETRYABLE_PARKED = ["incomplete", "error", "no_form", "login"];
 const BREAKTHROUGH = "2026-12-01T22:11:38Z";
 /** When the closure release (read-back, empty screen, sign-in limit, legal guard) reached main: d7adbe9. */
 const CLOSURE = "2026-12-02T02:24:14Z";
+/** The end of Operation Renaissance (22:05 UTC, 2 Dec): its own fixes reach main at or after this. */
+const RENAISSANCE = "2026-12-02T22:05:00Z";
 
 export const REFIXED = [
   {
@@ -165,6 +167,16 @@ export const REFIXED = [
     note: /\bRequired field\b|^\(\d+ out of \d+ issues\)|^Please enter all required fields/,
     ats: /./,
     at: CLOSURE,
+  },
+  // Renaissance, agent EXE (this operation's own fixes; dated at the operation's end: a posting marked by the older
+  // code before these reach main is offered once, and jobs.reoffered_for keeps it to once).
+  {
+    key: "profile-field-controls",
+    why: "a profile field the record holds, left empty: a state, a country or a degree drawn as a list, and an education block's date boxes answered from the education on the resume, never a job's (edublock.mjs; selftest: profile controls)",
+    // An item that is a field's own name (no question mark in it): "select input-7 state", "degree", "end date month ...".
+    note: /Stopped before clicking: (?:[^\n]*; )?(?:please select |select )?(?:[\w-]+ )?(?:state|province|country|degree|(?:end|start)[- ]date[- ]?(?:month|year)|first name|middle name)\b[^;?\n]{0,60}(?:;|$| \[)/i,
+    ats: /./,
+    at: RENAISSANCE,
   },
 ];
 
@@ -326,6 +338,7 @@ export const FIXTURE_BACKLOG = {
   "ukg": { n: 2, none: "account recovery on a UKG board is the person's step (recovery_off): not a stop a retry changes" },
   "icims": { n: 2, refixed: ["icims-door", "door-email-step", "icims-frame-detached"] },
   "realistic form": { n: 3, none: "the certification form (loadtest/e2e/realform.mjs); the one fix it brought (labeltail.mjs) changes what the answer pass settles, and the pass releases those postings (answerback.mjs), not a retry" },
+  "profile controls": { n: 1, refixed: ["profile-field-controls"] },
   "workday late": { n: 1, refixed: ["workday-empty-screen", "workday-bare-step"] },
   "table form": { n: 1, none: CAPABILITY },
   "successfactors": { n: 1, refixed: ["sf-registration", "sf-walled"] },
@@ -371,6 +384,7 @@ export const MODULE_BACKLOG = {
   "blankscreen.mjs": { refixed: ["workday-empty-screen", "workday-bare-step"] },
   "phasecap.mjs": { refixed: ["signin-time-limit"] },
   "labeltail.mjs": { none: "a question read without the control's machine names after it: the postings it helps are stopped on a question and released by the answer pass (answerback.mjs), never by a retry" },
+  "edublock.mjs": { refixed: ["profile-field-controls"] },
   "legalguard.mjs": { none: "the guard only withholds a guessed answer: a posting it stops waits for the person's own answer and is released by the answer path; no stop becomes passable by a retry" },
 };
 

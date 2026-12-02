@@ -11846,14 +11846,15 @@ if (process.features?.typescript) {
   check("refixed: each fix of 1 and 2 Dec is offered once to the postings marked at its stop, by the holds report's note shapes", [
     shapes.map(offer),
     // offered already for that fix: never again; marked after the fix reached main: not this fix's
-    shapes.map((r) => offer({ ...r, reoffered_for: offer(r) })).filter((k) => k && !["workday-account-step"].includes(k)),
-    shapes.map((r) => offer({ ...r, updated_at: "2026-12-02T03:00:00Z" })).filter(Boolean),
+    // (a stop naming a country box is also the later control fix's, profile-field-controls: another fix, once more)
+    shapes.map((r) => offer({ ...r, reoffered_for: offer(r) })).filter((k) => k && !["workday-account-step", "profile-field-controls"].includes(k)),
+    shapes.map((r) => offer({ ...r, updated_at: "2026-12-02T03:00:00Z" })).filter((k) => k && k !== "profile-field-controls"),
     // another system's same words are not this fix's
     offer(row("greenhouse", "error", `Gave up after 420s on this form.${NP}`)), offer(row("lever", "incomplete", "Stopped before clicking: country country country phone")),
     offer(row("oracle", "no_form", "Never reached an application form")),
   ], [
     ["workday-empty-screen", "workday-empty-screen", "workday-bare-step", "signin-time-limit", "greenhouse-phone-country", "readback-required", "readback-required", "readback-required", "icims-frame-detached", "pinpoint-pick-lists", "paylocity-how-heard"],
-    [], [], null, null, null,
+    [], [], null, "profile-field-controls", null,
   ]);
   const pressedEtc = (r) => [
     { ...r, submitted_at: "2026-12-01T19:00:00Z" }, { ...r, applied_at: "2026-12-01T19:00:00Z" }, { ...r, confirm_state: "pending" }, { ...r, confirmed_at: "2026-12-01T19:00:00Z" },
@@ -11902,6 +11903,29 @@ if (process.features?.typescript) {
     fam(`${Q} prior prior`, { ...p, statements: {} }), fam(`${Q} prior prior`, p, null),
     fam(`${Q} If yes, please provide dates`), fam(`${Q} prior prior`, { ...p, posting_company: "Fixture Goods" }),
   ], ["No", "No", "No", "No", null, null, null, null]);
+}
+
+// Renaissance (agent EXE, handover 9.5): an education block's date boxes are answered from the education the resume
+// states, never from a job; and the fix is in the retry registry for the stops that named a profile field's control.
+{
+  const E = await import("./edublock.mjs");
+  const R = await import("./refixed.mjs");
+  const resume = "Sam Fixture\nPrinceton, NJ\n\nEXPERIENCE\nOwner, Fixture Goods LLC, 2019 - 2025\nManaged vendors.\n\nEDUCATION\nB.S. Business, Rutgers University, 2018\nA.A., Mercer College, Sep 2012 - May 2014\n\nSKILLS\nExcel 2019";
+  const ed = E.educationOf(resume);
+  check("edublock: an education date box takes only what that education's own line states; a month or a start it does not state is left", [
+    ed.length, E.eduDateValue("end date year edu_end_year end-date-year-0", ed, 0), E.eduDateValue("end date month end-date-month-0", ed, 0), E.eduDateValue("start date year start-date-year-0", ed, 0),
+    E.eduDateValue("end date year", ed, 1), E.eduDateValue("end date month", ed, 1), E.eduDateValue("start date year", ed, 1), E.eduDateValue("start date month", ed, 1),
+    E.eduDateValue("graduation year", ed, 0), E.eduDateValue("end date year", ed, 5), E.eduDateValue("end date year", E.educationOf("no education heading here 2020"), 0),
+    E.eduDateBox("when can you start? start date year"), E.eduDateBox("date signed year"),
+  ], [2, "2018", null, null, "2014", "5", "2012", "9", "2018", null, null, null, null]);
+  const M = ` [${R.MARK}: not retried again]`;
+  const stop = (items, ats = "greenhouse") => ({ ats, status: "needs_help", help_reason: "incomplete", updated_at: "2026-12-02T12:00:00Z", last_error: `Filled 9 fields, but 1 required item is still empty — submitting would be rejected. Stopped before clicking: ${items}${M}` });
+  const key = (r) => (R.markedOfferable(r) ? R.refixedStop(r)?.key ?? null : null);
+  check("refixed: a stop naming a profile field's own control is offered once for the control fixes; a question that merely says country or state is not", [
+    key(stop("select input-7 state")), key(stop("degree")), key(stop("first name first_name; end date month end-date-month-0")), key(stop("country united states public-site-address-country", "paylocity")),
+    key(stop("middle name")), key({ ...stop("degree"), reoffered_for: "profile-field-controls" }), key({ ...stop("degree"), submitted_at: "2026-12-02T11:00:00Z" }),
+    key(stop("are you legally authorized to work in the country in which this job is located?")), key(stop("in which state do you currently reside?")), key(stop("do you hold a bachelor's degree in accounting?")),
+  ], ["profile-field-controls", "profile-field-controls", "profile-field-controls", "profile-field-controls", "profile-field-controls", null, null, null, null, null]);
 }
 
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);

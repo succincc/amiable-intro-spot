@@ -43,6 +43,7 @@ import { workAvailability, availabilityAnswer, availabilityPicks, asksAvailabili
 import { stopItems as stopNoteItems } from "./stopnote.mjs";
 import { commutableAnswer } from "./commutable.mjs";
 import { wholeRefused } from "./wording.mjs";
+import { educationOf, eduDateBox, eduDateValue, blockKindInPage } from "./edublock.mjs";
 import { wholeItem, missingNote, refusedNote } from "./stopwords.mjs";
 import { allRows } from "./pages.mjs";
 import fs from "node:fs";
@@ -723,7 +724,7 @@ export function sameStopAgain(job, outcome) {
 export { sentPerhaps };
 const SENT_PERHAPS_MARK = "[Submit was pressed and the page then left the form: filed as sent and unconfirmed, never sent again]";
 // The files whose change is a reason to offer a parked posting again.
-const APPLYING_CODE = ["apply.mjs", "humancheck.mjs", "resumeread.mjs", "sealed.mjs", "answers.mjs", "normalize.mjs", "tailor.mjs", "ats.mjs", "quality.mjs", "candidate.mjs", "fromprofile.mjs", "untrusted.mjs", "geo.mjs", "gone.mjs", "samejob.mjs", "school.mjs", "coverletter.mjs", "boardroute.mjs", "pageshape.mjs", "recovery.mjs", "refixed.mjs", "submitgate.mjs", "formkit.mjs", "agent.mjs", "answerpath.mjs", "answerback.mjs", "wording.mjs", "outbound.mjs", "leftafter.mjs", "signupwall.mjs", "syshandoff.mjs", "signinstep.mjs", "prose.mjs", "formverify.mjs", "priorapply.mjs", "blankscreen.mjs", "phasecap.mjs", "legalguard.mjs", "labeltail.mjs"];
+const APPLYING_CODE = ["apply.mjs", "humancheck.mjs", "resumeread.mjs", "sealed.mjs", "answers.mjs", "normalize.mjs", "tailor.mjs", "ats.mjs", "quality.mjs", "candidate.mjs", "fromprofile.mjs", "untrusted.mjs", "geo.mjs", "gone.mjs", "samejob.mjs", "school.mjs", "coverletter.mjs", "boardroute.mjs", "pageshape.mjs", "recovery.mjs", "refixed.mjs", "submitgate.mjs", "formkit.mjs", "agent.mjs", "answerpath.mjs", "answerback.mjs", "wording.mjs", "outbound.mjs", "leftafter.mjs", "signupwall.mjs", "syshandoff.mjs", "signinstep.mjs", "prose.mjs", "formverify.mjs", "priorapply.mjs", "blankscreen.mjs", "phasecap.mjs", "legalguard.mjs", "labeltail.mjs", "edublock.mjs"];
 
 /**
  * What shape each location field is in — never what it says.
@@ -8847,6 +8848,8 @@ async function workHistory(profile, job) {
 
 // fc-thru3: postings told once that a work-experience date box was left (counts only).
 const BLOCK_DATE_SAID = new Set();
+// ren/exe: postings told once that an education date box was left (edublock.mjs).
+const EDU_DATE_SAID = new Set();
 /**
  * The work-experience block a box sits in, as its own boxes hold it:
  * { title, company }, or null where the box is in no such block (the first
@@ -13095,6 +13098,19 @@ async function applyToJobOnce(context, job, profile, answers) {
               blockWant = blockDateValue(label, roleForBlock(wb, rolesFor(profile)));
               if (blockWant == null) {
                 if (!BLOCK_DATE_SAID.has(job.id)) { BLOCK_DATE_SAID.add(job.id); console.log("    a work-experience date box left as it is: no role on the record is that block's, or the role is current (its own box says so)"); }
+                skips.no_answer++;
+                continue;
+              }
+            }
+          }
+          // ren/exe (edublock.mjs): a date box of an education block is answered only from that education's own
+          // line on the resume, never from a job's dates; a part the record does not state is left empty.
+          if (blockWant == null && eduDateBox(label)) {
+            const eb = await el.evaluate(blockKindInPage).catch(() => null);
+            if (eb?.kind === "education") {
+              blockWant = eduDateValue(label, educationOf(job?.tailored_resume || profile?.resume_text), eb.index);
+              if (blockWant == null) {
+                if (!EDU_DATE_SAID.has(job.id)) { EDU_DATE_SAID.add(job.id); console.log("    an education date box left as it is: the record does not state that part of the date"); }
                 skips.no_answer++;
                 continue;
               }

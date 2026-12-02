@@ -395,6 +395,83 @@ document.getElementById("gp").addEventListener("submit", (e) => {
     .then(() => { document.body.innerHTML = "<h2>Thank you for applying!</h2><p>Your application has been received.</p>"; });
 });
 </script></body></html>`;
+// Renaissance (handover 9.5; stop split (b) "a profile field the record holds, left empty"): one form of the controls
+// production named in those stops, each asking for something the record holds: a state as a react-select of full
+// names and as a native list of abbreviations, a country as a native list of long names and as a drawn list, a degree
+// as a react-select, education and work dates as month lists and year boxes (the record holds years only), first and
+// middle name (no middle name on file), and where the person lives asked as questions.
+const US_STATES = [["AL","Alabama"],["AK","Alaska"],["AZ","Arizona"],["CA","California"],["CO","Colorado"],["CT","Connecticut"],["DE","Delaware"],["FL","Florida"],["GA","Georgia"],["NV","Nevada"],["NH","New Hampshire"],["NJ","New Jersey"],["NM","New Mexico"],["NY","New York"],["NC","North Carolina"],["PA","Pennsylvania"],["TX","Texas"],["WA","Washington"]];
+const CONTROLS_FORM = `<!doctype html><html><head><meta charset="utf-8"><title>Apply - Inventory Clerk</title></head><body>
+<h1>Inventory Clerk</h1><p>Fixture Wholesale is hiring an Inventory Clerk in Princeton, NJ.</p>
+<form id="cf" novalidate>
+  <div class="field"><label for="first_name">First Name<span aria-hidden="true">*</span></label><input id="first_name" name="first_name" aria-required="true"></div>
+  <div class="field"><label for="middle_name">Middle Name</label><input id="middle_name" name="middle_name"></div>
+  <div class="field"><label for="last_name">Last Name<span aria-hidden="true">*</span></label><input id="last_name" name="last_name" aria-required="true"></div>
+  <div class="field"><label for="email">Email<span aria-hidden="true">*</span></label><input id="email" name="email" type="email" aria-required="true"></div>
+  <div class="field"><label for="phone">Phone<span aria-hidden="true">*</span></label><input id="phone" name="phone" type="tel" aria-required="true"></div>
+  <div class="field"><label for="resume">Resume/CV</label><input id="resume" name="resume" type="file"></div>
+  <div class="rs" data-rs="state_full" data-id="input-7" data-label="State" data-options='${JSON.stringify(US_STATES.map((x) => x[1]))}'></div>
+  <div class="field"><label for="state_code">State / Province<span aria-hidden="true">*</span></label>
+    <select id="state_code" name="state_code" aria-required="true"><option value="">Select...</option>${US_STATES.map(([c]) => `<option value="${c}">${c}</option>`).join("")}</select></div>
+  <div class="field"><label for="country_long">Country<span aria-hidden="true">*</span></label>
+    <select id="country_long" name="country_long" aria-required="true"><option value="">Please select</option><option value="CA">Canada</option><option value="GB">United Kingdom of Great Britain and Northern Ireland</option><option value="US">United States of America</option><option value="UM">United States Minor Outlying Islands</option></select></div>
+  <div class="field" id="cr-field"><label id="cr-label">Country of residence<span aria-hidden="true">*</span></label>
+    <button type="button" id="cr-button" aria-haspopup="listbox" aria-labelledby="cr-label cr-button" aria-required="true">Select One</button>
+    <ul id="cr-list" role="listbox" style="display:none">${["Canada", "Mexico", "United States (US)", "United Kingdom (UK)"].map((c) => `<li role="option" tabindex="-1">${c}</li>`).join("")}</ul>
+    <input type="hidden" id="country_drawn" value=""></div>
+  <h2>Education</h2>
+  <div class="field"><label for="school--0">School<span aria-hidden="true">*</span></label><input id="school--0" name="school" aria-required="true"></div>
+  <div class="rs" data-rs="degree" data-id="degree--0" data-label="Degree" data-options='${JSON.stringify(["High School", "Associate's Degree", "Bachelor's Degree", "Master's Degree", "Master of Business Administration (M.B.A.)", "Doctor of Philosophy (Ph.D.)"]).replace(/'/g, "&#39;")}'></div>
+  <div class="field"><label for="end-date-month-0">End date month</label><select id="end-date-month-0" name="edu_end_month"><option value="">Select...</option>${["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"].map((m, i) => `<option value="${i + 1}">${m}</option>`).join("")}</select></div>
+  <div class="field"><label for="end-date-year-0">End date year</label><input id="end-date-year-0" name="edu_end_year" inputmode="numeric" maxlength="4"></div>
+  <h2>Employment</h2>
+  <div class="field"><label for="company-name-0">Company name<span aria-hidden="true">*</span></label><input id="company-name-0" name="company" aria-required="true"></div>
+  <div class="field"><label for="title-0">Title<span aria-hidden="true">*</span></label><input id="title-0" name="title" aria-required="true"></div>
+  <div class="field"><label for="start-date-month-0">Start date month</label><select id="start-date-month-0" name="job_start_month"><option value="">Select...</option>${Array.from({ length: 12 }, (_, i) => `<option value="${i + 1}">${String(i + 1).padStart(2, "0")}</option>`).join("")}</select></div>
+  <div class="field"><label for="start-date-year-0">Start date year</label><input id="start-date-year-0" name="job_start_year" inputmode="numeric" maxlength="4"></div>
+  <div class="field"><label for="end-date-year-1">End date year</label><input id="end-date-year-1" name="job_end_year" inputmode="numeric" maxlength="4"></div>
+  <h2>Questions</h2>
+  <div class="field"><label for="reside_us">Do you currently reside in the United States?<span aria-hidden="true">*</span></label>
+    <select id="reside_us" name="reside_us" aria-required="true"><option value="">Select...</option><option>Yes</option><option>No</option></select></div>
+  <div class="field"><label for="reside_state">In which state do you currently reside?<span aria-hidden="true">*</span></label><input id="reside_state" name="reside_state" aria-required="true"></div>
+  <p id="cf-errors" role="alert" style="display:none"></p>
+  <p><button type="submit">Submit application</button></p>
+</form>
+<script>
+for (const host of document.querySelectorAll(".rs")) {
+  const id = host.dataset.id, key = host.dataset.rs, options = JSON.parse(host.dataset.options);
+  host.className = "field select";
+  host.innerHTML = '<div class="select__container"><label id="' + id + '-label" for="' + id + '" class="label select__label">' + host.dataset.label + '<span aria-hidden="true">*</span></label>'
+    + '<div class="select-shell"><div class="select__control"><div class="select__value-container"><div class="select__placeholder" id="' + id + '-shown">Select...</div>'
+    + '<div class="select__input-container"><input class="select__input" id="' + id + '" role="combobox" type="text" autocomplete="off" aria-expanded="false" aria-haspopup="true" aria-labelledby="' + id + '-label" aria-required="true" value=""></div></div></div>'
+    + '<div class="select__menu" role="listbox" style="display:none"></div></div><input type="hidden" id="' + key + '" value=""></div>';
+  const box = host.querySelector("input.select__input"), menu = host.querySelector(".select__menu"), shown = document.getElementById(id + "-shown");
+  const pick = (c) => { document.getElementById(key).value = c; shown.className = "select__single-value"; shown.textContent = c; box.value = ""; menu.style.display = "none"; box.setAttribute("aria-expanded", "false"); };
+  const draw = () => {
+    const q = box.value.trim().toLowerCase();
+    menu.innerHTML = options.filter((c) => !q || c.toLowerCase().includes(q)).map((c) => '<div role="option" class="select__option">' + c.replace(/&/g, "&amp;") + "</div>").join("");
+    menu.style.display = "block"; box.setAttribute("aria-expanded", "true");
+    for (const o of menu.querySelectorAll("[role=option]")) o.addEventListener("mousedown", (e) => { e.preventDefault(); pick(o.textContent); });
+  };
+  box.addEventListener("input", draw); box.addEventListener("focus", draw);
+  box.addEventListener("blur", () => setTimeout(() => { menu.style.display = "none"; box.setAttribute("aria-expanded", "false"); }, 150));
+  box.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); const o = menu.querySelector("[role=option]"); if (o && box.value.trim()) pick(o.textContent); } });
+}
+{
+  const b = document.getElementById("cr-button"), l = document.getElementById("cr-list");
+  b.addEventListener("click", () => { l.style.display = l.style.display === "none" ? "block" : "none"; b.setAttribute("aria-expanded", String(l.style.display !== "none")); });
+  for (const o of l.querySelectorAll("[role=option]")) o.addEventListener("click", () => { b.textContent = o.textContent; document.getElementById("country_drawn").value = o.textContent; l.style.display = "none"; b.setAttribute("aria-expanded", "false"); });
+}
+document.getElementById("cf").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const v = (n) => { const el = document.getElementById(n) || document.querySelector('[name="' + n + '"]'); return el ? (el.tagName === "SELECT" ? (el.selectedIndex > 0 ? el.options[el.selectedIndex].text : "") : el.value) : null; };
+  const got = {};
+  for (const n of ["first_name", "middle_name", "last_name", "email", "phone", "state_full", "state_code", "country_long", "country_drawn", "school", "degree", "edu_end_month", "edu_end_year", "company", "title", "job_start_month", "job_start_year", "job_end_year", "reside_us", "reside_state"]) got[n] = v(n);
+  const need = ["first_name", "last_name", "email", "phone", "state_full", "state_code", "country_long", "country_drawn", "school", "degree", "company", "title", "reside_us", "reside_state"].filter((n) => !String(got[n] || "").trim());
+  if (need.length) { const p = document.getElementById("cf-errors"); p.style.display = ""; p.textContent = "Please complete the required fields: " + need.join(", "); fetch("/controls/refused", { method: "POST", body: JSON.stringify(need) }); return; }
+  fetch("/controls/got", { method: "POST", body: JSON.stringify(got) }).then(() => { document.body.innerHTML = "<h2>Thank you for applying!</h2><p>Your application has been received.</p>"; });
+});
+</script></body></html>`;
 // closure REL: a drawn pick-one (a button that opens a list, as Workday draws "Select One") that lets go of its line
 // once, a moment after it is chosen (a re-render). Read back, it is chosen again from its own list, the line that
 // says exactly what was meant; the employer receives it once with the answer. On fin/int the required check never
@@ -1208,6 +1285,7 @@ let leverGot = null;
 let leverChoiceGot = null;
 let tableGot = null;
 let releasedGot = null; // closure REL
+const CONTROLS = { got: null, refused: [] }; // Renaissance: profile fields by control
 const REAL = { got: [], company: "Northfield Supply" }; // Renaissance: the realistic ordinary form (loadtest/e2e/realform.mjs)
 let ghPhoneGot = null; // closure REL
 let promptGot = null; // closure REL
@@ -1348,6 +1426,12 @@ const server = http.createServer((req, res) => {
     const chunks = [];
     req.on("data", (d) => chunks.push(d));
     req.on("end", () => { REAL.got.push(readSubmission(Buffer.concat(chunks).toString("latin1"))); res.writeHead(200, { "Content-Type": "text/html" }); res.end("<!doctype html><html><body><h1>Thank you for applying!</h1><p>We have received your application for Stock Associate. Our team will review it and be in touch.</p></body></html>"); });
+    return;
+  }
+  if (url.pathname === "/controls/got" || url.pathname === "/controls/refused") {
+    let body = "";
+    req.on("data", (d) => (body += d));
+    req.on("end", () => { let got = null; try { got = JSON.parse(body); } catch { got = null; } if (url.pathname === "/controls/got") CONTROLS.got = got; else CONTROLS.refused.push(got); res.writeHead(200, { "Content-Type": "application/json" }); res.end("{}"); });
     return;
   }
   if (url.pathname === "/hiddensteps/got") {
@@ -1512,6 +1596,7 @@ const server = http.createServer((req, res) => {
   if (url.pathname === "/lever/choice/apply") return send("text/html", LEVER_CHOICE_FORM);
   if (url.pathname === "/tableform/job") return send("text/html", TABLE_FORM);
   // Renaissance (pre-flight P1-B): the end-to-end test's ordinary form, as production forms are; its post kept as the employer would.
+  if (url.pathname === "/controls/job") return send("text/html", CONTROLS_FORM);
   if (url.pathname === "/real/job") return send("text/html", realForm({ n: 7, role: "Stock Associate", company: REAL.company, action: "/real/submit", about: "Stocking and inventory." }));
   if (url.pathname === "/released/job") return send("text/html", RELEASED_FORM); // closure REL
   if (url.pathname === "/ghphone/job") return send("text/html", GH_PHONE_FORM); // closure REL
@@ -2221,6 +2306,29 @@ const cases = [
         : o.status !== "needs_help" || o.help_reason !== "incomplete" ? `it ended as ${o.status}/${o.help_reason}: ${note.slice(0, 300)}`
         : ![REAL_Q.prior, REAL_Q.relatives, REAL_Q.relocate].every(has) ? `the note does not name the three open questions: ${note.slice(0, 900)}`
         : [REAL_Q.authorized, REAL_Q.sponsor, REAL_Q.age, REAL_Q.both].some((q) => note.includes(`: ${q.toLowerCase()}`) || note.includes(`; ${q.toLowerCase()}`)) ? `the note names a confirmed question as open: ${note.slice(0, 900)}`
+        : null;
+    },
+  },
+  {
+    name: "profile controls: a state as a react-select of full names and a native list of codes, a country as a native list of long names and a drawn list, a degree react-select, education and work dates as month lists and year boxes, names, and residence asked as questions; each entered from the record, only what it holds, sent once",
+    job: { id: "selftest-controls", url: `${base}/controls/job`, apply_url: `${base}/controls/job`, title: "Inventory Clerk", company: "Fixture Wholesale", ats: null, location: "Princeton, NJ", description: "Requirements: inventory counts." },
+    profile: () => reviewForTests(REAL_ROW, REAL_MARKS.confirmed),
+    before: () => { CONTROLS.got = null; CONTROLS.refused = []; resetEmployerHistory(); histReset([REAL_ROLE], []); },
+    after: realAfter,
+    expect: (o) => {
+      const g = CONTROLS.got;
+      return CONTROLS.refused.length ? `the form was pressed with required fields empty: ${JSON.stringify(CONTROLS.refused[0])} (${o.status}/${o.help_reason ?? ""}: ${String(o.note ?? "").slice(0, 300)})`
+        : o.status !== "applied" ? `it ended as ${o.status}/${o.help_reason}: ${String(o.note ?? "").slice(0, 600)}`
+        : !g ? "the application never reached the employer's form handler"
+        : g.first_name !== "Sam" || g.last_name !== "Fixture" ? `the names hold ${JSON.stringify([g.first_name, g.last_name])}`
+        : g.middle_name ? `a middle name nobody gave was typed: ${JSON.stringify(g.middle_name)}`
+        : g.state_full !== "New Jersey" || g.state_code !== "NJ" ? `the states hold ${JSON.stringify([g.state_full, g.state_code])}`
+        : g.country_long !== "United States of America" || g.country_drawn !== "United States (US)" ? `the countries hold ${JSON.stringify([g.country_long, g.country_drawn])}`
+        : !/rutgers/i.test(g.school) || g.degree !== "Bachelor's Degree" ? `education holds ${JSON.stringify([g.school, g.degree])}`
+        : g.edu_end_month || g.job_start_month ? `a month the record does not hold was chosen: ${JSON.stringify([g.edu_end_month, g.job_start_month])}`
+        : (g.edu_end_year && g.edu_end_year !== "2018") || (g.job_start_year && g.job_start_year !== "2019") || (g.job_end_year && g.job_end_year !== "2025") ? `the years hold ${JSON.stringify([g.edu_end_year, g.job_start_year, g.job_end_year])}`
+        : g.company !== "Fixture Goods LLC" || g.title !== "Owner" ? `work history holds ${JSON.stringify([g.company, g.title])}`
+        : g.reside_us !== "Yes" || !/^(nj|new jersey)$/i.test(String(g.reside_state).trim()) ? `residence holds ${JSON.stringify([g.reside_us, g.reside_state])}`
         : null;
     },
   },
