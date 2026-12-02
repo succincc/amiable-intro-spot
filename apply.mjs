@@ -115,6 +115,8 @@ import { answerableBack } from "./answerback.mjs";
 import { applierAnswer, unchosenDecline } from "./resolveall.mjs";
 import { noteIntent, verifyForm, verifySummary } from "./formverify.mjs"; // closure REL: the form read back before every press
 import { priorFamilyAnswer } from "./priorapply.mjs"; // closure REL: prior employment in the family wordings
+import { screenShape, isEmptyShape, giveScreenTime, EMPTY_SCREEN_NOTE } from "./blankscreen.mjs"; // closure REL: a screen drawn late
+import { stepReached, lastPhase, forgetPhase, bounded, SIGNIN_MS, signInLate } from "./phasecap.mjs"; // closure REL: no phase holds the whole budget
 import { verdictOf, rpcMissing, fallbackVerdict, heldOutcome, settleAfterPress, leftInHand, finalWords, FIELD_REFUSAL, gateSummary, PRESSING, NOT_PRESSED, mayOfferAgain, mayRetryMail, sentPerhaps, foundAlreadyApplied, FOUND_APPLIED } from "./submitgate.mjs";
 
 const SUPABASE_URL = process.env.SUPABASE_URL;
@@ -720,7 +722,7 @@ export function sameStopAgain(job, outcome) {
 export { sentPerhaps };
 const SENT_PERHAPS_MARK = "[Submit was pressed and the page then left the form: filed as sent and unconfirmed, never sent again]";
 // The files whose change is a reason to offer a parked posting again.
-const APPLYING_CODE = ["apply.mjs", "humancheck.mjs", "resumeread.mjs", "sealed.mjs", "answers.mjs", "normalize.mjs", "tailor.mjs", "ats.mjs", "quality.mjs", "candidate.mjs", "fromprofile.mjs", "untrusted.mjs", "geo.mjs", "gone.mjs", "samejob.mjs", "school.mjs", "coverletter.mjs", "boardroute.mjs", "pageshape.mjs", "recovery.mjs", "refixed.mjs", "submitgate.mjs", "formkit.mjs", "agent.mjs", "answerpath.mjs", "answerback.mjs", "wording.mjs", "outbound.mjs", "leftafter.mjs", "signupwall.mjs", "syshandoff.mjs", "signinstep.mjs", "prose.mjs", "formverify.mjs", "priorapply.mjs"];
+const APPLYING_CODE = ["apply.mjs", "humancheck.mjs", "resumeread.mjs", "sealed.mjs", "answers.mjs", "normalize.mjs", "tailor.mjs", "ats.mjs", "quality.mjs", "candidate.mjs", "fromprofile.mjs", "untrusted.mjs", "geo.mjs", "gone.mjs", "samejob.mjs", "school.mjs", "coverletter.mjs", "boardroute.mjs", "pageshape.mjs", "recovery.mjs", "refixed.mjs", "submitgate.mjs", "formkit.mjs", "agent.mjs", "answerpath.mjs", "answerback.mjs", "wording.mjs", "outbound.mjs", "leftafter.mjs", "signupwall.mjs", "syshandoff.mjs", "signinstep.mjs", "prose.mjs", "formverify.mjs", "priorapply.mjs", "blankscreen.mjs", "phasecap.mjs"];
 
 /**
  * What shape each location field is in — never what it says.
@@ -8945,6 +8947,8 @@ export function adpAlias(email) {
  * owner can see it, exactly as a Workday account is.
  */
 const UKG_SIGNED = new Set();
+/** Postings whose empty screen was given its time this run (closure REL, blankscreen.mjs). */
+const BLANK_GIVEN = new Set();
 // The host a UKG board's sign-in lives on, which is where its mail links point.
 const LOGIN_HOST = { at: null };
 // The owner's controlled test (ukgflow.mjs, decision 6): at most one account a run, and what it saw.
@@ -11761,6 +11765,7 @@ async function applyToJobOnce(context, job, profile, answers) {
   // posting's own copy; the profile itself is left as it is.
   profile = forPosting(profile, job);
   LEDGERS.delete(job?.id ?? job);
+  forgetPhase(job); // closure REL (phasecap.mjs)
   // Counted for every posting tried, whichever way the three are answered:
   // whether its minimum qualifications can be read at all (requirements.mjs).
   {
@@ -12109,7 +12114,8 @@ async function applyToJobOnce(context, job, profile, answers) {
           note: "This portal needs an account. Turn on account creation in Settings to let the applier register.",
         };
       }
-      const account = await ensureAccount(page, profile, job);
+      stepReached(job, "signing in or registering"); // closure REL (phasecap.mjs): a sign-in that never answers ends here, said as that
+      const account = await bounded(ensureAccount(page, profile, job), SIGNIN_MS, signInLate);
       if (!account.ok) {
         return {
           status: "needs_help",
@@ -12198,6 +12204,7 @@ async function applyToJobOnce(context, job, profile, answers) {
     let lastRefusal = null;
     // J&J advanced eight times and was still going when the loop ended.
     for (let step = 0; step < 14; step++) {
+      stepReached(job, `filling screen ${step + 1}`); // closure REL (phasecap.mjs)
       const filledAtStart = filled;
       // A later screen may have a place for the letter that the screen with
       // the resume did not.
@@ -14533,7 +14540,16 @@ async function applyToJobOnce(context, job, profile, answers) {
           })
           .catch(() => null);
         console.log(`    step ${step + 1}: nothing moved and nothing was named; the screen holds ${JSON.stringify(seen)}; looking again`);
-        await page.waitForTimeout(4500);
+        // closure REL (blankscreen.mjs): a screen with nothing at all to press or type into is still being drawn far
+        // more often than it is the end (production 46763564700: Workday's Apply Manually step, one heading and
+        // nothing else, given 4.5 s): it is given its time, then loaded again once.
+        const shape = await screenShape(form);
+        if (isEmptyShape(shape) && !BLANK_GIVEN.has(job.id)) {
+          BLANK_GIVEN.add(job.id);
+          const given = await giveScreenTime(page, form);
+          console.log(`    step ${step + 1}: the screen held nothing to press or type into; ${given.drawn ? `drawn after ${given.reloaded ? "a reload" : "waiting"}` : "still empty after waiting and a reload"}`);
+          if (given.reloaded && (form === page.mainFrame() || form.isDetached())) form = page.mainFrame();
+        } else await page.waitForTimeout(4500);
         step--;
         continue;
       }
@@ -14864,7 +14880,8 @@ async function applyToJobOnce(context, job, profile, answers) {
       // timeout is guessing at a number; arriving at this line is proof. A
       // required password field that is still empty IS the wall, whenever it
       // chose to appear.
-      const account = await ensureAccount(page, profile, job);
+      stepReached(job, "signing in or registering"); // closure REL (phasecap.mjs): a sign-in that never answers ends here, said as that
+      const account = await bounded(ensureAccount(page, profile, job), SIGNIN_MS, signInLate);
       if (!account.ok) {
         return {
           status: "needs_help",
@@ -14999,7 +15016,8 @@ async function applyToJobOnce(context, job, profile, answers) {
           const adp = await adpSignInWall(page);
           if (adp) return adp;
           if (profile.create_accounts === true) {
-            const account = await ensureAccount(page, profile, job);
+            stepReached(job, "signing in or registering"); // closure REL (phasecap.mjs): a sign-in that never answers ends here, said as that
+            const account = await bounded(ensureAccount(page, profile, job), SIGNIN_MS, signInLate);
             console.log(
               `    registering at that wall: ${account.ok ? "got in" : account.reason}`,
             );
@@ -15486,6 +15504,12 @@ async function applyToJobOnce(context, job, profile, answers) {
           offeredNote = ` The page offered: ${words.join(" | ").slice(0, 160) || "no buttons"}; ${(made?.inputs ?? []).length} box(es).`;
         } catch { /* evidence is a help, never a reason to stop */ }
       }
+      // closure REL (blankscreen.mjs): nothing at all to press or type into, after its time and a reload: the portal's
+      // empty screen, said as that, never as a form whose button could not be found.
+      if (filled === 0 && BLANK_GIVEN.has(job.id) && isEmptyShape(await screenShape(form))) {
+        console.log("    the portal's screen stayed empty through the wait and a reload");
+        return { status: "needs_help", help_reason: "error", note: `${EMPTY_SCREEN_NOTE}${offeredNote}` };
+      }
       return { status: "needs_help", help_reason: "error",
                note: `No submit button found after filling ${filled} fields.${offeredNote}` };
     }
@@ -15658,6 +15682,7 @@ async function applyToJobOnce(context, job, profile, answers) {
     // What the form holds as it is about to be sent, kept with the application
     // (formstate.mjs; never holds up the press). Read before the button is made ready and the gate asked, so that
     // between the mark and the click there is still the click alone.
+    stepReached(job, "at the Submit button"); // closure REL (phasecap.mjs)
     READ_ON.frames.set(job.id, [form, page]); // closure REL: this form, read back at the gate (formverify.mjs)
     if (!DRY_RUN) await keepEvidence(db, { jobId: job.id, form, where: "at submit" });
     await submit.scrollIntoViewIfNeeded({ timeout: 3000 }).catch(() => {});
@@ -17944,7 +17969,7 @@ const main = async () => {
                   note:
                     `Gave up after ${Math.round(JOB_BUDGET_MS / 1000)}s on this form. ` +
                     `It is still being filled when every other application has finished, ` +
-                    `which usually means a widget that never settles.`,
+                    `which usually means a widget that never settles.${lastPhase(job)}`,
                 });
               },
               JOB_BUDGET_MS,

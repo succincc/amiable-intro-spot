@@ -11590,5 +11590,35 @@ if (process.features?.typescript) {
   check("priorapply: the applier asks it right after the pass's own hook, with the person's statements and when they said them",
     /const s = applierAnswer\(label, p, p\?\.selfid \?\? SELF\.prefs, ROLE_ROWS\); if \(s\) return s; \}\n[^\n]*\n[^\n]*\n\s*\{ const f = priorFamilyAnswer\(label, \{ \.\.\.p, statements: \{ \.\.\.HOLD\.more\.said, \.\.\.\(p\?\.statements \?\? \{\}\) \} \}, ROLE_ROWS, HOLD\.more\.at\?\.resume_complete \?\? null\); if \(f\) return f\.answer; \}/.test(src), true);
 }
+// closure REL (blankscreen.mjs, phasecap.mjs): the production holds report's two largest defect classes. A screen with
+// nothing to press or type into is given its time and a reload before it is called anything, and then it is the
+// portal's empty screen, never "No submit button"; a sign-in that never answers ends as one, and a posting that runs out
+// of budget says where it was.
+{
+  const b = await import("./blankscreen.mjs");
+  const pc = await import("./phasecap.mjs");
+  const fs = await import("node:fs");
+  check("blankscreen: empty only with nothing at all to press or type into",
+    [b.isEmptyShape({ controls: 0, boxes: 0 }), b.isEmptyShape({ controls: 1, boxes: 0 }), b.isEmptyShape({ controls: 0, boxes: 2 }), b.isEmptyShape(null)],
+    [true, false, false, false]);
+  const src = fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
+  check("blankscreen: the step loop gives an empty screen its time and a reload once; the stop after it is the empty screen's own note",
+    [/const shape = await screenShape\(form\);\s*if \(isEmptyShape\(shape\) && !BLANK_GIVEN\.has\(job\.id\)\) \{\s*BLANK_GIVEN\.add\(job\.id\);\s*const given = await giveScreenTime\(page, form\);/.test(src),
+      /if \(filled === 0 && BLANK_GIVEN\.has\(job\.id\) && isEmptyShape\(await screenShape\(form\)\)\) \{[\s\S]{0,160}note: `\$\{EMPTY_SCREEN_NOTE\}\$\{offeredNote\}`/.test(src),
+      /No submit button found/.test(b.EMPTY_SCREEN_NOTE)],
+    [true, true, false]);
+  let n = 0;
+  const late = await pc.bounded(new Promise(() => {}), 30, pc.signInLate);
+  const soon = await pc.bounded(Promise.resolve({ ok: true }), 1000, () => ({ ok: false }));
+  pc.stepReached({ id: "u1" }, "signing in or registering");
+  check("phasecap: a phase that never answers ends with its own outcome; one that answers keeps it; the give-up note names the last step",
+    [late.ok, /did not answer within \d+s/.test(late.reason), soon.ok, /^ Last step reached: signing in or registering, \d+s before\.$/.test(pc.lastPhase({ id: "u1" })), pc.lastPhase({ id: "nobody" })],
+    [false, true, true, true, ""]);
+  pc.forgetPhase({ id: "u1" });
+  n = (src.match(/const account = await bounded\(ensureAccount\(page, profile, job\), SIGNIN_MS, signInLate\);/g) ?? []).length;
+  check("phasecap: every sign-in the applier starts is bounded; the budget's give-up names where it was",
+    [n, (src.match(/const account = await ensureAccount\(/g) ?? []).length, /which usually means a widget that never settles\.\$\{lastPhase\(job\)\}`/.test(src)],
+    [3, 0, true]);
+}
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);
