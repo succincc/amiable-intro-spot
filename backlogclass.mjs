@@ -47,6 +47,7 @@ import { mayName } from "./employerfamily.mjs";
 import { allRows } from "./pages.mjs";
 import { legalTopic } from "./legaltopic.mjs";
 import { fieldAnswer } from "./fieldanswer.mjs";
+import { priorFamilyWhy } from "./priorfamily.mjs";
 
 export const SETTLED = {
   "already answered": "settled now: on record",
@@ -111,7 +112,9 @@ export function priorWhy(question, company, ctx) {
   const at = ctx?.at?.resume_complete ?? null;
   const q = priorEmployment(question, company);
   if (!q) return "the deduction does not read this phrasing";
-  if (!priorEmploymentStrict(question, company)) return said === "Yes" ? "a wording recognized (priorfamily.mjs) that the applier does not answer yet" : "the complete-history statement not confirmed (and a wording the applier does not answer yet)";
+  // A family wording (priorfamily.mjs): the pass and the applier settle it by one rule since 2 Dec (answerpath.mjs
+  // deducePriorFamily, through the one engine), so what is left is the statement, or what that rule leaves to the person.
+  if (!priorEmploymentStrict(question, company)) return said === "Yes" ? "a family wording the shared rule leaves to the person (the resume may name the employer, or it asks capacity, dates, an acquisition or a predecessor)" : "the complete-history statement not confirmed (a family wording)";
   if (said !== "Yes") return said ? `the complete-history statement answered ${said === "No" ? "No" : "otherwise"}` : "the complete-history statement not confirmed";
   if (q.group && !(at && Date.parse(at) >= Date.parse(GROUP_WORDING_AT))) return "confirmed before the group wording (asks of its companies)";
   if (q.names.some((n) => mayName(p?.resume_text ?? "", n))) return "the resume may name this employer (doubt: the person's)";
@@ -185,6 +188,27 @@ export function wordingLines(items) {
   return L;
 }
 
+/**
+ * The layer at fault for an item left open, so a count is never read as "the person must answer" when the program
+ * could not: recognition (no reader knows the wording, or a label that is not a question was read as one), answer
+ * (the wording is read, the record or the writer does not settle it), fill (an answer is on file and the form's list
+ * or format did not take it), read-back (the note kept only part of the wording), release (settled, and withheld
+ * from release), person (genuinely the person's: a fact, a statement or a standing answer nobody gave). Null: settled.
+ */
+export function layerOf(cls, why = "") {
+  const c = String(cls ?? "");
+  const w = String(why ?? "");
+  if (c.startsWith("settled now")) return null;
+  if (c.startsWith("settled") && /release withheld/.test(c)) return "release";
+  if (c === "faulty parsing") return /cut short/.test(w) ? "read-back" : "recognition";
+  if (c === "on record, not taken") return "fill";
+  if (c === "written, not produced") return "answer";
+  if (c === "one-off") return "recognition";
+  if (c.startsWith("personal: prior employment")) return /does not read this phrasing/.test(w) ? "recognition" : /shared rule leaves/.test(w) ? "answer" : "person";
+  if (c.startsWith("personal: several conditions")) return "answer";
+  return "person";
+}
+
 const bump = (o, k, n = 1) => { o[k] = (o[k] ?? 0) + n; };
 const list = (o, max = 40) => Object.entries(o).sort((a, b) => b[1] - a[1]).slice(0, max).map(([k, n]) => `${k} ${n}`).join("; ") || "none";
 /** A question's public id: a keyed hash of its key, never its words. */
@@ -224,7 +248,8 @@ export function classifyItems(plans, rec) {
         const parse = faultyParse(q, i.cut);
         const fact = parse ? null : personalFact(q, company);
         const field = fieldAnswer(q, i.options ?? [], { ...(ctx.profile ?? {}) }, ctx.facts ?? {});
-        if (field) { cls = "settled by the profile, release withheld (ZB_FIELD_RELEASE)"; why = field.why; }
+        if (i.withheld === "release") { cls = "settled, release withheld (the applier's own call does not reproduce the answer)"; why = String(i.why ?? "").slice(0, 80); }
+        else if (field) { cls = "settled by the profile, release withheld (ZB_FIELD_RELEASE off until the controls are proven end to end)"; why = field.why; }
         else if (parse && parse.startsWith("work history")) { cls = "personal: a previous employer's address"; why = parse; }
         else if (parse) { cls = "faulty parsing"; why = parse; }
         else if (own.has(key) || own.has(questionKey(q))) { cls = "on record, not taken"; why = (i.options ?? []).length ? "the employer's list did not take the answer on file" : "the format did not take the answer on file"; }
@@ -233,7 +258,9 @@ export function classifyItems(plans, rec) {
         else if (String(i.ask ?? "").startsWith("standing:") || i.ask === "availability:profile") { cls = "standing, not authorized"; why = String(i.ask); }
         else { cls = "one-off"; why = i.kind ?? leftKind(q, company, false); }
       }
-      out.push({ jobId: job.id, cls, why, key, wording: i.source === "person" ? maskWording(q, company, names) : null, ask: i.ask ?? null, options: (i.options ?? []).length, source: i.source, refused: Boolean(i.refused) });
+      // For prior employment no reader recognises: the gate of the family reader it fails (priorfamily.mjs), by name only.
+      const gate = cls.startsWith("personal: prior employment") && why === "the deduction does not read this phrasing" ? priorFamilyWhy(q, company)?.gate ?? "read by the family reader, not by the deduction" : null;
+      out.push({ jobId: job.id, cls, why, gate, layer: layerOf(cls, why), key, wording: i.source === "person" ? maskWording(q, company, names) : null, ask: i.ask ?? null, options: (i.options ?? []).length, source: i.source, refused: Boolean(i.refused) });
     }
   }
   return out;
@@ -266,6 +293,14 @@ export function reportLines(plans, rec, extra = {}) {
   const left = items.filter((i) => !i.cls.startsWith("settled now"));
   L.push(`backlog: answer-blocked postings ${jobs.length + (extra.noStops ?? 0)}; with questions in the note ${jobs.length}; with none (misfiled) ${extra.noStops ?? 0}; questions ${items.length}; unique questions ${new Set(items.map((i) => i.key)).size}; left for the person ${left.length}, unique ${new Set(left.map((i) => i.key)).size}; unique underlying facts left ${new Set(left.map((i) => i.ask ?? i.key)).size}`);
   for (const c of Object.keys(byCls).sort()) L.push(`backlog class: ${c}: questions ${byCls[c]}, unique ${clsKeys[c].size}, postings ${clsPostings[c].size}`);
+  // Each item left open, by the layer at fault (layerOf): what is the program's to fix, and what is the person's.
+  const layers = {};
+  const layerPostings = {};
+  for (const it of left) { bump(layers, it.layer ?? "person"); (layerPostings[it.layer ?? "person"] ??= new Set()).add(it.jobId); }
+  L.push(`backlog layers (items left open, by the layer at fault): ${["recognition", "answer", "fill", "read-back", "release", "person"].map((k) => `${k} ${layers[k] ?? 0} on ${layerPostings[k]?.size ?? 0} postings`).join("; ")}`);
+  const gates = {};
+  for (const it of left) if (it.gate) bump(gates, it.gate);
+  L.push(`backlog prior employment no reader recognises, by the gate it fails (priorfamily.mjs): ${list(gates)}`);
   const whyBy = {};
   for (const it of left) if (it.why) bump(whyBy, `${it.cls} / ${it.why}`);
   L.push(`backlog reasons: ${list(whyBy, 60)}`);

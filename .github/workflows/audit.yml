@@ -40,7 +40,8 @@ env:
 jobs:
   audit:
     runs-on: ubuntu-latest
-    timeout-minutes: ${{ github.event.inputs.only == 'answers' && 30 || github.event.inputs.only == 'holds' && 20 || 5 }}
+    # A timed run may wait up to forty minutes for a gap between production rounds (below).
+    timeout-minutes: ${{ github.event_name == 'schedule' && 55 || github.event.inputs.only == 'answers' && 30 || github.event.inputs.only == 'holds' && 20 || 10 }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -54,11 +55,22 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
+          EVENT: ${{ github.event_name }}
         run: |
-          busy=0
-          for wf in apply.yml measure.yml quick.yml sweep.yml natcat.yml resolve.yml; do
-            n=$(gh api "repos/$REPO/actions/workflows/$wf/runs?per_page=10" --jq '[.workflow_runs[] | select(.status == "in_progress" or .status == "queued" or .status == "waiting" or .status == "pending")] | length' 2>/dev/null || echo 999)
-            busy=$((busy + ${n:-999}))
+          # The timed run waits for a gap (2 Dec, Renaissance): with a round every hour it was "held" nearly
+          # every day (2 Dec 09:00 UTC: failed in seconds), so the daily audit seldom ran and its failure wrote to
+          # the owner about nothing. It looks every 30 seconds for up to forty minutes; a run started by hand is
+          # answered at once, as before.
+          looks=1
+          [ "$EVENT" = "schedule" ] && looks=80
+          for look in $(seq 1 "$looks"); do
+            busy=0
+            for wf in apply.yml measure.yml quick.yml sweep.yml natcat.yml resolve.yml; do
+              n=$(gh api "repos/$REPO/actions/workflows/$wf/runs?per_page=10" --jq '[.workflow_runs[] | select(.status == "in_progress" or .status == "queued" or .status == "waiting" or .status == "pending")] | length' 2>/dev/null || echo 999)
+              busy=$((busy + ${n:-999}))
+            done
+            [ "$busy" -eq 0 ] && break
+            [ "$look" -lt "$looks" ] && sleep 30
           done
           if [ "$busy" -gt 0 ]; then
             echo "held: ${busy} production run(s) in progress or queued (999: GitHub could not say); an audit never runs beside one. Start it again once they have finished."
@@ -184,3 +196,17 @@ jobs:
           HOLD_SYSTEMS: "ashby,bamboohr,jazzhr"
           HANDOFF_SYSTEMS: "ashby,bamboohr,jazzhr"
         run: node forusers.mjs holdreport.mjs
+      # ren/sys (pre-flight P3-B): fallbackaudit.mjs was run by nothing. The old professional-response fallback
+      # (ats.mjs composeAnswer) still types an open-ended answer when the in-house writer and every free model
+      # gave none; its answers are never saved, so the public run logs are the only evidence, and those are
+      # gone within about a day. Each daily audit therefore counts the last two days' rounds: postings with such
+      # an answer typed, and of them sent. Reads GitHub's public logs only (no database); counts and public run
+      # references; never fails the audit.
+      - name: Answers typed by the old fallback in the last two days' rounds (public logs; counts only)
+        if: always() && (github.event_name == 'schedule' || github.event.inputs.only == 'all' || github.event.inputs.only == '')
+        continue-on-error: true
+        timeout-minutes: 6
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: node fallbackaudit.mjs logs --since "$(date -u -d '-2 days' +%F)" --max-runs 40

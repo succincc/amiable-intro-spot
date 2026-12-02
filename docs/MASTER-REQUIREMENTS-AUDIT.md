@@ -989,3 +989,89 @@ Release candidate `d7adbe9`, isolated and synthetic. Nothing here is proven in p
 1. **Prior employment: 229 postings.** It needs the person's complete-history statement (owner action, about 47 postings alone), plus the applier filling the family wordings before they may be released (137).
 2. **Our parsing: 124 postings.** Stored notes cut question wordings short, so the pass cannot match them. Continuation: record each required item's whole label (cl/rel noted the older check names items from a cut-down label), then requeue those postings once, so the next visit stores the whole wording.
 3. **Sponsorship: 60 postings.** This is the person's own answer, given once.
+
+## 11. Renaissance (2 Dec 2026, branch `ren/sys`): what is in effect, verified again
+
+Method: every row of section 2 recorded PROVEN (19 of the 164 rows that carry a class), and the rows this
+operation touched, checked from the code, the workflow that starts it, and the newest run on main in GitHub's
+record (read 18:35 UTC, 2 Dec; no production workflow was started). The whole trace is `docs/SYSTEM-MAP.md`.
+A row is PROVEN here only where a run on record shows the behaviour itself.
+
+**One finding changes how every row reads.** GitHub's record of runs is being deleted at about 28 hours
+(SYSTEM-MAP B1: run 46576443947 of 1 Dec 04:40 UTC, cited in section 9, answers 404; the oldest run on record
+is 1 Dec 14:44 UTC). So a "production evidence" cell older than a day can no longer be read by anybody. Those
+cells are not wrong; they are unverifiable. What deletes the runs is not established (nothing in the repository
+does; `cleanup.yml` last ran on 25 Nov). Until it stops, evidence has to be kept where it survives: the
+database (the alarm's day-by-day line, section 11.3) and this document.
+
+### 11.1 Reclassifications
+
+| Row | Was | Now | Why (evidence) |
+|---|---|---|---|
+| N2 NJ-first allocation | PROVEN | DISABLED | lives in `natcat.mjs`; `natcat.yml` has been in `held_for_db_load` since 1 Dec and has one run on record (46674976254, by hand, 23 seconds). Restored on this branch, pending its measured run |
+| W12 Production endurance | PROVEN | UNPROVEN | `endurance.yml` has only GitHub's own timer (Sunday 07:43 UTC), is not on the clock, and has no run on record; the audit's own section 3.5 shows that timer fires rarely |
+| FA1 Live build equals main | PROVEN | UNPROVEN | last checked by `verify.yml` 46743168142 (1 Dec 20:55); main has moved twice since (`d7adbe9`, `5534e6f`). A `verify.yml` run settles it |
+| FA2 All migrations applied | PROVEN | PARTIAL | true to #22 (Lovable `5869497`); #23 and #24 are on main and not applied (by instruction, section 10.5); #25 (`20261210100000_person_day`) is new on this branch |
+| AA2 Resolve All | UNPROVEN | UNPROVEN (was disconnected from any timer) | `answers.yml` ran once on record (46809686346, the button). On this branch the clock starts it every 6 hours; not in effect until merged |
+| PR4 Held jobs restored | PARTIAL | PARTIAL | five of seven restored on main; the last two restored on this branch, each its own commit, each to be merged only after one measured run (SYSTEM-MAP section 9) |
+| L1 Employer monitor and root cause | DISABLED | DISABLED | `resolve.yml` held; as PR4 |
+| W27 Telemetry and daily reporting | PARTIAL | PARTIAL | `MAINT_SAVE` still 0; the day's counts are now kept by the alarm whatever that switch says (on this branch) |
+| W16, W24, G8 | DISABLED | DISABLED | `MAINT_SAVE`, `WATCHDOG_SAVE` are repository variables, still 0: the owner's |
+| 3.5 "audit.yml on a timer" | wired | REGRESSED (fixed on this branch) | the timed audit fails in seconds whenever a round is running (46846733530, 2 Dec 09:00), which is most hours, and mails the owner each time. On this branch it waits for a gap |
+| 3.1 "modules nothing invokes" (pre-flight P3-B) | 11 | 3 were truly uninvoked | eight are imported by `unit.mjs` and run on every push; `archivebench`, `fallbackaudit`, `lifecycleaudit` (and `assesslane.e2e`, by a runner) are wired on this branch, and a unit check keeps it so |
+
+### 11.2 The 19 PROVEN rows, one by one
+
+| Row | Today | Evidence read today |
+|---|---|---|
+| O3 STOP honoured | PROVEN | round 46933481608 (17:29 UTC): "Autopilot is off — nothing will be applied to" in each lane of the person whose switch is off |
+| O11 Free AI only | PROVEN | same round: "every free model is at its limit; nothing more is asked of them for 5 min" (no paid path is taken) |
+| DB1, W4 One sign-in a round | PROVEN | same round: every child "0 sign-in(s), 0 refresh(es)"; 80 calls, p95 132 to 153 ms, 0 of 5xx |
+| PR1 Breaker and budgets | PROVEN | clock 46933465743: "breaker: closed: the database answers (898 ms)"; the gate ran first in the round |
+| W19 Release registry | PROVEN | release 46806559197 (2 Dec 03:59, push, success) |
+| C13 Web archive index | PROVEN | crawl 46931271716 (2 Dec 17:04, started by the clock, success) |
+| O2 Never twice, O9 Never bypass a human check, A4, B7, DB2 | PROVEN, not read again today | wiring verified in code (`submitgate.mjs`, `humangate.mjs`, `fitwrite.mjs` in `measure.yml`); the cited runs are from 1 Dec and are at or past the 28-hour edge |
+| H1, CM11 | PROVEN, not verifiable from here | the panel's own (Lovable's publish `5869497`; two evidence rows) |
+| W1 | n/a | a document, not a behaviour |
+| N2, W12, FA1, FA2 | reclassified | 11.1 |
+
+### 11.3 Counts (the 164 classed rows of section 2)
+
+| Class | Section 2 as written | After 11.1 |
+|---|---|---|
+| PROVEN | 19 | 15 (7 read again today from a run on record; 5 by wiring only; 2 the panel's; 1 not a behaviour) |
+| UNPROVEN | 36 | 38 |
+| PARTIAL | 38 | 39 |
+| DISABLED | 12 | 13 |
+| DISCONNECTED | 6 | 6 |
+| MISSING | 23 | 23 |
+| INCORRECT | 9 | 9 |
+| REGRESSED | 1 | 1 (plus the timed audit, 11.1, fixed on this branch) |
+| EXT | 8 | 8 |
+| OWNER (awaiting user) | 12 | 12 |
+
+Too few rows were re-read to say more than this: of 19 rows called proven, 7 could be shown from a run that
+still exists. That is a statement about the evidence, not about the code.
+
+### 11.4 Section 10 against today
+
+| Item | Today |
+|---|---|
+| 10.5 Migrations #23, #24 | on main, not applied. Verified in isolation on the production structure in both orders, each twice; #24 alone installs nothing. Owner and member compared under #24 (`loadtest/capability-equality.test.sql`): equal service; the owner's own session can still write what a member's cannot (SYSTEM-MAP section 7) |
+| 10.7 Production accounting | "today" by the person's own zone: built (migration #25), isolated test, not applied. Provenance signs: explained from code, breakdown added, the audit's one-page read fixed; not yet run in production |
+| 10.9 Production evidence | the run ids of 2 Dec 04:00 to 04:30 UTC are past the 28-hour edge by 3 Dec 09:00 UTC |
+| 10.10 Blockers | unchanged; the owner has confirmed sponsorship (rounds now hold 3 facts, not 4) |
+
+### 11.5 Built on this branch, by the completeness standard
+
+| Change | Implemented | Integrated | Configured | Realistically tested | Backlog recovery | Regression check |
+|---|---|---|---|---|---|---|
+| The pass on the clock; main-only turns; hold reasons; backup wake seen | yes | watch.yml, answers.yml | nothing to set | the clock's own script run with a stand-in GitHub (5 cases); not in production | n/a | unit (4 checks) |
+| Restore resolve, natcat | yes (2 commits) | watch.yml | - | **needs its measured run each** | n/a | unit (hold list) |
+| Production alarm, kept history | yes | health.yml | none (uses `panel_summary`, already live) | isolated stack end to end (`loadtest/ops/watch.mjs`, 21 requests for 2 people); not in production | first run reads 30 days back | unit (6 checks), e2e ops step |
+| cleanup.yml guard | yes | - | - | its own script with a stand-in | n/a | unit |
+| Today by the person's zone | yes | migration #25 | **Lovable must apply** | isolated SQL test; applied twice | n/a | loadtest.yml step |
+| Provenance breakdown, paged audit | yes | secaudit.mjs | - | unit only; **needs one production read** | n/a | unit (2 checks) |
+| Uninvoked modules | yes | audit.yml, e2e.yml, storagebench.yml, unit | - | assesslane 21 of 21 isolated; archivebench run locally | n/a | unit (2 checks) |
+| Timed audit waits | yes | audit.yml | - | shell syntax only | n/a | wfcheck |
+| watch.yml length limit | yes | wfcheck.mjs | - | the failing file reproduced the failure on GitHub twice; the fix pushed clean twice | n/a | unit, wfcheck |

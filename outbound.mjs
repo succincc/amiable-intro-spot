@@ -280,10 +280,26 @@ export const OUTBOUND = { requests: 0, offChain: 0, refused: 0, by: {}, hops: 0,
 let onCount = () => {};
 // Whether the posting's final press has gone through the gate (apply.mjs says).
 let gateAsked = () => true;
-function tally(category, carried, verdict, job) {
+/**
+ * ren/exe (iCIMS rehearsal, MASTER-REQUIREMENTS-AUDIT 10.4): the class of host a request off the posting's sites went
+ * to, for a per-posting tally a rehearsal can print: a hiring system's own domain by its name (shared by every
+ * employer on it), a human-check, analytics or telemetry vendor by its kind, any other site as "another site". Never
+ * a host that could name an employer. Pure.
+ */
+export function hostClass(url) {
+  const h = hostOf(url);
+  if (!h) return "no host";
+  if (/(^|\.)icims\.com$/i.test(h)) return "icims.com";
+  const kind = categoryOf({ url });
+  if (kind === "human-check provider" || kind === "analytics" || kind === "error telemetry") return kind;
+  if (vendorHost(url)) return "a hiring system's own host";
+  return "another site";
+}
+function tally(category, carried, verdict, job, url = "") {
   const key = `${category} | carrying the person's data: ${carried ? "yes" : "no"} | ${verdict}`;
   OUTBOUND.by[key] = (OUTBOUND.by[key] ?? 0) + 1;
   if (job) job.by[key] = (job.by[key] ?? 0) + 1;
+  if (job && url) { const hk = `${hostClass(url)} | ${category} | ${verdict}`; job.hosts = job.hosts ?? {}; job.hosts[hk] = (job.hosts[hk] ?? 0) + 1; }
   onCount(`outbound off the posting's sites: ${key}`);
 }
 /** The counts as lines (no value, no address, no host). */
@@ -476,13 +492,13 @@ async function decide(guard, route) {
   const refuse = (why = "refused") => {
     OUTBOUND.refused++;
     if (carried) job.refusedWithData++;
-    tally(category, carried, why, job);
+    tally(category, carried, why, job, url);
     // A page's own navigation refused with "No Content": the browser stays
     // on the page it was on (the form is not swapped for an error page).
     if (navigation && main) { OUTBOUND.navRefused++; return route.fulfill({ status: 204, body: "" }); }
     return route.abort("blockedbyclient");
   };
-  if (category === "file upload") return uploadAllowed({ url, frameUrl, signed }) ? (tally(category, carried, "let through (the hiring system's own storage)", job), route.fallback()) : refuse();
+  if (category === "file upload") return uploadAllowed({ url, frameUrl, signed }) ? (tally(category, carried, "let through (the hiring system's own storage)", job, url), route.fallback()) : refuse();
   if (carried) return refuse();
   // A page of the posting's own leaving the chain: refused before it is made,
   // unless the engine itself asked for that address.
@@ -492,7 +508,7 @@ async function decide(guard, route) {
   }
   if (withBody && !BODY_OK.has(category)) return refuse();
   if (category === "form post" || category === "websocket") return refuse();
-  tally(category, false, "let through", job);
+  tally(category, false, "let through", job, url);
   return route.fallback();
 }
 
@@ -789,6 +805,8 @@ export function outboundOutcome(job, outcome, pressed = false) {
 const RETRIED = new Set(RETRYABLE_PARKED);
 
 /** A posting's counts by kind, for its own record (true/false of the person's data only). */
+/** A posting's requests off its own sites by host class, kind and verdict (counts only; hostClass). */
+export function outboundHosts(job) { return { ...(outboundState(job)?.hosts ?? {}) }; }
 export function outboundCounts(job) { return { ...(outboundState(job)?.by ?? {}) }; }
 
 // ---------------------------------------------------------------------------

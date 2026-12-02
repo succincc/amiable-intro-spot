@@ -120,6 +120,12 @@ export const STANDING = {
     kind: "ack",
     asks: (k) => /\b(agree|accept|consent|acknowledge|understand|authori[sz]e|allow|ok)\b/.test(k) && termsKind(k) === "ai_screening",
   },
+  // Operation Renaissance: asked once, so the consent is never ticked silently and never a new question on each posting.
+  future_roles: {
+    label: "May ApplyNow agree for you that an employer may keep your application details to consider you for its other or future roles?",
+    kind: "ack",
+    asks: (k) => /\b(agree|accept|consent|acknowledge|understand|authori[sz]e|allow|ok)\b/.test(k) && termsKind(k) === "future_roles",
+  },
   how_heard: {
     label: "How do you want \"How did you hear about this job?\" answered (for example: Company website, Job board)?",
     kind: "text",

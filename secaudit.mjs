@@ -54,6 +54,7 @@ import { actAsFor, hasLogin, loginKind, signInBody } from "./enginecreds.mjs";
 import { aliasFor, secret } from "./quiet.mjs";
 import { isSealed, openOrNull, sealKeys } from "./sealed.mjs";
 import { prodFence } from "./signinretry.mjs";
+import { allRows } from "./pages.mjs";
 
 /** Members' rounds could put the owner's panel password in a member's portal account from cdfc462 (members' rounds) until 970c0e5. */
 export const PORTAL_WINDOW = { from: "2026-11-27T02:41:56Z", to: "2026-12-01T22:48:03Z" };
@@ -182,6 +183,81 @@ export function provenanceOf(mail, jobs, own = []) {
   return out;
 }
 
+/**
+ * The three largest provenance signs, each broken down by what the code can
+ * tell apart (ren/sys; counts only, reads only; nothing here is a verdict):
+ *
+ *   olderThanApplication  by who sent the application (jobs.apply_mode: the
+ *     engine, by_hand, found_applied, assisted) and by how much older the
+ *     receipt is. A receipt is put with a posting by employer and role
+ *     (emailsync), with no comparison of times, and the database marks the
+ *     posting confirmed whatever the order (sync_job_from_email). By code,
+ *     found_applied and by_hand are expected here: "applied" is written when
+ *     the engine found the earlier application, or when the person said "I
+ *     applied", both after the employer's receipt. For an engine send the
+ *     receipt belongs to an earlier application to the same employer and
+ *     role (a posting put up again, or one the person made themselves).
+ *   confirmedNoReceipt    by who sent it, and whether any other mail is
+ *     filed with the posting. by_hand with none: a job board's own receipt
+ *     recorded as an application (alerts.server.ts writes confirmed with no
+ *     mail row of the posting's). With other mail: a receipt later filed
+ *     again under another kind (a change of kind does not take the
+ *     confirmation back; only a move to another posting does). With none,
+ *     the engine's: the receipt's row is gone (retention) or was never the
+ *     mailbox's.
+ *   sentNoPress           by the day it was sent and whether a receipt
+ *     confirmed it. The press record (jobs.submitted_at) began with
+ *     migration 20261129090000 and is written only where the database has
+ *     the column; the sign counts from 29 Nov 00:00 UTC, so sends of the
+ *     hours before the column was live carry none. A confirmed one after
+ *     that was made "applied" by its receipt (a posting parked unconfirmed).
+ * Pure.
+ */
+export function provenanceBreakdown(mail, jobs) {
+  const who = (j) => (j?.apply_mode ? String(j.apply_mode) : "engine");
+  const bump = (o, k) => { o[k] = (o[k] ?? 0) + 1; };
+  const out = { olderThanApplication: { bySender: {}, byGap: {}, againstPressRecord: 0, againstAppliedOnly: 0 }, confirmedNoReceipt: { bySender: {}, otherMailFiled: 0, noMailFiled: 0, withOutcome: 0 }, sentNoPress: { byDay: {}, confirmed: 0, notConfirmed: 0, byStatus: {} } };
+  const byJob = new Map(jobs.map((j) => [j.id, j]));
+  const mailOf = new Map();
+  for (const m of mail) if (m.job_id) (mailOf.get(m.job_id) ?? mailOf.set(m.job_id, []).get(m.job_id)).push(m);
+  for (const m of mail) {
+    if (!RECEIPT(m)) continue;
+    const j = byJob.get(m.job_id);
+    const sentAt = Date.parse(j?.submitted_at ?? j?.applied_at ?? "");
+    const at = Date.parse(m.received_at ?? "");
+    if (!(Number.isFinite(at) && Number.isFinite(sentAt) && at < sentAt - 10 * 60_000)) continue;
+    const o = out.olderThanApplication;
+    bump(o.bySender, who(j));
+    const days = (sentAt - at) / 86_400_000;
+    bump(o.byGap, days < 1 ? "under a day" : days <= 7 ? "1 to 7 days" : "over 7 days");
+    if (j?.submitted_at) o.againstPressRecord++; else o.againstAppliedOnly++;
+  }
+  for (const j of jobs) {
+    const theirs = mailOf.get(j.id) ?? [];
+    if (j.confirm_state === "confirmed" && !theirs.some(RECEIPT)) {
+      const o = out.confirmedNoReceipt;
+      bump(o.bySender, who(j));
+      if (theirs.length) o.otherMailFiled++; else o.noMailFiled++;
+      if (["interview", "offer", "rejected"].includes(j.status)) o.withOutcome++;
+    }
+    if (["applied", "interview", "offer", "rejected"].includes(j.status) && !j.apply_mode && !j.submitted_at && Date.parse(j.applied_at ?? "") >= Date.parse("2026-11-29T00:00:00Z")) {
+      const o = out.sentNoPress;
+      bump(o.byDay, String(j.applied_at).slice(0, 10));
+      bump(o.byStatus, j.status);
+      if (j.confirm_state === "confirmed") o.confirmed++; else o.notConfirmed++;
+    }
+  }
+  return out;
+}
+
+/** Two breakdowns added, count by count. Pure. */
+export function addBreakdown(a, b) {
+  const out = structuredClone(a ?? {});
+  const walk = (into, from) => { for (const [k, v] of Object.entries(from ?? {})) { if (v && typeof v === "object") walk((into[k] ??= {}), v); else into[k] = (into[k] ?? 0) + v; } };
+  walk(out, b);
+  return out;
+}
+
 /** The booking probe's two answers read. Pure. */
 export function bookingVerdict(step1, step2) {
   const said = (r) => `${r?.code ?? ""} ${r?.message ?? ""}`;
@@ -301,16 +377,25 @@ async function main(what) {
 
   if (what === "provenance") {
     const total = {};
+    let parts = {};
+    // Every row, a thousand at a time (pages.mjs): the database answers a thousand at most whatever limit is asked,
+    // and a list cut at a thousand reads as receipts that are not there (ren/sys).
+    const every = async (path, id) => allRows(async (q) => { const r = await get(q, id); if (r.error) throw new Error(`DB ${r.error}`); return r.rows; }, path).catch(() => null);
     for (const id of people) {
-      const mail = (await get("emails?select=message_id,from_addr,received_at,category,kind,direction,job_id&direction=eq.in&job_id=not.is.null&limit=20000", id)).rows;
-      const jobs = (await get("jobs?select=id,status,confirm_state,applied_at,submitted_at,apply_mode&or=(confirm_state.eq.confirmed,status.in.(applied,interview,offer,rejected))&limit=20000", id)).rows;
+      const mail = await every("emails?select=message_id,from_addr,received_at,category,kind,direction,job_id&direction=eq.in&job_id=not.is.null", id);
+      const jobs = await every("jobs?select=id,status,confirm_state,applied_at,submitted_at,apply_mode&or=(confirm_state.eq.confirmed,status.in.(applied,interview,offer,rejected))", id);
       if (!Array.isArray(mail) || !Array.isArray(jobs)) { console.log(`  ${id === ownerId ? "owner" : personAlias(id)}: not read`); continue; }
       const profile = (await get("profile?select=email&limit=1", id)).rows?.[0] ?? {};
       const c = provenanceOf(mail, jobs, [profile.email]);
       for (const [k, v] of Object.entries(c)) total[k] = (total[k] ?? 0) + v;
-      console.log(`  ${id === ownerId ? "owner" : personAlias(id)}: ${JSON.stringify(c)}`);
+      parts = addBreakdown(parts, provenanceBreakdown(mail, jobs));
+      console.log(`  ${id === ownerId ? "owner" : personAlias(id)}: rows read ${mail.length} mail, ${jobs.length} applications; ${JSON.stringify(c)}`);
     }
     console.log(`provenance: ${JSON.stringify(total)}`);
+    console.log(`provenance, receipts older than their application: ${JSON.stringify(parts.olderThanApplication ?? {})}`);
+    console.log(`provenance, confirmed with no receipt on file: ${JSON.stringify(parts.confirmedNoReceipt ?? {})}`);
+    console.log(`provenance, sent by the engine with no press record: ${JSON.stringify(parts.sentNoPress ?? {})}`);
+    console.log("provenance: how to read the three: found_applied and by_hand receipts are older by design; a confirmation with other mail filed was a receipt filed again under another kind; a send with no press record on 29 or 30 Nov predates the press column (docs/SYSTEM-MAP.md, accounting)");
     console.log("provenance: signs, not proof: a receipt with a sign is for the owner to look at; nothing was changed or deleted");
     return;
   }

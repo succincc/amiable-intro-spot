@@ -472,10 +472,11 @@ export function termsKind(label, text = "") {
   if (/\b(arbitrat\w*|waive|waiver|release of (all )?claims|class action|non ?compete|non ?solicit\w*|e ?signature|electronic signature|sign electronically)\b/.test(k)) return "personal";
   if (/\b(at ?will|background (check|screen\w*|investigation)|consumer report|credit (check|report)|fcra)\b|\b(drug|alcohol|background)\b.{0,30}\b(test|tests|testing|screen|screening|check|checks)\b/.test(ownWords)) return "personal";
   if (/\b(share|sharing|shared|sell|sold|disclose|transfer)\b.*\b(third[- ]part(y|ies)|partners|marketers)\b|\b(bank|banking|credit card|payment|fee|fees|financial|direct deposit)\b/.test(ownWords)) return "personal";
-  // fin/run: keeping the person's information for other or future roles is not applying for this one: theirs to decide.
-  if (/\b(future|other) (job )?(opportunit(y|ies)|roles?|positions?|vacanc(y|ies)|openings?|jobs?)\b|\bretain(ed|ing)? (my |your )?(data|information|details|cv|resume)\b|\b(data|information) retention\b/.test(ownWords)) return "personal";
+  // fin/run: keeping the person's information for other or future roles is not applying for this one: theirs to decide,
+  // once (Operation Renaissance: the standing answer future_roles; never ticked silently, never a new question per posting).
+  if (FUTURE_ROLES.test(ownWords)) return "future_roles";
   if (/\binterviews?\b.*\brecord(ed|ing|ings)?\b|\brecord(ed|ing|ings)?\b.*\binterviews?\b|\b(transcri(be|bed|ption)|ai notetaker|notetaker|how we interview)\b/.test(k)) return "interview_recording";
-  if (/\b(hiredscore|ai[- ]enabled|ai[- ]powered|artificial intelligence|use of ai|automated (tool|screening|decision|decisions|processing|assessment|review))\b/.test(k)) return "ai_screening";
+  if (/\b(hiredscore|ai[- ]enabled|ai[- ]powered|artificial intelligence|use of ai|automated (tools?|systems?|means|screening|decision|decisions|decision[- ]making|processing|assessments?|reviews?|evaluations?))\b|\b(ai|algorithms?|machine learning)\b[^.]{0,60}\b(screen\w*|review\w*|evaluat\w*|assess\w*|rank\w*|scor\w*)\b|\b(screen\w*|review\w*|evaluat\w*|assess\w*|rank\w*|scor\w*)\b[^.]{0,40}\b(by|using|with) (an? )?(ai|algorithms?|machine learning)\b/.test(k)) return "ai_screening";
   if (/\b(true|accurate|complete|correct|truthful)\b/.test(k) && /\b(certify|attest|information|answers)\b/.test(k)) return "accuracy";
   if (/\b(privacy|personal (data|information)|data protection|gdpr|process(ing)? (of )?(my |personal )?(information|data)|candidate (privacy|data|consent)|data consent|consent to (the )?(collection|processing|use|storage) of (my )?(personal )?(data|information))\b/.test(k)) return "privacy_notice";
   if (/\b(terms (of use|of service|and conditions|and agreements)|terms|conditions|user agreement|site agreement|accept terms)\b/.test(k)) return "site_terms";
@@ -487,8 +488,10 @@ export const APPLYING_KINDS = new Set(["privacy_notice", "site_terms", "accuracy
 
 /** The standing key that may accept terms of this kind beyond applying (null: within applying, or the person's each time, or never). */
 export function termsStandingKey(kind) {
-  return kind === "interview_recording" ? "interview_recording" : kind === "ai_screening" ? "ai_screening" : null;
+  return kind === "interview_recording" ? "interview_recording" : kind === "ai_screening" ? "ai_screening" : kind === "future_roles" ? "future_roles" : null;
 }
+/** Keeping the application's details for the employer's other or future roles. */
+const FUTURE_ROLES = /\b(future|other) (job )?(opportunit(y|ies)|roles?|positions?|vacanc(y|ies)|openings?|jobs?)\b|\bretain(ed|ing)? (my |your )?(data|information|details|cv|resume)\b|\b(data|information) retention\b/;
 
 /**
  * Whether terms of this kind may be accepted for the person:

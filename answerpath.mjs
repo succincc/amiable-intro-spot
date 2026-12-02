@@ -41,7 +41,8 @@
  * (loadtest/answer-path.json).
  */
 import { commutableAnswer } from "./commutable.mjs";
-import { itemCut } from "./stopwords.mjs";
+import { withoutMachineTail } from "./labeltail.mjs";
+import { itemCut, WHOLE_RE } from "./stopwords.mjs";
 import { mayName } from "./employerfamily.mjs";
 import { priorFamily } from "./priorfamily.mjs";
 import { workAvailability, asksAvailability, availabilityPicks, availabilityAnswer } from "./availprofile.mjs";
@@ -489,7 +490,37 @@ export function moreStatementAnswer(question, p = {}) {
 export function deduce(question, p = {}, roles = [], at = {}) {
   const prior = deducePrior(question, p, roles, at?.resume_complete ?? null);
   if (prior) return prior;
+  // ren/night: the family wordings, by the one rule the applier fills them with (deducePriorFamily; priorapply.mjs
+  // delegates here), so the pass releases exactly what the applier enters.
+  const family = deducePriorFamily(question, p, roles, at?.resume_complete ?? null);
+  if (family) return family;
   return moreStatementAnswer(question, p);
+}
+
+/** The plain strict wording a family wording is settled as: the group one where it names the employer's wider family. Pure. */
+export function plainPrior(fam) {
+  return fam?.group ? "Have you ever been employed by this employer or any of its companies?" : "Have you ever been employed by this employer?";
+}
+
+/**
+ * ren/night: prior employment asked in a wording only priorfamily.mjs reads, settled by the strict reader's own
+ * rule (deducePrior): "No" only under the confirmed complete-history statement (the group wording where the
+ * question names affiliates) and where the resume does not name the employer; a "Yes" never where the wording
+ * asks in what capacity or for dates. The ONE rule for the pass (deduce) and the applier (priorapply.mjs). Pure.
+ */
+export function deducePriorFamily(question, p = {}, roles = [], statementAt = null) {
+  const company = String(p?.posting_company ?? "").trim();
+  if (!company) return null;
+  // ren/exe (labeltail.mjs): the control's own machine names after the question ("...affiliates? prior prior", as the
+  // applier reads a label and writes a stop note) are not a follow-up instruction; the pass and the applier alike.
+  question = withoutMachineTail(question);
+  if (priorEmploymentStrict(question, company)) return null;
+  const fam = priorFamily(question, company);
+  if (!fam) return null;
+  const r = deducePrior(plainPrior(fam), p, roles, statementAt);
+  if (!r?.answer) return null;
+  if (r.answer === "Yes" && (fam.variant === "capacity" || fam.followUp)) return null;
+  return { ...r, why: `${r.why} (read as: ${plainPrior(fam)})` };
 }
 
 /** The person's statements and when each was said, from review_marks (factgate.mjs statementsFrom, with MORE_STATEMENTS). */
@@ -714,7 +745,7 @@ export function planAnswer(question, options = [], ctx = {}) {
     if (r?.route === "deterministic" && r.pick && lines.includes(r.pick)) return { source: "derived", answer: r.pick, ask: null, modelCalls: 0, why: `the applier's option rules: ${String(r.rule ?? "").slice(0, 80)}` };
   }
   // 4: written from the resume and the posting.
-  if (!PERSON_ONLY.test(ask) && writtenQuestion(question) && !lines.length) {
+  if (ctx.written !== false && !PERSON_ONLY.test(ask) && writtenQuestion(question) && !lines.length) {
     const composed = composeAnswer({ question, job: ctx.posting ?? { company, title: "" }, resume: p.resume_text ?? "", profile: p, maxLength: null });
     const text = composed && writtenSound(composed, { resume: p.resume_text ?? "", job: ctx.posting ?? { company } }) ? composed : null;
     if (text || ctx.model) return { source: "generated", answer: text ?? null, ask: null, modelCalls: ctx.model ? 1 : 0, why: text ? "written from the resume and the posting" : "written by a free model" };
@@ -970,13 +1001,33 @@ export function answerableNow(job, ctx = {}) {
  * the applier answers what it reads, and parks it again on what it cannot.
  */
 export const WORDING_KEY = "answer-wording";
+/**
+ * ren/night: the once-only offer above shipped (a0a00d0, 30 Nov) a day before
+ * the applier wrote each item whole (d90f86b, 1 Dec, stopwords.mjs WHOLE_MARK).
+ * A posting offered in between was read again by an applier that still cut
+ * its items, and its one offer was spent for nothing. A note without the
+ * whole mark was therefore written before the fix, whatever was offered: it
+ * is offered once more, under its own key, and here also where other items
+ * wait on the person (the visit records every question whole, so the person
+ * is asked the real question and the record can settle it). A note carrying
+ * the mark is never offered by this second key.
+ */
+export const WORDING_WHOLE_KEY = "answer-wording-whole";
 export function wordingOffer(job, ctx = {}) {
   if (!ctx.reoffer || !job || job.status !== "needs_help" || job.help_reason !== "incomplete") return false;
   if (job.applied_at || job.confirm_state || job.confirmed_at || job.submitted_at || job.send_hold) return false;
-  if (job.reoffered_for === BACK_KEY || job.reoffered_for === WORDING_KEY) return false;
   const note = String(job.last_error ?? "");
+  const beforeWhole = !WHOLE_RE.test(note);
+  if (job.reoffered_for === WORDING_WHOLE_KEY) return false;
+  if (job.reoffered_for === BACK_KEY) return false;
+  if (job.reoffered_for === WORDING_KEY && !beforeWhole) return false;
   if (/Submit was pressed|was pressed|\[waiting on the free model allowance\]/i.test(note)) return false;
   const plan = planPosting(job, ctx);
   const left = plan.items.filter((i) => i.source === "person");
-  return left.length > 0 && left.every((i) => i.cut);
+  if (!left.length) return false;
+  return beforeWhole ? left.some((i) => i.cut) : left.every((i) => i.cut);
+}
+/** The key an offer by wordingOffer is recorded under: the second key for a note written before items were named whole. Pure. */
+export function wordingKeyFor(job) {
+  return WHOLE_RE.test(String(job?.last_error ?? "")) ? WORDING_KEY : WORDING_WHOLE_KEY;
 }

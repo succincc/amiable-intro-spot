@@ -18,26 +18,16 @@
  * back (formverify.mjs) whatever this returns. Pure.
  */
 import { priorFamily } from "./priorfamily.mjs";
-import { priorEmploymentStrict, deducePrior } from "./answerpath.mjs";
+import { deducePriorFamily, plainPrior } from "./answerpath.mjs";
 
 /** The plain question a family wording stands for, as the strict reader reads it. Pure. */
-export function plainPrior(fam) {
-  return fam?.group ? "Have you ever been employed by this employer or any of its companies?" : "Have you ever been employed by this employer?";
-}
+export { plainPrior };
 
 /**
  * { answer, why } for a family wording the record settles, else null. `p` carries posting_company, resume_text and
  * statements; `roles` the experience rows; `statementAt` when resume_complete was said. Pure.
  */
 export function priorFamilyAnswer(label, p = {}, roles = [], statementAt = null) {
-  const company = String(p?.posting_company ?? "").trim();
-  if (!company) return null;
-  // The strict reader's own wordings go its own way (apply.mjs, answerpath.mjs).
-  if (priorEmploymentStrict(label, company)) return null;
-  const fam = priorFamily(label, company);
-  if (!fam) return null;
-  const r = deducePrior(plainPrior(fam), p, roles, statementAt);
-  if (!r?.answer) return null;
-  if (r.answer === "Yes" && (fam.variant === "capacity" || fam.followUp)) return null;
-  return { answer: r.answer, why: `${r.why} (read as: ${plainPrior(fam)})` };
+  const r = deducePriorFamily(label, p, roles, statementAt);
+  return r ? { answer: r.answer, why: r.why } : null;
 }

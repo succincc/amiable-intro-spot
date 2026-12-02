@@ -2,9 +2,25 @@ name: cleanup
 
 # Removes earlier runs: what they printed, and the record of them, which
 # names the commit each ran from. Started by hand.
+#
+# Guarded (2 Dec 2026, Renaissance): this used to delete EVERY finished run
+# the moment it was started. On 1 Dec the fall in sending of 29 Nov could not
+# be dated from the logs because none older than a day were left. It now
+# deletes nothing unless the confirmation is typed exactly, never a run
+# younger than the days to keep (14 at the least, whatever is typed), and
+# says first how many it would delete.
 
 on:
   workflow_dispatch:
+    inputs:
+      confirm:
+        description: "Type exactly: delete runs older than the days kept   (anything else only counts, and deletes nothing)"
+        required: false
+        default: ""
+      keep_days:
+        description: "Days of runs to keep (14 at the least; a smaller number is read as 14)"
+        required: false
+        default: "14"
 
 permissions:
   actions: write
@@ -14,15 +30,29 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - name: Delete every finished run
+      - name: Delete finished runs older than the days kept (only with the typed confirmation)
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           RUN_ID: ${{ github.run_id }}
+          CONFIRM: ${{ github.event.inputs.confirm }}
+          KEEP_DAYS: ${{ github.event.inputs.keep_days }}
         run: |
           set -uo pipefail
+          keep="${KEEP_DAYS:-14}"
+          case "$keep" in ''|*[!0-9]*) keep=14;; esac
+          [ "$keep" -lt 14 ] && keep=14
+          before=$(date -u -d "-${keep} days" +%Y-%m-%dT%H:%M:%SZ)
+          echo "keeping every run of the last ${keep} days (created on or after ${before})"
+          ids=$(gh api --paginate "repos/$REPO/actions/runs?status=completed&created=%3C${before}&per_page=100" --jq ".workflow_runs[] | select(.created_at < \"${before}\") | .id" 2>/dev/null || true)
+          n=$(printf '%s\n' "$ids" | grep -c . || true)
+          echo "finished runs older than that: ${n}"
+          if [ "$CONFIRM" != "delete runs older than the days kept" ]; then
+            echo "the confirmation was not typed: nothing deleted (this run only counted)"
+            exit 0
+          fi
           gone=0; kept=0
-          for id in $(gh api --paginate "repos/$REPO/actions/runs?status=completed&per_page=100" --jq '.workflow_runs[].id'); do
+          for id in $ids; do
             [ "$id" = "$RUN_ID" ] && continue
             if gh api -X DELETE "repos/$REPO/actions/runs/$id" >/dev/null 2>&1; then gone=$((gone + 1)); else kept=$((kept + 1)); fi
           done

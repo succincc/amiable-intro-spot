@@ -5078,14 +5078,16 @@ quiet.hideJob({ company: "ZQ" });
   check("intel: the applier follows the switch at every place a decline was chosen by default, asks the record first and leaves what it left open, stops a verified No at the Submit gate before anything is written, and parks on what the person is asked", [
     /let INTEL = intelOn\(\);\n[^\n]*\nlet DECLINE_BY_DEFAULT = !INTEL;/.test(src),
     (src.match(/DECLINE_BY_DEFAULT/g) ?? []).length,
-    /if \(known !== null\) return known;\n(?:\s*\/\/[^\n]*\n)+\s*if \(intelWaits\(label, p\)\) return unchosenDecline\(label, p\?\.selfid \?\? SELF\.prefs\);/.test(src),
+    // Operation Renaissance: the record first, then the one engine (the pass's own call), then the intel guard, which only withholds.
+    /if \(known !== null\) return known;\n(?:\s*\/\/[^\n]*\n)+\s*\{ const s = applierAnswer\(label, p, p\?\.selfid \?\? SELF\.prefs, ROLE_ROWS, \{ answers: KNOW\.answers, search: KNOW\.search, said: HOLD\.more\.said, at: HOLD\.more\.at, posting: p \? POSTING\.get\(p\) \?\? null : null \}\); if \(s\) return s; \}\n(?:\s*\/\/[^\n]*\n)+\s*if \(intelWaits\(label, p\)\) return null;/.test(src),
     /async function beforeFinalSubmit\(job, where = "form"\) \{\n  const id = job\?\.id;\n(?:\s*\/\/[^\n]*\n)+  if \(INTEL\) \{\n    const stop = stopBeforeSubmit\(LEDGERS\.get\(id \?\? job\)\);\n    if \(stop\) \{[\s\S]{0,700}return \{ ok: false, outcome: stop \};/.test(src),
     /const \{ note: named, asked \} = parkedOnAsks\(patch\.last_error, job\);/.test(src) && /const named = noteWithAsks\(note, \(item\) => \{ const a = asksFor\(item, job\); asked\.push\(\.\.\.a\); return a; \}, holds\);/.test(src),
     /if \(job\) POSTING\.set\(out, job\);/.test(src) && !/out\.posting = job/.test(src),
     /summary\.intel = \{ on: INTEL \};/.test(src),
     /const drop = INTEL && notUsedNow\(a, SELF\.prefs\);/.test(src),
     /if \(INTEL\) HOLD\.held = HOLD\.held\.filter\(\(f\) => f !== "veteran_status"\);/.test(src),
-    /if \(\/\\bmeet \(all \(of \)\?\)\?the \(basic\|minimum\|required\) qualifications[^\n]*\n    return "Yes";/.test(src),
+    // The legacy default (CANDIDATE_INTEL=0) stands, and never for a box that asks the person to describe, or a line that says they do not meet them.
+    /if \(\/\\bmeet \(all \(of \)\?\)\?the \(basic\|minimum\|required\) qualifications[^\n]*\n[^\n]*\(describe\|explain\|tell\|list\|outline[^\n]*\n    return "Yes";/.test(src),
     [wf("apply.yml"), wf("answers.yml")].map((t) => (t.match(/CANDIDATE_INTEL: \$\{\{ vars\.CANDIDATE_INTEL \|\| '1' \}\}/g) ?? []).length),
     /^\s*run: node forusers\.mjs intelcount\.mjs\s*$/m.test(wf("verify.yml")),
     // answers.yml: the questions step and (fc-int2) the hand-started question backlog cleaner each carry the switch.
@@ -5669,7 +5671,8 @@ quiet.hideJob({ company: "ZQ" });
   // The applier asks the path inside answerQuestion and puts back what it settles once a round.
   const src = fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
   check("answer path: the applier asks it after the statements, for Workday's previous-worker box, and puts parked postings back once a round with the guards of every other offer", [
-    /const st = statementAnswer\(label, p\);\n    if \(st\) return st;\n  \}\n[\s\S]{0,400}const d = deduce\(label, /.test(src),
+    // Operation Renaissance: the statements and the deductions are the engine's (planAnswer step 3), asked through the one call with the person's statements and their times.
+    /applierAnswer\(label, p, [^\n]*said: HOLD\.more\.said, at: HOLD\.more\.at/.test(src) && !/const d = deduce\(label, /.test(src) && /const d = deduce\(question, p, ctx\.roles \?\? \[\], ctx\.at \?\? \{\}\);/.test(fs.readFileSync(new URL("./answerpath.mjs", import.meta.url), "utf8")),
     /\? previousWorker\(profile, question\)/.test(src) && /\? previousWorker\(profile, label\)/.test(src),
     /if \(!DRY_RUN && LEADS_THE_ROUND\) await answerableBack\(\{ db, profile: p, roles: ROLE_ROWS, answers: everyAnswer,[^\n]*sentPerhaps, mayOfferAgain/.test(src),
     /const APPLYING_CODE = \[[^\]]*"answerpath\.mjs", "answerback\.mjs"/.test(src),
@@ -6517,7 +6520,23 @@ quiet.hideJob({ company: "ZQ" });
     P.wordingOffer(job({ reoffered_for: P.WORDING_KEY }), ctx),
     P.wordingOffer(job({ reoffered_for: P.BACK_KEY }), ctx),
     P.wordingOffer(job({ last_error: "Filled 4 fields, but 1 required item is still empty — submitting would be rejected. Stopped before clicking: Are you willing to work weekends?" }), ctx),
-  ], [true, false, false, false, false, false, false]);
+  ], [true, false, false, false, true, false, false]);
+  // ren/night: the first offer (30 Nov) predates whole notes (1 Dec). A note without the whole mark is offered once more under
+  // its own key, also where other items wait on the person; a note with the mark keeps the first rule; the second key ends it.
+  const cutItem = "Do you hold any of the following state issued certifications rel".padEnd(60, "x").slice(0, 60);
+  const wholeNote = `Filled 4 fields, but 1 required item is still empty — submitting would be rejected. Each item is named whole. Stopped before clicking: ${"Describe the certification you hold and the state that issued it, in your own words, for our records".padEnd(299, "x")}…`;
+  check("answer path (ren/night): a note written before items were named whole is offered once more, under its own key", [
+    P.wordingKeyFor(job()),
+    P.wordingKeyFor(job({ last_error: wholeNote })),
+    P.wordingOffer(job({ reoffered_for: P.WORDING_KEY }), ctx),
+    P.wordingOffer(job({ reoffered_for: P.WORDING_WHOLE_KEY }), ctx),
+    P.wordingOffer(job({ reoffered_for: P.WORDING_KEY, last_error: wholeNote }), ctx),
+    P.wordingOffer(job({ reoffered_for: P.WORDING_WHOLE_KEY, last_error: wholeNote }), ctx),
+    P.wordingOffer(job({ last_error: `Filled 4 fields, then the portal refused to move past this screen over: Have you ever been convicted of a felony?; ${cutItem}` }), ctx),
+    P.wordingOffer(job({ reoffered_for: P.BACK_KEY, last_error: `Filled 4 fields, then the portal refused to move past this screen over: Have you ever been convicted of a felony?; ${cutItem}` }), ctx),
+    P.wordingOffer(job({ reoffered_for: P.WORDING_KEY, submitted_at: "2026-11-30T00:00:00Z" }), ctx),
+    (await import("node:fs")).readFileSync(new URL("./answerback.mjs", import.meta.url), "utf8").includes("for (const key of [WORDING_KEY, WORDING_WHOLE_KEY])"),
+  ], [P.WORDING_WHOLE_KEY, P.WORDING_KEY, true, false, false, false, true, false, false, true]);
   // The applier's option rules in the plan: a line they settle from the record; never a topic only the person speaks to.
   // How the posting was found is its record's (owner decision, 1 Dec; formintel.mjs): an employer-site posting here.
   const pa = (q, opts, profile = {}) => P.planAnswer(q, opts, { profile: { posting_company: "Acme Parts", ...profile }, posting: { company: "Acme Parts", source: "greenhouse" } }).source;
@@ -7962,8 +7981,13 @@ if (process.features?.typescript) {
       cm.commutableAnswer("Do you reside in the location for which you are applying?", { distance_miles: 3 }, 25)],
     ["Yes", null, null, null, null, null, null]);
   const src = (await import("node:fs")).readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
-  check("commutable: asked in answerQuestion before the commute rule, with the posting and the person's radius",
-    /commutableAnswer\(label, p \? POSTING\.get\(p\) : null, KNOW\.search\?\.radius_miles\)[\s\S]{0,240}if \(has\(label, "commute", "commuting"\)\) return "Yes";/.test(src), true);
+  // Operation Renaissance: one engine. The applier hands the posting and the person's radius to the pass's own call; the rule itself is in answerpath.mjs planAnswer, before the plain commute rule (plainrules.mjs).
+  process.env.RESOLVEALL_IMPORT_ONLY = "1";
+  const raC = await import("./resolveall.mjs");
+  check("commutable: asked through the one engine with the posting and the person's radius, before the plain commute rule",
+    [/applierAnswer\(label, p, [^\n]*search: KNOW\.search,[^\n]*posting: p \? POSTING\.get\(p\) \?\? null : null/.test(src) && !/commutableAnswer\(/.test(src),
+      raC.applierAnswer(q, {}, {}, [], { search: { radius_miles: 25 }, posting: { distance_miles: 12 } }), raC.applierAnswer(q, {}, {}, [], { search: { radius_miles: 25 }, posting: { distance_miles: 31 } }),
+      raC.applierAnswer("Are you willing to commute?", {}, {}, [], {})], [true, "Yes", null, "Yes"]);
 }
 {
   // fc-thru: a parked posting whose one stop is "reside within a commutable distance" goes back once measured inside the radius (answerpath.mjs, answerback.mjs).
@@ -8877,7 +8901,9 @@ if (process.features?.typescript) {
     [ap.answerableNow(job, { profile: conf(weekdaysDays) }), ap.answerableNow(job, { profile: { work_availability: weekdaysDays } }), ap.answerableNow(job, { profile: {} })], [true, false, false]);
   const src = (await import("node:fs")).readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
   check("availprofile: the applier no longer ticks Any Time or every option by assumption",
-    [/Applying is\s*\n?\s*\/\/\s*already the claim to be available/.test(src), /"any time" ticked on/.test(src), /AVAIL\.now = workAvailability\(profile\)/.test(src), /availabilityAnswer\(label, workAvailability\(p\)\)/.test(src)],
+    [/Applying is\s*\n?\s*\/\/\s*already the claim to be available/.test(src), /"any time" ticked on/.test(src), /AVAIL\.now = workAvailability\(profile\)/.test(src),
+      // Operation Renaissance: the yes or no from the confirmed availability is the engine's (answerpath.mjs planAnswer), reached through the one call.
+      !/availabilityAnswer\(label/.test(src) && /const v = availabilityAnswer\(question, av\);/.test((await import("node:fs")).readFileSync(new URL("./answerpath.mjs", import.meta.url), "utf8"))],
     [false, false, true, true]);
 }
 {
@@ -8926,8 +8952,8 @@ if (process.features?.typescript) {
     [r.releasedIds, patched.length, /submitted_at=is\.null/.test(patched[0] ?? "") && /send_hold=is\.null/.test(patched[0] ?? ""), r.remaining.map((e) => [e.postings, e.freesAlone])],
     [["a"], 1, true, [[2, 2]]]);
   const src = fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
-  check("resolveall: the applier's one hook, after the record and its intel wait; the round's pass through answerback; no model in the pass",
-    [/if \(intelWaits\(label, p\)\) return unchosenDecline\(label, p\?\.selfid \?\? SELF\.prefs\);\n(?:\s*\/\/[^\n]*\n)+\s*\{ const s = applierAnswer\(label, p, p\?\.selfid \?\? SELF\.prefs, ROLE_ROWS\); if \(s\) return s; \}/.test(src),
+  check("resolveall: the applier's one hook is the pass's own call, after the record and before the intel guard; the round's pass through answerback; no model in the pass",
+    [/if \(known !== null\) return known;\n(?:\s*\/\/[^\n]*\n)+\s*\{ const s = applierAnswer\(label, p, p\?\.selfid \?\? SELF\.prefs, ROLE_ROWS, \{ answers: KNOW\.answers, search: KNOW\.search, said: HOLD\.more\.said, at: HOLD\.more\.at, posting: p \? POSTING\.get\(p\) \?\? null : null \}\); if \(s\) return s; \}\n(?:\s*\/\/[^\n]*\n)+\s*if \(intelWaits\(label, p\)\) return null;/.test(src),
       /resolvePosting\(r, rctx\)/.test(fs.readFileSync(new URL("./answerback.mjs", import.meta.url), "utf8")),
       /model: false/.test(fs.readFileSync(new URL("./resolveall.mjs", import.meta.url), "utf8"))],
     [true, true, true]);
@@ -9431,8 +9457,10 @@ if (process.features?.typescript) {
   ], ["declined: Decline to self-identify", "I do not wish to answer", null, false, true]);
   const src = (await import("node:fs")).readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
   check("int2: the applier reads the posting's discovery, never ticks terms nobody authorized, and skips boxes outside the application", [
-    /DISCOVERY\.now = discoveryOf\(job\?\.source === undefined \? \{ \.\.\.job, source: await postingSource\(job\) \} : job\);/.test(src) && /select=source`\)/.test(src), /return termsOk\(p, label\) \? "Yes" : null;/.test(src),
-    (src.match(/termsOk\(profile/g) ?? []).length >= 7 && (src.match(/return termsOk\(p, (label|l)\) \? "Yes" : null;/g) ?? []).length === 3 && /used\(`terms, \$\{t\.kind\}: /.test(src), /notApplicationField\(hpLabel, place\)/.test(src), /return unchosenDecline\(label, p\?\.selfid \?\? SELF\.prefs\)/.test(src),
+    /DISCOVERY\.now = discoveryOf\(job\?\.source === undefined \? \{ \.\.\.job, source: await postingSource\(job\) \} : job\);/.test(src) && /select=source`\)/.test(src), // Operation Renaissance: terms inside answerQuestion are the engine's (termsAuthorized through resolveQuestion); the applier's own rule there is a guard that withholds.
+    /"interview process", "how we interview"\)\n[^\n]*\n\s*return null;\n  \}/.test(src) && !/return termsOk\(p, label\) \? "Yes" : null;/.test(src),
+    (src.match(/termsOk\(profile/g) ?? []).length >= 7 && (src.match(/return termsOk\(p, (label|l)\) \? "Yes" : null;/g) ?? []).length === 1 && /used\(`terms, \$\{t\.kind\}: /.test(src), /notApplicationField\(hpLabel, place\)/.test(src),
+    /return unchosenDecline\(label, prefs \?\? p\?\.selfid \?\? \{\}\);/.test((await import("node:fs")).readFileSync(new URL("./resolveall.mjs", import.meta.url), "utf8")),
     !/return "Company website";/.test(src),
   ], [true, true, true, true, true, true]);
 }
@@ -9684,7 +9712,7 @@ if (process.features?.typescript) {
     ["none", false, false, true]);
   process.env.CATSUMMARY_IMPORT_ONLY = "1";
   const cs = await import("./catsummary.mjs");
-  check("ops: the Companies numbers' save keeps the watchdog, maintenance and daily parts", cs.KEPT_PARTS, ["watchdog", "maintenance", "daily"]);
+  check("ops: the Companies numbers' save keeps the watchdog, maintenance and daily parts, and the alarm's day-by-day history (ren/sys)", cs.KEPT_PARTS, ["watchdog", "maintenance", "daily", "days"]);
 }
 {
   // fc/ops: the maintenance registry and the day's report (maintreg.mjs): cron schedules read and counted (commented-out
@@ -11287,10 +11315,30 @@ if (process.features?.typescript) {
       T("I consent to sharing my data with third parties"), T("I consent to the use of AI to screen my application"), T("I consent to my interview being recorded"), T("Disputes go to binding arbitration"), T("I agree to Fixture Mutual retaining my data for other roles"),
       fi.termsAuthorized({}, "I consent to the processing of my personal data for future opportunities").ok,
       fi.termsAuthorized({}, "Privacy statement", "We may run a background check after an offer, as the law allows.").ok],
-    ["true privacy_notice", "false marketing", "false personal", "false personal", "false ai_screening", "false interview_recording", "false personal", "false personal", false, true]);
+    // Operation Renaissance: keeping the data for other roles is still never ticked on its own; it is now its own kind,
+    // asked once as the standing answer future_roles (below), not a new question on every posting.
+    ["true privacy_notice", "false marketing", "false personal", "false personal", "false ai_screening", "false interview_recording", "false personal", "false future_roles", false, true]);
+  {
+    const AT9 = "2026-12-02T00:00:00Z";
+    const st9 = await import("./standing.mjs");
+    process.env.RESOLVEALL_IMPORT_ONLY = "1";
+    const ra9 = await import("./resolveall.mjs");
+    const Q9 = "I consent to the processing of my personal data for future opportunities";
+    check("terms: the two consents beyond applying wait on one standing answer each (ai_screening, future_roles), asked once, and are given only on the person's dated Yes",
+      [fi.termsAuthorized({}, Q9).key, fi.termsAuthorized({ standing_answers: { future_roles: { value: "Yes", at: AT9 } } }, Q9).ok, fi.termsAuthorized({ standing_answers: { future_roles: { value: "No", at: AT9 } } }, Q9).ok,
+        st9.standingAsked(Q9), st9.standingAsked("I consent to the use of AI to screen my application"),
+        ra9.resolveQuestion(Q9, [], { profile: {} }).ask, ra9.applierAnswer(Q9, {}), ra9.applierAnswer(Q9, { standing_answers: { future_roles: { value: "Yes", at: AT9 } } }),
+        ra9.resolveQuestion("I consent to the use of AI to screen my application", [], { profile: {} }).ask, ra9.applierAnswer("I consent to the use of AI to screen my application", { standing_answers: { ai_screening: { value: "Yes", at: AT9 } } })],
+      ["future_roles", true, false, ["future_roles"], ["ai_screening"], "standing:future_roles", null, "Yes", "standing:ai_screening", "Yes"]);
+  }
   const src = (await import("node:fs")).readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
-  check("apply: a box about processing the application's information reaches the terms rule (termsOk), never answered on its own",
-    [/\|\| \/\\bprocess\(ing\)\? \(of \)\?\(my \|personal \|the \)\?\(application \)\?\(information\|data\)\\b\|\\bdata processing\\b\/i\.test\(String\(label\)\)\) \{\n[\s\S]{0,400}?return termsOk\(p, label\) \? "Yes" : null;/.test(src)], [true]);
+  process.env.RESOLVEALL_IMPORT_ONLY = "1";
+  const raT = await import("./resolveall.mjs");
+  check("apply: a box about processing the application's information is the engine's terms rule (termsAuthorized), never answered by a rule of the applier's own",
+    [/\|\| \/\\bprocess\(ing\)\? \(of \)\?\(my \|personal \|the \)\?\(application \)\?\(information\|data\)\\b\|\\bdata processing\\b\/i\.test\(String\(label\)\)\) \{\n\s*return null;/.test(src),
+      raT.applierAnswer("I agree to the processing of my personal information in accordance with the privacy policy", {}), raT.applierAnswer("I consent to the processing of my personal data for future opportunities", {}),
+      raT.applierAnswer("I consent to the use of AI to screen my application", {}), raT.applierAnswer("Would you accept an hourly rate of $22?", {}), raT.applierAnswer("I certify that I meet the minimum qualifications", {})],
+    [true, "Yes", null, null, null, null]);
   process.env.STUCK_IMPORT_ONLY = "1";
   const st = await import("./stuck.mjs");
   process.env.HOLDREPORT_IMPORT_ONLY = "1";
@@ -11447,9 +11495,18 @@ if (process.features?.typescript) {
   const no = (q, c = ctx(C)) => ra.resolveQuestion(q, ["Yes", "No"], c).answer ?? null;
   // Recognized as prior employment (one item, statement:resume_complete), but not answered: the live applier does not
   // fill these wordings yet (e2e 46764767219, and again with the statement times read: cl/ans e2e 46774755476), so a posting is never released on them.
-  check("priorfamily: every production wording recognized as prior employment at this employer (one item), and not yet answered by the pass",
-    [family.map((q) => no(q)), family.map((q) => Boolean(priorFamily(q, C) || ap.priorEmployment(q, C))), family.map((q) => ap.askOf(q, C))],
-    [family.map((q) => (ap.priorEmploymentStrict(q, C) ? "No" : null)), family.map(() => true), family.map(() => "statement:resume_complete")]);
+  // ren/night: now answered by the pass, by the ONE rule the applier enters them with (answerpath.mjs deducePriorFamily;
+  // priorapply.mjs priorFamilyAnswer delegates to it), so the pass releases exactly what the applier fills.
+  const pa = await import("./priorapply.mjs");
+  const cx = ctx(C);
+  const applierSays = (q) => (ap.priorEmploymentStrict(q, C) ? "No" : pa.priorFamilyAnswer(q, { ...cx.profile, posting_company: C }, cx.roles ?? [], cx.at?.resume_complete ?? null)?.answer ?? null);
+  check("priorfamily (ren/night): every production wording is one item, answered by the pass exactly as the applier answers it",
+    [family.map((q) => no(q)), family.map((q) => no(q)), family.map((q) => Boolean(priorFamily(q, C) || ap.priorEmployment(q, C))), family.map((q) => ap.askOf(q, C))],
+    [family.map(() => "No"), family.map((q) => applierSays(q)), family.map(() => true), family.map(() => "statement:resume_complete")]);
+  check("priorfamily (ren/night): without the statement, or with the employer on the resume, a family wording stays the person's in the pass and the applier alike",
+    [no("Are you a former Globex team member?", ctx(C, {})), pa.priorFamilyAnswer("Are you a former Globex team member?", { posting_company: C, statements: {} }, [], null),
+      no("Are you a former Northwind team member?", ctx("Northwind"))],
+    [null, null, no("Have you previously worked for Northwind?", ctx("Northwind")) === "No" ? "No" : no("Are you a former Northwind team member?", ctx("Northwind"))]);
   check("priorfamily: never acquisitions, predecessors, legacy organizations, a government, an application, relatives, a competitor, products, an agency, an interview, a request for details or a cut-short start",
     never.map((q) => no(q)), never.map(() => null));
   check("priorfamily: three employers on the resume and a plausible alias: never No for any of them (the person's own history says Yes, or doubt is the person's); the group wording only after it was shown",
@@ -11725,8 +11782,15 @@ if (process.features?.typescript) {
       family.map((q) => m.priorFamilyAnswer(q, { ...p, resume_text: `${resume}Cashier | Globex | 2012 - 2014\n` }, roles, at)?.answer ?? null).filter((a) => a === "No").length],
     [14, 0, 0, 0]);
   const src = fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
-  check("priorapply: the applier asks it right after the pass's own hook, with the person's statements and when they said them",
-    /const s = applierAnswer\(label, p, p\?\.selfid \?\? SELF\.prefs, ROLE_ROWS\); if \(s\) return s; \}\n[^\n]*\n[^\n]*\n\s*\{ const f = priorFamilyAnswer\(label, \{ \.\.\.p, statements: \{ \.\.\.HOLD\.more\.said, \.\.\.\(p\?\.statements \?\? \{\}\) \} \}, ROLE_ROWS, HOLD\.more\.at\?\.resume_complete \?\? null\); if \(f\) return f\.answer; \}/.test(src), true);
+  // Operation Renaissance: the family wordings reach the applier through the one engine (deduce, inside the pass's own call), with the person's statements and when they said them.
+  process.env.RESOLVEALL_IMPORT_ONLY = "1";
+  const raP = await import("./resolveall.mjs");
+  check("priorapply: the applier gets the family wordings through the pass's own call, with the person's statements and when they said them; nothing without the statement, never a wording it does not cover",
+    [/applierAnswer\(label, p, [^\n]*said: HOLD\.more\.said, at: HOLD\.more\.at/.test(src) && !/priorFamilyAnswer\(/.test(src),
+      family.map((q) => raP.applierAnswer(q, { resume_text: resume, posting_company: "Globex" }, {}, roles, { said: { resume_complete: "Yes" }, at: { resume_complete: at } })).filter((a) => a === "No").length,
+      family.map((q) => raP.applierAnswer(q, { resume_text: resume, posting_company: "Globex" }, {}, roles, {})).filter(Boolean).length,
+      never.map((q) => raP.applierAnswer(q, { resume_text: resume, posting_company: "Globex" }, {}, roles, { said: { resume_complete: "Yes" }, at: { resume_complete: at } })).filter(Boolean).length],
+    [true, 14, 0, 0]);
 }
 // closure REL (blankscreen.mjs, phasecap.mjs): the production holds report's two largest defect classes. A screen with
 // nothing to press or type into is given its time and a reload before it is called anything, and then it is the
@@ -11741,7 +11805,7 @@ if (process.features?.typescript) {
     [true, false, false, false]);
   const src = fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
   check("blankscreen: the step loop gives an empty screen its time and a reload once; the stop after it is the empty screen's own note",
-    [/const shape = await screenShape\(form\);[\s\S]{0,400}const bareAccountStep = !!shape && shape\.boxes === 0 && \/create account\|sign in\/i\.test\(String\(seen\?\.step \?\? ""\)\);\s*if \(\(isEmptyShape\(shape\) \|\| bareAccountStep\) && !BLANK_GIVEN\.has\(job\.id\)\) \{\s*BLANK_GIVEN\.add\(job\.id\);\s*const given = await giveScreenTime\(page, form\);/.test(src),
+    [/const shape = await screenShape\(form\);[\s\S]{0,400}const bareAccountStep = !!shape && shape\.boxes === 0 && \/create account\|sign in\/i\.test\(String\(seen\?\.step \?\? ""\)\);[\s\S]{0,200}if \(\(isEmptyShape\(shape\) \|\| bareAccountStep \|\| isChromeOnly\(shape\)\) && !BLANK_GIVEN\.has\(job\.id\)\) \{\s*BLANK_GIVEN\.add\(job\.id\);\s*const given = await giveScreenTime\(page, form\);/.test(src),
       /if \(filled === 0 && BLANK_GIVEN\.has\(job\.id\) && isEmptyShape\(await screenShape\(form\)\)\) \{[\s\S]{0,160}note: `\$\{EMPTY_SCREEN_NOTE\}\$\{offeredNote\}`/.test(src),
       /No submit button found/.test(b.EMPTY_SCREEN_NOTE)],
     [true, true, false]);
@@ -11755,7 +11819,7 @@ if (process.features?.typescript) {
   pc.forgetPhase({ id: "u1" });
   n = (src.match(/const account = await bounded\(ensureAccount\(page, profile, job\), SIGNIN_MS, signInLateOn\(page\)\);/g) ?? []).length;
   check("phasecap: every sign-in the applier starts is bounded; the budget's give-up names where it was",
-    [n, (src.match(/const account = await ensureAccount\(/g) ?? []).length, /which usually means a widget that never settles\.\$\{lastPhase\(job\)\}`/.test(src)],
+    [n, (src.match(/const account = await ensureAccount\(/g) ?? []).length, /which usually means a widget that never settles\.\$\{lastPhase\(job\)\}\$\{fillNote\(fillCountsOf\(job\)\)\}`/.test(src)],
     [3, 0, true]);
 }
 // closure REL (legalguard.mjs; ANS parity probe cl/ans c6582f2): prior employment and the legally significant facts are
@@ -11827,6 +11891,632 @@ if (process.features?.typescript) {
       "are you 18 or older and able to lift 50 pounds?"], false,
     ["[prior employment, no reader recognises the wording] on 2: have you ever worked for [the employer] or any of its affiliates, including [name]?"], false,
     60, "backlog wordings: one-off: distinct 66, shown 60, postings 71", 0]);
+}
+{
+  // Operation Renaissance (INT): one answer engine. The applier's hook is the pass's own call (resolveall.mjs
+  // applierAnswer -> resolveQuestion) with the applier's context; the readings its older rules held alone are the
+  // engine's (plainrules.mjs); the defects the differential run found are closed in the engine, for both readers.
+  process.env.RESOLVEALL_IMPORT_ONLY = "1";
+  const ra = await import("./resolveall.mjs");
+  const lt = await import("./legaltopic.mjs");
+  const { plainAnswer } = await import("./plainrules.mjs");
+  const fi = await import("./formintel.mjs");
+  const resume = "PAT EXAMPLE\nEXPERIENCE\nStore Manager | Northwind Traders | 2021 - Present\nAssistant Manager | Contoso Ltd | 2018 - 2021\n";
+  const roles = [{ company: "Northwind Traders", title: "Store Manager", start_date: "2021-01", end_date: "" }, { company: "Contoso Ltd", title: "Assistant Manager", start_date: "2018-01", end_date: "2021-01" }];
+  const p = { resume_text: resume, posting_company: "Globex", work_authorized: "Yes", needs_sponsorship: "No", citizenship: "United States", city: "Trenton", state: "NJ", country: "United States" };
+  const A = (q, extra = {}) => ra.applierAnswer(q, { ...p, ...extra }, {}, roles, {});
+  const YN = ["Yes", "No"];
+  const ctx = { profile: p, facts: { work_authorized: "Yes", needs_sponsorship: "No", citizenship: "United States" }, roles, answers: [], selfid: {}, at: {}, posting: { company: "Globex" } };
+  const P = (q, o = YN) => { const r = ra.resolveQuestion(q, o, ctx); return r.source === "person" ? null : r.answer; };
+  check("one engine: the applier's answer is the pass's own call; the same person, the same answer",
+    ["Are you legally authorized to work in the United States?", "Will you now or in the future require visa sponsorship?", "Are you a U.S. citizen?", "Were you referred by a current employee?", "Are you willing to commute?", "Have you ever been convicted of a felony?"].map((q) => [A(q), P(q)]),
+    [["Yes", "Yes"], ["No", "No"], ["Yes", "Yes"], ["No", "No"], ["Yes", "Yes"], [null, null]]);
+  check("one engine: several conditions in one are never settled by the work authorization alone; a legal condition with mixed answers is the person's; holding a permit or a visa is never read off the sponsorship fact",
+    [A("Are you under 18 years of age and authorized to work in the US?"), P("Are you under 18 years of age and authorized to work in the US?"), A("Are you authorized to work in the US and available to work weekends?"),
+      A("Are you legally authorized to work in the United States and will you require sponsorship?"), P("Are you legally authorized to work in the United States and will you require sponsorship?"),
+      A("Do you have a work permit?"), A("Do you currently hold an H-1B visa?"), A("If you are under 18, do you have a work permit?"), A("Will you require sponsorship for a work permit?"),
+      // A label read twice (Workday: the question, the question again, the control's own words) is one question said twice: left, and the applier reads it once (targeted selftest, workday six screens).
+      A("will you now or in the future require sponsorship for employment visa status? will you now or in the future require sponsorship for employment visa status? select one required in-q-sponsor"),
+      lt.permitHeldAsked("Do you have a work permit?"), lt.permitHeldAsked("Will you now or in the future require visa sponsorship?"),
+      lt.workAuthFromFacts("Are you legally authorized to work in the United States?", ctx.facts)?.answer, lt.workAuthFromFacts("Are you at least 18 and authorized to work in the United States?", ctx.facts)],
+    [null, null, null, null, null, null, null, null, "No", null, true, false, "Yes", null]);
+  check("one engine: pay and a qualification are never ticked as terms; AI screening by automated tools waits on the standing authorization; a policy's consequences are no statement about the person",
+    [A("Would you accept an hourly rate of $22?"), A("I certify that I meet the minimum qualifications"), P("I certify that I meet the minimum qualifications for this position.", ["I certify"]),
+      fi.termsKind("I consent to the use of automated tools (AI) to screen my application."), P("I consent to the use of automated tools (AI) to screen my application.", ["I consent", "I do not consent"]),
+      A("I certify that the information provided is true and complete; falsification may result in termination of employment."), A("I certify that I have never been terminated."),
+      A("Have you read Acme Parts' code of conduct?"), A("Have you read the arbitration agreement?")],
+    [null, null, null, "ai_screening", null, "Yes", null, "Yes", null]);
+  check("plain rules: U.S. citizenship only from the confirmed citizenship and never beside a clearance; a non-citizen is not answered for 'or permanent resident'; referral, marketing, commuting and on-site; a schedule, a distance and a relative stay the person's",
+    [plainAnswer("Are you a United States citizen?", p)?.answer, plainAnswer("Are you a United States citizen?", { ...p, citizenship: null }), plainAnswer("Are you a United States citizen?", { ...p, citizenship: "Canada" })?.answer,
+      plainAnswer("Are you a U.S. citizen or permanent resident?", { ...p, citizenship: "Canada" }), plainAnswer("Are you a U.S. citizen and able to obtain a security clearance?", p),
+      plainAnswer("Were you referred by a current employee?", p)?.answer, plainAnswer("Were you referred by a relative who works here?", p), plainAnswer("If applicable, please provide the name of the person you are referred by", p)?.answer,
+      plainAnswer("Would you like to join our talent community?", p)?.answer, plainAnswer("Are you willing to commute?", p)?.answer, plainAnswer("How far is your commute?", p),
+      plainAnswer("Are you willing to work on-site?", p)?.answer, plainAnswer("Are you able to work on-site five days a week?", p), plainAnswer("Have you ever worked for Globex?", p, "Globex"),
+      plainAnswer("Your onsite interview is confirmed for Monday at 9:30 AM at our downtown office.", p)],
+    ["Yes", null, "No", null, null, "No", null, "N/A", "No", "Yes", null, "Yes", null, null, null]);
+  // A self-identification column's default is never read as a fact the person confirmed (targeted selftest, workday
+  // disclosures: "Veteran Status" came back as the column's "I am not a protected veteran" once the engine was asked first).
+  const intelWas = process.env.CANDIDATE_INTEL;
+  process.env.CANDIDATE_INTEL = "1";
+  const sid = { ...p, veteran_status: "I am not a protected veteran", gender: "Decline to self-identify", disability_status: "I do not wish to answer" };
+  const sidGot = [ra.applierAnswer("Veteran Status", sid, {}, roles, {}), ra.applierAnswer("Gender", sid, {}, roles, {}),
+    ra.applierAnswer("Veteran Status", sid, { veteran: { choice: "own", value: "I am a protected veteran" } }, roles, {}), ra.applierContext(sid, {}, roles, {}).profile.veteran_status];
+  if (intelWas === undefined) delete process.env.CANDIDATE_INTEL; else process.env.CANDIDATE_INTEL = intelWas;
+  check("one engine: self-identification from the person's standing choices only; a column's default is never a confirmed fact, and nobody's choice is the category's own words of declining",
+    sidGot, ["I do not wish to answer", "Decline to self-identify", "I am a protected veteran", null]);
+  const c1 = ra.resolveQuestion("Do you NOT require sponsorship?", YN, ctx);
+  const c2 = ra.resolveQuestion("Have you ever been convicted of a felony?", YN, ctx);
+  const c3 = ra.resolveQuestion("Have you previously worked for Globex?", YN, { ...ctx, profile: { ...p, statements: { resume_complete: "Yes" } }, at: { resume_complete: "2026-12-01T00:00:00Z" } });
+  check("answer contract: the question as read, the facts used, polarity, the lines matched, validated, who authorized it, and whether the person is needed",
+    [[c1.question, c1.answer, c1.facts, c1.polarity, c1.optionsMatched, c1.validated, c1.authorized, c1.needsPerson],
+      [c2.answer, c2.facts, c2.optionsMatched, c2.validated, c2.authorized, c2.needsPerson, typeof c2.ask],
+      [c3.question, c3.answer, c3.source, c3.facts, c3.needsPerson]],
+    [["do you not require sponsorship", "Yes", ["needs_sponsorship"], "reversed", ["Yes"], true, "the person's own word or record", false],
+      [null, [], [], false, null, true, "string"],
+      ["have you previously worked for this employer", "No", "deduced", ["statement:resume_complete", "roles"], false]]);
+  // The release rule: only an answer the applier's own call reproduces releases a posting.
+  const vet = ["I am a protected veteran", "I am not a protected veteran", "I prefer not to answer"];
+  check("release rule: a plain answer lands on the form's own line as a control lands it, or on none; an answer the applier's call does not reproduce is withheld, and the posting waits",
+    [ra.fillFor("Yes", YN), ra.fillFor("Yes", ["I acknowledge"]), ra.fillFor("Yes", ["I agree", "I do not agree"]), ra.fillFor("Yes", ["I agree", "I accept"]),
+      ra.fillFor("I do not wish to answer", vet, "Are you a protected veteran?"), ra.fillFor("I do not want to answer", ["Yes, I have a disability", "No, I do not have a disability"], "Disability status"),
+      ra.fillFor("I do not wish to answer", ["Decline", "Accept"], "Do you accept the offer terms?"), ra.fillFor("Trenton", []), ra.fillFor(null, YN),
+      ra.applierReproduces("Will you now or in the future require visa sponsorship?", YN, { source: "verified", answer: "No" }, ctx).ok,
+      ra.applierReproduces("Have you ever been convicted of a felony?", YN, { source: "derived", answer: "No" }, ctx),
+      ra.applierReproduces("Why do you want this job?", [], { source: "generated", answer: "Because." }, ctx).ok],
+    ["Yes", "I acknowledge", "I agree", "I agree", "I prefer not to answer", null, null, "Trenton", null, true, { ok: false, applier: null }, true]);
+  const note = "Filled 9 fields, but 2 required items are still empty — submitting would be rejected. Stopped before clicking: Will you now or in the future require visa sponsorship?; Are you willing to commute?";
+  const job = { id: "r1", company: "Globex", status: "needs_help", help_reason: "incomplete", last_error: note };
+  const plan = ra.resolvePosting(job, ctx);
+  check("release rule: a posting whose every answer the applier reproduces is answerable, each item carrying no withholding",
+    [plan.answerable, plan.items.map((i) => [i.answer, i.withheld])], [true, [["No", null], ["Yes", null]]]);
+  const bl = await import("./backlogclass.mjs");
+  check("backlog labels: each class left open names the layer at fault (recognition, answer, fill, read-back, release) or the person",
+    [bl.layerOf("settled now: on record"), bl.layerOf("one-off"), bl.layerOf("faulty parsing", "cut short, no whole wording on record"), bl.layerOf("faulty parsing", "a field id read as part of the question"),
+      bl.layerOf("on record, not taken"), bl.layerOf("written, not produced"), bl.layerOf("settled, release withheld (the applier's own call does not reproduce the answer)"),
+      bl.layerOf("settled by the profile, release withheld (ZB_FIELD_RELEASE off until the controls are proven end to end)"),
+      bl.layerOf("personal: prior employment at this employer", "the deduction does not read this phrasing"), bl.layerOf("personal: prior employment at this employer", "the complete-history statement not confirmed"),
+      bl.layerOf("personal: U.S. visa sponsorship"), bl.priorWhy("Are you a current or previous Globex employee?", "Globex", { profile: { statements: {} } })],
+    [null, "recognition", "read-back", "recognition", "fill", "answer", "release", "release", "recognition", "person", "person", "the complete-history statement not confirmed (a family wording)"]);
+  const src = (await import("node:fs")).readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
+  check("apply: a widget named for a country gets the profile's country or nothing, never a country nobody gave; the applier's older duplicate rules are gone",
+    [/if \(\/\\bcountry\\b\/\.test\(k\)\) return p\.country \|\| null;/.test(src), /return p\.country \|\| "United States of America";/.test(src),
+      /const st = statementAnswer\(label, p\);/.test(src), /return sponsorshipNowOrLater\(label, p\);/.test(src), /if \(has\(label, "commute", "commuting"\)\) return "Yes";/.test(src), /return termsOk\(p, label\) \? "Yes" : null;/.test(src)],
+    [true, false, false, false, false, false]);
+}
+{
+  // Operation Renaissance (INT, coverage): candidate information the record answers and no reader read (recordanswer.mjs),
+  // from the record only; dev wordings here, held-out wordings in loadtest/heldout/accuracy.mjs.
+  const { recordAnswer, currentRole, latestRole, roleMonths } = await import("./recordanswer.mjs");
+  const now = new Date("2026-12-02T00:00:00Z");
+  const roles = [{ company: "Northwind Traders", title: "Store Manager", start_date: "2021-01", end_date: "" }, { company: "Contoso Ltd", title: "Assistant Manager", start_date: "2018-01", end_date: "2021-01" }];
+  const p = { city: "Trenton", state: "NJ", country: "United States", address: "12 Elm St", education_level: "Associate degree", preferred_name: "", resume_text: "EDUCATION\nAssociate of Science, Mercer County Community College, 2017" };
+  const R = (q, o = [], pp = p, rr = roles) => recordAnswer(q, o, pp, rr, now)?.answer ?? null;
+  const YN = ["Yes", "No"];
+  check("record answers: residence in one state (never a name that is also a city or a country), the city and street, the current and the latest role, how long at an employer on the record, education; nothing where the record is silent",
+    [R("Do you live in New Jersey?", YN), R("Do you live in Ohio?", YN), R("Do you live in New York?", YN), R("Do you live in Georgia?", YN), R("Do you live in New Jersey?", YN, { ...p, state: "" }), R("Do you live in New Jersey?", YN, { ...p, country: "Canada" }),
+      R("What city do you live in?"), R("Street address"), R("Preferred name"), R("Preferred name", [], { ...p, preferred_name: "Pat" }),
+      R("Current employer"), R("Current job title"), R("Most recent employer"), R("Current employer", [], p, [...roles, { company: "Fabrikam", title: "Clerk", start_date: "2022-05", end_date: "" }]),
+      R("How many years did you work at Contoso Ltd?"), R("How long did you work at Contoso?"), R("How long did you work at Globex?"), R("How long did you work at Contoso?", [], p, [{ company: "Contoso Ltd", title: "x", start_date: "", end_date: "2021-01" }]),
+      R("What is your highest level of education?"), R("Highest level of education completed", ["High school", "Associate's degree", "Bachelor's degree"]), R("Highest level of education completed", ["Bachelor's degree", "Master's degree"]),
+      R("Do you have a high school diploma or GED?", YN), R("Do you have a high school diploma or GED?", YN, { resume_text: "Clerk, Fixture Goods, 2020 - Present" }),
+      R("Do you have a high school diploma or GED?", YN, { resume_text: "Clerk, Fixture Goods, 2020 - Present. Skills: MS Office, BA tools, MBA-level reporting" }),
+      R("What is your desired salary?"), R("Have you ever worked for Contoso?", YN),
+      currentRole(roles)?.company, latestRole(roles)?.company, roleMonths(roles[1], now), roleMonths({ start_date: "2021-01", end_date: "2020-01" }, now)],
+    ["Yes", "No", null, null, null, null, "Trenton", "12 Elm St", null, "Pat", "Northwind Traders", "Store Manager", "Northwind Traders", null,
+      "3", "3 years", null, null, "Associate degree", "Associate's degree", null, "Yes", null, null, null, null, "Northwind Traders", "Northwind Traders", 36, null]);
+  process.env.RESOLVEALL_IMPORT_ONLY = "1";
+  const ra = await import("./resolveall.mjs");
+  const ctx = { profile: { ...p, posting_company: "Contoso Ltd" }, roles, answers: [], selfid: {}, at: {} };
+  check("record answers: in the engine only under the field release (as the profile's own readings), for the pass and the applier alike, and never over prior employment or pay",
+    [ra.resolveQuestion("Current employer", [], { ...ctx, fieldRelease: true }).answer, ra.resolveQuestion("Current employer", [], { ...ctx, fieldRelease: false }).source, ra.applierAnswer("Current employer", ctx.profile, {}, roles, {}), ra.applierAnswer("What city do you live in?", ctx.profile, {}, roles, {}),
+      ra.resolveQuestion("How long have you worked at Contoso Ltd?", [], { ...ctx, fieldRelease: true }).source, ra.resolveQuestion("What is your desired salary?", [], { ...ctx, fieldRelease: true }).source],
+    // The applier gets no employer or title from this call: the work-history section types those from the person's roles (CI fixtures, the realistic form).
+    ["Northwind Traders", "person", null, "Trenton", "person", "person"]);
+}
+{
+  // Operation Renaissance (INT): parity between the pass and the applier is REQUIRED (loadtest/heldout/parity.mjs: every
+  // held-out case, the applier's real question chain in apply.mjs against the pass, landed on the form's list), and an
+  // independent accuracy set (accuracy.mjs: expected answers written from the fixture record, not from either reader)
+  // holds both readers to no wrong answer.
+  const { spawnSync } = await import("node:child_process");
+  const run = (f) => spawnSync(process.execPath, [new URL(f, import.meta.url).pathname], { encoding: "utf8", env: { ...process.env, CANDIDATE_INTEL: "1" } });
+  const par = run("./loadtest/heldout/parity.mjs");
+  const pm = String(par.stdout).match(/pass and applier: same (\d+) of (\d+); different (\d+)/);
+  const acc = run("./loadtest/heldout/accuracy.mjs");
+  const am = String(acc.stdout).match(/pass answered (\d+), correct (\d+), wrong (\d+) \(legally significant (\d+)\), left (\d+); applier answered (\d+), correct (\d+), wrong (\d+) \(legally significant (\d+)\), left (\d+); the two agree on (\d+) of (\d+)/);
+  check("parity (required): the applier's own question chain gives the pass's answer on every held-out case, neither declining what the other answers",
+    [par.status, pm ? [Number(pm[1]) === Number(pm[2]), Number(pm[2]) >= 48, Number(pm[3])] : null], [0, [true, true, 0]]);
+  check("accuracy set (independent of both readers): no wrong answer from the pass or the applier, none legally significant, and the two agree on every case",
+    [acc.status, am ? [Number(am[3]), Number(am[4]), Number(am[8]), Number(am[9]), Number(am[11]) === Number(am[12]), Number(am[1]) >= 15, Number(am[6]) >= 15] : null], [0, [0, 0, 0, 0, true, true, true]]);
+}
+
+// Renaissance (agent EXE, pre-flight P1-A): the fixes of 1 and 2 Dec are in the retry registry, each offered once to
+// the postings marked at the stop it answers (note shapes: holds report, audit 46776117059), never to one pressed,
+// held, sent or uncertain; and a fix cannot be added without saying where its backlog is (refixed.mjs unaccounted).
+{
+  const R = await import("./refixed.mjs");
+  const g = await import("./submitgate.mjs");
+  const fs = await import("node:fs");
+  const M = ` [${R.MARK}: not retried again]`;
+  const NP = ` ${g.NOT_PRESSED}`;
+  const row = (ats, help_reason, note, more = {}) => ({ ats, status: "needs_help", help_reason, last_error: note + M, updated_at: "2026-12-01T20:00:00Z", ...more });
+  const offer = (r) => (R.markedOfferable(r) ? R.refixedStop(r)?.key ?? null : null);
+  const shapes = [
+    row("workday", "error", `No submit button found after filling 0 fields. The page offered: no buttons; 0 box(es).${NP}`),
+    row("eightfold", "error", `No submit button found after filling 0 fields. The page offered: no buttons; 0 box(es).${NP}`),
+    row("workday", "no_form", "Never reached an application form — the page has no fields on it at all. It is most likely still the job description."),
+    row("workday", "error", `Gave up after 420s on this form. It is still being filled when every other application has finished, which usually means a widget that never settles.${NP}`),
+    row("greenhouse", "incomplete", "Filled 9 fields, but 2 required items are still empty — submitting would be rejected. Stopped before clicking: country country country phone; phone"),
+    row("greenhouse", "error", `SELECT ANSWER | Required field | YesNo | SELECT ALL THAT APPLY | Required field${NP}`),
+    row("oracle", "error", `(2 out of 2 issues) | (2 out of 2 issues) | You need to add or fix some info before submitting your job application.${NP}`),
+    row("none", "error", `Please enter all required fields: Please enter all required fields: Please enter email address.${NP}`),
+    row("icims", "error", `frame.$$: Frame was detached${NP}`),
+    row("pinpoint", "incomplete", "Filled 7 fields, but 1 required item is still empty. Stopped before clicking: country (offered no options)"),
+    row("paylocity", "error", `Please select an option${NP}`),
+  ];
+  check("refixed: each fix of 1 and 2 Dec is offered once to the postings marked at its stop, by the holds report's note shapes", [
+    shapes.map(offer),
+    // offered already for that fix: never again; marked after the fix reached main: not this fix's
+    // (a stop naming a country box is also the later control fix's, profile-field-controls: another fix, once more)
+    shapes.map((r) => offer({ ...r, reoffered_for: offer(r) })).filter((k) => k && !["workday-account-step", "profile-field-controls"].includes(k)),
+    shapes.map((r) => offer({ ...r, updated_at: "2026-12-02T03:00:00Z" })).filter((k) => k && k !== "profile-field-controls"),
+    // another system's same words are not this fix's
+    offer(row("greenhouse", "error", `Gave up after 420s on this form.${NP}`)), offer(row("lever", "incomplete", "Stopped before clicking: country country country phone")),
+    offer(row("oracle", "no_form", "Never reached an application form")),
+  ], [
+    ["workday-empty-screen", "workday-empty-screen", "workday-bare-step", "signin-time-limit", "greenhouse-phone-country", "readback-required", "readback-required", "readback-required", "icims-frame-detached", "pinpoint-pick-lists", "paylocity-how-heard"],
+    [], [], null, "profile-field-controls", null,
+  ]);
+  const pressedEtc = (r) => [
+    { ...r, submitted_at: "2026-12-01T19:00:00Z" }, { ...r, applied_at: "2026-12-01T19:00:00Z" }, { ...r, confirm_state: "pending" }, { ...r, confirmed_at: "2026-12-01T19:00:00Z" },
+    { ...r, help_reason: "unconfirmed" }, { ...r, help_reason: "interrupted" }, { ...r, send_hold: "uncertain" }, { ...r, status: "applied" }, { ...r, status: "queued" },
+    // an error with no word that Submit was not pressed may have been pressed: never offered
+    ...(r.help_reason === "error" ? [{ ...r, last_error: r.last_error.replace(NP, "") }] : []),
+    { ...r, help_reason: "error", last_error: `Search for Jobs page is loaded${M}` },
+  ];
+  check("refixed: none of them is ever offered to a posting pressed, held, sent or uncertain", [
+    shapes.flatMap(pressedEtc).filter((r) => offer(r) && !(r.last_error.startsWith("Never reached") || /^No submit button/.test(r.last_error) || /^Gave up/.test(r.last_error)) ).length,
+    // the pre-press stops (no form reached, no Submit found, given up before a press) keep their own guard: a press on record still refuses
+    shapes.flatMap((r) => [{ ...r, submitted_at: "2026-12-01T19:00:00Z" }, { ...r, applied_at: "x" }, { ...r, confirm_state: "pending" }, { ...r, send_hold: "uncertain" }, { ...r, help_reason: "unconfirmed" }]).filter(offer).length,
+  ], [0, 0]);
+  const src = fs.readFileSync(new URL("./selftest.mjs", import.meta.url), "utf8");
+  const applying = JSON.parse(fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8").match(/const APPLYING_CODE = (\[[^\]]*\])/)[1]);
+  const withCase = src.replace(/^(\s+)name: "workday late:/m, '$1name: "workday late: a second fixture for a new fix",\n$1name: "workday late:');
+  const withGroup = src.replace(/^(\s+)name: "workday late:/m, '$1name: "new portal fix: a stop that no longer happens",\n$1name: "workday late:');
+  check("refixed: a fix cannot be added without accounting for its backlog (a new fixture, fixture group or applying module names its registry entry or why no parked posting waits)", [
+    R.unaccounted(src, applying),
+    R.unaccounted(withCase, applying).length, /workday late.*3 case\(s\) in the selftest, 2 accounted/.test(R.unaccounted(withCase, applying)[0] ?? ""),
+    R.unaccounted(withGroup, applying).some((x) => /"new portal fix": not listed/.test(x)),
+    R.unaccounted(src, [...applying, "newfix.mjs"]).some((x) => /newfix\.mjs: not listed/.test(x)),
+    R.unaccounted(src, applying, { fixtures: { ...R.FIXTURE_BACKLOG, "workday late": { n: 1, refixed: ["no-such-key"] } } }).some((x) => /no-such-key/.test(x)),
+    R.unaccounted(src, applying, { fixtures: { ...R.FIXTURE_BACKLOG, "workday late": { n: 1, none: "n/a" } } }).length > 0,
+    R.unaccounted(src, applying, { keys: [...R.REFIXED, ...R.UNPROVEN].map((f) => f.key).concat("orphan-fix") }).some((x) => /orphan-fix: named by no/.test(x)),
+    R.REFIXED.every((f) => Number.isFinite(Date.parse(f.at)) && f.why.length > 30 && f.note instanceof RegExp && f.ats instanceof RegExp),
+  ], [[], 1, true, true, true, true, true, true, true]);
+}
+
+// Renaissance (agent EXE): a question as the applier reads it carries the control's own machine names after it
+// ("...affiliates? prior prior"). The family prior-employment rule, shared by the pass and the applier, reads the
+// question without them; words meant for a person after the question still make it a follow-up (theirs to answer).
+{
+  const { withoutMachineTail } = await import("./labeltail.mjs");
+  const A = await import("./answerpath.mjs");
+  const Q = "Have you previously been employed or contracted by Northfield Supply, or any of its affiliates?";
+  const p = { posting_company: "Northfield Supply", resume_text: "Sam Fixture\nEXPERIENCE\nOwner, Fixture Goods LLC, 2019 - 2025\nEDUCATION\nB.S. Business, Rutgers University, 2018", statements: { resume_complete: "Yes" } };
+  const at = "2026-12-02T10:00:00Z";
+  const fam = (q, pp = p, when = at) => A.deducePriorFamily(q, pp, [], when)?.answer ?? null;
+  check("labeltail: only a control's machine names are taken off the end of a question, never words for a person", [
+    withoutMachineTail(`${Q} prior prior`), withoutMachineTail(`${Q} question_4417 question_4417`), withoutMachineTail(`${Q} cards[a1][field0] cards[a1][field0]`), withoutMachineTail(`${Q} priorEmployment`),
+    withoutMachineTail(`${Q} If yes, please explain`), withoutMachineTail(`${Q} prior`), withoutMachineTail("no question mark prior prior"), withoutMachineTail(`${Q} a b c d e f_1 g_2`),
+  ], [Q, Q, Q, Q, `${Q} If yes, please explain`, `${Q} prior`, "no question mark prior prior", `${Q} a b c d e f_1 g_2`]);
+  check("labeltail: the family prior rule answers the question as the form's control names it, only under the confirmed statement, and never a follow-up", [
+    fam(Q), fam(`${Q} prior prior`), fam(`${Q.toLowerCase()} prior prior`), fam(`${Q} question_4417 question_4417`),
+    fam(`${Q} prior prior`, { ...p, statements: {} }), fam(`${Q} prior prior`, p, null),
+    fam(`${Q} If yes, please provide dates`), fam(`${Q} prior prior`, { ...p, posting_company: "Fixture Goods" }),
+  ], ["No", "No", "No", "No", null, null, null, null]);
+}
+
+// Renaissance (agent EXE, handover 9.5): an education block's date boxes are answered from the education the resume
+// states, never from a job; and the fix is in the retry registry for the stops that named a profile field's control.
+{
+  const E = await import("./edublock.mjs");
+  const R = await import("./refixed.mjs");
+  const resume = "Sam Fixture\nPrinceton, NJ\n\nEXPERIENCE\nOwner, Fixture Goods LLC, 2019 - 2025\nManaged vendors.\n\nEDUCATION\nB.S. Business, Rutgers University, 2018\nA.A., Mercer College, Sep 2012 - May 2014\n\nSKILLS\nExcel 2019";
+  const ed = E.educationOf(resume);
+  check("edublock: an education date box takes only what that education's own line states; a month or a start it does not state is left", [
+    ed.length, E.eduDateValue("end date year edu_end_year end-date-year-0", ed, 0), E.eduDateValue("end date month end-date-month-0", ed, 0), E.eduDateValue("start date year start-date-year-0", ed, 0),
+    E.eduDateValue("end date year", ed, 1), E.eduDateValue("end date month", ed, 1), E.eduDateValue("start date year", ed, 1), E.eduDateValue("start date month", ed, 1),
+    E.eduDateValue("graduation year", ed, 0), E.eduDateValue("end date year", ed, 5), E.eduDateValue("end date year", E.educationOf("no education heading here 2020"), 0),
+    E.eduDateBox("when can you start? start date year"), E.eduDateBox("date signed year"),
+  ], [2, "2018", null, null, "2014", "5", "2012", "9", "2018", null, null, null, null]);
+  check("edublock: a school that is no university or college is read from the resume's own Education heading, never the diploma's words or a job's", [
+    E.schoolOf("Person 1 Synthetic\n\nEXPERIENCE\nStore Associate, Example Retail, 2021 - present\n\nEDUCATION\nHigh School Diploma, Example High School, 2019"),
+    E.schoolOf("EDUCATION\nLincoln Technical Institute | Certificate in HVAC | 2015"), E.schoolOf("EDUCATION\nHigh School Diploma, 2019"), E.schoolOf("EDUCATION\nGED, 2010"),
+    E.schoolOf("EXPERIENCE\nTeacher, Example High School, 2010 - 2015"), E.schoolOf(resume), E.schoolOf(resume, 1),
+  ], ["Example High School", "Lincoln Technical Institute", null, null, null, "Rutgers University", "Mercer College"]);
+  const M = ` [${R.MARK}: not retried again]`;
+  const stop = (items, ats = "greenhouse") => ({ ats, status: "needs_help", help_reason: "incomplete", updated_at: "2026-12-02T12:00:00Z", last_error: `Filled 9 fields, but 1 required item is still empty — submitting would be rejected. Stopped before clicking: ${items}${M}` });
+  const key = (r) => (R.markedOfferable(r) ? R.refixedStop(r)?.key ?? null : null);
+  check("refixed: a stop naming a profile field's own control is offered once for the control fixes; a question that merely says country or state is not", [
+    key(stop("select input-7 state")), key(stop("degree")), key(stop("first name first_name; end date month end-date-month-0")), key(stop("country united states public-site-address-country", "paylocity")),
+    key(stop("middle name")), key(stop("school or university school school")) === "profile-field-controls" ? "profile-field-controls" : "school not matched", key({ ...stop("degree"), reoffered_for: "profile-field-controls" }), key({ ...stop("degree"), submitted_at: "2026-12-02T11:00:00Z" }),
+    key(stop("are you legally authorized to work in the country in which this job is located?")), key(stop("in which state do you currently reside?")), key(stop("do you hold a bachelor's degree in accounting?")),
+  ], ["profile-field-controls", "profile-field-controls", "profile-field-controls", "profile-field-controls", "profile-field-controls", "profile-field-controls", null, null, null, null, null]);
+}
+
+// Renaissance (agent EXE, pre-flight P3-A): on the fill path a failed action is counted, by screen, control kind and
+// cause, for the posting in hand; never a label, a value or the page's words; and no fill action in apply.mjs
+// throws its error away again.
+{
+  const F = await import("./fillerrors.mjs");
+  const { stepReached, forgetPhase } = await import("./phasecap.mjs");
+  const fs = await import("node:fs");
+  const job = { id: "unit-fill-1" };
+  const seen = await F.fillScope(job, async () => {
+    const a = await Promise.reject(new Error("locator.fill: Timeout 3000ms exceeded. waiting for locator('#ssn-123-45-6789')")).catch(F.lost("box"));
+    stepReached(job, "filling screen 2");
+    const b = await Promise.reject(new Error("elementHandle.click: Element is not attached to the DOM")).catch(F.lost("press", null));
+    await Promise.reject(new Error("elementHandle.click: Element is not attached to the DOM")).catch(F.lost("press", null));
+    await Promise.reject(new Error("outbound: not typed (a frame off the posting's own sites)")).catch(F.lost("upload"));
+    return { a, b, counts: F.fillCounts(), said: F.fillSummary() };
+  });
+  forgetPhase(job);
+  // Read from outside the posting's own run while it is in hand (a give-up), and gone once it ends.
+  let release;
+  const held = F.fillScope({ id: "unit-fill-2" }, async () => { await Promise.reject(new Error("Timeout 5000ms exceeded")).catch(F.lost("list")); await new Promise((r) => { release = r; }); });
+  await new Promise((r) => setTimeout(r, 5));
+  const whileInHand = F.fillNote(F.fillCountsOf({ id: "unit-fill-2" }));
+  release(); await held;
+  check("fillerrors: a posting given up on names what the page did not take, from outside its run; nothing is kept once it ends", [
+    whileInHand, F.fillCountsOf({ id: "unit-fill-2" }), F.fillNote(null), F.fillNote({ total: 0, counts: {} }),
+  ], [" Before that the page did not take 1 action(s), most often: before the form | list | timeout (1).", null, "", ""]);
+  const outside = await Promise.reject(new Error("x")).catch(F.lost("box", 7));
+  const src = fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
+  const thrownAway = src.match(/\.(fill|type|pressSequentially|selectOption|check|uncheck|setInputFiles|goto|reload)\((?:[^()\n]|\([^()\n]*\))*\)\s*\.catch\(\(\) => (\{\}|null)\)/g) ?? [];
+  check("fillerrors: a failed fill action is counted by screen, control and cause and returns what the old catch returned; nothing of the page's words is kept", [
+    seen.a, seen.b, seen.counts.total,
+    seen.counts.counts, /6789|ssn|locator|#/.test(seen.said), /^fill path: 4 action\(s\) the page did not take/.test(seen.said),
+    outside, F.fillSummary(null), F.fillSummary({ total: 0, counts: {} }),
+    [F.causeOf(new Error("Timeout 30000ms exceeded")), F.causeOf(new Error("Target page, context or browser has been closed")), F.causeOf(new Error("<div> intercepts pointer events")), F.causeOf(new Error("element is not visible")), F.causeOf(new Error("did not find some options")), F.causeOf(new Error("net::ERR_ABORTED")), F.causeOf("anything else")],
+    thrownAway.length, (src.match(/\.catch\(lost\("/g) ?? []).length >= 270,
+  ], [
+    undefined, null, 4,
+    { "before the form | box | timeout": 1, "filling screen 2 | press | redrawn": 2, "filling screen 2 | upload | held by outbound protection": 1 }, false, true,
+    7, "", "",
+    ["timeout", "page closed", "covered", "not visible", "no such line", "navigation", "other"],
+    0, true,
+  ]);
+}
+
+// Renaissance (agent EXE, question capture end to end): no step after the form is read cuts a question again. The
+// applier kept a label to 200 characters before the answers row's own 300, cut a marked stop's note to 300 and a
+// note naming held facts to 600 (stopwords.mjs itemCut still reads those lengths on older notes).
+{
+  const fs = await import("node:fs");
+  const src = fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
+  const W = await import("./stopwords.mjs");
+  const qs = ["Are you legally authorized to work in the United States? authorized authorized", "Will you now or in the future require sponsorship for employment visa status? sponsor sponsor", "Have you previously been employed or contracted by Synthetic Employer 1000, or any of its affiliates? prior prior", "Are you at least 18 years of age?", "Do you have any relatives currently employed by Synthetic Employer 1000? relatives relatives", "Are you willing to relocate for this position? relocate relocate", "Are you at least 18 years of age and legally authorized to work in the United States? both both"];
+  const note = W.missingNote(15, qs, []);
+  const long = "x".repeat(340);
+  check("capture: a stop on seven questions names each whole, and nothing in the applier cuts a question or a note silently afterwards", [
+    qs.every((q) => note.includes(q)), note.length > 600, note.length <= W.NOTE_MAX, W.fitNote(note) === note,
+    // past the note's length: cut at an item's end, never inside a question
+    /; $|[a-z?]$/.test(W.fitNote(`${note}; ${"another question that is long ".repeat(60)}`, 900)) && W.fitNote(`${note}; tail tail`, note.length + 4) === note,
+    W.wholeItem(long).length === W.ITEM_MAX && W.wholeItem(long).endsWith("…"), W.wholeItem("a; b | c"),
+    (src.match(/question: [^,\n]*\.slice\(0, 200\)/g) ?? []).length,
+    /named\.slice\(0, 600\)/.test(src), /outcome\.note \?\? ""\)\.slice\(0, 300\)\} \$\{NO_FORM_AGAIN\}`;\s*used\("posting that stopped the same way again/.test(src),
+    (src.match(/patch\.last_error = fitNote\(named\)/g) ?? []).length,
+  ], [true, true, true, true, true, true, "a, b , c", 0, false, false, 2]);
+}
+
+// Renaissance (agent EXE, holds report class A'): a portal step that drew only its own header (a language picker,
+// Settings, the account's button) is no application step: given its time like an empty screen; a screen with any
+// other button, or a box, is never taken for one; and the two production postings' stop is in the registry.
+{
+  const B = await import("./blankscreen.mjs");
+  const R = await import("./refixed.mjs");
+  const g = await import("./submitgate.mjs");
+  const shape = (words, boxes = 0) => ({ controls: words.length, boxes, words, busy: 0, heading: "", title: "" });
+  check("blankscreen: only a portal's own header and no box is nothing drawn; anything else to press, or a box, is a screen", [
+    B.isChromeOnly(shape(["English", "Settings", "sam.fixture@example.com"])), B.isChromeOnly(shape(["Settings", "person@example.test"])), B.isChromeOnly(shape(["Français (France)", "Settings"])),
+    B.isChromeOnly(shape(["English", "Settings", "Apply Manually"])), B.isChromeOnly(shape(["English", "Sign In"])), B.isChromeOnly(shape(["English", "Settings"], 1)), B.isChromeOnly(shape([])),
+    B.isChromeOnly({ controls: 14, boxes: 0, words: Array(12).fill("Settings") }), B.isChromeOnly(shape(["Submit"])), B.isChromeOnly(null),
+    B.nothingDrawn(shape([])), B.nothingDrawn(shape(["English", "Settings"])), B.nothingDrawn(shape(["Next"])), B.isEmptyShape(shape(["English"])),
+    /No submit button/.test(B.HEADER_ONLY_NOTE),
+  ], [true, true, true, false, false, false, false, false, false, false, true, true, false, false, false]);
+  const M = ` [${R.MARK}: not retried again]`;
+  const row = (note, more = {}) => ({ ats: "workday", status: "needs_help", help_reason: "error", updated_at: "2026-12-02T12:00:00Z", last_error: `${note} ${g.NOT_PRESSED}${M}`, ...more });
+  const key = (r) => (R.markedOfferable(r) ? R.refixedStop(r)?.key ?? null : null);
+  check("refixed: a Workday stop on its header's buttons alone is offered once for the header fix; not one with fields filled, another portal's, one offered already or one pressed", [
+    key(row("No submit button found after filling 0 fields. The page offered: button//on/English | button//on/Settings | button//on/<address>; 0 box(es).")),
+    key(row("No submit button found after filling 0 fields. The page offered: button//on/Settings | button//on/<address> | button//on/English; 0 box(es).")),
+    key(row("No submit button found after filling 4 fields. The page offered: button//on/English | button//on/Settings; 0 box(es).")),
+    key(row("No submit button found after filling 0 fields. The page offered: button//on/English | button//on/Settings; 3 box(es).")),
+    key(row("No submit button found after filling 0 fields. The page offered: button//on/English | button//on/Settings; 0 box(es).", { ats: "oracle" })),
+    key(row("No submit button found after filling 0 fields. The page offered: button//on/English | button//on/Settings; 0 box(es).", { reoffered_for: "workday-header-only" })),
+    key(row("No submit button found after filling 0 fields. The page offered: button//on/English | button//on/Settings; 0 box(es).", { submitted_at: "2026-12-02T11:00:00Z" })),
+  ], ["workday-header-only", "workday-header-only", null, null, null, null, null]);
+}
+
+// Renaissance (agent EXE, the iCIMS rehearsal design): the outbound guard's per-posting tally names a host only by
+// its class (a hiring system's shared domain, a vendor's kind, "another site"), never a host that could name an employer.
+{
+  const O = await import("./outbound.mjs");
+  const fs = await import("node:fs");
+  const src = fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
+  check("outbound: a host is tallied by its class only; the iCIMS email step prints the tally where it stops and passes over nothing", [
+    O.hostClass("https://careers-example.icims.com/jobs/1/login"), O.hostClass("https://c.icims.com/x.js"), O.hostClass("https://newassets.hcaptcha.com/captcha/v1/x"),
+    O.hostClass("https://www.google-analytics.com/collect"), O.hostClass("https://o1.ingest.sentry.io/api/1/"), O.hostClass("https://careers.example-employer.com/cookie-check"), O.hostClass("not a url"),
+    O.outboundHosts({ id: "none" }),
+    /if \(door\.stop\) \{[\s\S]{0,700}outboundHosts\(job\)[\s\S]{0,400}return door\.stop;\s*\}/.test(src),
+  ], ["icims.com", "icims.com", "human-check provider", "analytics", "error telemetry", "another site", "no host", {}, true]);
+}
+{
+  // Operation Renaissance (INT): a held personal fact is never inferred, a fact answers only the question it is about,
+  // and the control's machine names after a question are not part of it (ren/exe labeltail.mjs, at the engine's entry).
+  process.env.RESOLVEALL_IMPORT_ONLY = "1";
+  const ra = await import("./resolveall.mjs");
+  const src = (await import("node:fs")).readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
+  const degree = { resume_text: "PAT EXAMPLE\nEDUCATION\nBachelor of Science, State University, 2015", posting_company: "Globex" };
+  const A = (q, p) => ra.applierAnswer(q, p, {}, [], {});
+  const held = { ...degree, over_18: "Yes", can_background_check: "Yes", willing_to_relocate: "No", state: "PA", country: "United States", needs_sponsorship: "No", work_authorized: "Yes" };
+  check("held facts: age is never read off a degree on the resume, in the engine or in the applier's own rule; a fact joined to a second condition is the person's; two names of one fact are one condition",
+    [A("Are you at least 18 years of age?", degree), A("Are you at least 18 years of age?", { ...degree, over_18: "Yes" }), A("Are you willing to relocate?", degree), A("Can you pass a background check?", degree),
+      /const over = p\.over_18 \?\? ageSays\(p\) \?\? null;/.test(src), /\(bachelor\|associate\|master\)\('\?s\)\?\\b\|\\bB\\\.\?\[AS\]\\\.\?\\b\|\\bA\\\.\?\[AS\]\\\.\?\\b\/\.test\(String\(p\.resume_text/.test(src),
+      A("Do you live in New Jersey and are you at least 18?", held), A("Are you over 18 with reliable transportation?", held), A("Are you 18 years of age and older?", held),
+      A("Are you willing to undergo a background check and drug screen?", held), A("Are you willing to relocate with your family?", held),
+      ra.secondCondition("are you at least 18 years of age"), ra.secondCondition("are you authorized to work in us with or without sponsorship"), Boolean(ra.secondCondition("are you over 18 with reliable transportation"))],
+    [null, "Yes", null, null, true, false, null, null, "Yes", "Yes", "No", null, null, true]);
+  check("engine entry: the control's machine names after the question are set aside for every reader; words meant for a person are read as before",
+    [A("Will you now or in the future require visa sponsorship? sponsor_q7 sponsor_q7", held), A("Are you willing to relocate? relocate relocate", held), A("Are you willing to relocate? If yes, please explain where.", held)],
+    // (The last: an "if yes" follow-up after a fact that is a No changes nothing; read as before.)
+    ["No", "No", "No"]);
+}
+
+{
+  // ren/sys (pre-flight P2-A, P2-C): the clock's hold list is empty or every entry carries a dated reason, and
+  // a reason never outlives its hold; the whole Resolve All pass is on the clock, last, never beside a round.
+  const fsC = await import("node:fs");
+  const CJ = await import("./clockjobs.mjs");
+  const watch = fsC.readFileSync(new URL("./.github/workflows/watch.yml", import.meta.url), "utf8");
+  const answers = fsC.readFileSync(new URL("./.github/workflows/answers.yml", import.meta.url), "utf8");
+  const jobs = CJ.clockJobs(watch);
+  const hold = CJ.holdList(watch);
+  check("clock (ren/sys): the hold list is empty, or each held job carries a dated reason and is a job the clock starts; no reason without its hold",
+    [hold.problems, hold.held.every((wf) => /^\d{4}-\d{2}-\d{2}$/.test(hold.reasons[wf]?.since ?? ""))], [[], true]);
+  const made = (list, lines) => CJ.holdList(`jobs_list="\n a.yml|6|-\n b.yml|1|-\n"\n${lines}\nheld_for_db_load="${list}"`).problems.length;
+  check("clock (ren/sys): a hold with no reason, a reason with no hold, a date that is not a day, a held job the clock does not start are each refused; a dated hold and an empty list pass",
+    [made(" a.yml ", ""), made(" ", "# hold: a.yml | since 2026-12-01 | database load, one measured run"), made(" a.yml ", "# hold: a.yml | since yesterday | database load, one measured run"),
+      made(" z.yml ", "# hold: z.yml | since 2026-12-01 | database load, one measured run"), made(" a.yml ", "# hold: a.yml | since 2026-12-01 | database load, one measured run"), made(" ", "")],
+    [1, 1, 1, 1, 0, 0]);
+  const last = jobs[jobs.length - 1];
+  const at = (wf) => jobs.findIndex((j) => j.wf === wf);
+  check("clock (ren/sys): the whole pass is on the clock every six hours, listed after applying and measuring, given way to a round in the clock and in its own job, behind the breaker's gate, and never recorded as a press of the button",
+    [last?.wf, last?.everyH, last?.give, at("apply.yml") >= 0 && at("apply.yml") < at("answers.yml"), at("measure.yml") < at("answers.yml"),
+      /if \[ "\$wf" = "answers\.yml" \]; then[\s\S]{0,700}round_live[\s\S]{0,400}continue/.test(watch),
+      /inputs\.pass == 'true'[\s\S]{0,400}node breaker\.mjs gate answers\.yml/.test(answers), /id: giveway/.test(answers) && /steps\.passgate\.outcome != 'failure'/.test(answers),
+      (answers.match(/steps\.giveway\.outputs\.skip != 'true'/g) ?? []).length, /RESOLVE_SOURCE: \$\{\{ github\.event\.action == 'resolve' && 'button' \|\| 'round' \}\}/.test(answers),
+      /group: \$\{\{ github\.ref == 'refs\/heads\/main' && 'applypilot-answers' \|\| 'dev-prod' \}\}\n\s+cancel-in-progress: false/.test(answers)],
+    ["answers.yml", 6, "pass=true", true, true, true, true, true, 2, true, true]);
+  check("clock (ren/sys): a job's turn is a run from main only (a branch's certification run is nobody's turn), for applying and for every other job",
+    (watch.match(/select\(\.head_branch == "main"\)/g) ?? []).length, 2);
+  const now = Date.parse("2026-12-02T18:00:00Z");
+  const ago = (h) => new Date(now - h * 3_600_000).toISOString();
+  check("clock (ren/sys): missed runs: late past twice the period (the every-look job by the clock's own period, the one-hour-a-day job by a day), held jobs left out, never-run told apart",
+    CJ.overdue([{ wf: "a.yml", everyH: 1, hour: null }, { wf: "b.yml", everyH: 6, hour: null }, { wf: "h.yml", everyH: 0, hour: null }, { wf: "s.yml", everyH: 20, hour: 12 }, { wf: "x.yml", everyH: 6, hour: null }, { wf: "n.yml", everyH: 4, hour: null }],
+      { "a.yml": ago(3), "b.yml": ago(11), "h.yml": ago(2), "s.yml": ago(30), "x.yml": ago(100) }, now, ["x.yml"]),
+    { late: [{ wf: "a.yml", hours: 3, period: 1 }, { wf: "h.yml", hours: 2, period: 25 / 60 }], never: ["n.yml"] });
+}
+
+{
+  // ren/sys (handover 9.8 items 4 and 5): the production alarm's four signs from counts, told once a change, and the
+  // day's line kept beside the other parts of the summary row (catsummary.mjs keeps it when it saves).
+  process.env.PRODALARM_IMPORT_ONLY = "1";
+  const A = await import("./prodalarm.mjs");
+  const CS = await import("./catsummary.mjs");
+  const now = Date.parse("2026-12-02T18:00:00Z");
+  const ago = (h) => new Date(now - h * 3_600_000).toISOString();
+  const lane = (tried, sent, stops = {}, rehearsal = false) => ({ tried, sent, stops, rehearsal });
+  const rounds = [
+    { started_at: ago(1), status: "done", lanes: { workday: lane(0, 0), oracle: lane(0, 0) } },
+    { started_at: ago(2), status: "done", lanes: { workday: lane(0, 0) } },
+    { started_at: ago(3), status: "done", lanes: { workday: lane(0, 0) } },
+    { started_at: ago(5), status: "done", lanes: { workday: lane(20, 1, { "the person's to answer": 15, "this program's to fix": 4 }), dry: lane(9, 0, { x: 9 }, true) } },
+    { started_at: ago(30), status: "done", lanes: { workday: lane(50, 30) } },
+  ];
+  const f = A.roundFigures(rounds, now);
+  check("alarm: a person's rounds: tried and stops of the last 24 h (rehearsals left out), the newest three finished rounds all empty is starved; one lane that tried is not",
+    [f.rounds24, f.tried24, f.stops, f.starved, A.roundFigures([{ ...rounds[0], lanes: { workday: lane(1, 0) } }, rounds[1], rounds[2]], now).starved, A.roundFigures(rounds.slice(0, 2), now).starved, A.topStop(f.stops)],
+    [4, 20, { "the person's to answer": 15, "this program's to fix": 4 }, true, false, false, { word: "the person's to answer", n: 15 }]);
+  const fell = { autopilot: true, sent24: 2, sent7: 210, tried24: 40, queued: 300, rounds24: 20, starved: false, stops: { "the person's to answer": 38 } };
+  const s29 = A.signsOf([fell, { autopilot: false, sent24: 0, sent7: 0, tried24: 0, queued: 9, rounds24: 0, starved: true, stops: {} }]);
+  check("alarm: 29 Nov as it was (2 sent against 30 a day, 40 tried) raises low-sending and names the top stop; a person with autopilot off raises nothing",
+    [s29.signs, s29.totals.mean7, s29.top, /2 sent in the last 24 h against a daily mean of 30 .* with 40 tried; the top stop: the person's to answer \(38\)/.test(s29.lines[0])],
+    [["low-sending"], 30, { word: "the person's to answer", n: 38 }, true]);
+  check("alarm: too few to tell raises nothing (a mean under two a day; under five tried); a healthy day raises nothing; starved, no rounds and a late job each raise their own sign",
+    [A.signsOf([{ ...fell, sent7: 7, sent24: 0 }]).signs, A.signsOf([{ ...fell, tried24: 3 }]).signs, A.signsOf([{ ...fell, sent24: 28 }]).signs,
+      A.signsOf([{ ...fell, sent24: 28, starved: true }]).signs, A.signsOf([{ ...fell, sent24: 28, starved: true, queued: 0 }]).signs, A.signsOf([{ ...fell, sent24: 28, rounds24: 0, tried24: 0 }]).signs,
+      A.signsOf([{ ...fell, sent24: 28 }], { late: [{ wf: "apply.yml", hours: 5, period: 1 }], never: [] }).signs, A.signsOf([], { late: [], never: [] }).signs],
+    [[], [], [], ["starved"], [], ["no-rounds"], ["late-job"], []]);
+  const t = A.titleFor(["starved", "low-sending"]);
+  check("alarm: the owner is told once a change: opened at the first sign, nothing while the same signs stand (in any order), one comment when the set changes, closed when it clears, nothing when there was nothing",
+    [A.issuePlan(null, ["low-sending"]).act, A.issuePlan({ number: 1, title: t }, ["low-sending", "starved"]).act, A.issuePlan({ number: 1, title: t }, ["starved"]).act, A.issuePlan({ number: 1, title: t }, []).act, A.issuePlan(null, []).act],
+    ["open", "none", "change", "close", "none"]);
+  const kept = A.mergeDays({ "2026-12-01": { sent: 2, tried: 40 }, "2026-07-01": { sent: 9 }, junk: 1 }, { "2026-12-01": { sent: 1, top: "x" }, "2026-12-02": { sent: 0, tried: 12 } }, now);
+  check("alarm: the kept history: a day's sent count never goes down, days past the window and anything that is not a day dropped, in order; the summary row's other steps keep it",
+    [kept, A.sentDays([{ applied_at: "2026-11-30T23:59:00Z" }, { applied_at: "2026-12-01T00:00:00Z" }, { applied_at: "2026-12-01T05:00:00Z" }, { applied_at: "bad" }]), CS.KEPT_PARTS.includes("days"), A.stopWord("the person's to answer"), A.stopWord("Acme <b>")],
+    [{ "2026-12-01": { sent: 2, tried: 40, top: "x" }, "2026-12-02": { sent: 0, tried: 12 } }, { "2026-11-30": { sent: 1 }, "2026-12-01": { sent: 2 } }, true, "the person's to answer", "another reason"]);
+  const hy = (await import("node:fs")).readFileSync(new URL("./.github/workflows/health.yml", import.meta.url), "utf8");
+  check("alarm: health.yml runs it on main only, about once an hour, never failing the probe, telling only from main, with the summary step and the issue step after the breaker's record",
+    [(hy.match(/steps\.alarmturn\.outputs\.due == 'true'/g) ?? []).length, /id: alarmturn\n\s+if: \$\{\{ !cancelled\(\) && github\.ref == 'refs\/heads\/main' \}\}/.test(hy) && /if \[ "\$DB_STATE" != "up" \]/.test(hy) && /id: dbprobe/.test(hy), (hy.match(/continue-on-error: true/g) ?? []).length >= 3,
+      hy.indexOf("node dbhealth.mjs record") < hy.indexOf("node forusers.mjs prodalarm.mjs"), /issues: write/.test(hy)],
+    [2, true, true, true, true]);
+}
+
+{
+  // ren/sys (pre-flight P2-B): cleanup.yml deletes nothing without the typed confirmation and never a run of the
+  // last 14 days. Its own shell lines, run with a stand-in gh: what is asked for deletion in each case.
+  const { spawnSync } = await import("node:child_process");
+  const fsK = await import("node:fs");
+  const osK = await import("node:os");
+  const y = fsK.readFileSync(new URL("./.github/workflows/cleanup.yml", import.meta.url), "utf8");
+  const sh = y.slice(y.indexOf("          set -uo pipefail")).split("\n").map((l) => l.replace(/^ {10}/, "")).join("\n");
+  const dir = fsK.mkdtempSync(`${osK.tmpdir()}/cleanup-`);
+  const day = (n) => new Date(Date.now() - n * 86_400_000).toISOString().replace(/\.\d+Z$/, "Z");
+  // The stand-in answers the listing with runs 1 (40 days old), 2 (15 days), 3 (13 days), 4 (today), whatever was asked, and records each deletion.
+  fsK.writeFileSync(`${dir}/gh`, `#!/bin/bash\nif [ "$2" = "-X" ]; then echo "$4" >> "${dir}/deleted"; exit 0; fi\njqe=""; while [ $# -gt 0 ]; do if [ "$1" = "--jq" ]; then jqe="$2"; fi; shift; done\necho '{"workflow_runs":[{"id":1,"created_at":"${day(40)}"},{"id":2,"created_at":"${day(15)}"},{"id":3,"created_at":"${day(13)}"},{"id":4,"created_at":"${day(0)}"}]}' | jq -r "$jqe"\n`, { mode: 0o755 });
+  const run = (confirm, keep) => {
+    fsK.rmSync(`${dir}/deleted`, { force: true });
+    const r = spawnSync("bash", ["-c", sh], { encoding: "utf8", env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, REPO: "o/r", RUN_ID: "99", CONFIRM: confirm, KEEP_DAYS: keep } });
+    let gone = [];
+    try { gone = fsK.readFileSync(`${dir}/deleted`, "utf8").trim().split("\n").map((l) => l.split("/").pop()); } catch { /* nothing was deleted */ }
+    return [r.status, gone];
+  };
+  const OK = "delete runs older than the days kept";
+  check("cleanup: nothing without the typed confirmation (empty, 'yes', nearly right); with it only runs older than 14 days; a smaller or unreadable number of days is 14; a larger one is kept",
+    [run("", "14"), run("yes", "0"), run("Delete runs older than the days kept", "14"), run(OK, "14"), run(OK, "0"), run(OK, "x"), run(OK, "30"),
+      /workflow_dispatch:\n\s+inputs:\n\s+confirm:/.test(y), /schedule:/.test(y)],
+    [[0, []], [0, []], [0, []], [0, ["1", "2"]], [0, ["1", "2"]], [0, ["1", "2"]], [0, ["1"]], true, false]);
+  fsK.rmSync(dir, { recursive: true, force: true });
+}
+
+{
+  // ren/sys: the provenance signs broken down by what the code can tell apart (read-only; counts only), and the
+  // audit's reads paged (a list cut at a thousand read as receipts that were not there).
+  const SA = await import("./secaudit.mjs");
+  const jobs = [
+    { id: "a", status: "applied", confirm_state: "confirmed", applied_at: "2026-12-01T10:00:00Z", submitted_at: "2026-12-01T10:00:00Z", apply_mode: null },
+    { id: "b", status: "applied", confirm_state: "confirmed", applied_at: "2026-12-01T10:00:00Z", submitted_at: null, apply_mode: "found_applied" },
+    { id: "c", status: "applied", confirm_state: "confirmed", applied_at: "2026-12-01T10:00:00Z", submitted_at: "2026-12-01T10:00:00Z", apply_mode: "by_hand" },
+    { id: "d", status: "applied", confirm_state: "confirmed", applied_at: "2026-11-29T03:00:00Z", submitted_at: null, apply_mode: null },
+    { id: "e", status: "rejected", confirm_state: "confirmed", applied_at: "2026-11-30T03:00:00Z", submitted_at: null, apply_mode: null },
+    { id: "f", status: "applied", confirm_state: "pending", applied_at: "2026-11-20T03:00:00Z", submitted_at: null, apply_mode: null },
+  ];
+  const rc = (job_id, received_at, category = "confirmation") => ({ message_id: "18c2f0a1b2c3d4e5", from_addr: "x@employer.example", received_at, category, direction: "in", job_id });
+  const mail = [rc("a", "2026-12-01T03:00:00Z"), rc("b", "2026-11-20T10:00:00Z"), rc("c", "2026-11-28T10:00:00Z"), rc("d", "2026-11-29T03:05:00Z"), rc("e", "2026-11-30T04:00:00Z", "rejection")];
+  const b = SA.provenanceBreakdown(mail, jobs);
+  check("secaudit provenance breakdown: older receipts by sender and gap and against which record; confirmed with no receipt by sender, other mail filed or none, with an outcome; no press record by day, status and confirmation",
+    [b.olderThanApplication, b.confirmedNoReceipt, b.sentNoPress],
+    [{ bySender: { engine: 1, found_applied: 1, by_hand: 1 }, byGap: { "under a day": 1, "over 7 days": 1, "1 to 7 days": 1 }, againstPressRecord: 2, againstAppliedOnly: 1 },
+      { bySender: { engine: 1 }, otherMailFiled: 1, noMailFiled: 0, withOutcome: 1 },
+      { byDay: { "2026-11-29": 1, "2026-11-30": 1 }, confirmed: 2, notConfirmed: 0, byStatus: { applied: 1, rejected: 1 } }]);
+  const c = SA.provenanceOf(mail, jobs, []);
+  const sum = (o) => Object.values(o).reduce((x, y) => x + y, 0);
+  const src = (await import("node:fs")).readFileSync(new URL("./secaudit.mjs", import.meta.url), "utf8");
+  check("secaudit provenance breakdown: each part adds up to its sign; two people's parts add count by count; the audit reads every row (no single request for more than a thousand), and writes nothing",
+    [sum(b.olderThanApplication.bySender) === c.olderThanApplication, sum(b.confirmedNoReceipt.bySender) === c.confirmedNoReceipt, sum(b.sentNoPress.byDay) === c.sentNoPress,
+      SA.addBreakdown(b, b).olderThanApplication.bySender, SA.addBreakdown({}, b).sentNoPress.confirmed,
+      /limit=20000|method:/.test(src.slice(src.indexOf('if (what === "provenance")'), src.indexOf('if (what === "booking")'))), /allRows\(/.test(src.slice(src.indexOf('if (what === "provenance")'), src.indexOf('if (what === "booking")')))],
+    [true, true, true, { engine: 2, found_applied: 2, by_hand: 2 }, 2, false, true]);
+}
+
+{
+  // ren/sys (pre-flight P3-B): every root module is invoked by something that runs (a workflow, an import or a
+  // start from another module, a test driver, the package's scripts), or is listed here as standing alone on
+  // purpose, with why. A mention in a comment is not an invocation. A listed module that has since been wired
+  // must come off the list.
+  const fsM = await import("node:fs");
+  const pathM = await import("node:path");
+  const here = new URL(".", import.meta.url).pathname;
+  /** Started by hand on purpose; each with its reason. */
+  const STANDALONE = {};
+  const walk = (dir, keep, out = []) => {
+    let names = [];
+    try { names = fsM.readdirSync(pathM.join(here, dir), { withFileTypes: true }); } catch { return out; }
+    for (const e of names) {
+      if (e.name === "node_modules" || e.name === "results") continue;
+      const rel = pathM.join(dir, e.name);
+      if (e.isDirectory()) walk(rel, keep, out); else if (keep.test(e.name)) out.push(rel);
+    }
+    return out;
+  };
+  const roots = fsM.readdirSync(here).filter((f) => f.endsWith(".mjs")).sort();
+  const code = [...roots, ...walk("loadtest", /\.(mjs|sh)$/), ...walk("src", /\.ts$/), ...walk("extension", /\.js$/), "package.json"];
+  const flows = walk(".github/workflows", /\.yml$/);
+  const read = (p) => { try { return fsM.readFileSync(pathM.join(here, p), "utf8"); } catch { return ""; } };
+  const noComments = (t, yml) => t.split("\n").filter((l) => (yml ? !/^\s*#/.test(l) : !/^\s*(\/\/|\*|\/\*)/.test(l))).join("\n");
+  const codeText = Object.fromEntries(code.map((p) => [p, noComments(read(p), false)]));
+  const flowText = flows.map((p) => noComments(read(p), true)).join("\n");
+  const esc = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const invoked = (f) => {
+    const n = esc(f);
+    if (new RegExp(`(?<![\\w./-])${n}`).test(flowText)) return true;
+    const quoted = new RegExp(`["'\`](\\./|\\.\\./|\\.\\./\\.\\./)?${n}["'\`]`);
+    const started = new RegExp(`node\\s+(--\\S+\\s+)*(\\./)?${n}`);
+    return Object.entries(codeText).some(([p, t]) => p !== f && (quoted.test(t) || started.test(t)));
+  };
+  const loose = roots.filter((f) => !invoked(f));
+  check("modules (ren/sys): every root module is invoked by a workflow, another module, a test driver or the package's scripts, or is listed as standing alone on purpose with its reason; nothing listed that is wired",
+    [loose.filter((f) => !STANDALONE[f]), Object.keys(STANDALONE).filter((f) => !loose.includes(f)), Object.values(STANDALONE).every((why) => String(why).length >= 20)],
+    [[], [], true]);
+  check("modules (ren/sys): the five named in the pre-flight are wired by name: the assessment lane's database test in e2e.yml through its runner, the fallback audit in audit.yml, the archive benchmark in storagebench.yml",
+    [/node loadtest\/assesslane\.run\.mjs/.test(read(".github/workflows/e2e.yml")), /"assesslane\.e2e\.mjs"/.test(read("loadtest/assesslane.run.mjs")), /node fallbackaudit\.mjs logs/.test(read(".github/workflows/audit.yml")),
+      /node archivebench\.mjs/.test(read(".github/workflows/storagebench.yml"))],
+    [true, true, true, true]);
+}
+{
+  // ren/sys (pre-flight P3-B): lifecycleaudit.mjs was run by nothing. The mail reader on the held-out made-up
+  // mail (loadtest/mail-corpus6.mjs), every push: no status-moving reading wrong, and the share read right
+  // never under the recorded floor (71 of 75 on 2 Dec 2026). Reads the panel's TypeScript: Node 22.
+  if (process.features?.typescript) {
+    const LA = await import("./lifecycleaudit.mjs");
+    const { heldOut6Corpus } = await import("./loadtest/mail-corpus6.mjs");
+    const corpus = heldOut6Corpus();
+    const m = await LA.measure(corpus);
+    const wrongMoves = m.moving.filter((g, i) => g !== "no move" && g !== m.want[i]).length;
+    const moved = m.moving.filter((g) => g !== "no move").length;
+    check("mail reader, held-out made-up mail (lifecycleaudit.mjs): 75 messages, no status-moving reading wrong, at least 40 moved, read right never under the recorded floor of 71",
+      [corpus.length, wrongMoves, moved >= 40, corpus.length - m.wrong.length >= 71], [75, 0, true, true]);
+  }
+}
+
+{
+  // ren/sys: a step's script that carries an expression is one string GitHub reads to 21,000 characters and no
+  // further; past it the whole file is unread (watch.yml on a branch, 2 Dec). wfcheck refuses one; the clock's
+  // own script carries no expression at all (its values come through env) and stays under the limit either way.
+  const WF = await import("./wfcheck.mjs");
+  const y = { load: (x) => JSON.parse(x) };
+  const wf = (run) => JSON.stringify({ name: "x", on: { workflow_dispatch: {} }, jobs: { j: { "runs-on": "ubuntu-latest", steps: [{ run }] } } });
+  const long = "echo a\n".repeat(3000);
+  const watch = (await import("node:fs")).readFileSync(new URL("./.github/workflows/watch.yml", import.meta.url), "utf8");
+  const look = watch.slice(watch.indexOf("        run: |", watch.indexOf("- name: Look at every job, then hand on")), watch.indexOf("- name: Keep the time, then hand on"));
+  check("wfcheck: a script over the limit that carries an expression is refused; the same script without one, and a short one with one, pass; the clock's look carries no expression and is under the limit",
+    [WF.checkWorkflow("a.yml", wf(`${long}echo \${{ github.ref }}`), y).some((e) => /^limits: .* carries an expression/.test(e)), WF.checkWorkflow("a.yml", wf(long), y), WF.checkWorkflow("a.yml", wf("echo ${{ github.ref }}"), y),
+      /\$\{\{/.test(look.split("\n").filter((l) => !/^\s*#/.test(l)).join("\n")), look.split("\n").map((l) => l.replace(/^ {10}/, "")).join("\n").length < WF.MAX_EXPRESSION_CHARS, look.length > 5000],
+    [true, [], [], false, true, true]);
+}
+
+// Renaissance (agent EXE): after a change to the applying code, the stops that are this program's own are read first
+// and whole within the round's 200; question stops take what is left. Who may be offered is unchanged.
+{
+  const R = await import("./refixed.mjs");
+  const fs = await import("node:fs");
+  const src = fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
+  check("requeue: this program's own stops have the first share of a round's retries; the press guards on the read are as before", [
+    R.staleShares(), R.staleShares(["incomplete"]), R.STALE_A_ROUND,
+    /const \[own, asked\] = staleShares\(RETRYABLE_PARKED\);\s*const ownRows = \(await staleOf\(own, STALE_A_ROUND\)\) \?\? \[\];\s*const askedRows = asked\.length && ownRows\.length < STALE_A_ROUND \? \(await staleOf\(asked, STALE_A_ROUND - ownRows\.length\)\)/.test(src),
+    /const staleOf = [\s\S]{0,700}applied_at=is\.null&confirm_state=is\.null&confirmed_at=is\.null\$\{SUBMIT\.column \? "&submitted_at=is\.null" : ""\}[\s\S]{0,300}updated_at=lt\./.test(src),
+    /let stale = \[\.\.\.ownRows, \.\.\.askedRows\]\.filter\(\(r\) => !sentPerhaps\(r\)\);\s*const kept = stale\.length;\s*stale = stale\.filter\(mayOfferAgain\);/.test(src),
+  ], [[["error", "no_form", "login"], ["incomplete"]], [[], ["incomplete"]], 200, true, true, true]);
+}
+
+// Renaissance (agent EXE, at the coordinator's request): a lane whose every queued posting is at an employer the claim
+// rests this round ends at the peek, before a browser is installed; the peek rests no employer the claim would not.
+{
+  process.env.RULEHELD_IMPORT_ONLY = "1";
+  const P = await import("./peek.mjs");
+  const now = Date.parse("2026-12-02T18:00:00Z");
+  const seen = (r) => r.seen === true;
+  const chk = (company, hoursAgo, more = {}) => ({ company, seen: true, updated_at: new Date(now - hoursAgo * 3_600_000).toISOString(), ...more });
+  const three = [chk("Acme Co", 2), chk("acme co ", 20), chk("ACME CO", 40)];
+  const rest = (checks, sent = []) => [...P.restingEmployers(checks, sent, { now, seen })];
+  check("peek: an employer rests only on three checks seen on opened postings that will still count when the lane starts, and never with a send in the day", [
+    rest(three), rest(three.slice(0, 2)), rest([...three.slice(0, 2), chk("Acme Co", 5, { seen: false })]),
+    // the third check leaves the three days within the margin: the claim may no longer rest it, so the peek does not
+    rest([...three.slice(0, 2), chk("Acme Co", 71.5)]), rest([...three.slice(0, 2), chk("Acme Co", 71)]),
+    rest(three, [{ company: "Acme Co" }]), rest(three, [{ company: "Other" }]), rest([...three, chk("", 1), chk(null, 1), { company: "Acme Co", seen: true, updated_at: "bad" }]),
+    P.restingRow({ company: "ACME Co" }, new Set(["acme co"])), P.restingRow({ company: "ACME Co", reoffered_for: "icims-door" }, new Set(["acme co"])), P.restingRow({ company: "Other" }, new Set(["acme co"])), P.restingRow({ company: "Acme Co" }, new Set()),
+  ], [["acme co"], [], [], [], ["acme co"], [], ["acme co"], ["acme co"], true, false, false, false]);
 }
 
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);

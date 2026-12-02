@@ -21,10 +21,18 @@
 import { spawnSync } from "node:child_process";
 import os from "node:os";
 import { ROOT, SECRET, REST, psql, sleep, stack as stackOf, round, check as checkOf, stopAll, stopRound, portalGet } from "./stack.mjs";
+import { peopleSql } from "./realpeople.mjs";
 
 const SIZES = (process.argv[2] || "2,5,10,20,30").split(",").map(Number);
 const PER = Number(process.argv[3] || 4);
-const stack = (n) => stackOf(n, PER);
+// The ordinary posting's form (pre-flight P1-B): with production's migrations (E2E_MIGRATIONS=1, the certification
+// run) it is the realistic one (realform.mjs: two pages, profile fields, work history, education, the questions
+// production forms ask), every person seeded as one who confirmed their facts and statements (realpeople.mjs), and
+// "every ordinary posting applied" is then held as a fault when it is not so. On the bare baseline structure the
+// review's record does not exist, nobody can have confirmed anything, and the plain form stands (said in the output).
+const REALISTIC = process.env.E2E_MIGRATIONS === "1" && process.env.E2E_PLAIN_FORM !== "1";
+process.env.PORTAL_PLAIN = REALISTIC ? "0" : "1";
+const stack = (n) => stackOf(n, PER, REALISTIC ? { extraSql: peopleSql(n) } : {});
 // The per-person tally is the scenarios' (scenarios.mjs); not printed here.
 const check = async (n) => { const { perPerson: _, ...c } = await checkOf(n); return c; };
 
@@ -39,7 +47,9 @@ for (const n of SIZES) {
   const r = await round();
   clearInterval(sampler);
   const c = await check(n);
-  const out = { ...c, sideBySide: Number(process.env.E2E_PARALLEL || 3), roundSeconds: Math.round(r.ms / 1000), exit: r.code, applicationsPerMinute: Number((c.sent / (r.ms / 60000)).toFixed(1)), peakMemoryMB: peakMB };
+  const out = { ...c, form: REALISTIC ? "realistic" : "plain", sideBySide: Number(process.env.E2E_PARALLEL || 3), roundSeconds: Math.round(r.ms / 1000), exit: r.code, applicationsPerMinute: Number((c.sent / (r.ms / 60000)).toFixed(1)), peakMemoryMB: peakMB };
+  // On the realistic form, with everyone confirmed: an ordinary posting not applied is a fault, and so is a form the employer refused as incomplete.
+  if (REALISTIC) { out.refusedIncomplete = (await portalGet("/_incomplete").catch(() => [])).length; out.ordinaryNotApplied = c.ordinary - c.ordinaryApplied; }
   if (r.code !== 0) out.tail = r.log.split("\n").slice(-6).join(" | ").slice(0, 600);
   console.log(JSON.stringify(out));
   results.push(out);
@@ -145,6 +155,6 @@ if (process.env.E2E_ONLY_SIZES !== "1") {
 }
 
 stopAll();
-const bad = results.filter((r) => r.sentTwice || r.mailFailed || r.inHandAfter91Minutes || r.wrongPersonsDetails || r.sentWithoutResume || r.recordedAppliedButNotReceived || r.humanChecks?.recordedSent || r.broken?.recordedSent);
-console.log(bad.length ? `end to end: ${bad.length} result(s) with a fault` : "end to end: no posting sent twice, no person's details on another's, nothing behind a check or broken recorded as sent");
+const bad = results.filter((r) => r.ordinaryNotApplied || r.refusedIncomplete || r.sentTwice || r.mailFailed || r.inHandAfter91Minutes || r.wrongPersonsDetails || r.sentWithoutResume || r.recordedAppliedButNotReceived || r.humanChecks?.recordedSent || r.broken?.recordedSent);
+console.log(bad.length ? `end to end: ${bad.length} result(s) with a fault` : `end to end (${REALISTIC ? "realistic form, every ordinary posting applied" : "plain form"}): no posting sent twice, no person's details on another's, nothing behind a check or broken recorded as sent`);
 process.exit(bad.length ? 1 : 0);
