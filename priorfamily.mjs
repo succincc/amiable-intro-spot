@@ -161,7 +161,10 @@ function readFamily(question, company = "") {
     .replace(/\b((?:[A-Za-z]\.){2,})/g, (m) => m.replace(/\./g, ""))
     .replace(/\b(inc|llc|ltd|corp|co)\./gi, "$1");
   // "Please select yes if you have been employed by X" asks "Have you been employed by X?"
-  raw = raw.replace(/^please (?:select|answer|check|choose|indicate|mark) ["'“]?yes["'”]? if you (have|are|were)\b/i, (_, v) => `${v[0].toUpperCase()}${v.slice(1)} you`).replace(/\.\s*$/, "?");
+  {
+    const asked = raw.replace(/^please (?:select|answer|check|choose|indicate|mark) ["'“]?yes["'”]? if you (have|are|were)\b/i, (_, v) => `${v[0].toUpperCase()}${v.slice(1)} you`);
+    raw = asked !== raw && !asked.includes("?") ? asked.replace(/\.\s*$/, "?") : asked.replace(/^([^.?]*)\.\s*$/, "$1?");
+  }
   const at = raw.indexOf("?");
   const first = at >= 0 ? raw.slice(0, at + 1) : raw;
   const after = at >= 0 ? raw.slice(at + 1).trim() : "";
@@ -178,7 +181,8 @@ function readFamily(question, company = "") {
     for (const sentence of after.split(/(?<=[.!?])\s+|\*\*/)) {
       const whole = keyOf(sentence, company).replace(/^note /, "").trim();
       if (!whole) continue;
-      if (asks(whole)) return no("more is asked after the question");
+      // Another question after the question (it ends in its own mark, or opens as one) is never an instruction.
+      if (asks(whole) || /\?\s*\)?\s*$/.test(sentence) || /^(do|does|did|are|is|were|was|have|has|had|will|would|can|could|what|when|where|which|who|why|how) (you|your|we|there|many|long|much)\b/.test(whole)) return no("more is asked after the question");
       if (SCOPE_NOT.test(whole)) { narrowed = true; continue; }
       if (instruction(whole)) continue;
       for (const [i, seg] of sentence.split(/[()]/).entries()) {
@@ -228,6 +232,8 @@ function readFamily(question, company = "") {
   }
   if (named.length) extra.unshift(...fineNames(first, company, caps));
   if (extra.length > 16 || extra.some((n) => n.split(" ").length > 6)) return no("a word outside how, when and in which capacity");
+  // A lone capital word that reads as something done ("or Signed ...", "or Interviewing"): never taken for a company's name.
+  { const verb = extra.find((n) => /^[a-z]+(ed|ing)$/.test(n)); if (verb) return no("a word outside how, when and in which capacity", [verb]); }
   if (!WORKING.test(k)) return no("no word of working there");
   // Only now ("are you currently employed by X"): the strict reader's; a work history's end dates say it.
   const ever = /\b(ever|previously|previous|former|before|past|prior|been)\b/.test(k) || /^(have|had|were|was|did) you\b/.test(k);

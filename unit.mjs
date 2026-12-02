@@ -12772,7 +12772,8 @@ if (process.features?.typescript) {
     "Have you ever interviewed with Acme Parts?", "Have you ever worked for Acme Parts? If so, when?", "Have you ever worked for Acme Parts? Please Explain.", "Have you worked at Acme Parts before? (Dates)", "Have you ever been employed and Terminated by Acme Parts?",
     "Have you ever worked for Beta Foods?", "Have you worked with Excel?", "Have you ever worked for Acme Parts as a Driver?",
     "Have you ever been employed by Acme Parts? If yes, please provide the dates and your manager.", "Have you worked for or its affiliated practices?",
-  ].map((q) => priorFamily(q, C) ?? AP.priorEmploymentStrict(q, C)).concat(["Have you worked for Acme Parts? (Fired employees may not reapply)", "Have You Ever Worked For Acme Parts Or Gearhouse Tools?"].map((q) => priorFamily(q, C))), Array(19).fill(null));
+    "Have you worked for Acme Parts? Do you currently use our internal tools?", "Have you ever worked for Acme Parts or Signed an agreement with Gearhouse?",
+  ].map((q) => priorFamily(q, C) ?? AP.priorEmploymentStrict(q, C)).concat(["Have you worked for Acme Parts? (Fired employees may not reapply)", "Have You Ever Worked For Acme Parts Or Gearhouse Tools?"].map((q) => priorFamily(q, C))), Array(21).fill(null));
   // The answer: "No" only under the confirmed complete-history statement, never where the resume may name the employer or a name the question lists.
   const at = "2026-12-01T12:00:00Z";
   const person = (resume, said = "Yes") => ({ posting_company: C, resume_text: resume, statements: said ? { resume_complete: said } : {} });
