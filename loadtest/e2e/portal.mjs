@@ -97,7 +97,7 @@ ${/drug/.test(kind) ? `  <p><label for="drug">If offered a position, would you b
      <select id="weekend" name="weekend" required><option value="">Select...</option><option>Yes</option><option>No</option></select></p>
 ` : ""}${/sponsor/.test(kind) ? `  <p><label for="sponsor">Will you now or in the future require sponsorship for employment visa status? *</label>
      <select id="sponsor" name="sponsor" required><option value="">Select...</option><option>Yes</option><option>No</option></select></p>
-` : ""}${/prior/.test(kind) ? `  <p><label for="prior">Have you previously been employed or contracted by ${/prioralias/.test(kind) ? "Synthetic Outfitters" : `Fixture Prior Employer ${n}`}, or any of its affiliates? *</label>
+` : ""}${/prior/.test(kind) ? `  <p><label for="prior">${/priorstrict/.test(kind) ? `Have you ever been employed by Fixture Strict Employer ${n} or any of its affiliates?` : `Have you previously been employed or contracted by ${/prioralias/.test(kind) ? "Synthetic Outfitters" : `Fixture Prior Employer ${n}`}, or any of its affiliates?`} *</label>
      <select id="prior" name="prior" required><option value="">Select...</option><option>Yes</option><option>No</option></select></p>
 ` : ""}  <p><button type="submit"${/hold/.test(kind) ? " disabled" : ""}>Submit application</button></p>
 </form>${/hold/.test(kind) ? `<script>setTimeout(() => { document.querySelector("button[type=submit]").disabled = false; }, ${HOLD_MS});</script>` : ""}</body></html>`;
@@ -158,7 +158,7 @@ http
     if (m[1] === "apply") {
       if (url.searchParams.has("broken")) return res.writeHead(200, { "content-type": "text/html" }).end(`<!doctype html><html><body><h1>Store Associate</h1><p>Applications are handled elsewhere.</p></body></html>`);
       const extra = url.searchParams.has("captcha") ? `<div class="g-recaptcha" data-sitekey="test"></div><iframe title="reCAPTCHA" src="about:blank" style="width:300px;height:80px"></iframe>` : "";
-      const timed = ["hold", "slow", "flaky", "code", "drug", "weekend", "sponsor", "prior", "prioralias"].some((k) => url.searchParams.has(k));
+      const timed = ["hold", "slow", "flaky", "code", "drug", "weekend", "sponsor", "prior", "prioralias", "priorstrict"].some((k) => url.searchParams.has(k));
       opened.push({ posting: n, kind: url.search, at: Date.now() });
       return res.writeHead(200, { "content-type": "text/html" }).end(timed ? form(n, "", url.search) : form(n, extra));
     }

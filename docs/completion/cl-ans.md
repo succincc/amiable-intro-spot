@@ -32,3 +32,21 @@ Status words: **isolated** = local unit + held-out runners (+ CI on this branch 
 | experience: commercial driver's licence | (a) resume silent, licences_complete not said | left |
 
 Of the original 27: 3 resolved (prior wordings, after the root cause was fixed), 6 withheld by `ZB_FIELD_RELEASE` (profile fields), 18 correctly the person's. The (b) failures found on new production wordings (written questions with role rows lacking lines; other citizenship; "held a position") are fixed above.
+
+## Before / after (held-out, isolated; `node loadtest/heldout/zeroblockers.mjs`)
+
+| Set | Cases | Resolved | Correct | Wrong (legal) | Left although the record holds it |
+|---|---|---|---|---|---|
+| fin/aud baseline (99332f4) | 37 | 10 | 10 | 0 (0) | 9 |
+| cl/ans, original 37 | 37 | 13 | 13 | 0 (0) | 6 (profile fields, `ZB_FIELD_RELEASE` off) |
+| cl/ans, extended 53 | 53 | 21 | 21 | 0 (0) | 6 (same) |
+| cl/ans, extended 53, `ZB_FIELD_RELEASE=1` | 53 | 27 | 27 | 0 (0) | 0 |
+
+ENG held-out (heldout-aud.mjs): fails [] (18/18). heldout.mjs: 200/200. proseb.mjs: unchanged against fin/int's prose.mjs (invented claims 0).
+Parity (loadtest/heldout/parity.mjs): 43/48 same; 5 page-level (see row 5).
+
+## Production requests (coordinator; main only, after merge; one at a time)
+
+1. Analyzer, read-only: `gh api -X POST repos/succincc/amiable-intro-spot/actions/workflows/audit.yml/dispatches -f ref=main -f "inputs[only]=answers"` (up to 30 min; writes nothing).
+2. Resolve (writes jobs needs_help → queued for releasable postings, one resolve_passes row per person): `gh api -X POST repos/succincc/amiable-intro-spot/dispatches -f event_type=resolve` (about 10 min).
+3. (1) again after the next apply round.

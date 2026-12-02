@@ -61,14 +61,25 @@ leaves none out.
 **Frees:**
 
 - Of the 64 production wordings probed, 42 settle after confirmation, the same as before this branch.
-- `priorfamily.mjs` recognizes 14 more (15 with cl/ans: "held a position with X"). **cl/ans: they are now answered.**
-  The cause of e2e run 46764767219 (released, parked again, one pressed with the box empty) was found: the applier
-  read the person's statements without their times (`apply.mjs` read `review_marks` without `at`), so every group
-  wording ("or any of its affiliates") was the person's on the form, while the pass, reading `at`, released it. This
-  also hit the strict group wordings. The applier now reads `at` (one-line hunk, feature-detected), and
-  `deducePrior` reads every recognized wording. The e2e check is now `priorReleasedAndSentNoOnlyUnderTheStatement`.
-- Applying the share to the about 208 prior-employment postings: the exact figure comes from the analyzer after
-  merge (estimate: most of the about 208 have the question settled once the statement is confirmed in the group wording).
+- `priorfamily.mjs` recognizes 14 more. They count as this one item and the analyzer counts them, but they
+  are **not answered yet**. In e2e run 46764767219 the live applier did not fill them, so a released posting
+  was parked again, and one was pressed with the box empty and is now held as unconfirmed. Answering them
+  waits on the applier side (agent RUN; continuation below).
+- Applying the 42/64 share to the about 208 prior-employment postings: about 135 have the question settled
+  (estimate). Postings freed by this answer alone: an estimate of about 110 to 135.
+
+**cl/ans finding (1-2 Dec).** The applier read the person's statements without their times (`review_marks`
+without `at`), so it could never answer a group wording ("or its affiliates") that the pass, reading `at`, settles.
+cl/ans now reads `at` in apply.mjs (one query, feature-detected). That alone did **not** make the applier fill the
+family wording: e2e 46774755476 (the switch to `priorEmployment` tried) released 3, sent 0, one pressed with the
+box empty (synthetic), so the switch was reverted. The e2e now also carries a strict group wording (`priorstrict`),
+which the pass has released since fin/aud, to show whether the applier fills it.
+
+**Continuation (agent RUN, apply.mjs).** Find why `answerQuestion` does not reach `deduce` for "Have you
+previously been employed or contracted by X, or any of its affiliates? *" on the synthetic portal: e2e
+`resolve-all`, kind `prior`, prints `priorAfterRound`. Then switch `deducePrior` in answerpath.mjs from
+`priorEmploymentStrict` to `priorEmployment`. The pass and the applier then answer these wordings together,
+and the e2e check `priorNeverReleasedOnAWordingTheApplierDoesNotRead` becomes "released and sent No".
 
 **Note for the owner.** The wording says "intern". A co-op placement is an internship. If the person held a
 co-op or a temporary placement that is not on the resume, the true answer is **No**.
@@ -167,7 +178,7 @@ withheld".
 
 | What | How | Module |
 |---|---|---|
-| About 15 more production wordings of prior employment | Answered under item 1 (cl/ans: the applier reads the statement's time) | `priorfamily.mjs` |
+| About 14 more production wordings of prior employment | Recognized and grouped under item 1, not yet answered (see item 1) | `priorfamily.mjs` |
 | First, last and full name; email; phone; city; state; postal code; country | The profile's own value, and a list's own line for it | `fieldanswer.mjs` |
 | "Where do you reside", "Are you located in A, B or C", "Are you an EU resident" | From the profile's address. A single name such as "New York" or "Washington" may be a city, so it goes to the person | `fieldanswer.mjs` |
 | How did you hear | The posting's actual discovery source (owner decision) | `formintel.mjs` |
