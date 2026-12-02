@@ -11819,5 +11819,40 @@ if (process.features?.typescript) {
   ], [["2026-11-30", "2026-12-01"], [1, 2], { oracle: 2 }, 1, { incomplete: 1 }]);
 }
 
+{
+  // ren/sys (pre-flight P2-A, P2-C): the clock's hold list is empty or every entry carries a dated reason, and
+  // a reason never outlives its hold; the whole Resolve All pass is on the clock, last, never beside a round.
+  const fsC = await import("node:fs");
+  const CJ = await import("./clockjobs.mjs");
+  const watch = fsC.readFileSync(new URL("./.github/workflows/watch.yml", import.meta.url), "utf8");
+  const answers = fsC.readFileSync(new URL("./.github/workflows/answers.yml", import.meta.url), "utf8");
+  const jobs = CJ.clockJobs(watch);
+  const hold = CJ.holdList(watch);
+  check("clock (ren/sys): the hold list is empty, or each held job carries a dated reason and is a job the clock starts; no reason without its hold",
+    [hold.problems, hold.held.every((wf) => /^\d{4}-\d{2}-\d{2}$/.test(hold.reasons[wf]?.since ?? ""))], [[], true]);
+  const made = (list, lines) => CJ.holdList(`jobs_list="\n a.yml|6|-\n b.yml|1|-\n"\n${lines}\nheld_for_db_load="${list}"`).problems.length;
+  check("clock (ren/sys): a hold with no reason, a reason with no hold, a date that is not a day, a held job the clock does not start are each refused; a dated hold and an empty list pass",
+    [made(" a.yml ", ""), made(" ", "# hold: a.yml | since 2026-12-01 | database load, one measured run"), made(" a.yml ", "# hold: a.yml | since yesterday | database load, one measured run"),
+      made(" z.yml ", "# hold: z.yml | since 2026-12-01 | database load, one measured run"), made(" a.yml ", "# hold: a.yml | since 2026-12-01 | database load, one measured run"), made(" ", "")],
+    [1, 1, 1, 1, 0, 0]);
+  const last = jobs[jobs.length - 1];
+  const at = (wf) => jobs.findIndex((j) => j.wf === wf);
+  check("clock (ren/sys): the whole pass is on the clock every six hours, listed after applying and measuring, given way to a round in the clock and in its own job, behind the breaker's gate, and never recorded as a press of the button",
+    [last?.wf, last?.everyH, last?.give, at("apply.yml") >= 0 && at("apply.yml") < at("answers.yml"), at("measure.yml") < at("answers.yml"),
+      /if \[ "\$wf" = "answers\.yml" \]; then[\s\S]{0,700}round_live[\s\S]{0,400}continue/.test(watch),
+      /inputs\.pass == 'true'[\s\S]{0,400}node breaker\.mjs gate answers\.yml/.test(answers), /id: giveway/.test(answers),
+      (answers.match(/steps\.giveway\.outputs\.skip != 'true'/g) ?? []).length, /RESOLVE_SOURCE: \$\{\{ github\.event\.action == 'resolve' && 'button' \|\| 'round' \}\}/.test(answers),
+      /group: \$\{\{ github\.ref == 'refs\/heads\/main' && 'applypilot-answers' \|\| 'dev-prod' \}\}\n\s+cancel-in-progress: false/.test(answers)],
+    ["answers.yml", 6, "pass=true", true, true, true, true, true, 2, true, true]);
+  check("clock (ren/sys): a job's turn is a run from main only (a branch's certification run is nobody's turn), for applying and for every other job",
+    (watch.match(/select\(\.head_branch == "main"\)/g) ?? []).length, 2);
+  const now = Date.parse("2026-12-02T18:00:00Z");
+  const ago = (h) => new Date(now - h * 3_600_000).toISOString();
+  check("clock (ren/sys): missed runs: late past twice the period (the every-look job by the clock's own period, the one-hour-a-day job by a day), held jobs left out, never-run told apart",
+    CJ.overdue([{ wf: "a.yml", everyH: 1, hour: null }, { wf: "b.yml", everyH: 6, hour: null }, { wf: "h.yml", everyH: 0, hour: null }, { wf: "s.yml", everyH: 20, hour: 12 }, { wf: "x.yml", everyH: 6, hour: null }, { wf: "n.yml", everyH: 4, hour: null }],
+      { "a.yml": ago(3), "b.yml": ago(11), "h.yml": ago(2), "s.yml": ago(30), "x.yml": ago(100) }, now, ["x.yml"]),
+    { late: [{ wf: "a.yml", hours: 3, period: 1 }, { wf: "h.yml", hours: 2, period: 25 / 60 }], never: ["n.yml"] });
+}
+
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

@@ -256,6 +256,13 @@ jobs:
           # minutes): GitHub's own timer never started it (its cron had made
           # no scheduled run by 1 Dec 04:07 UTC; docs/CI-AUDIT.md). Read-only,
           # counts only; the breaker reads its latest record (breaker.mjs).
+          # answers.yml every 6 hours (2 Dec, Renaissance): the whole Resolve All
+          # pass ran only when somebody pressed the button (its one run on
+          # record: 2 Dec 04:25 UTC, by hand). Listed last, after the round's
+          # own jobs: it is started only when no application round is running
+          # or was just started (below), behind the same breaker as the rest,
+          # and never beside itself (its own concurrency group, and "running
+          # now" here). It sends nothing.
           jobs_list="
           health.yml|0|-
           quick.yml|1|apply=true
@@ -284,6 +291,7 @@ jobs:
           outreach.yml|6|mode=send
           summary.yml|20|dry=false|12
           mail.yml|2|-
+          answers.yml|6|pass=true
           "
           {
             echo "## Jobs"
@@ -310,7 +318,13 @@ jobs:
           # per-system readers carry on. Empty this list to lift the hold.
           # Restored one at a time, each after its database use is measured
           # (2 Dec): sweep.yml first (discovery and scoring, every 4 hours).
+          # Every entry of the list carries one line here, in this shape, or
+          # the build fails (unit.mjs, clockjobs.mjs):
+          #   hold: <workflow.yml> | since <YYYY-MM-DD> | <why, and what lifts it>
+          # hold: resolve.yml | since 2026-12-01 | database load; lifted after one measured run on main (apply=true, max=500): 0 answers of 5xx, no write lost
+          # hold: natcat.yml | since 2026-12-01 | database load; lifted after one measured run on main (apply=true, cold_in=true, max=400): 0 answers of 5xx, no write lost
           held_for_db_load=" resolve.yml natcat.yml "
+          round_live=0
           for line in $jobs_list; do
             wf=$(echo "$line" | cut -d'|' -f1); every=$(echo "$line" | cut -d'|' -f2); give=$(echo "$line" | cut -d'|' -f3)
             case "$held_for_db_load" in *" $wf "*)
@@ -338,19 +352,36 @@ jobs:
               echo "$wf: not its hour"
               continue
             fi
+            # The whole pass never runs beside an application round: not while
+            # one is queued or running (any kind: timed, fresh, by hand), and
+            # not in the look that started one or the measuring that hands on
+            # to one. It waits for the next look, twenty-five minutes on.
+            if [ "$wf" = "answers.yml" ]; then
+              rounds=$(gh api "repos/$REPO/actions/workflows/apply.yml/runs?per_page=20" --jq '[.workflow_runs[] | select(.status != "completed")] | length' 2>/dev/null || echo 1)
+              if [ "$round_live" = "1" ] || [ "${rounds:-1}" != "0" ]; then
+                echo "| $wf | - | - | waits: an application round is running |" >> "$GITHUB_STEP_SUMMARY"
+                echo "$wf: waits, an application round is running or was just started"
+                continue
+              fi
+            fi
             # The last run that counts as this job's turn. For applying, only a
             # timed run counts: a rehearsal of one portal started by hand is
             # not the round. For everything else, any run is.
             if [ "$wf" = "apply.yml" ]; then
-              pick='[.workflow_runs[] | select(.event == "schedule" or .display_title == "apply (timed)")][0]'
+              pick='[.workflow_runs[] | select(.head_branch == "main") | select(.event == "schedule" or .display_title == "apply (timed)")][0]'
             else
-              pick='.workflow_runs[0]'
+              # Main's runs only (2 Dec): a certification run of the same job
+              # from a branch is not this job's turn. Counted as one, it put
+              # the production run off a whole period, and a failed branch
+              # run was started again from here.
+              pick='[.workflow_runs[] | select(.head_branch == "main")][0]'
             fi
             last=$(gh api "repos/$REPO/actions/workflows/$wf/runs?per_page=30" \
               --jq "$pick // empty | [.id, .status, (.conclusion // \"-\"), .run_attempt, .created_at] | @tsv" 2>/dev/null || true)
             id=$(echo "$last" | cut -f1)
             if [ -z "$id" ]; then
               if start "$wf" "$give"; then action="never run; started"; started=$((started + 1)); else action="never run; could not be started"; fi
+              case "$wf" in apply.yml|measure.yml) round_live=1;; esac
               echo "| $wf | never | - | $action |" >> "$GITHUB_STEP_SUMMARY"
               echo "$wf: never run -> $action"
               continue
@@ -385,6 +416,9 @@ jobs:
                 action="due; could not be started"
               fi
             fi
+            case "$wf" in apply.yml|measure.yml)
+              case "$action" in "running now"|"due; started"|"failed; started again") round_live=1;; esac;;
+            esac
             echo "| $wf | ${age_m} min ago | $how | $action |" >> "$GITHUB_STEP_SUMMARY"
             echo "$wf: last ran ${age_m} min ago, $status/$how, attempt $attempt -> $action"
           done
@@ -423,6 +457,31 @@ jobs:
           else
             echo "mail: not asked this run (breaker ${BREAKER_ACT}); the mailbox is read again once the lanes are restored"
             rm -f /tmp/tick.json
+          fi
+          # The backup way in (2 Dec): the panel wakes this clock when asked
+          # (tick.ts, with the panel's own GITHUB_TOKEN and GITHUB_REPO). Its
+          # answer was struck out of this log with everything else, so a token
+          # that had expired, or was never set, was seen by nobody until the
+          # chain broke. Said here in fixed words, and one issue opened (one,
+          # not one a run) when the backup cannot work.
+          woke=$(jq -r '.watch // empty' /tmp/tick.json 2>/dev/null || true)
+          backup=""
+          case "$woke" in
+            "") ;;
+            woken) echo "backup clock: the panel woke the clock (its token works)";;
+            "not due") echo "backup clock: not its turn this time";;
+            "no GitHub connection in the panel") backup="The panel holds no GitHub connection (GITHUB_TOKEN and GITHUB_REPO are not set in the panel's secrets), so it cannot wake the scheduler if the chain of runs breaks.";;
+            "GitHub answered 401"|"GitHub answered 403"|"GitHub answered 404") backup="GitHub refused the panel's token when it tried to wake the scheduler (${woke#GitHub answered }): the token has expired, was revoked, or lacks access to this repository. Set a new one in the panel's secrets (GITHUB_TOKEN).";;
+            *) echo "backup clock: the wake did not succeed this time";;
+          esac
+          if [ -n "$backup" ]; then
+            echo "backup clock: NOT WORKING (the panel cannot wake the clock; GitHub's own timer is the only way back in)"
+            open=$(gh api "repos/$REPO/issues?state=open&labels=clock-backup&per_page=1" --jq 'length' 2>/dev/null || echo 1)
+            if [ "${open:-1}" = "0" ]; then
+              gh api "repos/$REPO/issues" -f title="ApplyNow: the scheduler's backup is not working" \
+                -f body="$backup The scheduler itself is running. Close this issue once the token is set; it opens again only if the backup fails again." \
+                -f "labels[]=clock-backup" >/dev/null 2>&1 || echo "the issue could not be opened"
+            fi
           fi
           left() {
             said=$(jq -r '.people // empty' "$1" 2>/dev/null || true)
