@@ -75,7 +75,7 @@ async function claim(supabase: any, name: string, everyMin: number): Promise<boo
 type Asking = { patient: boolean; rest: boolean; group?: import("@/lib/shard").Shard | null };
 
 async function tick(asking: Asking = { patient: false, rest: false }) {
-  const out: { ok: boolean; mail: string; watch: string; health?: string; calls?: string; people?: string; group?: string; counts?: { read: number; stored?: number; drafted?: number; sent?: number; failed?: number; told?: number; booked?: number } } = {
+  const out: { ok: boolean; mail: string; watch: string; holds?: string; health?: string; calls?: string; people?: string; group?: string; counts?: { read: number; stored?: number; drafted?: number; sent?: number; failed?: number; told?: number; booked?: number } } = {
     ok: true,
     mail: "not due",
     watch: "not due",
@@ -87,6 +87,16 @@ async function tick(asking: Asking = { patient: false, rest: false }) {
     supabase = supabaseAdmin as any;
   } catch (e) {
     return { ok: false, error: String((e as Error)?.message ?? e).slice(0, 120) };
+  }
+
+  // Logins follow the owner's answers (accesshold.server.ts, deep scan of
+  // 6c993ac): held until approved, held again when denied. Counts only.
+  try {
+    const { syncHolds } = await import("@/lib/accesshold.server");
+    const h = await syncHolds(supabase, supabase.auth.admin);
+    out.holds = `${h.ok ? "in line" : "not all in line"}: held ${h.held}, released ${h.released}, failed ${h.failed}`;
+  } catch {
+    out.holds = "not checked";
   }
 
   // The watch first: it is one quick request, and must not wait behind a

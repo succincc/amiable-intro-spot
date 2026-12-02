@@ -99,6 +99,10 @@ export const Route = createFileRoute("/api/public/access/request")({
             // The owner's yes is the check that matters; a person is not made
             // to wait on a confirmation email as well.
             email_confirm: true,
+            // Held from the moment it is made, until the owner approves
+            // (accesshold.server.ts): a login nobody has said yes to gets no
+            // session, so it reaches no table, server function or route.
+            ban_duration: (await import("@/lib/accesshold.server")).HOLD,
             user_metadata: { full_name: fullName },
           });
           if (made.error || !made.data.user) {
