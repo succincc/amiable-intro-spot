@@ -121,8 +121,13 @@ function LoginPage() {
       const { error } = await supabase.auth.signInWithPassword({ email, password });
       if (error) {
         setBusy(false);
+        const isBanned = /banned/i.test(error.message);
         const isNetwork = /failed to fetch|networkerror|load failed/i.test(error.message);
-        toast.error(isNetwork ? "Can't reach ApplyNow right now. Check your connection and try again." : error.message);
+        toast.error(isBanned
+          ? "Your request is waiting for the owner's answer. You can sign in once it is approved."
+          : isNetwork
+            ? "Can't reach ApplyNow right now. Check your connection and try again."
+            : error.message);
         return;
       }
       await enter();
