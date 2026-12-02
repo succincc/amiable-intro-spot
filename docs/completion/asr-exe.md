@@ -16,6 +16,21 @@ nothing installed). Rounds 46976072429 and 46976973388 stopped there on 2 Dec on
 | 1c | Static check | no module reached through static imports from a bare step's script imports a package at top level (or a missing file); offenders listed by module and entry script | built, tested (unit, 6 cases) | `gateenv.mjs offenders`: 0 today; `apply.mjs` is named when asked (imports playwright), as the proof the check sees it |
 | 1d | Deployment compatibility | size tests on the realistic form on the production structure WITHOUT #23/#24/#25 | built; e2e run below | `stack.mjs E2E_WITHOUT` (only the newest migrations may be left out), e2e.yml input `without` (size tests only) |
 
+CI (branch `asr/exe`):
+- checks 46988299861 on 8a1c777: all 8 jobs passed (gate-env 20/40, 20/1, 22/1; applier and applier-node22 with the
+  probes required: 1349 checks on Node 20 against 1348 in gate-env, where the two probes are one "not run here"
+  check; fixtures; window; panel). gate-env on Node 20: "no browser library", "unit: all 1348 passed", "gateenv: 0
+  uncovered, 0 offender(s)".
+- checks 46992385628 on 7c9dd35 (the reader's two review fixes, the e2e switch): gate-env x3, applier,
+  applier-node22, panel passed; fixtures and window still running at hand-back (neither commit after 8a1c777
+  touches applying code).
+- e2e 46988303729 on 8a1c777: FAILED at the size tests on my own rule ("only the newest migrations may be left
+  out": #22 is later by timestamp than #23 and is applied). Fixed in 7c9dd35 (left out by name).
+- e2e 46989812098 on 7c9dd35, `with_migrations=true`, `without=20261208110000,20261209100000,20261210100000`,
+  sizes 2, 5, 10: PASSED. 67 of 70 migrations applied; realistic form; 4/4, 10/10, 20/20 ordinary postings
+  applied; sent twice 0; another person's details 0; refused incomplete 0; nothing behind a check or broken
+  recorded as sent. Isolated and synthetic: not production.
+
 Limits, said plainly:
 - The static check follows imports, not child processes. The 2 Dec defect was a spawned probe; what catches that
   class is the job itself running `node unit.mjs` with nothing installed (it did: reproduced locally in a copy of
