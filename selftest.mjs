@@ -2483,7 +2483,10 @@ const cases = [
     // The person's own resume names both roles with their dates (apply 46579476108's workday lane: a past role's
     // To was left without its year, then given a date before its From, and the posting was parked twice).
     profile: { statements: { resume_complete: "Yes" }, citizenship: "United States only", ...DECLINES_ALL,
-      resume_text: "Sam Fixture\nsam.fixture@example.com\nPrinceton, NJ\nOperations Lead\nPrinceton, NJ\nCurrent Co\nMar 2021 - Present\nRan the dock schedule for a team of twelve people every week\nDock Associate\nEdison, NJ\nPrior Co\nJun 2016 - Dec 2020\nMoved freight for the team daily across two busy docks\n" },
+      // closure REL: the resume's address no longer reads "example": on fin/int this case passed only because
+      // "Have you previously been employed by Example Freight?" was answered "Yes" (assumed) from that word in the
+      // address (legalguard.mjs). Now the strict reader says No under the person's statement, as for any employer.
+      resume_text: "Sam Fixture\nsam.fixture@mail.test\nPrinceton, NJ\nOperations Lead\nPrinceton, NJ\nCurrent Co\nMar 2021 - Present\nRan the dock schedule for a team of twelve people every week\nDock Associate\nEdison, NJ\nPrior Co\nJun 2016 - Dec 2020\nMoved freight for the team daily across two busy docks\n" },
     before: () => { wdGot = null; wdRefused.length = 0; },
     check: () => {
       const g = wdGot;
