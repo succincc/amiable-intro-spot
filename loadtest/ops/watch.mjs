@@ -108,6 +108,32 @@ const s4 = await run("4-apply", ["forusers.mjs", "watchdog.mjs", "--apply"]);
 const after4 = state();
 const s5 = await run("5-maintreg", ["--import", "./quiet.mjs", "--import", "./dbuse.mjs", "maintreg.mjs", "--daily"], { MAINT_SAVE: "1", APPLY: "true", AP_DB_MAX_REQUESTS: "600" });
 const afterMaint = summaryOf(OWNER.id);
+// ren/sys: 6. the production alarm's counts (prodalarm.mjs) through forusers.mjs as health.yml runs it: three finished
+// rounds with every lane empty and one earlier round that tried, on the owner's record; the day's line kept beside the
+// other parts; then the Companies numbers saved once more, the history still there; nothing moved.
+psql(`insert into public.runs (kind, status, started_at, ended_at, detail, user_id)
+  select 'apply', 'done', now() - (g || ' hours')::interval, now() - (g || ' hours')::interval + interval '5 minutes',
+         case when g <= 3 then '{"lanes":{"workday":{"tried":0,"sent":0,"rehearsal":false,"stops":{}},"oracle":{"tried":0,"sent":0,"rehearsal":false,"stops":{}}}}'::jsonb
+              else '{"lanes":{"workday":{"tried":12,"sent":1,"rehearsal":false,"stops":{"the person''s to answer":9,"this program''s to fix":2}}}}'::jsonb end,
+         '${OWNER.id}' from generate_series(1, 4) g`);
+const alarmFile = path.join(OUT, "alarm.ndjson");
+fs.rmSync(alarmFile, { force: true });
+const before6 = state();
+const s6 = await run("6-alarm", ["forusers.mjs", "prodalarm.mjs"], { APPLY: "true", ALARM_FILE: alarmFile, AP_DB_MAX_REQUESTS: "40" });
+const alarmLines = (() => { try { return fs.readFileSync(alarmFile, "utf8").trim().split("\n").map((l) => JSON.parse(l)); } catch { return []; } })();
+const afterAlarm = summaryOf(OWNER.id);
+const s7 = await run("7-catsummary-again", ["forusers.mjs", "catsummary.mjs"], { APPLY: "true", AP_DB_MAX_REQUESTS: "200" });
+const afterCat2 = summaryOf(OWNER.id);
+const s8 = spawnSync(process.execPath, ["prodalarm.mjs", "--tell"], { cwd: ROOT, env: { ...ENV, ALARM_FILE: alarmFile, ALARM_TELL: "false" }, encoding: "utf8" });
+const today = new Date().toISOString().slice(0, 10);
+const alarm = {
+  exit: s6.exit, requests: s6.requests, people: alarmLines.length,
+  owner: alarmLines[0] ? { autopilot: alarmLines[0].autopilot, tried24: alarmLines[0].tried24, starved: alarmLines[0].starved, rounds24: alarmLines[0].rounds24, queued_some: alarmLines[0].queued > 0, sent24: alarmLines[0].sent24 } : null,
+  day_kept: Boolean(afterAlarm?.days?.[today]), other_parts_kept: Boolean(afterAlarm?.watchdog && afterAlarm?.maintenance && afterAlarm?.mine),
+  kept_after_catsummary: s7.exit === 0 && Boolean(afterCat2?.days?.[today]),
+  moved_nothing: JSON.stringify(before6) === JSON.stringify(state()),
+  tell: { exit: s8.status, signs: ((s8.stdout ?? "").match(/alarm: SIGNS [^\n]*/) ?? [""])[0], told: /nobody told from this run/.test(s8.stdout ?? "") },
+};
 const moved = Object.keys(before).filter((k) => before[k] !== after4[k]).sort();
 const pressed = ["02", "04", "05", "06", "31"];
 const result = {
@@ -117,10 +143,13 @@ const result = {
   catsummary_kept_watchdog: { exit: s3.exit, watchdog: Boolean(afterCat?.watchdog), mine: afterCat?.mine?.source },
   apply: { exit: s4.exit, requests: s4.requests, moved, expected: ["01", "07", "13", "16", "18"], pressed_untouched: pressed.every((k) => before[k] === after4[k]), line: (s4.out.match(/recovery \(--apply\)[^\n]*/) ?? [""])[0] },
   maintreg: { exit: s5.exit, requests: s5.requests, entries: (s5.out.match(/\[(critical|high|medium|low)\] [^:]+/g) ?? []), maintenance_kept: Boolean(afterMaint?.maintenance), daily_kept: Boolean(afterMaint?.daily?.all), watchdog_still_kept: Boolean(afterMaint?.watchdog), summary_md: fs.existsSync(ENV.GITHUB_STEP_SUMMARY) },
+  alarm,
   db_use_lines: (s1.out + s4.out + s5.out).match(/database use \(this process\)[^\n]*/g) ?? [],
 };
 result.ok = result.report_only_changed_nothing && s1.exit === 0 && result.saved.owner_part && result.saved.owner_companies_kept && result.saved.member_part && !result.saved.ids_kept
   && result.catsummary_kept_watchdog.watchdog && JSON.stringify(moved) === JSON.stringify(result.apply.expected) && result.apply.pressed_untouched
-  && s5.exit === 0 && result.maintreg.maintenance_kept && result.maintreg.daily_kept && result.maintreg.watchdog_still_kept;
+  && s5.exit === 0 && result.maintreg.maintenance_kept && result.maintreg.daily_kept && result.maintreg.watchdog_still_kept
+  && alarm.exit === 0 && alarm.people === 2 && alarm.owner?.autopilot === true && alarm.owner.tried24 === 12 && alarm.owner.starved === true && alarm.owner.rounds24 === 4 && alarm.owner.queued_some
+  && alarm.day_kept && alarm.other_parts_kept && alarm.kept_after_catsummary && alarm.moved_nothing && alarm.tell.exit === 0 && /SIGNS starved/.test(alarm.tell.signs) && alarm.tell.told;
 console.log(JSON.stringify(result, null, 1));
 process.exit(result.ok ? 0 : 1);

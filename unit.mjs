@@ -11926,5 +11926,35 @@ if (process.features?.typescript) {
   fsK.rmSync(dir, { recursive: true, force: true });
 }
 
+{
+  // ren/sys: the provenance signs broken down by what the code can tell apart (read-only; counts only), and the
+  // audit's reads paged (a list cut at a thousand read as receipts that were not there).
+  const SA = await import("./secaudit.mjs");
+  const jobs = [
+    { id: "a", status: "applied", confirm_state: "confirmed", applied_at: "2026-12-01T10:00:00Z", submitted_at: "2026-12-01T10:00:00Z", apply_mode: null },
+    { id: "b", status: "applied", confirm_state: "confirmed", applied_at: "2026-12-01T10:00:00Z", submitted_at: null, apply_mode: "found_applied" },
+    { id: "c", status: "applied", confirm_state: "confirmed", applied_at: "2026-12-01T10:00:00Z", submitted_at: "2026-12-01T10:00:00Z", apply_mode: "by_hand" },
+    { id: "d", status: "applied", confirm_state: "confirmed", applied_at: "2026-11-29T03:00:00Z", submitted_at: null, apply_mode: null },
+    { id: "e", status: "rejected", confirm_state: "confirmed", applied_at: "2026-11-30T03:00:00Z", submitted_at: null, apply_mode: null },
+    { id: "f", status: "applied", confirm_state: "pending", applied_at: "2026-11-20T03:00:00Z", submitted_at: null, apply_mode: null },
+  ];
+  const rc = (job_id, received_at, category = "confirmation") => ({ message_id: "18c2f0a1b2c3d4e5", from_addr: "x@employer.example", received_at, category, direction: "in", job_id });
+  const mail = [rc("a", "2026-12-01T03:00:00Z"), rc("b", "2026-11-20T10:00:00Z"), rc("c", "2026-11-28T10:00:00Z"), rc("d", "2026-11-29T03:05:00Z"), rc("e", "2026-11-30T04:00:00Z", "rejection")];
+  const b = SA.provenanceBreakdown(mail, jobs);
+  check("secaudit provenance breakdown: older receipts by sender and gap and against which record; confirmed with no receipt by sender, other mail filed or none, with an outcome; no press record by day, status and confirmation",
+    [b.olderThanApplication, b.confirmedNoReceipt, b.sentNoPress],
+    [{ bySender: { engine: 1, found_applied: 1, by_hand: 1 }, byGap: { "under a day": 1, "over 7 days": 1, "1 to 7 days": 1 }, againstPressRecord: 2, againstAppliedOnly: 1 },
+      { bySender: { engine: 1 }, otherMailFiled: 1, noMailFiled: 0, withOutcome: 1 },
+      { byDay: { "2026-11-29": 1, "2026-11-30": 1 }, confirmed: 2, notConfirmed: 0, byStatus: { applied: 1, rejected: 1 } }]);
+  const c = SA.provenanceOf(mail, jobs, []);
+  const sum = (o) => Object.values(o).reduce((x, y) => x + y, 0);
+  const src = (await import("node:fs")).readFileSync(new URL("./secaudit.mjs", import.meta.url), "utf8");
+  check("secaudit provenance breakdown: each part adds up to its sign; two people's parts add count by count; the audit reads every row (no single request for more than a thousand), and writes nothing",
+    [sum(b.olderThanApplication.bySender) === c.olderThanApplication, sum(b.confirmedNoReceipt.bySender) === c.confirmedNoReceipt, sum(b.sentNoPress.byDay) === c.sentNoPress,
+      SA.addBreakdown(b, b).olderThanApplication.bySender, SA.addBreakdown({}, b).sentNoPress.confirmed,
+      /limit=20000|method:/.test(src.slice(src.indexOf('if (what === "provenance")'), src.indexOf('if (what === "booking")'))), /allRows\(/.test(src.slice(src.indexOf('if (what === "provenance")'), src.indexOf('if (what === "booking")')))],
+    [true, true, true, { engine: 2, found_applied: 2, by_hand: 2 }, 2, false, true]);
+}
+
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);
