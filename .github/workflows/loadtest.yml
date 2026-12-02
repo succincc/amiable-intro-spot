@@ -466,3 +466,23 @@ jobs:
           psql -U postgres -d apn_part_memo -v ON_ERROR_STOP=1 -qtA -f loadtest/reconsider-memo.test.sql
           psql -U postgres -q -c "drop database if exists apn_part_ev" -c "create database apn_part_ev template apn_part"
           psql -U postgres -d apn_part_ev -v ON_ERROR_STOP=1 -qtA -f loadtest/evidence.test.sql
+      # ren/sys, last so nothing above moves: "today" is the person's own day (20261210100000), on the whole
+      # structure with every migration applied (the migration itself twice).
+      - name: Today is the person's own day; the first moment counts and the second before does not; an unknown zone falls back; the press guard and the claim untouched
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          node rebuild.mjs sql supabase/baseline/schema.json "$RUNNER_TEMP/rebuild-day.sql"
+          psql -U postgres -q -c "drop database if exists apn_day" -c "create database apn_day"
+          psql -U postgres -d apn_day -q -f loadtest/supabase-shim.sql
+          psql -U postgres -d apn_day -q -v ON_ERROR_STOP=1 -f "$RUNNER_TEMP/rebuild-day.sql"
+          for m in $(ls supabase/migrations | awk '$0 >= "20261128060000"'); do
+            psql -U postgres -d apn_day -q -v ON_ERROR_STOP=1 -f "supabase/migrations/$m"
+          done
+          psql -U postgres -d apn_day -q -v ON_ERROR_STOP=1 -f supabase/migrations/20261210100000_person_day.sql
+          psql -U postgres -q -c "drop database if exists apn_ce" -c "create database apn_ce template apn_day"
+          psql -U postgres -d apn_day -v ON_ERROR_STOP=1 -qtA -f loadtest/person-day.test.sql 2>&1 | grep -E "ok:|FAIL"
+          # The owner and a member are served the same under trusted evidence (20261209100000): the manual controls
+          # and the engine's work alike; a member's own session does none of the engine's steps. The owner's own
+          # session still can (its login is the engine's): printed as it stands, not hidden.
+          psql -U postgres -d apn_ce -v ON_ERROR_STOP=1 -qtA -f loadtest/capability-equality.test.sql 2>&1 | grep -E "ok:|FAILED|ERROR|capability-equality"

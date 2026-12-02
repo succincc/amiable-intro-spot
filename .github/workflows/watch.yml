@@ -95,6 +95,71 @@ jobs:
       # For quiet.mjs, which makes the panel's answers safe to print.
       - uses: actions/checkout@v4
         continue-on-error: true
+      # The list of jobs in the step below (jobs_list), explained here and not inside the
+      # script: a step's script that carries an expression may be 21,000 characters at
+      # most, and with these lines inside it the file stopped being read by GitHub at all
+      # (2 Dec: two pushes of a branch each made a run named after the file, with no jobs).
+      # wfcheck.mjs now fails on a script over the limit.
+      #
+      # workflow file | hours between runs | what to give it when started
+      # here, so that it runs as its timer would have ("-" for nothing) |
+      # optionally, the one hour of the day (UTC) it may be started in.
+      # The summary is a morning email: twelve UTC is seven Eastern.
+      #
+      # Finding, measuring and applying come round every hour, so a new
+      # posting is applied to within about an hour of appearing. The
+      # slower jobs keep intervals that are whole hours, so what comes
+      # due together runs together and the database sleeps between.
+      # The sweep leads each round and hands on: what it finds is measured
+      # as it ends, and applied to as the measuring ends. Measuring and
+      # applying are listed here with longer intervals than the round, so
+      # that this starts them only when that hand-off has not happened.
+      #
+      # The owner's decision of 28 Nov: the readers of employers' own
+      # lists come round every four hours (sweep, Oracle, SuccessFactors,
+      # iCIMS, ADP, UKG, the smaller boards, employers' own sites). The
+      # feeds keep twelve hours (their keys have daily allowances), the
+      # map three days (it does not change faster), and SmartRecruiters
+      # twelve (every application there meets a human check).
+      #
+      # The owner's rule, as of the twenty-seventh: the first START reads
+      # everything from the last thirty days and applies to all of it;
+      # after that, new postings are looked for twice a day, and only
+      # what is new is applied to. So every reader comes round each
+      # twelve hours. Applying still comes round hourly — it costs
+      # nothing when the queue is empty, and it is what works off a queue
+      # the first reading filled, and tries again what a portal turned
+      # away. Mail is read every half hour by its own clock, not here.
+      # The quick reader (quick.yml, the owner's approval of 29 Nov for
+      # more frequent discovery) comes round every hour and reads only
+      # the employers whose turn has come: the busiest hourly, the
+      # quietest every eight hours (cadence.mjs). It took over the
+      # sweep's newest-Workday step; the sweep keeps its four hours for
+      # the panel's own search by title.
+      # Discovery beyond the known systems (discover.yml) every two hours
+      # since 30 Nov (was six): one turn of its rotation a run, and each
+      # site that has shown a wanted posting read again on its own
+      # cadence (discofocus.mjs). Applying's schedule is unchanged.
+      # The sweep is started here, not by GitHub's timer (3 of 144 fired),
+      # so it is told to save the newest Workday postings: as "-" it ran
+      # with its hand-start default, fresh=false, and the reader counted
+      # every new posting and saved none (28 Nov, 18:10 UTC: 3,846 wanted,
+      # 253 within reach, 0 saved).
+      # mail.yml every 2 hours: its mailbox catch-up (mailcatchup.mjs)
+      # ran only when GitHub's timer fired it, which it did twice in 29
+      # hours (docs/CI-AUDIT.md); the panel's own reading is asked above
+      # every run, and the panel answers that at most once in 50 minutes.
+      # health.yml every run (0: whenever the clock looks, about every 25
+      # minutes): GitHub's own timer never started it (its cron had made
+      # no scheduled run by 1 Dec 04:07 UTC; docs/CI-AUDIT.md). Read-only,
+      # counts only; the breaker reads its latest record (breaker.mjs).
+      # answers.yml every 6 hours (2 Dec, Renaissance): the whole Resolve All
+      # pass ran only when somebody pressed the button (its one run on
+      # record: 2 Dec 04:25 UTC, by hand). Listed last, after the round's
+      # own jobs: it is started only when no application round is running
+      # or was just started (below), behind the same breaker as the rest,
+      # and never beside itself (its own concurrency group, and "running
+      # now" here). It sends nothing.
       - name: Look at every job, then hand on
         env:
           GH_TOKEN: ${{ github.token }}
@@ -102,6 +167,7 @@ jobs:
           RUN_ID: ${{ github.run_id }}
           LINK: ${{ github.event.inputs.link }}
           FORCE: ${{ github.event.action == 'backfill' }}
+          EVENT: ${{ github.event_name }}
           APP_URL: https://applynow.lol
           # The engine's key: the panel's clock route answers only the engine (tick.ts).
           ENGINE_API_KEY: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_API_KEY || '' }}
@@ -136,7 +202,7 @@ jobs:
           # timer started finds out how long the chain has been quiet; past
           # 45 minutes it says so, carries on as the clock, and opens one
           # issue so the owner hears of it (one, not one a run).
-          if [ "${{ github.event_name }}" = "schedule" ]; then
+          if [ "${EVENT}" = "schedule" ]; then
             last=$(gh api "repos/$REPO/actions/workflows/watch.yml/runs?event=repository_dispatch&per_page=1" --jq '.workflow_runs[0].created_at // empty' 2>/dev/null || true)
             if [ -n "$last" ]; then
               quiet_m=$(( ( $(date -u +%s) - $(date -u -d "$last" +%s) ) / 60 ))
@@ -204,58 +270,7 @@ jobs:
           fi
           echo "Breaker: ${BREAKER_ACT} (${BREAKER_STATE:-no state})." >> "$GITHUB_STEP_SUMMARY"
           now=$(date -u +%s)
-          # workflow file | hours between runs | what to give it when started
-          # here, so that it runs as its timer would have ("-" for nothing) |
-          # optionally, the one hour of the day (UTC) it may be started in.
-          # The summary is a morning email: twelve UTC is seven Eastern.
-          #
-          # Finding, measuring and applying come round every hour, so a new
-          # posting is applied to within about an hour of appearing. The
-          # slower jobs keep intervals that are whole hours, so what comes
-          # due together runs together and the database sleeps between.
-          # The sweep leads each round and hands on: what it finds is measured
-          # as it ends, and applied to as the measuring ends. Measuring and
-          # applying are listed here with longer intervals than the round, so
-          # that this starts them only when that hand-off has not happened.
-          #
-          # The owner's decision of 28 Nov: the readers of employers' own
-          # lists come round every four hours (sweep, Oracle, SuccessFactors,
-          # iCIMS, ADP, UKG, the smaller boards, employers' own sites). The
-          # feeds keep twelve hours (their keys have daily allowances), the
-          # map three days (it does not change faster), and SmartRecruiters
-          # twelve (every application there meets a human check).
-          #
-          # The owner's rule, as of the twenty-seventh: the first START reads
-          # everything from the last thirty days and applies to all of it;
-          # after that, new postings are looked for twice a day, and only
-          # what is new is applied to. So every reader comes round each
-          # twelve hours. Applying still comes round hourly — it costs
-          # nothing when the queue is empty, and it is what works off a queue
-          # the first reading filled, and tries again what a portal turned
-          # away. Mail is read every half hour by its own clock, not here.
-          # The quick reader (quick.yml, the owner's approval of 29 Nov for
-          # more frequent discovery) comes round every hour and reads only
-          # the employers whose turn has come: the busiest hourly, the
-          # quietest every eight hours (cadence.mjs). It took over the
-          # sweep's newest-Workday step; the sweep keeps its four hours for
-          # the panel's own search by title.
-          # Discovery beyond the known systems (discover.yml) every two hours
-          # since 30 Nov (was six): one turn of its rotation a run, and each
-          # site that has shown a wanted posting read again on its own
-          # cadence (discofocus.mjs). Applying's schedule is unchanged.
-          # The sweep is started here, not by GitHub's timer (3 of 144 fired),
-          # so it is told to save the newest Workday postings: as "-" it ran
-          # with its hand-start default, fresh=false, and the reader counted
-          # every new posting and saved none (28 Nov, 18:10 UTC: 3,846 wanted,
-          # 253 within reach, 0 saved).
-          # mail.yml every 2 hours: its mailbox catch-up (mailcatchup.mjs)
-          # ran only when GitHub's timer fired it, which it did twice in 29
-          # hours (docs/CI-AUDIT.md); the panel's own reading is asked above
-          # every run, and the panel answers that at most once in 50 minutes.
-          # health.yml every run (0: whenever the clock looks, about every 25
-          # minutes): GitHub's own timer never started it (its cron had made
-          # no scheduled run by 1 Dec 04:07 UTC; docs/CI-AUDIT.md). Read-only,
-          # counts only; the breaker reads its latest record (breaker.mjs).
+          # (What each line of the list means, and why each interval: the comment above this step.)
           jobs_list="
           health.yml|0|-
           quick.yml|1|apply=true
@@ -284,6 +299,7 @@ jobs:
           outreach.yml|6|mode=send
           summary.yml|20|dry=false|12
           mail.yml|2|-
+          answers.yml|6|pass=true
           "
           {
             echo "## Jobs"
@@ -310,7 +326,17 @@ jobs:
           # per-system readers carry on. Empty this list to lift the hold.
           # Restored one at a time, each after its database use is measured
           # (2 Dec): sweep.yml first (discovery and scoring, every 4 hours).
-          held_for_db_load=" resolve.yml natcat.yml "
+          # resolve.yml sixth (2 Dec, Renaissance): merged only after its one
+          # measured run on main (apply=true, max=500) answered with no 5xx
+          # and no write lost; its own cron lines stay paused, the clock
+          # starts it every six hours as listed above.
+          # natcat.yml seventh, on the same terms (apply=true, cold_in=true,
+          # max=400). The list is empty: nothing is held.
+          # Every entry of the list carries one line here, in this shape, or
+          # the build fails (unit.mjs, clockjobs.mjs):
+          #   hold: <workflow.yml> | since <YYYY-MM-DD> | <why, and what lifts it>
+          held_for_db_load=" "
+          round_live=0
           for line in $jobs_list; do
             wf=$(echo "$line" | cut -d'|' -f1); every=$(echo "$line" | cut -d'|' -f2); give=$(echo "$line" | cut -d'|' -f3)
             case "$held_for_db_load" in *" $wf "*)
@@ -338,19 +364,36 @@ jobs:
               echo "$wf: not its hour"
               continue
             fi
+            # The whole pass never runs beside an application round: not while
+            # one is queued or running (any kind: timed, fresh, by hand), and
+            # not in the look that started one or the measuring that hands on
+            # to one. It waits for the next look, twenty-five minutes on.
+            if [ "$wf" = "answers.yml" ]; then
+              rounds=$(gh api "repos/$REPO/actions/workflows/apply.yml/runs?per_page=20" --jq '[.workflow_runs[] | select(.status != "completed")] | length' 2>/dev/null || echo 1)
+              if [ "$round_live" = "1" ] || [ "${rounds:-1}" != "0" ]; then
+                echo "| $wf | - | - | waits: an application round is running |" >> "$GITHUB_STEP_SUMMARY"
+                echo "$wf: waits, an application round is running or was just started"
+                continue
+              fi
+            fi
             # The last run that counts as this job's turn. For applying, only a
             # timed run counts: a rehearsal of one portal started by hand is
             # not the round. For everything else, any run is.
             if [ "$wf" = "apply.yml" ]; then
-              pick='[.workflow_runs[] | select(.event == "schedule" or .display_title == "apply (timed)")][0]'
+              pick='[.workflow_runs[] | select(.head_branch == "main") | select(.event == "schedule" or .display_title == "apply (timed)")][0]'
             else
-              pick='.workflow_runs[0]'
+              # Main's runs only (2 Dec): a certification run of the same job
+              # from a branch is not this job's turn. Counted as one, it put
+              # the production run off a whole period, and a failed branch
+              # run was started again from here.
+              pick='[.workflow_runs[] | select(.head_branch == "main")][0]'
             fi
             last=$(gh api "repos/$REPO/actions/workflows/$wf/runs?per_page=30" \
               --jq "$pick // empty | [.id, .status, (.conclusion // \"-\"), .run_attempt, .created_at] | @tsv" 2>/dev/null || true)
             id=$(echo "$last" | cut -f1)
             if [ -z "$id" ]; then
               if start "$wf" "$give"; then action="never run; started"; started=$((started + 1)); else action="never run; could not be started"; fi
+              case "$wf" in apply.yml|measure.yml) round_live=1;; esac
               echo "| $wf | never | - | $action |" >> "$GITHUB_STEP_SUMMARY"
               echo "$wf: never run -> $action"
               continue
@@ -385,6 +428,9 @@ jobs:
                 action="due; could not be started"
               fi
             fi
+            case "$wf" in apply.yml|measure.yml)
+              case "$action" in "running now"|"due; started"|"failed; started again") round_live=1;; esac;;
+            esac
             echo "| $wf | ${age_m} min ago | $how | $action |" >> "$GITHUB_STEP_SUMMARY"
             echo "$wf: last ran ${age_m} min ago, $status/$how, attempt $attempt -> $action"
           done
@@ -423,6 +469,32 @@ jobs:
           else
             echo "mail: not asked this run (breaker ${BREAKER_ACT}); the mailbox is read again once the lanes are restored"
             rm -f /tmp/tick.json
+          fi
+          # The backup way in (2 Dec): the panel wakes this clock when asked
+          # (tick.ts, with the panel's own GITHUB_TOKEN and GITHUB_REPO). Its
+          # answer was struck out of this log with everything else, so a token
+          # that had expired, or was never set, was seen by nobody until the
+          # chain broke. Said here in fixed words, and one issue opened (one,
+          # not one a run) when the backup cannot work.
+          woke=$(jq -r '.watch // empty' /tmp/tick.json 2>/dev/null || true)
+          backup=""
+          case "$woke" in
+            "") ;;
+            woken) echo "backup clock: the panel woke the clock (its token works)";;
+            "not due") echo "backup clock: not its turn this time";;
+            "no GitHub connection in the panel") backup="The panel holds no GitHub connection (GITHUB_TOKEN and GITHUB_REPO are not set in the panel's secrets), so it cannot wake the scheduler if the chain of runs breaks.";;
+            "GitHub answered 401"|"GitHub answered 403"|"GitHub answered 404") backup="GitHub refused the panel's token when it tried to wake the scheduler (${woke#GitHub answered }): the token has expired, was revoked, or lacks access to this repository. Set a new one in the panel's secrets (GITHUB_TOKEN).";;
+            *) echo "backup clock: the wake did not succeed this time";;
+          esac
+          if [ -n "$backup" ]; then
+            echo "backup clock: NOT WORKING (the panel cannot wake the clock; GitHub's own timer is the only way back in)"
+            # Found by its title, not by its label: a label GitHub did not keep would open one issue a run.
+            open=$(gh api "repos/$REPO/issues?state=open&per_page=100" --jq '[.[] | select(.title | startswith("ApplyNow: the backup clock"))] | length' 2>/dev/null || echo 1)
+            if [ "${open:-1}" = "0" ]; then
+              gh api "repos/$REPO/issues" -f title="ApplyNow: the backup clock is not working" \
+                -f body="$backup The scheduler itself is running. Close this issue once the token is set; it opens again only if the backup fails again." \
+                -f "labels[]=clock-backup" >/dev/null 2>&1 || echo "the issue could not be opened"
+            fi
           fi
           left() {
             said=$(jq -r '.people // empty' "$1" 2>/dev/null || true)

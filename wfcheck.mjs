@@ -41,6 +41,12 @@ const TOP = new Set(["name", "run-name", "on", "permissions", "env", "defaults",
 const JOB = new Set(["name", "needs", "permissions", "if", "runs-on", "environment", "concurrency", "outputs", "env", "defaults", "steps", "timeout-minutes", "strategy", "continue-on-error", "container", "services", "uses", "with", "secrets", "snapshot"]);
 const STEP = new Set(["id", "if", "name", "uses", "run", "working-directory", "shell", "with", "env", "continue-on-error", "timeout-minutes"]);
 const MAX_INPUTS = 25;
+/**
+ * GitHub's limit on one string that carries an expression (a step's whole script counts as one string once it
+ * holds a single \${{ }}): past it the file is not read at all, every trigger stops, and a push makes a failed run
+ * named after the file (watch.yml on a branch, 2 Dec 2026: 22,235 characters). Kept a little under, for safety.
+ */
+export const MAX_EXPRESSION_CHARS = 20000;
 
 function* strings(v, at = "") {
   if (typeof v === "string") yield [at, v];
@@ -77,6 +83,7 @@ export function checkWorkflow(file, text, yaml) {
     const open = (v.match(/\$\{\{/g) ?? []).length;
     const close = (v.match(/\}\}/g) ?? []).length;
     if (open > close) errs.push(`expression: unclosed \${{ at ${at}`);
+    if (open > 0 && v.length > MAX_EXPRESSION_CHARS) errs.push(`limits: ${at} is ${v.length} characters and carries an expression (GitHub reads at most 21000; keep it under ${MAX_EXPRESSION_CHARS}, or pass the value through env)`);
     if (declared.size || on.workflow_dispatch !== undefined) {
       for (const m of v.matchAll(/\$\{\{([^}]*)\}\}/g)) {
         for (const r of m[1].matchAll(/(?:github\.event\.inputs|(?<![\w.])inputs)\.([A-Za-z_][\w-]*)/g)) {
