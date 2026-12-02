@@ -12068,8 +12068,10 @@ if (process.features?.typescript) {
     shapes.map(offer),
     // offered already for that fix: never again; marked after the fix reached main: not this fix's
     // (a stop naming a country box is also the later control fix's, profile-field-controls: another fix, once more)
-    shapes.map((r) => offer({ ...r, reoffered_for: offer(r) })).filter((k) => k && !["workday-account-step", "profile-field-controls"].includes(k)),
-    shapes.map((r) => offer({ ...r, updated_at: "2026-12-02T03:00:00Z" })).filter((k) => k && k !== "profile-field-controls"),
+    // (and a Workday "never reached a form" stop is also the later door fix's, workday-blank-door: another fix, once more)
+    // (and Greenhouse's phone country as the live form names it is the later greenhouse-phone-legend's: once more)
+    shapes.map((r) => offer({ ...r, reoffered_for: offer(r) })).filter((k) => k && !["workday-account-step", "profile-field-controls", "workday-blank-door", "greenhouse-phone-legend"].includes(k)),
+    shapes.map((r) => offer({ ...r, updated_at: "2026-12-02T03:00:00Z" })).filter((k) => k && !["profile-field-controls", "workday-blank-door", "greenhouse-phone-legend"].includes(k)),
     // another system's same words are not this fix's
     offer(row("greenhouse", "error", `Gave up after 420s on this form.${NP}`)), offer(row("lever", "incomplete", "Stopped before clicking: country country country phone")),
     offer(row("oracle", "no_form", "Never reached an application form")),
@@ -12576,6 +12578,115 @@ if (process.features?.typescript) {
   check("gate-env: the jobs that install the browser library require the applier probes (UNIT_REQUIRE_PROBES=1)",
     cj.filter((j) => j.name !== G.GATE_JOB && j.steps.some((x) => x.lines.join("\n").includes(G.SHARED.unit))).map((j) => [j.name, j.steps.some((x) => /playwright@/.test(x.lines.join("\n"))), j.steps.some((x) => x.lines.join("\n").includes(G.SHARED.unit) && /UNIT_REQUIRE_PROBES: "1"/.test(x.lines.join("\n")))]),
     [["applier", true, true], ["applier-node22", true, true]]);
+}
+
+// Assurance (agent EXE): round 46983934974's Workday stops with the posting's own page blank at the door (5 filed "No
+// submit button found after filling 0 fields ... Decline | Accept Cookies ...", 1 "Never reached an application
+// form"): offered once for the door fix, never when pressed; and which button of a cookie banner is pressed.
+{
+  const R = await import("./refixed.mjs");
+  const g = await import("./submitgate.mjs");
+  const B = await import("./blankscreen.mjs");
+  const C = await import("./bannerchoice.mjs");
+  const fs = await import("node:fs");
+  const M = ` [${R.MARK}: not retried again]`;
+  const NP = ` ${g.NOT_PRESSED}`;
+  const seen = "No submit button found after filling 0 fields. The page offered: button//on/Read Full Privacy Message | button//on/Decline | button//on/Accept Cookies | button//on/English | button//on/Sign In | button//on/Careers.employer-1e6f8.co; 0 box(es).";
+  const row = (ats, help_reason, note, more = {}) => ({ ats, status: "needs_help", help_reason, last_error: note + M, updated_at: "2026-12-02T22:40:00Z", ...more });
+  const offer = (r) => (R.markedOfferable(r) ? R.refixedStop(r)?.key ?? null : null);
+  check("refixed: a Workday posting stopped at its own page, a cookie banner over Apply, is offered once for the door fix; never one pressed, held, offered already, marked after the fix, or another system's", [
+    offer(row("workday", "error", seen + NP)),
+    offer(row("workday", "no_form", "Never reached an application form — the page has no fields on it at all. It is most likely still the job description, with the form behind an Apply button or a sign-in.")),
+    offer(row("workday", "error", seen + NP, { reoffered_for: "workday-blank-door" })),
+    offer(row("workday", "error", seen + NP, { updated_at: "2026-12-03T02:00:01Z" })),
+    offer(row("workday", "error", seen)), // the note itself says no Submit button was found: a pre-press stop, as the registry's other "No submit button" shapes
+    offer(row("workday", "error", seen + NP, { submitted_at: "2026-12-02T22:00:00Z" })), offer(row("workday", "error", seen + NP, { send_hold: "uncertain" })), offer(row("workday", "error", seen + NP, { applied_at: "x" })),
+    offer(row("greenhouse", "error", seen + NP)), offer(row("oracle", "no_form", "Never reached an application form")),
+    // a page that offered no cookie banner is not this fix's (the header-only fix has its own shape)
+    offer(row("workday", "error", `No submit button found after filling 0 fields. The page offered: button//on/Sign In | a//on/Apply; 0 box(es).${NP}`)),
+  ], ["workday-blank-door", "workday-blank-door", null, null, "workday-blank-door", null, null, null, null, null, null]);
+
+  // The door: blank only where every frame read holds nothing; one frame unread and none read is not "blank" (never a reload on a page that could not be read).
+  const frame = (n) => ({ evaluate: async () => { if (n === "throws") throw new Error("detached"); return n; } });
+  let loads = 0;
+  const page = { reload: async () => { loads++; } };
+  const seq = (...counts) => { let i = 0; return () => [frame(counts[Math.min(i++, counts.length - 1)])]; };
+  const fast = { wait: 30, after: 30, step: 10 };
+  check("door: a posting's page with nothing to press, follow or type into is waited on, then loaded again once; a page that shows anything, or cannot be read, is left as it is", [
+    await B.doorBlank([frame(0), frame(0)]), await B.doorBlank([frame(0), frame(2)]), await B.doorBlank([frame("throws")]), await B.doorBlank([frame("throws"), frame(0)]), await B.doorBlank([]),
+    await B.giveDoorTime(page, seq(3), fast), loads,
+    await B.giveDoorTime(page, seq(0, 0, 4), fast), loads,
+    await B.giveDoorTime(page, () => [frame(loads ? 5 : 0)], fast), loads,
+    await (async () => { loads = 0; const r = await B.giveDoorTime(page, seq(0), fast); return [r, loads]; })(),
+    await B.giveDoorTime(page, () => [frame("throws")], fast),
+  ], [true, false, false, true, false,
+    { blank: false, drawn: true, reloaded: false }, 0,
+    { blank: true, drawn: true, reloaded: false }, 0,
+    { blank: true, drawn: true, reloaded: true }, 1,
+    [{ blank: true, drawn: false, reloaded: true }, 1],
+    { blank: false, drawn: true, reloaded: false }]);
+
+  const cookie = { aboutCookies: true };
+  check("banner choice: off by default; with it on, only a banner's own refusal about cookies is pressed, never a form's button, a link, a tick box, or the same word on a form", [
+    C.preferDecline({}), C.preferDecline({ BANNER_PREFER_DECLINE: "0" }), C.preferDecline({ BANNER_PREFER_DECLINE: "1" }),
+    ["Decline", "Reject All", "Reject all cookies", "Necessary only", "Use necessary cookies only", "Accept only essential cookies", "Deny", "Continue without accepting"].map((text) => C.mayDecline({ ...cookie, text })),
+    ["Accept Cookies", "Accept all", "I decline to self-identify", "Decline to answer", "No", "Submit", "Read Full Privacy Message", "Manage preferences"].map((text) => C.mayDecline({ ...cookie, text })),
+    C.mayDecline({ text: "Decline" }), C.mayDecline({ text: "Decline", overlay: true }), C.mayDecline({ text: "Reject all cookies" }),
+    C.mayDecline({ ...cookie, text: "Decline", sendsForm: true }), C.mayDecline({ ...cookie, text: "Decline", href: "https://elsewhere.example/" }), C.mayDecline({ ...cookie, text: "Decline", tick: true }),
+    // the default path's words never include a refusal: with the switch off the applier presses exactly what it pressed before
+    /decline|reject|necessary/i.test(String(fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8").match(/const WORDS =\s*\n\s*(\/\^\(accept[^\n]+)/)?.[1] ?? "x decline")),
+    /if \(preferDecline\(\)\) \{/.test(fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8")),
+  ], [false, false, true, [true, true, true, true, true, true, true, true], [false, false, false, false, false, false, false, false], false, false, true, false, false, false, false, true]);
+}
+
+// Assurance (agent EXE): Greenhouse's phone country as the live form draws it (round 46983934974: required and empty
+// on 20 of 20 forms reached; 90 parked postings carry the stop).
+{
+  const P = await import("./phonecountry.mjs");
+  const D = await import("./drawnpick.mjs");
+  const R = await import("./refixed.mjs");
+  const fs = await import("node:fs");
+  check("phone country: a label that names a country and then only its group (phone) is the phone's country list; a dial-code box, a plain country, a phone box and a question are not", [
+    ["country country country phone", "Country country country Phone", "country phone", "country country phone number", "country country country mobile"].map(P.phoneCountryAsked),
+    ["country country country", "country", "phone", "phone phone phone phone", "country phone code", "phone country code", "country code", "country of residence phone", "what country is your phone registered in?", "country country country phone extension", ""].map(P.phoneCountryAsked),
+    P.phoneCountryAnswer({ country: "United States", phone: "7325550100" }), P.phoneCountryAnswer({ country: " ", phone: "7325550100" }), P.phoneCountryAnswer({ phone: "7325550100" }), P.phoneCountryAnswer(null),
+    // asked before the general phone rule, which would answer it with the number
+    (() => { const src = fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8"); const a = src.indexOf("if (phoneCountryAsked(label)) return phoneCountryAnswer(p);"); const b = src.indexOf('if (has(label, "phone", "mobile", "telephone", "cell", "contact number")) return p.phone;'); return a > 0 && b > a; })(),
+  ], [[true, true, true, true, true], [false, false, false, false, false, false, false, false, false, false, false], "United States", null, null, null, true]);
+
+  // listStandIn runs in the page; here on stand-in objects with the page's own names.
+  const el = (o) => ({ tagName: "INPUT", tabIndex: 0, parentElement: null, _a: {}, getAttribute(k) { return this._a[k] ?? null; }, ...o });
+  const shell = (kids, tag = "DIV") => { const b = { tagName: tag, parentElement: null, querySelectorAll: (sel) => (/role=combobox/.test(sel) ? kids.filter((k) => k._a.role === "combobox") : kids.filter((k) => k._a.type !== "hidden")) }; for (const k of kids) k.parentElement = b; return b; };
+  const styles = new Map();
+  const had = globalThis.getComputedStyle;
+  globalThis.getComputedStyle = (n) => styles.get(n) ?? { opacity: "1", pointerEvents: "auto" };
+  const combo = (required = true) => el({ _a: { role: "combobox", type: "text", ...(required ? { "aria-required": "true" } : {}) } });
+  const twin = (a = { "aria-hidden": "true", required: "" }, more = {}) => el({ _a: a, tabIndex: -1, ...more });
+  const cases = [];
+  { const t = twin(); shell([combo(), t]); cases.push(D.listStandIn(t)); }                                   // the live shape
+  { const t = twin({ required: "" }); styles.set(t, { opacity: "0", pointerEvents: "none" }); shell([combo(), t]); cases.push(D.listStandIn(t)); } // not aria-hidden, transparent and no tab stop
+  { const t = twin(); shell([combo(false), t]); cases.push(D.listStandIn(t)); }                              // the list's own box is not required: the stand-in is the only word that it is
+  { const t = twin({ required: "" }, { tabIndex: 0 }); shell([combo(), t]); cases.push(D.listStandIn(t)); }  // a box a person can reach
+  { const t = twin(); shell([combo(), t, el({ _a: { type: "text" } })]); cases.push(D.listStandIn(t)); }      // another field in the same frame
+  { const t = twin(); shell([combo(), combo(), t]); cases.push(D.listStandIn(t)); }                           // two lists
+  { const t = twin(); shell([t]); cases.push(D.listStandIn(t)); }                                             // no list at all
+  { const t = twin(); shell([combo(), t], "FORM"); cases.push(D.listStandIn(t)); }                            // only the form holds them together
+  { const c = combo(); shell([c, twin()]); cases.push(D.listStandIn(c)); }                                    // the list's own box is never a stand-in
+  { const t = twin({ "aria-hidden": "true", required: "", type: "checkbox" }); shell([combo(), t]); cases.push(D.listStandIn(t)); }
+  if (had) globalThis.getComputedStyle = had; else delete globalThis.getComputedStyle;
+  check("required scan: a list's own required stand-in box is not a second item, and only where the list's own box is itself required (nothing required goes unread)",
+    cases, [true, true, false, false, false, false, false, false, false, false]);
+
+  const g = await import("./submitgate.mjs");
+  const M = ` [${R.MARK}: not retried again]`;
+  const note = "Filled 15 fields, but 16 required items are still empty — submitting would be rejected. Each item is named whole. Stopped before clicking: country country country phone; phone; will you now or in the future require sponsorship?";
+  const row = (ats, more = {}) => ({ ats, status: "needs_help", help_reason: "incomplete", last_error: note + M, updated_at: "2026-12-02T22:40:00Z", ...more });
+  const offer = (r) => (R.markedOfferable(r) ? R.refixedStop(r)?.key ?? null : null);
+  check("refixed: a Greenhouse posting stopped on the phone's country as the live form names it is offered once for this fix, after the two earlier fixes were spent; never another system's, one offered already, or one marked after it", [
+    offer(row("greenhouse")), offer(row("greenhouse", { reoffered_for: "profile-field-controls" })), offer(row("greenhouse", { reoffered_for: "greenhouse-phone-legend" })),
+    offer(row("greenhouse", { updated_at: "2026-12-03T02:00:01Z" })), offer(row("lever")), offer(row("greenhouse", { send_hold: "uncertain" })), offer(row("greenhouse", { submitted_at: "2026-12-02T22:00:00Z" })),
+    g.NOT_PRESSED.length > 0,
+  ], ["greenhouse-phone-legend", "greenhouse-phone-legend", null, null, null, null, null, true]);
 }
 
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);

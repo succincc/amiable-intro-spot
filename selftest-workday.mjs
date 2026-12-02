@@ -20,6 +20,32 @@ export function workdayPage(mode = "") {
   // application step at its own address, drawn late ("late" below).
   // Renaissance (holds report A'): "latechromepost" is the same, the step's first load drawing only the portal's own
   // header (a language picker, Settings, the signed-in account's button) and no application step.
+  // Assurance (round 46983934974, 5 Workday postings at 5 employers): the POSTING's own page drawn with nothing on it
+  // at the door (no button, no link, no box; the document complete), so no banner was answered and Apply never
+  // pressed; the step loop's reload then drew the posting, a cookie banner over it, and the posting was filed "No
+  // submit button found after filling 0 fields. The page offered: Read Full Privacy Message | Decline | Accept
+  // Cookies | English | Sign In | Search for Jobs | main menu | Apply". "blankdoor": the first load draws nothing;
+  // loaded again, the posting with its banner, Apply, then Apply Manually.
+  if (mode === "blankdoor") {
+    return `<!doctype html><html><head><title>Dock Lead</title>
+<style>#banner { position: fixed; left: 0; right: 0; bottom: 0; height: 60%; background: #fff; border-top: 2px solid #333; padding: 12px; }</style></head><body>
+<div id="posting" style="display:none">
+<header><button type="button">English</button> <button type="button">Sign In</button> <button type="button">Search for Jobs</button> <button type="button" aria-label="main menu">main menu</button></header>
+<div data-automation-id="jobPostingPage"><h2 data-automation-id="jobPostingHeader">Dock Lead</h2>
+<p>Posted Today</p><div data-automation-id="jobPostingDescription"><p>Job description: lead the dock team; receiving, scheduling and inventory counts.</p></div>
+<a role="button" href="#" id="apply" data-automation-id="adventureButton">Apply</a>
+<div id="how" hidden><a role="button" data-automation-id="applyManually" href="/en-US/External/job/Princeton-NJ/Dock-Lead_R1/apply/applyManually">Apply Manually</a></div></div>
+<div id="banner" data-automation-id="legalNotice"><p>We use cookies to run this site and to improve it.</p>
+<button type="button" id="privacy">Read Full Privacy Message</button> <button type="button" id="decline" data-automation-id="legalNoticeDeclineButton">Decline</button> <button type="button" id="accept" data-automation-id="legalNoticeAcceptButton">Accept Cookies</button></div>
+</div>
+<script>
+let seen = false;
+try { seen = sessionStorage.getItem("wd-door-seen") === "1"; sessionStorage.setItem("wd-door-seen", "1"); } catch { seen = false; }
+if (seen) document.getElementById("posting").style.display = "";
+for (const id of ["accept", "decline"]) document.getElementById(id).addEventListener("click", () => { fetch("/wd-banner?pressed=" + id).catch(() => {}); document.getElementById("banner").remove(); });
+document.getElementById("apply").addEventListener("click", (e) => { e.preventDefault(); if (document.getElementById("banner")) return; document.getElementById("how").hidden = false; });
+</script></body></html>`;
+  }
   if (mode === "latepost" || mode === "latechromepost") {
     return `<!doctype html><html><head><title>Dock Lead</title></head><body>
 <div data-automation-id="jobPostingPage"><h2 data-automation-id="jobPostingHeader">Dock Lead</h2>
