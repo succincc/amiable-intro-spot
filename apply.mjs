@@ -43,7 +43,7 @@ import { workAvailability, availabilityAnswer, availabilityPicks, asksAvailabili
 import { stopItems as stopNoteItems } from "./stopnote.mjs";
 import { commutableAnswer } from "./commutable.mjs";
 import { wholeRefused } from "./wording.mjs";
-import { lost, fillScope, fillSummary, fillCounts } from "./fillerrors.mjs";
+import { lost, fillScope, fillSummary, fillCounts, fillCountsOf, fillNote } from "./fillerrors.mjs";
 import { outboundHosts } from "./outbound.mjs";
 import { educationOf, eduDateBox, eduDateValue, blockKindInPage, schoolOf } from "./edublock.mjs";
 import { wholeItem, missingNote, refusedNote, fitNote, ITEM_MAX, NOTE_MAX } from "./stopwords.mjs";
@@ -18056,7 +18056,8 @@ const main = async () => {
                   note:
                     `Gave up after ${Math.round(JOB_BUDGET_MS / 1000)}s on this form. ` +
                     `It is still being filled when every other application has finished, ` +
-                    `which usually means a widget that never settles.${lastPhase(job)}`,
+                    // ren/exe (fillerrors.mjs): and what the page did not take on the way, by kind (counts only).
+                    `which usually means a widget that never settles.${lastPhase(job)}${fillNote(fillCountsOf(job))}`,
                 });
               },
               JOB_BUDGET_MS,

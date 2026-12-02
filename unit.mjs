@@ -11780,7 +11780,7 @@ if (process.features?.typescript) {
   pc.forgetPhase({ id: "u1" });
   n = (src.match(/const account = await bounded\(ensureAccount\(page, profile, job\), SIGNIN_MS, signInLateOn\(page\)\);/g) ?? []).length;
   check("phasecap: every sign-in the applier starts is bounded; the budget's give-up names where it was",
-    [n, (src.match(/const account = await ensureAccount\(/g) ?? []).length, /which usually means a widget that never settles\.\$\{lastPhase\(job\)\}`/.test(src)],
+    [n, (src.match(/const account = await ensureAccount\(/g) ?? []).length, /which usually means a widget that never settles\.\$\{lastPhase\(job\)\}\$\{fillNote\(fillCountsOf\(job\)\)\}`/.test(src)],
     [3, 0, true]);
 }
 // closure REL (legalguard.mjs; ANS parity probe cl/ans c6582f2): prior employment and the legally significant facts are
@@ -11950,6 +11950,15 @@ if (process.features?.typescript) {
     return { a, b, counts: F.fillCounts(), said: F.fillSummary() };
   });
   forgetPhase(job);
+  // Read from outside the posting's own run while it is in hand (a give-up), and gone once it ends.
+  let release;
+  const held = F.fillScope({ id: "unit-fill-2" }, async () => { await Promise.reject(new Error("Timeout 5000ms exceeded")).catch(F.lost("list")); await new Promise((r) => { release = r; }); });
+  await new Promise((r) => setTimeout(r, 5));
+  const whileInHand = F.fillNote(F.fillCountsOf({ id: "unit-fill-2" }));
+  release(); await held;
+  check("fillerrors: a posting given up on names what the page did not take, from outside its run; nothing is kept once it ends", [
+    whileInHand, F.fillCountsOf({ id: "unit-fill-2" }), F.fillNote(null), F.fillNote({ total: 0, counts: {} }),
+  ], [" Before that the page did not take 1 action(s), most often: before the form | list | timeout (1).", null, "", ""]);
   const outside = await Promise.reject(new Error("x")).catch(F.lost("box", 7));
   const src = fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
   const thrownAway = src.match(/\.(fill|type|pressSequentially|selectOption|check|uncheck|setInputFiles|goto|reload)\((?:[^()\n]|\([^()\n]*\))*\)\s*\.catch\(\(\) => (\{\}|null)\)/g) ?? [];

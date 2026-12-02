@@ -15,6 +15,8 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { PHASES } from "./phasecap.mjs";
 
 const SCOPE = new AsyncLocalStorage();
+/** The postings in hand, by id: read where a posting is given up on from outside its own run (apply.mjs job budget). */
+const IN_HAND = new Map();
 
 /** A failure's class, from the browser driver's own words; never the words themselves. Pure. */
 export function causeOf(e) {
@@ -34,7 +36,23 @@ export function causeOf(e) {
 
 /** Runs `work` with a posting's own counts (one per call of the applier for one posting). */
 export function fillScope(job, work) {
-  return SCOPE.run({ id: job?.id ?? null, counts: {}, total: 0 }, work);
+  const store = { id: job?.id ?? null, counts: {}, total: 0 };
+  if (store.id != null) IN_HAND.set(store.id, store);
+  const done = () => { if (store.id != null && IN_HAND.get(store.id) === store) IN_HAND.delete(store.id); };
+  return SCOPE.run(store, () => Promise.resolve().then(work).finally(done));
+}
+
+/** A posting's counts so far, read from outside its run: { total, counts } or null. */
+export function fillCountsOf(job) {
+  const s = job?.id != null ? IN_HAND.get(job.id) : null;
+  return s ? { total: s.total, counts: { ...s.counts } } : null;
+}
+
+/** For a note: " Before that the page did not take N action(s), most often: <screen | control | cause> (k)." or "". Pure given the counts. */
+export function fillNote(c) {
+  if (!c || !c.total) return "";
+  const [k, n] = Object.entries(c.counts).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0];
+  return ` Before that the page did not take ${c.total} action(s), most often: ${k} (${n}).`;
 }
 
 /** A catch that counts the failure for the posting in hand and returns `fallback`, as the discarding catch did. */
