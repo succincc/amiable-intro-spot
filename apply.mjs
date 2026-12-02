@@ -113,6 +113,11 @@ import { heldFacts, asVerified, statementsFrom, statementAnswer, statementFor, n
 import { deduce, deducePrior, statementsWithTimes, writtenSound } from "./answerpath.mjs";
 import { answerableBack } from "./answerback.mjs";
 import { applierAnswer, unchosenDecline } from "./resolveall.mjs";
+import { noteIntent, verifyForm, verifySummary } from "./formverify.mjs"; // closure REL: the form read back before every press
+import { priorFamilyAnswer } from "./priorapply.mjs"; // closure REL: prior employment in the family wordings
+import { screenShape, isEmptyShape, giveScreenTime, EMPTY_SCREEN_NOTE } from "./blankscreen.mjs"; // closure REL: a screen drawn late
+import { stepReached, lastPhase, forgetPhase, bounded, SIGNIN_MS, signInLateOn } from "./phasecap.mjs";
+import { protectedAsk, fallbackMay } from "./legalguard.mjs"; // closure REL: no default answers a legally significant question // closure REL: no phase holds the whole budget
 import { verdictOf, rpcMissing, fallbackVerdict, heldOutcome, settleAfterPress, leftInHand, finalWords, FIELD_REFUSAL, gateSummary, PRESSING, NOT_PRESSED, mayOfferAgain, mayRetryMail, sentPerhaps, foundAlreadyApplied, FOUND_APPLIED } from "./submitgate.mjs";
 
 const SUPABASE_URL = process.env.SUPABASE_URL;
@@ -447,6 +452,39 @@ const patchJob = (id, patch) =>
     body: JSON.stringify({ ...patch, updated_at: new Date().toISOString() }),
   });
 
+/** Read-back counts this run (closure REL): forms read, held at the button, fields repaired. */
+const READBACK = { read: 0, held: 0, repaired: 0, unread: 0 };
+/** Where each posting's form is (its frame and page, set by the way that fills it) and the one record-only call. */
+const READ_ON = { frames: new Map(), recordOnly: new Set() };
+/**
+ * The form read back before the press (formverify.mjs): `on` is the form's frame(s) or page(s) where the
+ * caller has them, else every page of this posting (outbound.mjs). { ok } or { ok: false, outcome }.
+ */
+async function formReadBack(job, on = null) {
+  const where = on ?? [...(outboundState(job)?.pages ?? [])];
+  const v = await verifyForm(where);
+  READBACK.read++;
+  READBACK.repaired += v.repaired ?? 0;
+  READBACK.unread += v.unread ?? 0;
+  console.log(`    read back before Submit: ${verifySummary(v)}`);
+  if (v.ok) return { ok: true, v };
+  READBACK.held++;
+  used("application held at Submit: the form read back does not hold every required answer");
+  const empty = (v.problems ?? []).filter((p) => p.why === "empty" && p.field?.intent == null).map((p) => ({ question: String(p.label).slice(0, 300), type: p.field?.kind === "select" || p.field?.kind === "combo" ? "select" : "text" }));
+  if (empty.length) await recordUnknowns(empty).catch(() => {});
+  const items = v.items?.length ? v.items : ["the form could not be read back before Submit"];
+  console.log(`    not pressed: ${items.length} item(s) the form does not hold; set out for the person, nothing written down as pressed`);
+  return {
+    ok: false,
+    v,
+    outcome: {
+      status: "needs_help",
+      help_reason: items.some((m) => /social security|\bssn\b|date of birth|birth ?date/i.test(m)) ? "private_detail" : "incomplete",
+      note: missingNote(v.fields ?? 0, items, []).replace(/^Filled \d+ fields/, `Read back ${v.fields ?? 0} fields`),
+    },
+  };
+}
+
 /**
  * Asked right before the final Submit of an application is pressed, by
  * every way an application is sent (the form filler, the job boards).
@@ -477,6 +515,14 @@ async function beforeFinalSubmit(job, where = "form") {
       console.log(stop.intelStop === "no" ? "    not sent: the record's answer to one of this form's questions is a verified No; the posting is set aside with the reason" : "    not sent yet: the person asked to be asked about a question of this form each time");
       return { ok: false, outcome: stop };
     }
+  }
+  // closure REL (formverify.mjs): the form as the page holds it, read back from every frame, is the only proof an
+  // answer was entered. A required field still empty, or an answer the filler entered and the page did not keep
+  // (repaired once by another way first), and nothing is pressed and nothing written down: the posting is set out
+  // for the person, each item named whole, never as sent. Every way an application is pressed comes through here.
+  if (!READ_ON.recordOnly.has(id)) {
+    const fv = await formReadBack(job, READ_ON.frames.get(id) ?? null);
+    if (!fv.ok) return { ok: false, outcome: fv.outcome };
   }
   // What was typed stays on the employer's and its hiring system's sites
   // (outbound.mjs): a form whose page has left them, or that would send to
@@ -677,7 +723,7 @@ export function sameStopAgain(job, outcome) {
 export { sentPerhaps };
 const SENT_PERHAPS_MARK = "[Submit was pressed and the page then left the form: filed as sent and unconfirmed, never sent again]";
 // The files whose change is a reason to offer a parked posting again.
-const APPLYING_CODE = ["apply.mjs", "humancheck.mjs", "resumeread.mjs", "sealed.mjs", "answers.mjs", "normalize.mjs", "tailor.mjs", "ats.mjs", "quality.mjs", "candidate.mjs", "fromprofile.mjs", "untrusted.mjs", "geo.mjs", "gone.mjs", "samejob.mjs", "school.mjs", "coverletter.mjs", "boardroute.mjs", "pageshape.mjs", "recovery.mjs", "refixed.mjs", "submitgate.mjs", "formkit.mjs", "agent.mjs", "answerpath.mjs", "answerback.mjs", "wording.mjs", "outbound.mjs", "leftafter.mjs", "signupwall.mjs", "syshandoff.mjs", "signinstep.mjs", "prose.mjs"];
+const APPLYING_CODE = ["apply.mjs", "humancheck.mjs", "resumeread.mjs", "sealed.mjs", "answers.mjs", "normalize.mjs", "tailor.mjs", "ats.mjs", "quality.mjs", "candidate.mjs", "fromprofile.mjs", "untrusted.mjs", "geo.mjs", "gone.mjs", "samejob.mjs", "school.mjs", "coverletter.mjs", "boardroute.mjs", "pageshape.mjs", "recovery.mjs", "refixed.mjs", "submitgate.mjs", "formkit.mjs", "agent.mjs", "answerpath.mjs", "answerback.mjs", "wording.mjs", "outbound.mjs", "leftafter.mjs", "signupwall.mjs", "syshandoff.mjs", "signinstep.mjs", "prose.mjs", "formverify.mjs", "priorapply.mjs", "blankscreen.mjs", "phasecap.mjs", "legalguard.mjs"];
 
 /**
  * What shape each location field is in — never what it says.
@@ -1279,6 +1325,9 @@ function answerQuestion(label, p) {
     // (resolveall.mjs applierAnswer), as the Resolve All pass that
     // released the posting read it.
     { const s = applierAnswer(label, p, p?.selfid ?? SELF.prefs, ROLE_ROWS); if (s) return s; }
+    // closure REL (priorapply.mjs): prior employment in a wording only priorfamily.mjs reads, settled by the strict
+    // reader's own rule (deducePrior); entered, then read back at the gate (formverify.mjs). Else the person's.
+    { const f = priorFamilyAnswer(label, { ...p, statements: { ...HOLD.more.said, ...(p?.statements ?? {}) } }, ROLE_ROWS, HOLD.more.at?.resume_complete ?? null); if (f) return f.answer; }
   }
   // Two questions in one ("Are you 18 or older and able to lift 50 lbs?"):
   // each condition weighed on its own, and never answered from the one the
@@ -4162,6 +4211,7 @@ async function oracleChoose(page, form, box, typed, wantRe, what) {
   console.log(`    oracle ${what}: ${list.length} row(s) made of ${JSON.stringify(made)}; ${hit ? `taken ${how}` : how}; now ${JSON.stringify(after)}`);
   // A box the page replaced when it redrew the section cannot be read any
   // more; the press was made, and the form will say if it did not count.
+  if (hit && chosen(after)) await noteIntent(box, hit.text); // closure REL: read back before the press
   return chosen(after) || (!!hit && after === null);
 }
 
@@ -7784,6 +7834,9 @@ function defaultYesNo(label, p) {
   // The record speaks against a weaker answer here (knowledge.mjs): a licence
   // the resume shows expired, two conditions in one it cannot settle.
   if (knowledgeBlocks(label, knowCtx(p))) return null;
+  // closure REL (legalguard.mjs): prior employment and the legally significant facts are never a default's: a resume
+  // word search said "Yes" to "Have you ever worked for <employer>?" (ANS parity probe, cl/ans c6582f2).
+  if (!fallbackMay(label, p?.posting_company ?? "")) return null;
   const l = String(label ?? "").toLowerCase().replace(/\s+/g, " ");
   const resume = String(p?.resume_text ?? "").toLowerCase();
   // Two notices are worded as statements and still want a Yes or a No.
@@ -8096,6 +8149,17 @@ function lastResort(label, p, job) {
   // says United States answers it; nothing else on file does.
   if (/\bu\.?s\.? citizen or national\b|lawfully admitted for permanent residence|\bare you a u\.?s\.? person\b/i.test(l)) {
     return /^united states\b/i.test(String(p?.citizenship ?? "").trim()) ? "Yes" : null;
+  }
+  // closure REL (legalguard.mjs): below here only defaults, resume word searches and the posting's own words; none of
+  // them ever answers prior employment or a legally significant fact. Prior employment: the strict reader's own rule
+  // over the person's work history and their complete-history statement (deducePrior), or the person.
+  {
+    const ask = protectedAsk(l, job?.company ?? p?.posting_company ?? "");
+    if (ask === "prior") {
+      const pp = { ...p, posting_company: p?.posting_company ?? job?.company ?? "", statements: { ...HOLD.more.said, ...(p?.statements ?? {}) } };
+      return deducePrior(l, pp, ROLE_ROWS, HOLD.more.at?.resume_complete ?? null)?.answer ?? null;
+    }
+    if (ask) return null;
   }
   // "Please select the country or countries you anticipate working in":
   // the posting's own country, which every posting kept is in.
@@ -8900,6 +8964,8 @@ export function adpAlias(email) {
  * owner can see it, exactly as a Workday account is.
  */
 const UKG_SIGNED = new Set();
+/** Postings whose empty screen was given its time this run (closure REL, blankscreen.mjs). */
+const BLANK_GIVEN = new Set();
 // The host a UKG board's sign-in lives on, which is where its mail links point.
 const LOGIN_HOST = { at: null };
 // The owner's controlled test (ukgflow.mjs, decision 6): at most one account a run, and what it saw.
@@ -9975,7 +10041,9 @@ async function pickFromListbox(page, form, btn, want, label, how = null) {
   // Checked where it can be: the line chosen for what it means is the line
   // the form now shows.
   if (how?.byMeaning && norm(now).startsWith(norm(texts[idx]).slice(0, 40))) used("answer from the meaning of the list's lines, shown by the form as chosen");
-  return !/^select one$/i.test(now);
+  const took = !/^select one$/i.test(now);
+  if (took) await noteIntent(btn, texts[idx]); // closure REL: the line chosen, read back from the button before the press
+  return took;
 }
 
 /**
@@ -9990,7 +10058,7 @@ async function fillField(el, value, label) {
     .fill(String(value), { timeout: 5000 })
     .then(() => true)
     .catch((e) => String(e?.message ?? e).split("\n")[0].slice(0, 70));
-  if (outcome === true) return true;
+  if (outcome === true) { await noteIntent(el, value); return true; } // closure REL: read back before the press (formverify.mjs)
   console.log(`    could not fill "${String(label).slice(0, 34)}": ${outcome}`);
   return false;
 }
@@ -10023,7 +10091,7 @@ async function checkBox(el, label) {
     last = await attempt()
       .then(() => true)
       .catch((e) => String(e?.message ?? e).split("\n")[0].slice(0, 70));
-    if (last === true && (await el.isChecked().catch(() => true))) return true;
+    if (last === true && (await el.isChecked().catch(() => true))) { await noteIntent(el, "checked"); return true; } // closure REL
     if (last === true) last = "the click landed but the box stayed clear";
   }
   console.log(`    could not tick "${String(label).slice(0, 34)}": ${last}`);
@@ -11312,6 +11380,7 @@ async function agentFallback(context, job, profile, answers, first, take = { tri
       lookup: process.env.APPLY_SELFTEST === "1" ? (host) => (/\.(test|localhost)$/.test(host) ? "127.0.0.1" : null) : null,
     });
     const page = await sealed.context.newPage();
+    READ_ON.frames.set(job.id, [page]); // closure REL: the reader's own window is the form read back at its gate
     const key = modelKey();
     out = await runAgent(page, {
       job, chain, sealed,
@@ -11362,6 +11431,8 @@ async function agentFallback(context, job, profile, answers, first, take = { tri
   // application is with the employer, so the press goes on the record now
   // (whatever the gate would have said, it is sent) and is counted as what
   // it is, a press that did not go through the gate.
+  // Already sent by the portal on a way on (no press of ours to hold): only written down, so no read-back (on = false).
+  if (out.ungated && !DRY_RUN) READ_ON.recordOnly.add(job.id);
   if (out.ungated && !DRY_RUN) await beforeFinalSubmit(job, "form the fall-back reader found sent after a way on").catch(() => null);
   const kinds = Object.entries(a.blockedBy ?? {}).map(([k, n]) => `${n} ${k}`).join(", ");
   console.log(`    fall-back reader: ${out.status}${out.help_reason ? `/${out.help_reason}` : ""}; ${a.steps ?? 0} screen(s), ${a.filled ?? 0} filled, ${a.uploads ?? 0} upload(s), ${a.modelCalls ?? 0} model call(s), ${a.cacheHits ?? 0} reused, ${a.rejected ?? 0} model choice(s) refused, ${a.blocked ?? 0} request(s) off the employer's sites refused${kinds ? ` (${kinds})` : ""}, ${a.leaked ?? 0} let through, ${a.held ?? 0} private box(es) never typed into, ${Math.round((Date.now() - t0) / 1000)}s`);
@@ -11711,6 +11782,7 @@ async function applyToJobOnce(context, job, profile, answers) {
   // posting's own copy; the profile itself is left as it is.
   profile = forPosting(profile, job);
   LEDGERS.delete(job?.id ?? job);
+  forgetPhase(job); // closure REL (phasecap.mjs)
   // Counted for every posting tried, whichever way the three are answered:
   // whether its minimum qualifications can be read at all (requirements.mjs).
   {
@@ -12059,7 +12131,8 @@ async function applyToJobOnce(context, job, profile, answers) {
           note: "This portal needs an account. Turn on account creation in Settings to let the applier register.",
         };
       }
-      const account = await ensureAccount(page, profile, job);
+      stepReached(job, "signing in or registering"); // closure REL (phasecap.mjs): a sign-in that never answers ends here, said as that
+      const account = await bounded(ensureAccount(page, profile, job), SIGNIN_MS, signInLateOn(page));
       if (!account.ok) {
         return {
           status: "needs_help",
@@ -12148,6 +12221,7 @@ async function applyToJobOnce(context, job, profile, answers) {
     let lastRefusal = null;
     // J&J advanced eight times and was still going when the loop ended.
     for (let step = 0; step < 14; step++) {
+      stepReached(job, `filling screen ${step + 1}`); // closure REL (phasecap.mjs)
       const filledAtStart = filled;
       // A later screen may have a place for the letter that the screen with
       // the resume did not.
@@ -12854,7 +12928,7 @@ async function applyToJobOnce(context, job, profile, answers) {
               }
             }
 
-            if (ok) { filled++; used(read?.route === "saved" || from === "confirmed" || from === "generated" ? Q_SAVED : Q_RULES); }
+            if (ok) { filled++; used(read?.route === "saved" || from === "confirmed" || from === "generated" ? Q_SAVED : Q_RULES); await noteIntent(el, await el.evaluate((sel) => sel.options[sel.selectedIndex]?.text ?? "").catch(() => null)); } // closure REL: what was chosen, read back before the press
             else unknown.push({ question: label.slice(0, 200), type: "select" });
             continue;
           }
@@ -13769,7 +13843,7 @@ async function applyToJobOnce(context, job, profile, answers) {
                   const aboutSource = /hear about|learn about|find (out )?about|source|referr/i.test(label);
                   const inner = aboutSource
                     ? chooseSource(sub, want, label)
-                    : (changed ? bestOption(sub, want, label) ?? sub[0] : bestOption(sub, want, label)) ?? null;
+                    : (changed ? bestOption(sub, want, label) ?? (fallbackMay(label, job?.company ?? "") ? sub[0] : null) : bestOption(sub, want, label)) ?? null; // closure REL (legalguard.mjs)
                   if (inner) {
                     console.log(
                       `    "${label.slice(0, 28)}" ${changed ? "opened a second list" : "still shows its list"} ` +
@@ -13837,7 +13911,9 @@ async function applyToJobOnce(context, job, profile, answers) {
                 !settled &&
                 !drawnUnmatched &&
                 (chosen === 0 || (chosen === null && stillTyped)) &&
-                !/hear about|learn about|find (out )?about|source|referr/i.test(label)
+                !/hear about|learn about|find (out )?about|source|referr/i.test(label) &&
+                // closure REL (legalguard.mjs): never the first line for prior employment or a legally significant fact.
+                fallbackMay(label, job?.company ?? "")
               ) {
                 // Clicked first. ArrowDown on an empty box that does not have
                 // focus opens nothing, which is why the last attempt cleared
@@ -13892,7 +13968,7 @@ async function applyToJobOnce(context, job, profile, answers) {
                 if (!sub.length) break;
                 const inner = /hear about|learn about|find (out )?about|source|referr/i.test(label)
                   ? chooseSource(sub, want, label)
-                  : bestOption(sub, want, label) ?? sub[0];
+                  : bestOption(sub, want, label) ?? (fallbackMay(label, job?.company ?? "") ? sub[0] : null); // closure REL (legalguard.mjs)
                 if (!inner) break;
                 console.log(
                   `    "${label.slice(0, 28)}" second list ` +
@@ -13905,6 +13981,7 @@ async function applyToJobOnce(context, job, profile, answers) {
                 }
                 await page.waitForTimeout(1000);
                 chosen = await chosenCount();
+                if (chosen) clickedText = String(inner.text ?? ""); // closure REL: what was chosen, for the read-back
               }
 
               // Still nothing on a source question: say what the open prompt is
@@ -13950,6 +14027,7 @@ async function applyToJobOnce(context, job, profile, answers) {
               // the…" — the opposite, on a question about the owner. Where a
               // question of that kind holds anything but the answer given, it
               // is emptied, and the application is not sent until it is right.
+              const wrongBefore = wrongHeld.length; // closure REL: a line emptied here is never noted as meant
               if (after && has(label, "race", "ethnic", "gender", "veteran", "disab", "hispanic", "latino") && !/veteran[^?]{0,40}\b(agency|organi[sz]ation|representative|program)\b/i.test(label)) {
                 const flat = (t) => String(t).toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
                 const a = flat(after);
@@ -13969,6 +14047,8 @@ async function applyToJobOnce(context, job, profile, answers) {
                   console.log(`    that is not the answer on file; the box was ${after ? "not emptied" : "emptied"} and the application will wait`);
                 }
               }
+              // closure REL (formverify.mjs): the line chosen from the list, read back from the widget before the press.
+              if (clickedText && (chosen || after) && wrongHeld.length === wrongBefore) await noteIntent(node, clickedText);
               filled++;
               continue;
             }
@@ -14479,7 +14559,19 @@ async function applyToJobOnce(context, job, profile, answers) {
           })
           .catch(() => null);
         console.log(`    step ${step + 1}: nothing moved and nothing was named; the screen holds ${JSON.stringify(seen)}; looking again`);
-        await page.waitForTimeout(4500);
+        // closure REL (blankscreen.mjs): a screen with nothing at all to press or type into is still being drawn far
+        // more often than it is the end (production 46763564700: Workday's Apply Manually step, one heading and
+        // nothing else, given 4.5 s): it is given its time, then loaded again once.
+        const shape = await screenShape(form);
+        // Workday's account step drawn without its account widget (production: "current step 1 of 6 Create
+        // Account/Sign In", no box, only the header's buttons; filed "Never reached an application form") is the same.
+        const bareAccountStep = !!shape && shape.boxes === 0 && /create account|sign in/i.test(String(seen?.step ?? ""));
+        if ((isEmptyShape(shape) || bareAccountStep) && !BLANK_GIVEN.has(job.id)) {
+          BLANK_GIVEN.add(job.id);
+          const given = await giveScreenTime(page, form);
+          console.log(`    step ${step + 1}: the screen held nothing to press or type into; ${given.drawn ? `drawn after ${given.reloaded ? "a reload" : "waiting"}` : "still empty after waiting and a reload"}`);
+          if (given.reloaded && (form === page.mainFrame() || form.isDetached())) form = page.mainFrame();
+        } else await page.waitForTimeout(4500);
         step--;
         continue;
       }
@@ -14556,6 +14648,13 @@ async function applyToJobOnce(context, job, profile, answers) {
     // page, and called it applied. Three fields were filled on a real Ashby
     // application that way. Checking first turns a silent rejection into a
     // job that says which field it stopped on.
+    // closure REL (formverify.mjs): this screen read back once filled; an answer entered that the page did not keep
+    // (a list redrawn, a box emptied when its neighbour changed) is entered once more by another way, before the
+    // check below names what is empty. The press itself is read back again at the gate (beforeFinalSubmit).
+    {
+      const back = await verifyForm([form, page]);
+      if (back.repaired || back.problems?.some((x) => x.why !== "empty")) console.log(`    read back after filling: ${verifySummary(back)}`);
+    }
     const missing = [];
     const groups = new Map();
 
@@ -14643,12 +14742,19 @@ async function applyToJobOnce(context, job, profile, answers) {
         // States +1" — the selection worked and the check could not see it.
         const chosenNearby = await el
           .evaluate((node) => {
+            // closure REL: a native list holds its own answer, and a container that holds another field holds
+            // THAT field's answer. Climbing to the form read the next list's choice as this one's (e2e 46764767219:
+            // the prior-employment list on "Select..." taken as answered beside the work-authorisation list, pressed).
+            if (node.tagName === "SELECT") return false;
             let box = node.parentElement;
             for (let d = 0; box && d < 4; d++, box = box.parentElement) {
+              if (box.tagName === "FORM" || box.querySelectorAll("input:not([type=hidden]), select, textarea").length > 1) break;
               const hidden = box.querySelector('input[type=hidden], select');
               if (hidden && String(hidden.value ?? "").trim()) return true;
               // react-select renders the chosen label in its own element.
-              if (box.querySelector('[class*="singleValue" i], [class*="multiValue" i]')) return true;
+              // closure REL: react-select under a class prefix draws "select__single-value" (Greenhouse's own form:
+              // production round 46763564700 named its chosen phone country "required and empty" on every stop).
+              if (box.querySelector('[class*="singleValue" i], [class*="multiValue" i], [class*="single-value" i], [class*="multi-value" i]')) return true;
             }
             return false;
           })
@@ -14796,7 +14902,8 @@ async function applyToJobOnce(context, job, profile, answers) {
       // timeout is guessing at a number; arriving at this line is proof. A
       // required password field that is still empty IS the wall, whenever it
       // chose to appear.
-      const account = await ensureAccount(page, profile, job);
+      stepReached(job, "signing in or registering"); // closure REL (phasecap.mjs): a sign-in that never answers ends here, said as that
+      const account = await bounded(ensureAccount(page, profile, job), SIGNIN_MS, signInLateOn(page));
       if (!account.ok) {
         return {
           status: "needs_help",
@@ -14931,7 +15038,8 @@ async function applyToJobOnce(context, job, profile, answers) {
           const adp = await adpSignInWall(page);
           if (adp) return adp;
           if (profile.create_accounts === true) {
-            const account = await ensureAccount(page, profile, job);
+            stepReached(job, "signing in or registering"); // closure REL (phasecap.mjs): a sign-in that never answers ends here, said as that
+            const account = await bounded(ensureAccount(page, profile, job), SIGNIN_MS, signInLateOn(page));
             console.log(
               `    registering at that wall: ${account.ok ? "got in" : account.reason}`,
             );
@@ -15418,6 +15526,12 @@ async function applyToJobOnce(context, job, profile, answers) {
           offeredNote = ` The page offered: ${words.join(" | ").slice(0, 160) || "no buttons"}; ${(made?.inputs ?? []).length} box(es).`;
         } catch { /* evidence is a help, never a reason to stop */ }
       }
+      // closure REL (blankscreen.mjs): nothing at all to press or type into, after its time and a reload: the portal's
+      // empty screen, said as that, never as a form whose button could not be found.
+      if (filled === 0 && BLANK_GIVEN.has(job.id) && isEmptyShape(await screenShape(form))) {
+        console.log("    the portal's screen stayed empty through the wait and a reload");
+        return { status: "needs_help", help_reason: "error", note: `${EMPTY_SCREEN_NOTE}${offeredNote}` };
+      }
       return { status: "needs_help", help_reason: "error",
                note: `No submit button found after filling ${filled} fields.${offeredNote}` };
     }
@@ -15590,6 +15704,8 @@ async function applyToJobOnce(context, job, profile, answers) {
     // What the form holds as it is about to be sent, kept with the application
     // (formstate.mjs; never holds up the press). Read before the button is made ready and the gate asked, so that
     // between the mark and the click there is still the click alone.
+    stepReached(job, "at the Submit button"); // closure REL (phasecap.mjs)
+    READ_ON.frames.set(job.id, [form, page]); // closure REL: this form, read back at the gate (formverify.mjs)
     if (!DRY_RUN) await keepEvidence(db, { jobId: job.id, form, where: "at submit" });
     await submit.scrollIntoViewIfNeeded({ timeout: 3000 }).catch(() => {});
     await submit.click({ trial: true, timeout: 4000 }).catch(() => {});
@@ -17877,7 +17993,7 @@ const main = async () => {
                   note:
                     `Gave up after ${Math.round(JOB_BUDGET_MS / 1000)}s on this form. ` +
                     `It is still being filled when every other application has finished, ` +
-                    `which usually means a widget that never settles.`,
+                    `which usually means a widget that never settles.${lastPhase(job)}`,
                 });
               },
               JOB_BUDGET_MS,

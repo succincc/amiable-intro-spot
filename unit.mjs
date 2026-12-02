@@ -11653,5 +11653,132 @@ if (process.features?.typescript) {
       citizenshipAnswer("Do you hold dual citizenship?", [], said("No"))?.answer],
     [{ country: "us" }, { country: "*" }, null, "No", "Yes", null, null, null, "No"]);
 }
+// closure REL (formverify.mjs): the employer's form read back before every press. A settled answer in the database is
+// never proof the form holds it (e2e 46764767219: a released posting pressed with its required list on "Select...").
+{
+  const fv = await import("./formverify.mjs");
+  const fs = await import("node:fs");
+  check("formverify: what was meant is kept, read as the page shows it",
+    [fv.retained("United States", "United States of America (+1)", "combo"), fv.retained("No", "None of the above", "select"), fv.retained("No", "No", "radio"), fv.retained("7325550100", "(732) 555-0100"), fv.retained("Princeton", "Princeton, NJ, USA"), fv.retained("Yes", "No", "select"), fv.retained("Sam", "", "text"), fv.retained("checked", "unchecked", "checkbox"), fv.retained("unchecked", "unchecked", "checkbox"), fv.retained("2024-05-01", "05/01/2024"), fv.retained("2024-05-01", "01/05/2024"), fv.retained("2024-05-10", "2024-01-05")],
+    [true, false, true, true, true, false, false, false, true, true, false, false]);
+  const F = (o) => ({ i: 0, kind: "select", label: "Q", required: true, value: "", empty: true, intent: null, invalid: false, error: "", place: {}, ...o });
+  check("formverify: a required field empty by its own control, an answer not kept, and a refused one are each a problem; an optional, a search box and a filled field are not",
+    fv.problemsOf([
+      F({ label: "Have you previously been employed by Fixture Co? *" }),
+      F({ label: "Phone", kind: "tel", value: "", empty: true, intent: "7325550100", required: false }),
+      F({ label: "Email", kind: "email", value: "x@y", empty: false, required: true, error: "Please enter a valid email" }),
+      F({ label: "Middle name (optional)" }),
+      F({ label: "enter search query q", place: { type: "search" } }),
+      F({ label: "Are you authorized?", value: "Yes", empty: false, intent: "Yes" }),
+      F({ label: "Send me marketing", kind: "checkbox", required: true, intent: "unchecked", value: "unchecked", empty: true }),
+    ]).map((p) => p.why),
+    ["empty", "empty", "refused"]);
+  check("formverify: the stop names each item whole, once, its asterisk off",
+    fv.problemItems([{ label: "Country *", why: "empty" }, { label: "Country", why: "empty" }, { label: "Phone", why: "not kept" }]),
+    ["Country", "Phone (the answer entered did not stay)"]);
+  check("formverify: the public line is counts only", /^\d+ field\(s\) in \d+ frame\(s\) read back; 1 required empty, 0 not kept, 0 refused; 0 repaired$/.test(fv.verifySummary({ fields: 3, frames: 1, problems: [{ why: "empty", label: "Secret Employer" }], repaired: 0 })) && !/Secret/.test(fv.verifySummary({ problems: [{ why: "empty", label: "Secret Employer" }] })), true);
+  const src = fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
+  const gate = src.slice(src.indexOf("async function beforeFinalSubmit("), src.indexOf("/** Whether this posting's final Submit was pressed"));
+  // The read-back comes before anything is written down or asked of the database, and nothing in the gate skips it
+  // but the one record of a form the portal already sent (no press of ours).
+  check("formverify: beforeFinalSubmit reads the form back before begin_submit, the press mark and every other check",
+    [gate.indexOf("formReadBack(job,") > 0, gate.indexOf("formReadBack(job,") < gate.indexOf('rpc("begin_submit"'), gate.indexOf("formReadBack(job,") < gate.indexOf("SUBMIT.pressedAt.set(id"), gate.indexOf("formReadBack(job,") < gate.indexOf("beforePress(job)"), /if \(!READ_ON\.recordOnly\.has\(id\)\) \{\s*const fv = await formReadBack\(job, READ_ON\.frames\.get\(id\) \?\? null\);\s*if \(!fv\.ok\) return \{ ok: false, outcome: fv\.outcome \};/.test(gate)],
+    [true, true, true, true, true]);
+  // Every press of the engine goes through beforeFinalSubmit: begin_submit is asked in one place in apply.mjs, the
+  // only false (record only) is the fall-back reader's form found already sent, and the form path's own press
+  // follows its gate.
+  const calls = [...src.matchAll(/beforeFinalSubmit\(job, "([^"]*)"\)/g)].map((m) => m[1]);
+  check("formverify: every engine press is gated with the form read back; the one record-only call is the reader's form the portal already sent",
+    [(src.match(/rpc\("begin_submit"/g) ?? []).length, calls.sort(), (src.match(/READ_ON\.recordOnly\.add\(/g) ?? []).length,
+      /if \(out\.ungated && !DRY_RUN\) READ_ON\.recordOnly\.add\(job\.id\);\n\s*if \(out\.ungated && !DRY_RUN\) await beforeFinalSubmit\(job, "form the fall-back reader found sent after a way on"\)/.test(src),
+      /READ_ON\.frames\.set\(job\.id, \[form, page\]\);[^\n]*\n\s*if \(!DRY_RUN\) await keepEvidence\(db, \{ jobId: job\.id, form, where: "at submit" \}\);/.test(src), /READ_ON\.frames\.set\(job\.id, \[page\]\);/.test(src)],
+    [1, ["form", "form read by the fall-back reader", "form the fall-back reader found sent after a way on"], 1, true, true, true]);
+  // The other press in the repository (the assessment lane's own begin_submit) reads the page back first too.
+  const ar = fs.readFileSync(new URL("./assessrun.mjs", import.meta.url), "utf8");
+  check("formverify: the assessment lane reads the page back before its begin_submit",
+    ar.indexOf("await verifyForm(page)") > 0 && ar.indexOf("await verifyForm(page)") < ar.indexOf("await db.beginSubmit(task.id)"), true);
+  // The roots: a native list holds its own answer and a container holding another field holds that field's
+  // (fin/int read the next list's choice as this one's); react-select under a class prefix draws "single-value".
+  check("formverify: the required check reads a list by its own value and a react-select by its own container",
+    [/if \(node\.tagName === "SELECT"\) return false;/.test(src), /box\.tagName === "FORM" \|\| box\.querySelectorAll\("input:not\(\[type=hidden\]\), select, textarea"\)\.length > 1\) break;/.test(src), /\[class\*="single-value" i\], \[class\*="multi-value" i\]'\)\) return true;/.test(src)],
+    [true, true, true]);
+  check("formverify: what the filler enters is noted for the read-back (box, tick, list)",
+    [/if \(outcome === true\) \{ await noteIntent\(el, value\); return true; \}/.test(src), /await noteIntent\(el, "checked"\); return true;/.test(src), /await noteIntent\(el, await el\.evaluate\(\(sel\) => sel\.options\[sel\.selectedIndex\]\?\.text/.test(src)],
+    [true, true, true]);
+}
+// closure REL (priorapply.mjs): the applier enters prior employment in the fourteen family wordings by the strict
+// reader's own rule; "No" only under the confirmed statement with no name of the employer's on the resume; never
+// a wording the statement does not cover; nothing without the statement.
+{
+  const m = await import("./priorapply.mjs");
+  const fs = await import("node:fs");
+  const resume = "PAT EXAMPLE\nEXPERIENCE\nStore Manager | Northwind Traders | 2021 - Present\nAssistant Manager | Contoso Ltd | 2018 - 2021\n";
+  const roles = [{ company: "Northwind Traders", title: "Store Manager", start_date: "2021-01", end_date: "" }, { company: "Contoso Ltd", title: "Assistant Manager", start_date: "2018-01", end_date: "2021-01" }];
+  const family = [`Have you previously worked for Globex as an employee (not as a contractor)?`, `Have you previously been employed or contracted by Globex Inc., or any of its affiliates?`, `Have you previously been or are you currently employed by Globex?`, `Have you ever worked for Globex in any capacity such as an employee, contractor or intern?`, `Have you been previously employed by our company or any subsidiaries of our company?`, `Are you a current or previous Globex employee?`, `Have you previously or are you currently engaged with Globex as a contractor or employee?`, `Have you previously worked at or consulted for Globex?`, `Are you a previous worker or contractor of Globex or its subsidiaries?`, `Have you previously worked for Globex? By answering yes, you will be routed to the internal application.`, `Please select yes if you have been employed by Globex or any of its affiliates.`, `Are you now or have you ever been a Globex employee?`, `Are you a former Globex team member?`, `Have you previously worked for Globex? If you currently work for Globex, please apply internally.`];
+  const never = [`Have you ever worked for Globex or any of Globex's predecessor companies?`, `Have you worked for Globex, including any company acquired by Globex?`, `Have you ever applied to Globex before?`, `Do you have relatives employed by Globex?`, `Have you worked for Globex? If so, when?`, `Have you ever been employed by Globex or any of`];
+  const p = { resume_text: resume, posting_company: "Globex", statements: { resume_complete: "Yes" } };
+  const at = "2026-12-01T00:00:00Z";
+  check("priorapply: the fourteen family wordings answered No under the confirmed statement; nothing without it; never a wording it does not cover; never where the resume may name the employer",
+    [family.map((q) => m.priorFamilyAnswer(q, p, roles, at)?.answer ?? null).filter((a) => a === "No").length,
+      family.map((q) => m.priorFamilyAnswer(q, { ...p, statements: {} }, roles, null)?.answer ?? null).filter(Boolean).length,
+      never.map((q) => m.priorFamilyAnswer(q, p, roles, at)?.answer ?? null).filter(Boolean).length,
+      family.map((q) => m.priorFamilyAnswer(q, { ...p, resume_text: `${resume}Cashier | Globex | 2012 - 2014\n` }, roles, at)?.answer ?? null).filter((a) => a === "No").length],
+    [14, 0, 0, 0]);
+  const src = fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
+  check("priorapply: the applier asks it right after the pass's own hook, with the person's statements and when they said them",
+    /const s = applierAnswer\(label, p, p\?\.selfid \?\? SELF\.prefs, ROLE_ROWS\); if \(s\) return s; \}\n[^\n]*\n[^\n]*\n\s*\{ const f = priorFamilyAnswer\(label, \{ \.\.\.p, statements: \{ \.\.\.HOLD\.more\.said, \.\.\.\(p\?\.statements \?\? \{\}\) \} \}, ROLE_ROWS, HOLD\.more\.at\?\.resume_complete \?\? null\); if \(f\) return f\.answer; \}/.test(src), true);
+}
+// closure REL (blankscreen.mjs, phasecap.mjs): the production holds report's two largest defect classes. A screen with
+// nothing to press or type into is given its time and a reload before it is called anything, and then it is the
+// portal's empty screen, never "No submit button"; a sign-in that never answers ends as one, and a posting that runs out
+// of budget says where it was.
+{
+  const b = await import("./blankscreen.mjs");
+  const pc = await import("./phasecap.mjs");
+  const fs = await import("node:fs");
+  check("blankscreen: empty only with nothing at all to press or type into",
+    [b.isEmptyShape({ controls: 0, boxes: 0 }), b.isEmptyShape({ controls: 1, boxes: 0 }), b.isEmptyShape({ controls: 0, boxes: 2 }), b.isEmptyShape(null)],
+    [true, false, false, false]);
+  const src = fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
+  check("blankscreen: the step loop gives an empty screen its time and a reload once; the stop after it is the empty screen's own note",
+    [/const shape = await screenShape\(form\);[\s\S]{0,400}const bareAccountStep = !!shape && shape\.boxes === 0 && \/create account\|sign in\/i\.test\(String\(seen\?\.step \?\? ""\)\);\s*if \(\(isEmptyShape\(shape\) \|\| bareAccountStep\) && !BLANK_GIVEN\.has\(job\.id\)\) \{\s*BLANK_GIVEN\.add\(job\.id\);\s*const given = await giveScreenTime\(page, form\);/.test(src),
+      /if \(filled === 0 && BLANK_GIVEN\.has\(job\.id\) && isEmptyShape\(await screenShape\(form\)\)\) \{[\s\S]{0,160}note: `\$\{EMPTY_SCREEN_NOTE\}\$\{offeredNote\}`/.test(src),
+      /No submit button found/.test(b.EMPTY_SCREEN_NOTE)],
+    [true, true, false]);
+  let n = 0;
+  const late = await pc.bounded(new Promise(() => {}), 30, pc.signInLate);
+  const soon = await pc.bounded(Promise.resolve({ ok: true }), 1000, () => ({ ok: false }));
+  pc.stepReached({ id: "u1" }, "signing in or registering");
+  check("phasecap: a phase that never answers ends with its own outcome; one that answers keeps it; the give-up note names the last step",
+    [late.ok, /did not answer within \d+s/.test(late.reason), soon.ok, /^ Last step reached: signing in or registering, \d+s before\.$/.test(pc.lastPhase({ id: "u1" })), pc.lastPhase({ id: "nobody" })],
+    [false, true, true, true, ""]);
+  pc.forgetPhase({ id: "u1" });
+  n = (src.match(/const account = await bounded\(ensureAccount\(page, profile, job\), SIGNIN_MS, signInLateOn\(page\)\);/g) ?? []).length;
+  check("phasecap: every sign-in the applier starts is bounded; the budget's give-up names where it was",
+    [n, (src.match(/const account = await ensureAccount\(/g) ?? []).length, /which usually means a widget that never settles\.\$\{lastPhase\(job\)\}`/.test(src)],
+    [3, 0, true]);
+}
+// closure REL (legalguard.mjs; ANS parity probe cl/ans c6582f2): prior employment and the legally significant facts are
+// never answered by a default, a resume word search or the first line a list offers.
+{
+  const g = await import("./legalguard.mjs");
+  const fs = await import("node:fs");
+  const asks = ["Have you ever worked for Fixture Labs?", "Have you previously been employed by Fixture Labs?", "Are you currently a Fixture Labs employee?", "Are you a former Fixture Labs employee?",
+    "Will you now or in the future require sponsorship?", "Are you a U.S. citizen?", "Have you ever been convicted of a felony?", "Do you hold an active security clearance?", "Have you ever been terminated from a job?",
+    "Are you bound by a non-compete agreement?", "Do you have a conflict of interest?", "Are you a protected veteran?", "Are you legally authorized to work in the United States?"];
+  const free = ["Have you worked with Excel?", "Do you have experience working with SQL?", "Are you able to lift 50 lbs?", "Do you understand the pay rate for this role?", "Are you currently employed?", "Are you interested in this role?"];
+  check("legalguard: every legally significant question and every wording of prior employment is protected; ordinary ones are not",
+    [asks.map((q) => g.protectedAsk(q, "Fixture Labs") !== null), free.map((q) => g.protectedAsk(q, "Fixture Labs"))],
+    [asks.map(() => true), free.map(() => null)]);
+  const src = fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
+  const lr = src.slice(src.indexOf("function lastResort(label, p, job) {"), src.indexOf("function lastResort(label, p, job) {") + 4000);
+  check("legalguard: defaultYesNo refuses a protected question before any rule; lastResort answers prior employment only by deducePrior and nothing else protected; no first line of a list for one",
+    [/if \(knowledgeBlocks\(label, knowCtx\(p\)\)\) return null;\n[^\n]*\n[^\n]*\n  if \(!fallbackMay\(label, p\?\.posting_company \?\? ""\)\) return null;/.test(src),
+      /const ask = protectedAsk\(l, job\?\.company \?\? p\?\.posting_company \?\? ""\);\s*if \(ask === "prior"\) \{[\s\S]{0,240}return deducePrior\(l, pp, ROLE_ROWS, HOLD\.more\.at\?\.resume_complete \?\? null\)\?\.answer \?\? null;\s*\}\s*if \(ask\) return null;/.test(lr),
+      src.indexOf("const ask = protectedAsk(l,") > src.indexOf("function lastResort(label, p, job) {") && src.indexOf("const ask = protectedAsk(l,") < src.indexOf("const assumed = defaultYesNo(l, p);"),
+      (src.match(/\?\? sub\[0\]/g) ?? []).length, (src.match(/fallbackMay\(label, job\?\.company \?\? ""\) \? sub\[0\] : null/g) ?? []).length,
+      /!\/hear about\|learn about\|find \(out \)\?about\|source\|referr\/i\.test\(label\) &&\n[^\n]*\n\s*fallbackMay\(label, job\?\.company \?\? ""\)/.test(src)],
+    [true, true, true, 0, 2, true]);
+}
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

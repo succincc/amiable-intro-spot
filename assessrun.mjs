@@ -36,6 +36,7 @@ import "./quiet.mjs";
 import { beforeOpening, planFor, confirmedAfter, completionPatch, factsFrom, deidentify, laneMode, evidenceFrom, mergeEvidence } from "./assessexec.mjs";
 import { protectContext, beforePress, heldPress, outboundForget } from "./outbound.mjs";
 import { visibleCaptcha } from "./humancheck.mjs";
+import { verifyForm } from "./formverify.mjs"; // closure REL: read back before the press
 import { fenceRefuses, holdToFixtures, fenceFor } from "./testfence.mjs";
 
 const COUNTS = () => ({ open: 0, considered: 0, unopened: 0, opened: 0, filled: 0, agent: 0, sent: 0, confirmed: 0, unconfirmed: 0, handoff: 0, resumed: 0, stopped: 0, gate: {}, reasons: {}, kinds: {} });
@@ -192,6 +193,8 @@ export async function runLane({ db, context, mode = "off", limit = 3, profile = 
       if (/\b(next|continue|begin|start|proceed)\b/i.test(words) && !/\b(submit|send|finish|complete)\b/i.test(words)) { c.handoff++; bump(c.reasons, "several_steps"); await giveBack(); task = null; await db.handOff(a, { ...plan, reason: "several_steps" }); continue; }
       const off = await beforePress(job);
       if (off) { heldPress(job, off); c.handoff++; bump(c.reasons, "outbound_held"); await giveBack(); task = null; await db.handOff(a, { ...plan, reason: "outbound_held" }); continue; }
+      // closure REL (formverify.mjs): the page read back before the gate; a required field still empty is the person's, never pressed.
+      if (!(await verifyForm(page)).ok) { c.handoff++; bump(c.reasons, "readback_held"); await giveBack(); task = null; await db.handOff(a, { ...plan, reason: "could_not_fill" }); continue; }
       const verdict = await db.beginSubmit(task.id);
       bump(c.gate, verdict);
       if (verdict !== "go") { if (verdict === "stopped") c.stopped++; await giveBack(); task = null; continue; }
