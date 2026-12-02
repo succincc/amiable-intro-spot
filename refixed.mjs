@@ -357,7 +357,7 @@ export const FIXTURE_BACKLOG = {
   // Its two fixes: labeltail.mjs changes what the answer pass settles (the pass releases those postings, answerback.mjs);
   // a school that is no college left empty (edublock.mjs schoolOf) is a stop naming a profile field's control.
   "realistic form": { n: 4, refixed: ["profile-field-controls"] },
-  "profile controls": { n: 1, refixed: ["profile-field-controls"] },
+  "profile controls": { n: 2, refixed: ["profile-field-controls"] },
   "workday late": { n: 2, refixed: ["workday-empty-screen", "workday-bare-step", "workday-header-only"] },
   "table form": { n: 1, none: CAPABILITY },
   "successfactors": { n: 1, refixed: ["sf-registration", "sf-walled"] },

@@ -32,8 +32,8 @@ Status words as above. "tested (isolated)" means local selftest and unit; e2e ru
 |---|---|---|---|---|
 | 1 | Realistic certification form | two pages; required profile fields; work history; education; a react-select and a native list; sponsorship, work authorization, prior employment, age, relatives, relocation; one conditional and one compound question | built, tested (isolated); e2e pending | `loadtest/e2e/realform.mjs`; `portal.mjs` serves it for every ordinary posting, the plain form is `?plain` / `PORTAL_PLAIN=1`; selftest `realistic form` (4 cases) |
 | 1 | Three candidates | confirmed: sent once, every answer the record's; fresh (no review marks): parked, each question named whole, nothing guessed, never pressed; partly (as the owner stood on 2 Dec) | built, tested (isolated); e2e pending | `loadtest/e2e/realpeople.mjs`; `apply.mjs reviewForTests` (selftest only) sets the review record as `main()` does |
-| 1 | Scenario `fresh-person` with a recorded baseline | fails when sent falls, or a question joins or leaves a stop, unless `fresh-person.baseline.json` changes in the same commit | built; e2e pending (first run 46941023907 failed: see "Found by the realistic form") | `scenarios.mjs`, `fresh-person.baseline.json` |
-| 1 | Size tests on the realistic form | with `with_migrations=true` every person is seeded confirmed and an ordinary posting not applied is a fault (before: only printed) | built; e2e pending | `run.mjs` (`REALISTIC`, `ordinaryNotApplied`, `refusedIncomplete`); on the bare baseline the plain form stands and the output says so |
+| 1 | Scenario `fresh-person` with a recorded baseline | fails when sent falls, or a question joins or leaves a stop, unless `fresh-person.baseline.json` changes in the same commit | **passed, e2e 46951023922** | `scenarios.mjs`, `fresh-person.baseline.json` |
+| 1 | Size tests on the realistic form | with `with_migrations=true` every person is seeded confirmed and an ordinary posting not applied is a fault (before: only printed) | **passed, e2e 46951023922** (4/4, 10/10, 20/20) | `run.mjs` (`REALISTIC`, `ordinaryNotApplied`, `refusedIncomplete`); on the bare baseline the plain form stands and the output says so |
 | 1 | Existing scenarios keep passing | machinery scenarios keep the plain form | built; e2e 46941023907: resolve-all PASS, resolve-all-release PASS | `scenarios.mjs REALISTIC` list; `stack.mjs` hands `PORTAL_PLAIN` to the portal (default plain for every harness that does not ask) |
 | 2 | Profile fields by control | state (react-select full names, native codes), country (native long names, drawn list), degree (react-select), month lists and year boxes (only what the record states), first/middle name (middle only from the record), residence asked as questions; read back by formverify | built, tested (isolated) | selftest `profile controls` PASS; `edublock.mjs` (education dates from the education line; a school that is no college); unit `edublock: ...` (2) |
 | 2 | `resolve-all-release` passes | prior released for those who said, sent "No" once, alias never | **passed, e2e 46941023907** (on 6339e9c) | fix: `labeltail.mjs` + one hunk in `answerpath.mjs deducePriorFamily` (INT's file) |
@@ -51,7 +51,24 @@ Status words as above. "tested (isolated)" means local selftest and unit; e2e ru
 | Family prior wording not entered | fixed at the root before the request (`labeltail.mjs`): the label, not the control | e2e 46941023907, 46946432847: resolve-all, resolve-all-release PASS |
 | `requeueStaleParked`: this program's own stops first | built, tested (unit, source-shape) | `refixed.mjs staleShares/STALE_A_ROUND`; `apply.mjs`: error/no_form/login read first within the round's 200, question stops take the rest; press guards unchanged. Not measured in production |
 | `peek.mjs`: end a lane whose every queued posting is at a resting employer | built, tested (unit) | `restingEmployers`, `restingRow`: narrower than the claim's own count (45 min margin; any send in the day; never a posting offered for a fix); a failed read leaves the lane running. Not measured in production: expect "nothing claimable ... each at an employer resting" in the peek step |
-| e2e `refixed-offer` (P1-A regression) | built; e2e pending | marked before the fix: offered once and sent; pressed, marked later, offered already: never; a second round offers nothing |
+| e2e `refixed-offer` (P1-A regression) | **passed, e2e 46951023922** | marked before the fix: offered once and sent; pressed, marked later, offered already: never; a second round offers nothing |
+
+### Certification on this branch (isolated; nothing here is production)
+
+| Run | Head | Result |
+|---|---|---|
+| checks 46936947478 | 5b68f34 (stage 1) | success |
+| e2e 46936832353 | 5b68f34 | failed as expected before the label fix: resolve-all `familyPriorReleasedAndSentNoOnce` |
+| e2e 46941023907 | 6339e9c | resolve-all, resolve-all-release PASS; realistic sizes 0 of 14 applied (School box: defect 2 below) |
+| checks 46942171667 | 76fbbd9 | success |
+| e2e 46946432847 | abcab43 | 4 of 5 scenarios; fresh and partly equal to the baseline; confirmed parked on prior (the fixture's employer shared a word with the seeded name) |
+| checks 46946461676 | abcab43 | failed: one fixture of mine read another's cached work history (fixed a3b0cbc) |
+| **e2e 46951023922** | **4f774ad** | **success, every step**: realistic sizes 4/4, 10/10, 20/20 applied, 0 refused incomplete, 0 twice; scenarios 7 of 7 (fresh-person, refixed-offer, resolve-all, resolve-all-release, released-unfilled, held-fact, stop-at-submit) |
+| checks 46951028844 | 4f774ad | fixtures, panel, window success; applier and applier-node22 failed on INT's one check "parity (required)": on a runner quiet.mjs masks the word "parity" in the probe's output and the regex finds nothing. Fixed on INT's head (93c7590); passes locally and with CI=true once that line is taken |
+
+After the 19:50 cut (not in the release candidate unless merged later): a second `profile controls` fixture with every
+list worded the other way (state codes in a react-select, "NJ - New Jersey" natively, three-letter country codes, a
+drawn list of long country names): passes with no code change.
 
 ### Found by the realistic form (each a production-relevant defect, fixed at the shared root)
 
