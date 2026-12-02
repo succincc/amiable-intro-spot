@@ -1,0 +1,66 @@
+/**
+ * fillerrors.mjs: what the fill path tried and the page did not take, counted instead of discarded.
+ *
+ * apply.mjs held 672 catches that threw an error away (`.catch(() => {})`, `.catch(() => null)`; pre-flight P3-A).
+ * Most are harmless (a read, a wait, a scroll, a tab closed). 272 follow an action meant to change the form or
+ * move through it: a box typed into, a list line chosen, a box ticked, a file attached, a key or a button
+ * pressed, a page opened, in the form and in a sign-in. A failure there became a later, different-looking stop
+ * ("a profile field left empty", a give-up with no named step). Those 272 now count the failure, by the screen the
+ * posting was on (phasecap.mjs), the kind of control and the cause's class, and the applier prints the counts once
+ * per posting. What each call returns is unchanged (lost(kind) is `() => {}`, lost(kind, null) is `() => null`):
+ * this names causes, it changes no behaviour. Counts and program words only: never a label, a value or a page's
+ * own message.
+ */
+import { AsyncLocalStorage } from "node:async_hooks";
+import { PHASES } from "./phasecap.mjs";
+
+const SCOPE = new AsyncLocalStorage();
+
+/** A failure's class, from the browser driver's own words; never the words themselves. Pure. */
+export function causeOf(e) {
+  const m = String(e?.message ?? e ?? "").toLowerCase();
+  if (/outbound:/.test(m)) return "held by outbound protection";
+  if (/target (page, context or browser )?(has been )?closed|browser has been closed|context was destroyed|page closed/.test(m)) return "page closed";
+  if (/detached|not attached|execution context was destroyed|frame was detached|element is not attached/.test(m)) return "redrawn";
+  if (/intercepts pointer events|covered|another element/.test(m)) return "covered";
+  if (/not visible|hidden|outside of the viewport/.test(m)) return "not visible";
+  if (/not enabled|disabled|not editable|readonly/.test(m)) return "not editable";
+  if (/did not find some options|no option|not a select/.test(m)) return "no such line";
+  if (/net::|navigation|err_|interrupted by another/.test(m)) return "navigation";
+  if (/timeout|timed out|exceeded/.test(m)) return "timeout";
+  if (/no node found|no element|resolved to 0|strict mode violation/.test(m)) return "not found";
+  return "other";
+}
+
+/** Runs `work` with a posting's own counts (one per call of the applier for one posting). */
+export function fillScope(job, work) {
+  return SCOPE.run({ id: job?.id ?? null, counts: {}, total: 0 }, work);
+}
+
+/** A catch that counts the failure for the posting in hand and returns `fallback`, as the discarding catch did. */
+export function lost(kind, fallback = undefined) {
+  return (e) => {
+    const s = SCOPE.getStore();
+    if (s) {
+      const screen = (s.id != null ? PHASES.get(s.id)?.name : null) ?? "before the form";
+      const k = `${screen} | ${kind} | ${causeOf(e)}`;
+      s.counts[k] = (s.counts[k] ?? 0) + 1;
+      s.total++;
+    }
+    return fallback;
+  };
+}
+
+/** The posting in hand's counts so far: { total, counts } (a copy), or null outside a scope. */
+export function fillCounts() {
+  const s = SCOPE.getStore();
+  return s ? { total: s.total, counts: { ...s.counts } } : null;
+}
+
+/** One line for the log, or "" where nothing was lost: the largest counts first, at most twelve. Pure given the counts. */
+export function fillSummary(c = fillCounts()) {
+  if (!c || !c.total) return "";
+  const top = Object.entries(c.counts).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  const shown = Object.fromEntries(top.slice(0, 12));
+  return `fill path: ${c.total} action(s) the page did not take, by screen | control | cause: ${JSON.stringify(shown)}${top.length > 12 ? ` (and ${top.length - 12} more kind(s))` : ""}`;
+}

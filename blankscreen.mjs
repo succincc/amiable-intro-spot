@@ -17,6 +17,10 @@
  */
 
 /** The note of a screen that stayed empty through the wait and a reload. */
+/** The same, where only the portal's own header (a language, Settings, the account) was drawn. */
+export const HEADER_ONLY_NOTE =
+  "The portal drew only its own header (language, settings, the account) and no application step, and it stayed so through a minute's wait and a reload; nothing was typed or pressed. Usually the portal's own trouble drawing the page: offered again in a later run.";
+
 export const EMPTY_SCREEN_NOTE =
   "The portal drew its application step with nothing on it (no button, no box) and it stayed empty through a minute's wait and a reload; nothing was typed or pressed. Usually the portal's own trouble drawing the page: offered again in a later run.";
 
@@ -30,6 +34,8 @@ export function shapeInPage() {
   const all = (sel) => Array.from(document.querySelectorAll(sel)).filter(shown);
   return {
     controls: all("button, [role=button], input[type=submit], input[type=button]").length,
+    // What each thing to press says, in a few words (a portal's own header: a language, Settings, the account), for isChromeOnly.
+    words: all("button, [role=button], input[type=submit], input[type=button]").slice(0, 12).map((b) => String(b.innerText || b.value || b.getAttribute("aria-label") || b.getAttribute("title") || "").replace(/\s+/g, " ").trim().slice(0, 60)),
     boxes: all("input:not([type=hidden]), textarea, select, [role=combobox], [role=radio], [role=checkbox]").length,
     busy: all('[data-automation-id="loadingSpinner"], [aria-busy="true"]').length,
     heading: ((all("h1, h2, [role=heading]")[0] || {}).innerText || "").replace(/\s+/g, " ").trim().slice(0, 70),
@@ -51,12 +57,30 @@ export function isEmptyShape(shape) {
   return Boolean(shape) && shape.controls === 0 && shape.boxes === 0;
 }
 
+/**
+ * A portal's own header and nothing else (Renaissance, holds report class A': "No submit button found ... The page
+ * offered: button//on/English | button//on/Settings | button//on/<address>; 0 box(es)", 2 Workday postings): the
+ * language picker, Settings, the signed-in account's own button, a skip link. Whether a shape holds no box and
+ * nothing to press but these: the application step itself is not drawn, as on an empty screen. Pure.
+ */
+const CHROME = /^(english|español|espanol|français|francais|deutsch|italiano|português|portugues|nederlands|polski|svenska|dansk|norsk|suomi|日本語|中文|한국어)\b.{0,24}$|^(settings|account settings|skip to main content|candidate home|search for jobs|job alerts|sign out|log ?out|menu|help|accessibility|careers( home)?)$|^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i;
+export function isChromeOnly(shape) {
+  if (!shape || shape.boxes !== 0 || !Array.isArray(shape.words) || shape.controls === 0) return false;
+  // Every control read (at most twelve are): one unread, or one that says anything else, and it is not this.
+  return shape.controls === shape.words.length && shape.words.every((w) => !w || CHROME.test(w)) && shape.words.some(Boolean);
+}
+
+/** Nothing of the application drawn: an empty screen, or the portal's own header alone. Pure. */
+export function nothingDrawn(shape) {
+  return isEmptyShape(shape) || isChromeOnly(shape);
+}
+
 /** Waits until something is drawn to press or type into: true, or false after `ms`. */
 export async function waitDrawn(where, ms = 25_000, step = 1000) {
   const end = Date.now() + ms;
   for (;;) {
     const s = await screenShape(where);
-    if (s && !isEmptyShape(s)) return true;
+    if (s && !nothingDrawn(s)) return true;
     if (Date.now() >= end) return false;
     await new Promise((r) => setTimeout(r, step));
   }

@@ -11766,7 +11766,7 @@ if (process.features?.typescript) {
     [true, false, false, false]);
   const src = fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
   check("blankscreen: the step loop gives an empty screen its time and a reload once; the stop after it is the empty screen's own note",
-    [/const shape = await screenShape\(form\);[\s\S]{0,400}const bareAccountStep = !!shape && shape\.boxes === 0 && \/create account\|sign in\/i\.test\(String\(seen\?\.step \?\? ""\)\);\s*if \(\(isEmptyShape\(shape\) \|\| bareAccountStep\) && !BLANK_GIVEN\.has\(job\.id\)\) \{\s*BLANK_GIVEN\.add\(job\.id\);\s*const given = await giveScreenTime\(page, form\);/.test(src),
+    [/const shape = await screenShape\(form\);[\s\S]{0,400}const bareAccountStep = !!shape && shape\.boxes === 0 && \/create account\|sign in\/i\.test\(String\(seen\?\.step \?\? ""\)\);[\s\S]{0,200}if \(\(isEmptyShape\(shape\) \|\| bareAccountStep \|\| isChromeOnly\(shape\)\) && !BLANK_GIVEN\.has\(job\.id\)\) \{\s*BLANK_GIVEN\.add\(job\.id\);\s*const given = await giveScreenTime\(page, form\);/.test(src),
       /if \(filled === 0 && BLANK_GIVEN\.has\(job\.id\) && isEmptyShape\(await screenShape\(form\)\)\) \{[\s\S]{0,160}note: `\$\{EMPTY_SCREEN_NOTE\}\$\{offeredNote\}`/.test(src),
       /No submit button found/.test(b.EMPTY_SCREEN_NOTE)],
     [true, true, false]);
@@ -11874,7 +11874,7 @@ if (process.features?.typescript) {
   const withGroup = src.replace(/^(\s+)name: "workday late:/m, '$1name: "new portal fix: a stop that no longer happens",\n$1name: "workday late:');
   check("refixed: a fix cannot be added without accounting for its backlog (a new fixture, fixture group or applying module names its registry entry or why no parked posting waits)", [
     R.unaccounted(src, applying),
-    R.unaccounted(withCase, applying).length, /workday late.*2 case/.test(R.unaccounted(withCase, applying)[0] ?? ""),
+    R.unaccounted(withCase, applying).length, /workday late.*3 case\(s\) in the selftest, 2 accounted/.test(R.unaccounted(withCase, applying)[0] ?? ""),
     R.unaccounted(withGroup, applying).some((x) => /"new portal fix": not listed/.test(x)),
     R.unaccounted(src, [...applying, "newfix.mjs"]).some((x) => /newfix\.mjs: not listed/.test(x)),
     R.unaccounted(src, applying, { fixtures: { ...R.FIXTURE_BACKLOG, "workday late": { n: 1, refixed: ["no-such-key"] } } }).some((x) => /no-such-key/.test(x)),
@@ -11918,14 +11918,118 @@ if (process.features?.typescript) {
     E.eduDateValue("graduation year", ed, 0), E.eduDateValue("end date year", ed, 5), E.eduDateValue("end date year", E.educationOf("no education heading here 2020"), 0),
     E.eduDateBox("when can you start? start date year"), E.eduDateBox("date signed year"),
   ], [2, "2018", null, null, "2014", "5", "2012", "9", "2018", null, null, null, null]);
+  check("edublock: a school that is no university or college is read from the resume's own Education heading, never the diploma's words or a job's", [
+    E.schoolOf("Person 1 Synthetic\n\nEXPERIENCE\nStore Associate, Example Retail, 2021 - present\n\nEDUCATION\nHigh School Diploma, Example High School, 2019"),
+    E.schoolOf("EDUCATION\nLincoln Technical Institute | Certificate in HVAC | 2015"), E.schoolOf("EDUCATION\nHigh School Diploma, 2019"), E.schoolOf("EDUCATION\nGED, 2010"),
+    E.schoolOf("EXPERIENCE\nTeacher, Example High School, 2010 - 2015"), E.schoolOf(resume), E.schoolOf(resume, 1),
+  ], ["Example High School", "Lincoln Technical Institute", null, null, null, "Rutgers University", "Mercer College"]);
   const M = ` [${R.MARK}: not retried again]`;
   const stop = (items, ats = "greenhouse") => ({ ats, status: "needs_help", help_reason: "incomplete", updated_at: "2026-12-02T12:00:00Z", last_error: `Filled 9 fields, but 1 required item is still empty — submitting would be rejected. Stopped before clicking: ${items}${M}` });
   const key = (r) => (R.markedOfferable(r) ? R.refixedStop(r)?.key ?? null : null);
   check("refixed: a stop naming a profile field's own control is offered once for the control fixes; a question that merely says country or state is not", [
     key(stop("select input-7 state")), key(stop("degree")), key(stop("first name first_name; end date month end-date-month-0")), key(stop("country united states public-site-address-country", "paylocity")),
-    key(stop("middle name")), key({ ...stop("degree"), reoffered_for: "profile-field-controls" }), key({ ...stop("degree"), submitted_at: "2026-12-02T11:00:00Z" }),
+    key(stop("middle name")), key(stop("school or university school school")) === "profile-field-controls" ? "profile-field-controls" : "school not matched", key({ ...stop("degree"), reoffered_for: "profile-field-controls" }), key({ ...stop("degree"), submitted_at: "2026-12-02T11:00:00Z" }),
     key(stop("are you legally authorized to work in the country in which this job is located?")), key(stop("in which state do you currently reside?")), key(stop("do you hold a bachelor's degree in accounting?")),
-  ], ["profile-field-controls", "profile-field-controls", "profile-field-controls", "profile-field-controls", "profile-field-controls", null, null, null, null, null]);
+  ], ["profile-field-controls", "profile-field-controls", "profile-field-controls", "profile-field-controls", "profile-field-controls", "profile-field-controls", null, null, null, null, null]);
+}
+
+// Renaissance (agent EXE, pre-flight P3-A): on the fill path a failed action is counted, by screen, control kind and
+// cause, for the posting in hand; never a label, a value or the page's words; and no fill action in apply.mjs
+// throws its error away again.
+{
+  const F = await import("./fillerrors.mjs");
+  const { stepReached, forgetPhase } = await import("./phasecap.mjs");
+  const fs = await import("node:fs");
+  const job = { id: "unit-fill-1" };
+  const seen = await F.fillScope(job, async () => {
+    const a = await Promise.reject(new Error("locator.fill: Timeout 3000ms exceeded. waiting for locator('#ssn-123-45-6789')")).catch(F.lost("box"));
+    stepReached(job, "filling screen 2");
+    const b = await Promise.reject(new Error("elementHandle.click: Element is not attached to the DOM")).catch(F.lost("press", null));
+    await Promise.reject(new Error("elementHandle.click: Element is not attached to the DOM")).catch(F.lost("press", null));
+    await Promise.reject(new Error("outbound: not typed (a frame off the posting's own sites)")).catch(F.lost("upload"));
+    return { a, b, counts: F.fillCounts(), said: F.fillSummary() };
+  });
+  forgetPhase(job);
+  const outside = await Promise.reject(new Error("x")).catch(F.lost("box", 7));
+  const src = fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
+  const thrownAway = src.match(/\.(fill|type|pressSequentially|selectOption|check|uncheck|setInputFiles|goto|reload)\((?:[^()\n]|\([^()\n]*\))*\)\s*\.catch\(\(\) => (\{\}|null)\)/g) ?? [];
+  check("fillerrors: a failed fill action is counted by screen, control and cause and returns what the old catch returned; nothing of the page's words is kept", [
+    seen.a, seen.b, seen.counts.total,
+    seen.counts.counts, /6789|ssn|locator|#/.test(seen.said), /^fill path: 4 action\(s\) the page did not take/.test(seen.said),
+    outside, F.fillSummary(null), F.fillSummary({ total: 0, counts: {} }),
+    [F.causeOf(new Error("Timeout 30000ms exceeded")), F.causeOf(new Error("Target page, context or browser has been closed")), F.causeOf(new Error("<div> intercepts pointer events")), F.causeOf(new Error("element is not visible")), F.causeOf(new Error("did not find some options")), F.causeOf(new Error("net::ERR_ABORTED")), F.causeOf("anything else")],
+    thrownAway.length, (src.match(/\.catch\(lost\("/g) ?? []).length >= 270,
+  ], [
+    undefined, null, 4,
+    { "before the form | box | timeout": 1, "filling screen 2 | press | redrawn": 2, "filling screen 2 | upload | held by outbound protection": 1 }, false, true,
+    7, "", "",
+    ["timeout", "page closed", "covered", "not visible", "no such line", "navigation", "other"],
+    0, true,
+  ]);
+}
+
+// Renaissance (agent EXE, question capture end to end): no step after the form is read cuts a question again. The
+// applier kept a label to 200 characters before the answers row's own 300, cut a marked stop's note to 300 and a
+// note naming held facts to 600 (stopwords.mjs itemCut still reads those lengths on older notes).
+{
+  const fs = await import("node:fs");
+  const src = fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
+  const W = await import("./stopwords.mjs");
+  const qs = ["Are you legally authorized to work in the United States? authorized authorized", "Will you now or in the future require sponsorship for employment visa status? sponsor sponsor", "Have you previously been employed or contracted by Synthetic Employer 1000, or any of its affiliates? prior prior", "Are you at least 18 years of age?", "Do you have any relatives currently employed by Synthetic Employer 1000? relatives relatives", "Are you willing to relocate for this position? relocate relocate", "Are you at least 18 years of age and legally authorized to work in the United States? both both"];
+  const note = W.missingNote(15, qs, []);
+  const long = "x".repeat(340);
+  check("capture: a stop on seven questions names each whole, and nothing in the applier cuts a question or a note silently afterwards", [
+    qs.every((q) => note.includes(q)), note.length > 600, note.length <= W.NOTE_MAX, W.fitNote(note) === note,
+    // past the note's length: cut at an item's end, never inside a question
+    /; $|[a-z?]$/.test(W.fitNote(`${note}; ${"another question that is long ".repeat(60)}`, 900)) && W.fitNote(`${note}; tail tail`, note.length + 4) === note,
+    W.wholeItem(long).length === W.ITEM_MAX && W.wholeItem(long).endsWith("…"), W.wholeItem("a; b | c"),
+    (src.match(/question: [^,\n]*\.slice\(0, 200\)/g) ?? []).length,
+    /named\.slice\(0, 600\)/.test(src), /outcome\.note \?\? ""\)\.slice\(0, 300\)\} \$\{NO_FORM_AGAIN\}`;\s*used\("posting that stopped the same way again/.test(src),
+    (src.match(/patch\.last_error = fitNote\(named\)/g) ?? []).length,
+  ], [true, true, true, true, true, true, "a, b , c", 0, false, false, 2]);
+}
+
+// Renaissance (agent EXE, holds report class A'): a portal step that drew only its own header (a language picker,
+// Settings, the account's button) is no application step: given its time like an empty screen; a screen with any
+// other button, or a box, is never taken for one; and the two production postings' stop is in the registry.
+{
+  const B = await import("./blankscreen.mjs");
+  const R = await import("./refixed.mjs");
+  const g = await import("./submitgate.mjs");
+  const shape = (words, boxes = 0) => ({ controls: words.length, boxes, words, busy: 0, heading: "", title: "" });
+  check("blankscreen: only a portal's own header and no box is nothing drawn; anything else to press, or a box, is a screen", [
+    B.isChromeOnly(shape(["English", "Settings", "sam.fixture@example.com"])), B.isChromeOnly(shape(["Settings", "person@example.test"])), B.isChromeOnly(shape(["Français (France)", "Settings"])),
+    B.isChromeOnly(shape(["English", "Settings", "Apply Manually"])), B.isChromeOnly(shape(["English", "Sign In"])), B.isChromeOnly(shape(["English", "Settings"], 1)), B.isChromeOnly(shape([])),
+    B.isChromeOnly({ controls: 14, boxes: 0, words: Array(12).fill("Settings") }), B.isChromeOnly(shape(["Submit"])), B.isChromeOnly(null),
+    B.nothingDrawn(shape([])), B.nothingDrawn(shape(["English", "Settings"])), B.nothingDrawn(shape(["Next"])), B.isEmptyShape(shape(["English"])),
+    /No submit button/.test(B.HEADER_ONLY_NOTE),
+  ], [true, true, true, false, false, false, false, false, false, false, true, true, false, false, false]);
+  const M = ` [${R.MARK}: not retried again]`;
+  const row = (note, more = {}) => ({ ats: "workday", status: "needs_help", help_reason: "error", updated_at: "2026-12-02T12:00:00Z", last_error: `${note} ${g.NOT_PRESSED}${M}`, ...more });
+  const key = (r) => (R.markedOfferable(r) ? R.refixedStop(r)?.key ?? null : null);
+  check("refixed: a Workday stop on its header's buttons alone is offered once for the header fix; not one with fields filled, another portal's, one offered already or one pressed", [
+    key(row("No submit button found after filling 0 fields. The page offered: button//on/English | button//on/Settings | button//on/<address>; 0 box(es).")),
+    key(row("No submit button found after filling 0 fields. The page offered: button//on/Settings | button//on/<address> | button//on/English; 0 box(es).")),
+    key(row("No submit button found after filling 4 fields. The page offered: button//on/English | button//on/Settings; 0 box(es).")),
+    key(row("No submit button found after filling 0 fields. The page offered: button//on/English | button//on/Settings; 3 box(es).")),
+    key(row("No submit button found after filling 0 fields. The page offered: button//on/English | button//on/Settings; 0 box(es).", { ats: "oracle" })),
+    key(row("No submit button found after filling 0 fields. The page offered: button//on/English | button//on/Settings; 0 box(es).", { reoffered_for: "workday-header-only" })),
+    key(row("No submit button found after filling 0 fields. The page offered: button//on/English | button//on/Settings; 0 box(es).", { submitted_at: "2026-12-02T11:00:00Z" })),
+  ], ["workday-header-only", "workday-header-only", null, null, null, null, null]);
+}
+
+// Renaissance (agent EXE, the iCIMS rehearsal design): the outbound guard's per-posting tally names a host only by
+// its class (a hiring system's shared domain, a vendor's kind, "another site"), never a host that could name an employer.
+{
+  const O = await import("./outbound.mjs");
+  const fs = await import("node:fs");
+  const src = fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
+  check("outbound: a host is tallied by its class only; the iCIMS email step prints the tally where it stops and passes over nothing", [
+    O.hostClass("https://careers-example.icims.com/jobs/1/login"), O.hostClass("https://c.icims.com/x.js"), O.hostClass("https://newassets.hcaptcha.com/captcha/v1/x"),
+    O.hostClass("https://www.google-analytics.com/collect"), O.hostClass("https://o1.ingest.sentry.io/api/1/"), O.hostClass("https://careers.example-employer.com/cookie-check"), O.hostClass("not a url"),
+    O.outboundHosts({ id: "none" }),
+    /if \(door\.stop\) \{[\s\S]{0,700}outboundHosts\(job\)[\s\S]{0,400}return door\.stop;\s*\}/.test(src),
+  ], ["icims.com", "icims.com", "human-check provider", "analytics", "error telemetry", "another site", "no host", {}, true]);
 }
 
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);

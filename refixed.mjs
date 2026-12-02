@@ -171,10 +171,17 @@ export const REFIXED = [
   // Renaissance, agent EXE (this operation's own fixes; dated at the operation's end: a posting marked by the older
   // code before these reach main is offered once, and jobs.reoffered_for keeps it to once).
   {
+    key: "workday-header-only",
+    why: "a portal step that drew only its own header (a language picker, Settings, the account's button) and no application step is given its time and one reload like an empty screen, and said as that if it stays so (blankscreen.mjs isChromeOnly; selftest: workday late)",
+    note: /^No submit button found after filling 0 fields\. The page offered: (?=[^;]*\bSettings\b)[^;]*; 0 box\(es\)\./,
+    ats: /^workday$/i,
+    at: RENAISSANCE,
+  },
+  {
     key: "profile-field-controls",
-    why: "a profile field the record holds, left empty: a state, a country or a degree drawn as a list, and an education block's date boxes answered from the education on the resume, never a job's (edublock.mjs; selftest: profile controls)",
+    why: "a profile field the record holds, left empty: a state, a country or a degree drawn as a list, a school that is no university or college, and an education block's date boxes answered from the education on the resume, never a job's (edublock.mjs; selftest: profile controls, realistic form)",
     // An item that is a field's own name (no question mark in it): "select input-7 state", "degree", "end date month ...".
-    note: /Stopped before clicking: (?:[^\n]*; )?(?:please select |select )?(?:[\w-]+ )?(?:state|province|country|degree|(?:end|start)[- ]date[- ]?(?:month|year)|first name|middle name)\b[^;?\n]{0,60}(?:;|$| \[)/i,
+    note: /Stopped before clicking: (?:[^\n]*; )?(?:please select |select )?(?:[\w-]+ )?(?:state|province|country|degree|school(?: or university| name)?|(?:end|start)[- ]date[- ]?(?:month|year)|first name|middle name)\b[^;?\n]{0,60}(?:;|$| \[)/i,
     ats: /./,
     at: RENAISSANCE,
   },
@@ -337,9 +344,11 @@ export const FIXTURE_BACKLOG = {
   "workday sign-in step": { n: 3, refixed: ["workday-account-step"] },
   "ukg": { n: 2, none: "account recovery on a UKG board is the person's step (recovery_off): not a stop a retry changes" },
   "icims": { n: 2, refixed: ["icims-door", "door-email-step", "icims-frame-detached"] },
-  "realistic form": { n: 3, none: "the certification form (loadtest/e2e/realform.mjs); the one fix it brought (labeltail.mjs) changes what the answer pass settles, and the pass releases those postings (answerback.mjs), not a retry" },
+  // Its two fixes: labeltail.mjs changes what the answer pass settles (the pass releases those postings, answerback.mjs);
+  // a school that is no college left empty (edublock.mjs schoolOf) is a stop naming a profile field's control.
+  "realistic form": { n: 4, refixed: ["profile-field-controls"] },
   "profile controls": { n: 1, refixed: ["profile-field-controls"] },
-  "workday late": { n: 1, refixed: ["workday-empty-screen", "workday-bare-step"] },
+  "workday late": { n: 2, refixed: ["workday-empty-screen", "workday-bare-step", "workday-header-only"] },
   "table form": { n: 1, none: CAPABILITY },
   "successfactors": { n: 1, refixed: ["sf-registration", "sf-walled"] },
   "stop": { n: 1, none: CAPABILITY },
@@ -381,10 +390,11 @@ export const MODULE_BACKLOG = {
   "prose.mjs": { none: "written answers: released by the answer path, never by a retry" },
   "formverify.mjs": { refixed: ["greenhouse-phone-country", "readback-required"] },
   "priorapply.mjs": { none: "prior-employment answers: released by the answer path (answerback.mjs) under the person's confirmed statement" },
-  "blankscreen.mjs": { refixed: ["workday-empty-screen", "workday-bare-step"] },
+  "blankscreen.mjs": { refixed: ["workday-empty-screen", "workday-bare-step", "workday-header-only"] },
   "phasecap.mjs": { refixed: ["signin-time-limit"] },
   "labeltail.mjs": { none: "a question read without the control's machine names after it: the postings it helps are stopped on a question and released by the answer pass (answerback.mjs), never by a retry" },
   "edublock.mjs": { refixed: ["profile-field-controls"] },
+  "fillerrors.mjs": { none: "it only counts what the fill path could not do and changes no outcome: no stop becomes passable by it" },
   "legalguard.mjs": { none: "the guard only withholds a guessed answer: a posting it stops waits for the person's own answer and is released by the answer path; no stop becomes passable by a retry" },
 };
 

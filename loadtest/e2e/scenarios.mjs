@@ -63,6 +63,7 @@ import { ROOT, HERE, SECRET, DB, REST, PORTAL, TMP, sh, psql, psqlIn, sleep, sta
 import { seal, open, sealKeys, isSealed } from "../../sealed.mjs";
 import { peopleSql, recordOf, KINDS as PERSON_KINDS } from "./realpeople.mjs";
 import { QUESTIONS as REAL_QUESTIONS } from "./realform.mjs";
+import { FACT_ITEM } from "../../factgate.mjs";
 
 const ALL = ["ai-quota", "signin-refused", "session-expired", "start-stop", "key-rotation", "backup-restore", "fair-share", "sustained", "stop-at-submit", "cap-at-submit", "uncertain-after-submit", "killed-mid-submit", "signal-at-submit", "held-fact", "resolve-all", "released-unfilled", "fresh-person"];
 // Renaissance (pre-flight P1-B): the scenarios run on the realistic ordinary form (realform.mjs). Every other one
@@ -1413,7 +1414,10 @@ SCENARIOS["fresh-person"] = async (n) => {
   const rows = rowsOf();
   // Synthetic rows only: each stop's own words, read here and never printed (the names below are the fixture's).
   const notes = Object.fromEntries(psql("select url || '|' || replace(coalesce(last_error, ''), E'\\n', ' ') from jobs").split("\n").filter(Boolean).map((l) => { const at = l.indexOf("|"); return [l.slice(0, at).match(/apply\/(\d+)/)[1], l.slice(at + 1).toLowerCase()]; }));
-  const namedIn = (x) => Object.entries(REAL_QUESTIONS(`Synthetic Employer ${x.posting}`)).filter(([, words]) => (notes[x.posting] ?? "").includes(words.toLowerCase())).map(([k]) => k).sort();
+  // A question is named by its own words on the form, or, where it waits on a default fact held for the person's
+  // confirmation, by that fact's own question (factgate.mjs FACT_ITEM: what the review asks, and what confirming releases).
+  const FACT_OF = { authorized: ["work_authorized"], sponsor: ["needs_sponsorship"], age: ["over_18"], relocate: ["willing_to_relocate"], both: ["over_18", "work_authorized"] };
+  const namedIn = (x) => Object.entries(REAL_QUESTIONS(`Synthetic Employer ${x.posting}`)).filter(([k, words]) => (notes[x.posting] ?? "").includes(words.toLowerCase()) || (FACT_OF[k] ?? []).some((f) => (notes[x.posting] ?? "").includes(FACT_ITEM[f].toLowerCase()))).map(([k]) => k).sort();
   const by = (kind) => rows.filter((x) => kindOf(x.person - 1) === kind);
   const measured = {};
   for (const kind of PERSON_KINDS) {

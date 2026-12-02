@@ -36,6 +36,20 @@ export function educationOf(resumeText) {
   return out;
 }
 
+/**
+ * The school an education entry names, where it is not a university or college (resumeread.mjs parseSchoolFromResume
+ * reads those): "High School Diploma, Example High School, 2019" names "Example High School". Only under the resume's
+ * own Education heading, and only the part of the line that names a school and is not the diploma itself; null where
+ * the line names none. (The end-to-end test's own person: the school box left empty on every form.) Pure.
+ */
+export function schoolOf(resumeText, index = 0) {
+  const e = educationOf(resumeText)[index];
+  if (!e) return null;
+  const parts = e.line.split(/\s+-\s+|\s*(?:\||•|·|–|—|,)\s*/).map((x) => x.trim()).filter(Boolean);
+  const name = parts.find((b) => /\b(university|college|school|institute|academy|polytechnic|seminary|conservatory)\b/i.test(b) && !/\b(diploma|degree|ged|certificate|graduated?|equivalen\w*)\b/i.test(b) && !/^(high school|secondary school|grade school|middle school)$/i.test(b));
+  return name && name.length > 3 && name.length < 90 ? name : null;
+}
+
 /** Which date box a label is: { end, part } or null (the same reading as workblock.mjs blockDateBox). Pure. */
 export function eduDateBox(label) {
   const l = String(label ?? "").toLowerCase();

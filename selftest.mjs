@@ -1933,6 +1933,10 @@ const REAL_MARKS = {
   partly: [mark("fact:work_authorized", "Yes"), mark("fact:needs_sponsorship", "No"), mark("fact:over_18", "Yes")],
   fresh: [],
 };
+// The end-to-end test's seeded person (loadtest/e2e/seed.mjs, realpeople.mjs "confirmed"), as the applier is handed them.
+const E2E_ROW = { id: 1, full_name: "Person 1 Synthetic", first_name: "Person", last_name: "Synthetic", email: "person1@example.test", phone: "555-010-1000", address: "1 Example Avenue", city: "Edison", state: "NJ", country: "United States", postal_code: "08817",
+  work_authorized: "Yes", needs_sponsorship: "No", over_18: "Yes", can_background_check: "Yes", willing_to_relocate: "No", citizenship: "United States", home_state: "NJ", create_accounts: false, years_experience: "3", education_level: "High School",
+  resume_text: "Person 1 Synthetic\nperson1@example.test | (555) 010-1000 | Remote\n\nEXPERIENCE\nStore Associate, Example Retail, 2021 - present\n- Served customers and kept the floor stocked.\n\nEDUCATION\nHigh School Diploma, Example High School, 2019" };
 const REAL_ROLE = { company: "Fixture Goods LLC", title: "Owner", location: "Princeton, NJ", start_date: "2019", end_date: "2025", details: "Managed vendor relationships, scheduling and inventory." };
 const realBefore = () => { REAL.got = []; resetEmployerHistory(); histReset([REAL_ROLE], []); };
 const realAfter = () => { reviewForTests(REAL_ROW, null); resetEmployerHistory(); histReset(); };
@@ -2277,6 +2281,29 @@ const cases = [
         : g.authorized !== "Yes" || g.sponsor !== "No" || g.prior !== "No" || g.age !== "Yes" || g.relatives !== "No" || g.relocate !== "No" || g.both !== "Yes" ? `the questions hold ${JSON.stringify({ authorized: g.authorized, sponsor: g.sponsor, prior: g.prior, age: g.age, relatives: g.relatives, relocate: g.relocate, both: g.both })}`
         : g.visa_status ? "the conditional question, never shown, was answered"
         : g.consent !== "on" ? "the privacy notice was not agreed to"
+        : null;
+    },
+  },
+  {
+    name: "realistic form: the end-to-end test's own confirmed person (a resume of one job held now and a high-school diploma, a phone written with hyphens, no street in the resume); sent once, every answer the record's",
+    job: REAL_JOB("e2e-person"),
+    profile: () => reviewForTests(E2E_ROW, REAL_MARKS.confirmed.concat([mark("fact:country", "United States")])),
+    before: () => { REAL.got = []; resetEmployerHistory(); histReset([{ company: "Example Retail", title: "Store Associate", location: "Edison, NJ", start_date: "2021", end_date: "Present", details: "Served customers and kept the floor stocked." }], []); },
+    after: realAfter,
+    expect: (o) => {
+      const g = REAL.got[0];
+      return o.status !== "applied" ? `it ended as ${o.status}/${o.help_reason}: ${String(o.note ?? "").slice(0, 500)}`
+        : REAL.got.length !== 1 ? `the employer received ${REAL.got.length} submission(s)`
+        : g.missing.length ? `sent with required fields empty: ${g.missing.join(", ")}`
+        : g.first_name !== "Person" || g.last_name !== "Synthetic" || g.email !== "person1@example.test" || String(g.phone).replace(/\D/g, "").slice(-10) !== "5550101000" ? `contact fields hold ${JSON.stringify([g.first_name, g.last_name, g.email, g.phone])}`
+        : g.middle_name ? `a middle name nobody gave was typed: ${JSON.stringify(g.middle_name)}`
+        : g.street !== "1 Example Avenue" || g.city !== "Edison" || g.state !== "New Jersey" || g.postal_code !== "08817" || g.country !== "United States" ? `the address holds ${JSON.stringify([g.street, g.city, g.state, g.postal_code, g.country])}`
+        : !/Example Retail/.test(String(g.employer)) || g.job_title !== "Store Associate" ? `work history holds ${JSON.stringify([g.employer, g.job_title])}`
+        : g.start_month || (g.start_year && g.start_year !== "2021") ? `the start date holds ${JSON.stringify([g.start_month, g.start_year])}`
+        : !/Example High School/.test(String(g.school)) || g.degree !== "High School Diploma or GED" ? `education holds ${JSON.stringify([g.school, g.degree])}`
+        : g.graduation_year && g.graduation_year !== "2019" ? `the graduation year holds ${JSON.stringify(g.graduation_year)}`
+        : g.authorized !== "Yes" || g.sponsor !== "No" || g.prior !== "No" || g.age !== "Yes" || g.relatives !== "No" || g.relocate !== "No" || g.both !== "Yes" ? `the questions hold ${JSON.stringify({ authorized: g.authorized, sponsor: g.sponsor, prior: g.prior, age: g.age, relatives: g.relatives, relocate: g.relocate, both: g.both })}`
+        : g.visa_status ? "the conditional question, never shown, was answered"
         : null;
     },
   },
@@ -2689,6 +2716,13 @@ const cases = [
   {
     name: "workday late: Apply, then Apply Manually, and the application step at its own address shows one heading and nothing else until it is loaded again; given its time and a reload, it is drawn and sent once; never filed as a form with no Submit button",
     job: { id: "selftest-wd-late", posted_at: new Date().toISOString(), url: `${WORKDAY}/en-US/External/job/Princeton-NJ/Dock-Lead_R1?mode=latepost`, apply_url: `${WORKDAY}/en-US/External/job/Princeton-NJ/Dock-Lead_R1?mode=latepost`, title: "Dock Lead", company: "Example Freight", ats: "workday", location: "Princeton, NJ", description: "Requirements: scheduling, receiving and inventory counts." },
+    profile: { statements: { resume_complete: "Yes" }, citizenship: "United States only", ...DECLINES_ALL },
+    before: () => { wdGot = null; wdRefused.length = 0; },
+    check: () => (!wdGot ? `the application never reached Submit; the portal refused ${JSON.stringify(wdRefused.slice(-2))}` : null),
+  },
+  {
+    name: "workday late: the same step drawing only the portal's own header (a language picker, Settings, the account's button) and no application step until it is loaded again; given its time and a reload, drawn and sent once",
+    job: { id: "selftest-wd-latechrome", posted_at: new Date().toISOString(), url: `${WORKDAY}/en-US/External/job/Princeton-NJ/Dock-Lead_R1?mode=latechromepost`, apply_url: `${WORKDAY}/en-US/External/job/Princeton-NJ/Dock-Lead_R1?mode=latechromepost`, title: "Dock Lead", company: "Example Freight", ats: "workday", location: "Princeton, NJ", description: "Requirements: scheduling, receiving and inventory counts." },
     profile: { statements: { resume_complete: "Yes" }, citizenship: "United States only", ...DECLINES_ALL },
     before: () => { wdGot = null; wdRefused.length = 0; },
     check: () => (!wdGot ? `the application never reached Submit; the portal refused ${JSON.stringify(wdRefused.slice(-2))}` : null),
