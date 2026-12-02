@@ -32,6 +32,11 @@ const HEAD =
   "so the scheduler cannot tell from it when a job that runs less often than daily last ran, and would start such a job again every day. " +
   "It notes here when it last started each one. Nothing is needed from anybody; leave this issue as it is (closed or open, it is found by its title).";
 
+/** The login GitHub gives a workflow's own token. */
+export const OWN_LOGIN = "github-actions[bot]";
+/** Whether an issue is the clock's own note: its title, and opened by the workflow's own token (never a person's). Pure. */
+export const ownNote = (i) => Boolean(i) && !i.pull_request && i.title === NOTE_TITLE && i.user?.login === OWN_LOGIN && i.user?.type === "Bot";
+
 /** The note's lines as { "job.yml": ISO }. Anything that is not one of this program's own lines is ignored. Pure. */
 export function parseNote(body) {
   const out = {};
@@ -90,7 +95,9 @@ export async function main(argv, env = process.env, ask = fetch) {
   };
   // Found by its title (a label GitHub did not keep would open one issue a look), open or closed, oldest first:
   // it is among the repository's first issues. Were there ever two, the newest time of each job counts.
-  const all = ((await gh(`repos/${REPO}/issues?state=all&sort=created&direction=asc&per_page=100`)) ?? []).filter((i) => !i.pull_request && i.title === NOTE_TITLE);
+  // The repository is public: anybody may open an issue with this title. Only one the workflow's own
+  // token opened is the note (its body can be edited by nobody outside); any other is ignored.
+  const all = ((await gh(`repos/${REPO}/issues?state=all&creator=${encodeURIComponent(OWN_LOGIN)}&sort=created&direction=asc&per_page=100`)) ?? []).filter(ownNote);
   const found = all[0] ?? null;
   let map = {};
   for (const i of all) for (const [w, at] of Object.entries(parseNote(i.body))) map = withSeen(map, w, at).map;

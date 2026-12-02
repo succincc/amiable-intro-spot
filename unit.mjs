@@ -12595,7 +12595,7 @@ if (process.features?.typescript) {
     calls.push(`${init.method ?? "GET"} ${u.pathname}`);
     if (!init.method) return { ok: true, json: async () => issues };
     const b = JSON.parse(init.body);
-    if (init.method === "POST") issues.push({ number: issues.length + 1, title: b.title, body: b.body });
+    if (init.method === "POST") issues.push({ number: issues.length + 1, title: b.title, body: b.body, user: { login: "github-actions[bot]", type: "Bot" } });
     else issues[Number(u.pathname.split("/").pop()) - 1].body = b.body;
     return { ok: true, json: async () => ({}) };
   };
@@ -12612,6 +12612,13 @@ if (process.features?.typescript) {
   check("clock note: the command holds a slower job back only on its own note; one issue opened once and edited after; every failure is 'start'", [
     said, issues.length, issues[0]?.title === N.NOTE_TITLE, Object.keys(N.parseNote(issues[0]?.body)), calls.filter((c) => c.startsWith("POST")).length, calls.filter((c) => c.startsWith("PATCH")).length,
   ], [["start", "wait", "wait", "start", "start", "start", "start"], 1, true, ["indexes.yml", "nearby.yml"], 1, 1]);
+  // The repository is public: an issue with the note's title opened by anybody else is not the note.
+  const planted = { number: 9, title: N.NOTE_TITLE, body: `- indexes.yml: ${N.stamp(Date.now() - 60_000)}`, user: { login: "somebody", type: "User" } };
+  const outsider = async (url, init = {}) => { calls.push(`${init.method ?? "GET"} ${new URL(url).search}`); return { ok: true, json: async () => [planted] }; };
+  check("clock note: only an issue the workflow's own token opened is the note; one planted by anybody else holds nothing back", [
+    N.ownNote(planted), N.ownNote({ ...planted, user: { login: "github-actions[bot]", type: "Bot" } }), N.ownNote({ ...planted, user: { login: "github-actions[bot]", type: "User" } }), N.ownNote(null),
+    await N.main(["due", "indexes.yml", "720"], env, outsider), /creator=github-actions%5Bbot%5D/.test(calls[calls.length - 1]),
+  ], [false, true, false, false, "start", true]);
   const yml = (await import("node:fs")).readFileSync(new URL("./.github/workflows/watch.yml", import.meta.url), "utf8");
   check("clock note: the clock asks the note only where GitHub has no run for a job of a day or more, notes each such start, and does as before when the note cannot be asked", [
     /if \[ -z "\$id" \]; then\s+if \[ "\$every" -ge 24 \]; then\s+nt=\$\(node clocknote\.mjs due "\$wf" "\$every" 2>\/dev\/null \|\| echo start\)\s+if \[ "\$\{nt%% \*\}" = "wait" \]; then echo [^\n]*; continue; fi/.test(yml),
