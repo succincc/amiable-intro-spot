@@ -3060,6 +3060,7 @@ export type Database = {
       admin_overview: { Args: Record<PropertyKey, never>; Returns: Json }
       admin_reset_workspace: { Args: { p_user: string }; Returns: string }
       age_from: { Args: { dob: string }; Returns: number }
+      ap_trusted_writer: { Args: Record<PropertyKey, never>; Returns: boolean }
       app_uid: { Args: Record<PropertyKey, never>; Returns: string }
       app_uid_or_owner: { Args: Record<PropertyKey, never>; Returns: string }
       applications_today: { Args: Record<PropertyKey, never>; Returns: number }
@@ -3355,6 +3356,7 @@ export type Database = {
       }
       make_workspace: { Args: { p_user: string }; Returns: undefined }
       note_says_pressed: { Args: { note: string }; Returns: boolean }
+      person_day_start: { Args: Record<PropertyKey, never>; Returns: string }
       person_statements: { Args: { uid: string }; Returns: Json }
       posting_texts_gc: {
         Args: { p_dry?: boolean; p_max?: number }
