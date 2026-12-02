@@ -296,7 +296,13 @@ export const gmailStatus = createServerFn({ method: "POST" })
       .from("profile")
       .select("email")
       .maybeSingle();
-    return gmailConnectionState(data, profile?.email ?? null);
+    // The mailbox job's own record of its last run (gmail-connection.ts lastSyncOf).
+    const { data: sync } = await context.supabase
+      .from("email_sync")
+      .select("last_run_at,last_status,last_error")
+      .eq("id", 1)
+      .maybeSingle();
+    return gmailConnectionState(data, profile?.email ?? null, sync ?? null);
   });
 
 /** START CONNECTING GMAIL — returns the Google consent URL for the panel to open. */
