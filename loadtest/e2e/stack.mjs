@@ -74,7 +74,9 @@ export async function services(db = DB, portalEnv = {}) {
   fs.writeFileSync(`${TMP}/pgrst.conf`, `db-uri = "${dbUri(db)}"\ndb-schemas = "public"\ndb-anon-role = "anon"\njwt-secret = "${SECRET}"\nserver-port = ${PGRST_PORT}\ndb-pool = 60\n`);
   start(process.env.POSTGREST_BIN || "postgrest", [`${TMP}/pgrst.conf`]);
   start("node", [path.join(HERE, "gateway.mjs")], { JWT_SECRET: SECRET, GATEWAY_USERS: `${TMP}/users.json`, GATEWAY_PORT: String(GATEWAY_PORT), PGRST_URL: `http://127.0.0.1:${PGRST_PORT}` });
-  start("node", [path.join(HERE, "portal.mjs")], { PORTAL_PORT: String(PORTAL_PORT), ...portalEnv });
+  // The ordinary posting's form: the realistic one (realform.mjs) where the caller asks for it (PORTAL_PLAIN=0: the
+  // size tests with production's migrations, the fresh-person scenario); the plain one for a test of the machinery.
+  start("node", [path.join(HERE, "portal.mjs")], { PORTAL_PORT: String(PORTAL_PORT), PORTAL_PLAIN: process.env.PORTAL_PLAIN ?? "1", ...portalEnv });
   for (let i = 0; i < 50; i++) {
     const ok = await fetch(`${REST}/rest/v1/`).then((r) => r.status < 500).catch(() => false);
     const portal = await fetch(`${PORTAL}/_stats`).then((r) => r.ok).catch(() => false);

@@ -42,7 +42,10 @@ import { blockDateBox, blockDateValue, roleForBlock, rolesFor } from "./workbloc
 import { workAvailability, availabilityPicks, asksAvailability, boxDecision } from "./availprofile.mjs";
 import { stopItems as stopNoteItems } from "./stopnote.mjs";
 import { wholeRefused } from "./wording.mjs";
-import { wholeItem, missingNote, refusedNote } from "./stopwords.mjs";
+import { lost, fillScope, fillSummary, fillCounts } from "./fillerrors.mjs";
+import { outboundHosts } from "./outbound.mjs";
+import { educationOf, eduDateBox, eduDateValue, blockKindInPage, schoolOf } from "./edublock.mjs";
+import { wholeItem, missingNote, refusedNote, fitNote, ITEM_MAX, NOTE_MAX } from "./stopwords.mjs";
 import { allRows } from "./pages.mjs";
 import fs from "node:fs";
 import os from "node:os";
@@ -113,7 +116,7 @@ import { deducePrior, statementsWithTimes, writtenSound } from "./answerpath.mjs
 import { answerableBack } from "./answerback.mjs";
 import { applierAnswer } from "./resolveall.mjs";
 import { noteIntent, verifyForm, verifySummary } from "./formverify.mjs"; // closure REL: the form read back before every press
-import { screenShape, isEmptyShape, giveScreenTime, EMPTY_SCREEN_NOTE } from "./blankscreen.mjs"; // closure REL: a screen drawn late
+import { screenShape, isEmptyShape, isChromeOnly, giveScreenTime, EMPTY_SCREEN_NOTE, HEADER_ONLY_NOTE } from "./blankscreen.mjs"; // closure REL: a screen drawn late
 import { stepReached, lastPhase, forgetPhase, bounded, SIGNIN_MS, signInLateOn } from "./phasecap.mjs";
 import { protectedAsk, fallbackMay } from "./legalguard.mjs"; // closure REL: no default answers a legally significant question // closure REL: no phase holds the whole budget
 import { verdictOf, rpcMissing, fallbackVerdict, heldOutcome, settleAfterPress, leftInHand, finalWords, FIELD_REFUSAL, gateSummary, PRESSING, NOT_PRESSED, mayOfferAgain, mayRetryMail, sentPerhaps, foundAlreadyApplied, FOUND_APPLIED } from "./submitgate.mjs";
@@ -714,14 +717,15 @@ export function sameStopAgain(job, outcome) {
   const kept = HOLD.held.length && outcome?.help_reason === "incomplete" ? noteWithFacts(now, (item) => heldFor(item, job)).trim() : now;
   // And one of the three former defaults named as what the person is asked (intel.mjs).
   const asked = INTEL && outcome?.help_reason === "incomplete" ? parkedOnAsks(kept, job).note.trim() : kept;
-  return Boolean(before) && (before === now || before === kept || before === asked) && String(job?.help_reason ?? outcome.help_reason) === outcome.help_reason;
+  // (as it is kept: fitted to the note's length at an item's end, stopwords.mjs fitNote)
+  return Boolean(before) && [now, kept, asked].some((x) => before === x || before === fitNote(x) || before === fitNote(x, NOTE_MAX - NO_FORM_AGAIN.length - 1)) && String(job?.help_reason ?? outcome.help_reason) === outcome.help_reason;
 }
 // Whether a posting parked as an error was in fact submitted and then left
 // by the page (submitgate.mjs, where the reporters read it too).
 export { sentPerhaps };
 const SENT_PERHAPS_MARK = "[Submit was pressed and the page then left the form: filed as sent and unconfirmed, never sent again]";
 // The files whose change is a reason to offer a parked posting again.
-const APPLYING_CODE = ["apply.mjs", "humancheck.mjs", "resumeread.mjs", "sealed.mjs", "answers.mjs", "normalize.mjs", "tailor.mjs", "ats.mjs", "quality.mjs", "candidate.mjs", "fromprofile.mjs", "untrusted.mjs", "geo.mjs", "gone.mjs", "samejob.mjs", "school.mjs", "coverletter.mjs", "boardroute.mjs", "pageshape.mjs", "recovery.mjs", "refixed.mjs", "submitgate.mjs", "formkit.mjs", "agent.mjs", "answerpath.mjs", "answerback.mjs", "wording.mjs", "outbound.mjs", "leftafter.mjs", "signupwall.mjs", "syshandoff.mjs", "signinstep.mjs", "prose.mjs", "formverify.mjs", "priorapply.mjs", "blankscreen.mjs", "phasecap.mjs", "legalguard.mjs"];
+const APPLYING_CODE = ["apply.mjs", "humancheck.mjs", "resumeread.mjs", "sealed.mjs", "answers.mjs", "normalize.mjs", "tailor.mjs", "ats.mjs", "quality.mjs", "candidate.mjs", "fromprofile.mjs", "untrusted.mjs", "geo.mjs", "gone.mjs", "samejob.mjs", "school.mjs", "coverletter.mjs", "boardroute.mjs", "pageshape.mjs", "recovery.mjs", "refixed.mjs", "submitgate.mjs", "formkit.mjs", "agent.mjs", "answerpath.mjs", "answerback.mjs", "wording.mjs", "outbound.mjs", "leftafter.mjs", "signupwall.mjs", "syshandoff.mjs", "signinstep.mjs", "prose.mjs", "formverify.mjs", "priorapply.mjs", "blankscreen.mjs", "phasecap.mjs", "legalguard.mjs", "labeltail.mjs", "edublock.mjs", "fillerrors.mjs"];
 
 /**
  * What shape each location field is in — never what it says.
@@ -2313,7 +2317,7 @@ async function successFactorsAccount(page, profile, job) {
   const put = async (sel, value) => {
     const box = await shown(sel);
     if (!box || value === undefined || value === null || value === "") return false;
-    await box.fill(String(value), { timeout: 5000 }).catch(() => {});
+    await box.fill(String(value), { timeout: 5000 }).catch(lost("sign-in box"));
     return true;
   };
   const choose = async (sel, re) => {
@@ -2327,7 +2331,7 @@ async function successFactorsAccount(page, profile, job) {
       }, re.source)
       .catch(() => null);
     if (value === null) return false;
-    await box.selectOption(value, { timeout: 4000 }).catch(() => {});
+    await box.selectOption(value, { timeout: 4000 }).catch(lost("sign-in list"));
     return true;
   };
   // Where the page is now, by which of the two forms is on it.
@@ -2386,9 +2390,9 @@ async function successFactorsAccount(page, profile, job) {
     console.log("    successfactors: the portal emailed a passcode; reading it from the inbox");
     const code = await waitForVerificationCode(hostname, job.company, 10, 10_000, Date.now() - 90_000);
     if (!code) return "the emailed passcode did not arrive in time";
-    await box.fill(String(code), { timeout: 5000 }).catch(() => {});
+    await box.fill(String(code), { timeout: 5000 }).catch(lost("sign-in box"));
     if (!(await pressNamed(/^(continue|verify|submit|next|confirm)$/i, "button, input[type=submit], input[type=button]"))) {
-      await box.press("Enter").catch(() => {});
+      await box.press("Enter").catch(lost("sign-in key"));
     }
     await page.waitForLoadState("domcontentloaded").catch(() => {});
     await page.waitForTimeout(5000);
@@ -2640,11 +2644,11 @@ async function icimsDoor(page, profile) {
     // has its own way with those.
     const pw = await frame.$("input[type=password]").catch(() => null);
     if (pw && (await pw.isVisible().catch(() => false))) return { passed: turn > 0 };
-    await box.fill(String(profile.email ?? ""), { timeout: 4000 }).catch(() => {});
+    await box.fill(String(profile.email ?? ""), { timeout: 4000 }).catch(lost("sign-in box"));
     // Some portals ask for a phone number on the same screen.
     const phone = await frame.$('input[name*="phoneNumber" i], input[id*="phoneNumber" i]').catch(() => null);
     if (phone && (await phone.isVisible().catch(() => false)) && !(await phone.inputValue().catch(() => ""))) {
-      await phone.fill(String(profile.phone ?? "").replace(/[^0-9]/g, "").slice(-10), { timeout: 3000 }).catch(() => {});
+      await phone.fill(String(profile.phone ?? "").replace(/[^0-9]/g, "").slice(-10), { timeout: 3000 }).catch(lost("sign-in box"));
     }
     // The notice to accept is worded and named differently on each: it is
     // the tick box on this screen, whatever it is called.
@@ -2654,7 +2658,7 @@ async function icimsDoor(page, profile) {
       if (!shown) continue;
       // fc-int2: the notice is accepted only where the person authorized that kind of terms (formintel.mjs termsAuthorized).
       if (!termsOk(profile, (await tick.evaluate(readLabel).catch(() => "")) || "notice", ((await frame.innerText("body").catch(() => "")) || "").slice(0, 4000))) continue;
-      await tick.check({ timeout: 2000 }).catch(() => tick.check({ force: true, timeout: 2000 }).catch(() => {}));
+      await tick.check({ timeout: 2000 }).catch(() => tick.check({ force: true, timeout: 2000 }).catch(lost("sign-in tick")));
       if (await tick.isChecked().catch(() => false)) ticked++;
     }
     console.log(`    icims: the first step — email entered${phone ? ", phone entered" : ""}, ${ticked} notice(s) accepted`);
@@ -2667,7 +2671,7 @@ async function icimsDoor(page, profile) {
     }
     await Promise.all([
       page.waitForLoadState("domcontentloaded", { timeout: 15000 }).catch(() => {}),
-      next.click({ timeout: 5000 }).catch(() => next.click({ force: true, timeout: 5000 }).catch(() => {})),
+      next.click({ timeout: 5000 }).catch(() => next.click({ force: true, timeout: 5000 }).catch(lost("sign-in press"))),
     ]);
     // Watched, not glanced at once: an invisible check's challenge is drawn
     // a few seconds after Next, and a look at 3.5 s missed it, leaving the
@@ -2864,7 +2868,7 @@ async function ensureAccount(page, profile, job) {
       .catch(() => null);
     const el = switcher?.asElement();
     if (el) {
-      await el.click({ timeout: 5000 }).catch(() => {});
+      await el.click({ timeout: 5000 }).catch(lost("sign-in press"));
       await page.waitForTimeout(2500);
       frame = (await richestFrame(page)).frame;
     }
@@ -3096,7 +3100,7 @@ async function ensureAccount(page, profile, job) {
     const el = await scope.$(selector).catch(() => null);
     if (!el) return false;
     if (!(await el.isVisible().catch(() => false))) return false;
-    await el.fill(String(value), { timeout: 5000 }).catch(() => {});
+    await el.fill(String(value), { timeout: 5000 }).catch(lost("sign-in box"));
     return true;
   };
 
@@ -3125,7 +3129,7 @@ async function ensureAccount(page, profile, job) {
         if (!(await el.isVisible().catch(() => false))) continue;
         const l = ((await el.evaluate(readLabel).catch(() => "")) || "").toLowerCase();
         if (!/e-?mail|username|user name/.test(l)) continue;
-        await el.fill(String(email), { timeout: 5000 }).catch(() => {});
+        await el.fill(String(email), { timeout: 5000 }).catch(lost("sign-in box"));
         emailDone = true;
         break;
       } catch {
@@ -3139,7 +3143,7 @@ async function ensureAccount(page, profile, job) {
 
   const passwordFields = await scope.$$("input[type=password]").catch(() => []);
   for (const field of passwordFields.slice(0, 2)) {
-    await field.fill(password, { timeout: 5000 }).catch(() => {});
+    await field.fill(password, { timeout: 5000 }).catch(lost("sign-in box"));
   }
 
   // Portals that ask twice sometimes label the second one "verify".
@@ -3163,7 +3167,7 @@ async function ensureAccount(page, profile, job) {
         ((await box.getAttribute("id").catch(() => "")) || "")
       ).toLowerCase();
       if (!/verify|confirm|re-?enter|retype|repeat/.test(what) || !/password/.test(what)) continue;
-      await box.fill(password, { timeout: 5000 }).catch(() => {});
+      await box.fill(password, { timeout: 5000 }).catch(lost("sign-in box"));
       console.log("    registering: filled the password confirmation box, which sat outside the form");
     } catch {
       /* one unreadable box must not end the attempt */
@@ -3197,7 +3201,7 @@ async function ensureAccount(page, profile, job) {
       if (/consent|agree|terms|privacy|acknowledge|accept/i.test(boxLabel) && !termsOk(profile, boxLabel)) { console.log("    a consent box the person has not authorized: left for them"); continue; }
       await box
         .check({ timeout: 3000 })
-        .catch(() => box.click({ timeout: 3000 }).catch(() => {}));
+        .catch(() => box.click({ timeout: 3000 }).catch(lost("sign-in press")));
     } catch {
       /* one unreadable box must not end the attempt */
     }
@@ -3373,13 +3377,13 @@ async function ensureAccount(page, profile, job) {
             ((await el.getAttribute("autocomplete").catch(() => "")) || "")
           ).toLowerCase();
           if (!/e-?mail|username|user name/.test(l)) continue;
-          await el.fill(String(email), { timeout: 5000 }).catch(() => {});
+          await el.fill(String(email), { timeout: 5000 }).catch(lost("sign-in box"));
           emailBoxes++;
         } catch {
           /* one unreadable field must not end the attempt */
         }
       }
-      for (const b of boxes) await b.fill(password, { timeout: 5000 }).catch(() => {});
+      for (const b of boxes) await b.fill(password, { timeout: 5000 }).catch(lost("sign-in box"));
       for (const box of await fresh.$$('input[type=checkbox], [role=checkbox]').catch(() => [])) {
         try {
           if (!(await box.isVisible().catch(() => false))) continue;
@@ -3391,7 +3395,7 @@ async function ensureAccount(page, profile, job) {
           // The same rule as above: required, or plainly a consent.
           if (!required && !/consent|agree|terms|privacy|acknowledge|accept/i.test(boxLabel)) continue;
           if (/consent|agree|terms|privacy|acknowledge|accept/i.test(boxLabel) && !termsOk(profile, boxLabel)) continue;
-          await box.check({ timeout: 3000 }).catch(() => box.click({ timeout: 3000 }).catch(() => {}));
+          await box.check({ timeout: 3000 }).catch(() => box.click({ timeout: 3000 }).catch(lost("sign-in press")));
         } catch {
           /* one unreadable box must not end the attempt */
         }
@@ -3452,7 +3456,7 @@ async function ensureAccount(page, profile, job) {
           let refilled = 0;
           for (const b of up) {
             if (String(await b.inputValue().catch(() => "x"))) continue;
-            await b.fill(password, { timeout: 5000 }).catch(() => {});
+            await b.fill(password, { timeout: 5000 }).catch(lost("sign-in box"));
             refilled++;
           }
           if (refilled) console.log(`    registering: ${refilled} password box(es) had been emptied by the page; filled again`);
@@ -3505,7 +3509,7 @@ async function ensureAccount(page, profile, job) {
         if (await box.isChecked().catch(() => false)) continue;
         // fc-int2: a box the page insists on is still terms: ticked only where the person authorized that kind.
         if (!termsOk(profile, (await box.evaluate(readLabel).catch(() => "")) || "terms", after.slice(0, 4000))) continue;
-        await box.check({ timeout: 3000 }).catch(() => box.click({ timeout: 3000, force: true }).catch(() => {}));
+        await box.check({ timeout: 3000 }).catch(() => box.click({ timeout: 3000, force: true }).catch(lost("sign-in press")));
         ticked++;
       } catch {
         /* one box must not end the attempt */
@@ -3530,7 +3534,7 @@ async function ensureAccount(page, profile, job) {
     const link = await waitForVerificationLink(host);
     if (link) {
       console.log("    opening the verification link from the inbox");
-      await page.goto(link, { waitUntil: "domcontentloaded", timeout: 45000 }).catch(() => {});
+      await page.goto(link, { waitUntil: "domcontentloaded", timeout: 45000 }).catch(lost("sign-in navigation"));
       await page.waitForTimeout(4000);
       await dismissBanners(page).catch(() => {});
       if (signup) await saveAccount(host, email, password, "active", job.id, "verified by email link");
@@ -3557,7 +3561,7 @@ async function ensureAccount(page, profile, job) {
       RESET_TRIED.add(host);
       asked = true;
       const fresh = portalPassword();
-      await page.goto(page.url(), { waitUntil: "domcontentloaded", timeout: 45000 }).catch(() => {});
+      await page.goto(page.url(), { waitUntil: "domcontentloaded", timeout: 45000 }).catch(lost("sign-in navigation"));
       await page.waitForTimeout(2500);
       if (await resetPassword(page, host, email, fresh)) {
         await saveAccount(host, email, fresh, "active", job.id, "password reset through the portal's own email link");
@@ -3841,12 +3845,12 @@ async function resetPassword(page, host, email, fresh) {
       console.log("    password reset: the forgot-password screen has no email box");
       return false;
     }
-    await box.fill(String(email), { timeout: 4000 }).catch(() => {});
+    await box.fill(String(email), { timeout: 4000 }).catch(lost("sign-in box"));
     const send = await firstShown(frame, "button, input[type=submit], [role=button]", async (el) =>
       /^(reset password|reset|send( reset)?( link| email)?|submit|continue|next)$/i.test(await textOf(el)),
     );
     if (send) await pressIt(send);
-    else await box.press("Enter").catch(() => {});
+    else await box.press("Enter").catch(lost("sign-in key"));
     console.log(`    password reset: asked the portal for the email (${send ? "button" : "Enter"})`);
     await page.waitForTimeout(3000);
 
@@ -3855,7 +3859,7 @@ async function resetPassword(page, host, email, fresh) {
       // No mail means no account under this address, or a portal that will
       // not say. Either way there is nothing to reset.
       console.log("    password reset: no reset email arrived");
-      await page.goto(startUrl, { waitUntil: "domcontentloaded", timeout: 45000 }).catch(() => {});
+      await page.goto(startUrl, { waitUntil: "domcontentloaded", timeout: 45000 }).catch(lost("sign-in navigation"));
       await page.waitForTimeout(2500);
       return false;
     }
@@ -3889,14 +3893,14 @@ async function resetPassword(page, host, email, fresh) {
       const l = ((await el.evaluate(readLabel).catch(() => "")) || "").toLowerCase();
       return /e-?mail|user ?name/.test(l);
     });
-    if (again) await again.fill(String(email), { timeout: 4000 }).catch(() => {});
-    for (const b of boxes.slice(0, 2)) await b.fill(fresh, { timeout: 4000 }).catch(() => {});
+    if (again) await again.fill(String(email), { timeout: 4000 }).catch(lost("sign-in box"));
+    for (const b of boxes.slice(0, 2)) await b.fill(fresh, { timeout: 4000 }).catch(lost("sign-in box"));
 
     const done = await firstShown(frame, "button, input[type=submit], [role=button]", async (el) =>
       /^(submit|reset password|reset|save|change password|continue|confirm|update password|set password)$/i.test(await textOf(el)),
     );
     if (done) await pressIt(done);
-    else await boxes[boxes.length - 1].press("Enter").catch(() => {});
+    else await boxes[boxes.length - 1].press("Enter").catch(lost("sign-in key"));
     await page.waitForTimeout(5000);
 
     const text = ((await page.innerText("body").catch(() => "")) || "").toLowerCase();
@@ -3909,7 +3913,7 @@ async function resetPassword(page, host, email, fresh) {
     }
     console.log("    password reset: the portal took the new password");
     // Back to where the application was, to sign in.
-    await page.goto(startUrl, { waitUntil: "domcontentloaded", timeout: 45000 }).catch(() => {});
+    await page.goto(startUrl, { waitUntil: "domcontentloaded", timeout: 45000 }).catch(lost("sign-in navigation"));
     await page.waitForTimeout(3500);
     await dismissBanners(page).catch(() => {});
     return true;
@@ -4016,20 +4020,20 @@ async function oracleChoose(page, form, box, typed, wantRe, what) {
     if (right) return true;
   }
   await box.scrollIntoViewIfNeeded({ timeout: 3000 }).catch(() => {});
-  await box.click({ timeout: 3000 }).catch(() => {});
+  await box.click({ timeout: 3000 }).catch(lost("press"));
   // Emptied only if it holds something. Emptying this box tells the page
   // "no country", and the page redraws the section for that; choosing one a
   // moment later asks for a second redraw, and whichever answer arrives last
   // wins. Twelve rounds ended with a country chosen and an empty box drawn
   // over it.
   if (String(await box.inputValue().catch(() => "")).length) {
-    await box.fill("", { timeout: 3000 }).catch(() => {});
+    await box.fill("", { timeout: 3000 }).catch(lost("box"));
     await page.waitForTimeout(3500);
-    await box.click({ timeout: 3000 }).catch(() => {});
+    await box.click({ timeout: 3000 }).catch(lost("press"));
   }
-  if (String(typed)) await box.type(String(typed), { delay: 70 }).catch(() => {});
+  if (String(typed)) await box.type(String(typed), { delay: 70 }).catch(lost("box"));
   // Nothing to type: the list is opened and read whole.
-  else await page.keyboard.press("ArrowDown").catch(() => {});
+  else await page.keyboard.press("ArrowDown").catch(lost("key"));
   const listId = String((await box.getAttribute("aria-controls").catch(() => null)) ?? "").replace(/["\\]/g, "");
   const rows = async () => {
     const sel = listId
@@ -4076,13 +4080,13 @@ async function oracleChoose(page, form, box, typed, wantRe, what) {
       await page.mouse.up().catch(() => {});
       how = "by the mouse on its cell";
     } else {
-      await cell.el.click({ timeout: 3000 }).catch(() => cell.el.click({ timeout: 3000, force: true }).catch(() => {}));
+      await cell.el.click({ timeout: 3000 }).catch(() => cell.el.click({ timeout: 3000, force: true }).catch(lost("press")));
       how = "by click";
     }
     await page.waitForTimeout(4000);
   } else {
-    await page.keyboard.press("Escape").catch(() => {});
-    await box.fill("", { timeout: 2000 }).catch(() => {});
+    await page.keyboard.press("Escape").catch(lost("key"));
+    await box.fill("", { timeout: 2000 }).catch(lost("box"));
   }
   const after = await state();
   console.log(`    oracle ${what}: ${list.length} row(s) made of ${JSON.stringify(made)}; ${hit ? `taken ${how}` : how}; now ${JSON.stringify(after)}`);
@@ -4225,9 +4229,9 @@ async function phoneCodeBoxes(page, form) {
       const US = /united states(?!.*(minor|virgin|outlying))|\(\+1\)|^\+?1$|^us\b|\busa\b/i;
       let said = "no options shown";
       for (const typed of ["United States", "+1", ""]) {
-        await el.click({ timeout: 3000 }).catch(() => {});
-        await el.fill("", { timeout: 2000 }).catch(() => {});
-        if (typed) await el.type(typed, { delay: 40 }).catch(() => {});
+        await el.click({ timeout: 3000 }).catch(lost("press"));
+        await el.fill("", { timeout: 2000 }).catch(lost("box"));
+        if (typed) await el.type(typed, { delay: 40 }).catch(lost("box"));
         await page.waitForTimeout(900);
         const options = [];
         for (const o of await form.$$("[role=option]").catch(() => [])) {
@@ -4238,7 +4242,7 @@ async function phoneCodeBoxes(page, form) {
         for (const o of options) {
           const text = ((await o.innerText().catch(() => "")) || "").replace(/\s+/g, " ").trim();
           if (!US.test(text)) continue;
-          await o.click({ timeout: 3000 }).catch(() => o.click({ force: true, timeout: 3000 }).catch(() => {}));
+          await o.click({ timeout: 3000 }).catch(() => o.click({ force: true, timeout: 3000 }).catch(lost("press")));
           await page.waitForTimeout(500);
           done++;
           said = "chosen";
@@ -4246,7 +4250,7 @@ async function phoneCodeBoxes(page, form) {
         }
         if (said === "chosen") break;
       }
-      if (said !== "chosen") await page.keyboard.press("Escape").catch(() => {});
+      if (said !== "chosen") await page.keyboard.press("Escape").catch(lost("key"));
       console.log(`    phone country code: ${said}`);
     } catch {
       /* one box failing is not the form failing */
@@ -4304,8 +4308,8 @@ async function placeGroups(form, profile) {
       await box.check({ timeout: 3000 });
     } catch {
       const lab = id ? await form.$(`label[for="${id}"]`).catch(() => null) : null;
-      if (lab) await lab.click({ timeout: 3000 }).catch(() => {});
-      else await box.check({ force: true, timeout: 3000 }).catch(() => {});
+      if (lab) await lab.click({ timeout: 3000 }).catch(lost("press"));
+      else await box.check({ force: true, timeout: 3000 }).catch(lost("tick"));
     }
     if (await box.isChecked().catch(() => false)) {
       done++;
@@ -4337,9 +4341,9 @@ async function workFromBoxes(page, form, profile) {
       if (held) continue;
       let said = "nothing offered";
       for (const typed of tries) {
-        await el.click({ timeout: 3000 }).catch(() => {});
-        await el.fill("", { timeout: 2000 }).catch(() => {});
-        await el.type(typed, { delay: 35 }).catch(() => {});
+        await el.click({ timeout: 3000 }).catch(lost("press"));
+        await el.fill("", { timeout: 2000 }).catch(lost("box"));
+        await el.type(typed, { delay: 35 }).catch(lost("box"));
         await page.waitForTimeout(1100);
         const options = [];
         for (const o of await form.$$("[role=option]").catch(() => [])) {
@@ -4354,13 +4358,13 @@ async function workFromBoxes(page, form, profile) {
         }
         said = `${options.length} option(s) under the ${typed === "United States" ? "country" : typed.includes(",") ? "town" : "state"}`;
         if (!hit) continue;
-        await hit.click({ timeout: 3000 }).catch(() => hit.click({ force: true, timeout: 3000 }).catch(() => {}));
+        await hit.click({ timeout: 3000 }).catch(() => hit.click({ force: true, timeout: 3000 }).catch(lost("press")));
         await page.waitForTimeout(500);
         done++;
         said += "; chosen";
         break;
       }
-      if (!/chosen$/.test(said)) await page.keyboard.press("Escape").catch(() => {});
+      if (!/chosen$/.test(said)) await page.keyboard.press("Escape").catch(lost("key"));
       console.log(`    where to work from: ${said}`);
     } catch {
       /* one box failing is not the form failing */
@@ -4387,7 +4391,7 @@ async function veteranBoxes(page, form, profile, lookupSaved) {
       if (words > 0) continue;
       const want = String(lookupSaved(label) ?? answerQuestion(label, profile) ?? "");
       if (!/\b(not|no)\b/i.test(want) || /prefer|decline|choose not/i.test(want)) continue;
-      await el.click({ timeout: 3000 }).catch(() => {});
+      await el.click({ timeout: 3000 }).catch(lost("press"));
       await page.waitForTimeout(900);
       let said = "the list did not open";
       const options = [];
@@ -4396,14 +4400,14 @@ async function veteranBoxes(page, form, profile, lookupSaved) {
       for (const o of options) {
         const text = ((await o.innerText().catch(() => "")) || "").replace(/\s+/g, " ").trim();
         if (!/\b(not|neither)\b/i.test(text) || /identify as|choose not|decline|prefer not/i.test(text)) continue;
-        await o.click({ timeout: 3000 }).catch(() => o.click({ force: true, timeout: 3000 }).catch(() => {}));
+        await o.click({ timeout: 3000 }).catch(() => o.click({ force: true, timeout: 3000 }).catch(lost("press")));
         await page.waitForTimeout(600);
         const kept = await el.evaluate((n) => (n.value || n.parentElement?.parentElement?.innerText || "").trim().length).catch(() => 0);
         said = kept ? "chosen again, and kept" : "chosen again, not kept";
         if (kept) done++;
         break;
       }
-      if (!/kept$/.test(said) || /not kept/.test(said)) await page.keyboard.press("Escape").catch(() => {});
+      if (!/kept$/.test(said) || /not kept/.test(said)) await page.keyboard.press("Escape").catch(lost("key"));
       console.log(`    veteran question: ${said}`);
     } catch {
       /* one box failing is not the form failing */
@@ -4498,8 +4502,8 @@ async function selfIdGroups(form, profile, lookupSaved) {
     } catch {
       // Drawn boxes cover the real one: the label is what a person presses.
       const lab = g.ids[i] ? await form.$(`label[for="${g.ids[i].replace(/["\\]/g, "")}"]`).catch(() => null) : null;
-      if (lab) await lab.click({ timeout: 3000 }).catch(() => {});
-      else await box.check({ force: true, timeout: 3000 }).catch(() => {});
+      if (lab) await lab.click({ timeout: 3000 }).catch(lost("press"));
+      else await box.check({ force: true, timeout: 3000 }).catch(lost("tick"));
     }
     if (await box.isChecked().catch(() => false)) {
       done++;
@@ -4597,9 +4601,9 @@ async function oracleAddress(page, form, profile) {
         : [];
     let found = [];
     for (let attempt = 0; attempt < 2 && !found.length; attempt++) {
-      await box.click({ timeout: 3000 }).catch(() => {});
-      await box.fill("", { timeout: 3000 }).catch(() => {});
-      await box.type(String(value), { delay: 60 + attempt * 60 }).catch(() => {});
+      await box.click({ timeout: 3000 }).catch(lost("press"));
+      await box.fill("", { timeout: 3000 }).catch(lost("box"));
+      await box.type(String(value), { delay: 60 + attempt * 60 }).catch(lost("box"));
       found = (await until(async () => { const l = await items(); return l.length ? l : null; }, 9000, 400)) ?? [];
     }
 
@@ -4622,12 +4626,12 @@ async function oracleAddress(page, form, profile) {
       }
       if (!pick && stem !== "country") pick = found[0];
       if (pick) {
-        await pick.click({ timeout: 3000 }).catch(() => pick.click({ timeout: 3000, force: true }).catch(() => {}));
+        await pick.click({ timeout: 3000 }).catch(() => pick.click({ timeout: 3000, force: true }).catch(lost("press")));
         await box.evaluate((n) => n.setAttribute("data-applypilot-chosen", "1")).catch(() => {});
         took = true;
       }
     }
-    if (!took) await page.keyboard.press("Tab").catch(() => {});
+    if (!took) await page.keyboard.press("Tab").catch(lost("key"));
     // Choosing the country redraws the address section under it.
     await page.waitForTimeout(stem === "country" ? 3500 : 1500);
     const kept = String(await box.inputValue().catch(() => "")).trim();
@@ -4653,10 +4657,10 @@ async function oracleAddress(page, form, profile) {
         const marked = (await box.getAttribute("aria-invalid").catch(() => null)) === "true";
         // Ten digits the form does not mark are left exactly as they are.
         if (!marked && held.replace(/\D+/g, "").replace(/^1(?=\d{10}$)/, "").length === 10) continue;
-        await box.click({ timeout: 3000 }).catch(() => {});
-        await box.fill("", { timeout: 3000 }).catch(() => {});
-        await box.type(ten, { delay: 40 }).catch(() => {});
-        await page.keyboard.press("Tab").catch(() => {});
+        await box.click({ timeout: 3000 }).catch(lost("press"));
+        await box.fill("", { timeout: 3000 }).catch(lost("box"));
+        await box.type(ten, { delay: 40 }).catch(lost("box"));
+        await page.keyboard.press("Tab").catch(lost("key"));
         await page.waitForTimeout(500);
         const after = (await box.getAttribute("aria-invalid").catch(() => null)) === "true";
         console.log(`    oracle: phone number set as ten digits (it held ${held.replace(/\D+/g, "").length} digit(s) in ${held.length} character(s)); the form ${after ? "still marks it" : "does not mark it"}`);
@@ -4696,7 +4700,7 @@ async function oraclePills(page, form, profile, job, lookupSaved = () => null) {
         if (e.scrollHeight > e.clientHeight + 40) e.scrollTop = e.scrollHeight;
       }
     }).catch(() => {});
-    await page.keyboard.press("End").catch(() => {});
+    await page.keyboard.press("End").catch(lost("key"));
     await page.waitForTimeout(1500);
     groups = (await form.$$('[role=radiogroup]:has(button[role=radio].cx-select-pill-section):not([data-applypilot-seen])').catch(() => [])).slice(0, 40);
   }
@@ -4765,7 +4769,7 @@ async function oraclePills(page, form, profile, job, lookupSaved = () => null) {
         continue;
       }
       await chosen.el.scrollIntoViewIfNeeded({ timeout: 3000 }).catch(() => {});
-      await chosen.el.click({ timeout: 3000 }).catch(() => chosen.el.click({ timeout: 3000, force: true }).catch(() => {}));
+      await chosen.el.click({ timeout: 3000 }).catch(() => chosen.el.click({ timeout: 3000, force: true }).catch(lost("press")));
       await page.waitForTimeout(350);
       const on = (await chosen.el.getAttribute("aria-checked").catch(() => null)) === "true";
       console.log(`    oracle question "${label.slice(0, 50)}" -> "${chosen.text.slice(0, 20)}"${on ? "" : " (did not take)"}`);
@@ -4803,16 +4807,16 @@ async function oracleLookup(page, form, box, typed, pick) {
   };
   let found = [];
   for (let attempt = 0; attempt < 2 && !found.length; attempt++) {
-    await box.click({ timeout: 3000 }).catch(() => {});
-    await box.fill("", { timeout: 3000 }).catch(() => {});
-    await box.type(String(typed), { delay: 60 + attempt * 60 }).catch(() => {});
+    await box.click({ timeout: 3000 }).catch(lost("press"));
+    await box.fill("", { timeout: 3000 }).catch(lost("box"));
+    await box.type(String(typed), { delay: 60 + attempt * 60 }).catch(lost("box"));
     found = (await until(async () => { const l = await items(); return l.length ? l : null; }, attempt ? 6000 : 9000, 400)) ?? [];
   }
   if (!found.length) {
     // A plain list, which typing does not search: opened and read whole.
-    await box.fill("", { timeout: 2000 }).catch(() => {});
-    await box.click({ timeout: 3000 }).catch(() => {});
-    await page.keyboard.press("ArrowDown").catch(() => {});
+    await box.fill("", { timeout: 2000 }).catch(lost("box"));
+    await box.click({ timeout: 3000 }).catch(lost("press"));
+    await page.keyboard.press("ArrowDown").catch(lost("key"));
     found = (await until(async () => { const l = await items(); return l.length ? l : null; }, 4000, 400)) ?? [];
     if (!found.length) {
       const what = await box.evaluate((n) => `${n.tagName}:${n.getAttribute("type") ?? ""}:${n.getAttribute("role") ?? ""}:${n.readOnly ? "readonly" : "typed"}:${n.getAttribute("aria-controls") ? "names a list" : "names no list"}:${String(n.id || "").replace(/\d+/g, "N").slice(0, 30)}`).catch(() => "?");
@@ -4823,10 +4827,10 @@ async function oracleLookup(page, form, box, typed, pick) {
   for (const it of found.slice(0, 40)) texts.push(((await it.innerText().catch(() => "")) || "").replace(/\s+/g, " ").trim());
   const k = texts.length ? pick(texts) : -1;
   if (k < 0 || !found[k]) {
-    await page.keyboard.press("Escape").catch(() => {});
+    await page.keyboard.press("Escape").catch(lost("key"));
     return null;
   }
-  await found[k].click({ timeout: 3000 }).catch(() => found[k].click({ timeout: 3000, force: true }).catch(() => {}));
+  await found[k].click({ timeout: 3000 }).catch(() => found[k].click({ timeout: 3000, force: true }).catch(lost("press")));
   await page.waitForTimeout(900);
   return texts[k];
 }
@@ -4948,9 +4952,9 @@ async function workdayWorkHistory(page, form, profile) {
     const want = (mine ? partnerId : id).endsWith("companyName") ? "employer" : "title";
     const value = otherHalfOnResume(resume, mine || theirs, want);
     if (value) {
-      await empty.click({ timeout: 3000 }).catch(() => {});
-      await empty.fill(value, { timeout: 4000 }).catch(() => {});
-      await page.keyboard.press("Tab").catch(() => {});
+      await empty.click({ timeout: 3000 }).catch(lost("press"));
+      await empty.fill(value, { timeout: 4000 }).catch(lost("box"));
+      await page.keyboard.press("Tab").catch(lost("key"));
       console.log(`    work history: the ${want === "employer" ? "company" : "job title"} an entry lacked was taken from the resume`);
       done++;
       continue;
@@ -5097,7 +5101,7 @@ async function oracleCertificate(page, form, profile, resume, tileText, tileButt
     for (const c of await form.$$("button").catch(() => [])) {
       if (!(await c.isVisible().catch(() => false))) continue;
       if (!/^cancel$/i.test(((await c.innerText().catch(() => "")) || "").trim())) continue;
-      await c.click({ timeout: 2500 }).catch(() => {});
+      await c.click({ timeout: 2500 }).catch(lost("press"));
       break;
     }
     await page.waitForTimeout(900);
@@ -5368,7 +5372,7 @@ async function oracleEducation(page, form, profile, resume, tileText = "") {
         const on = async () => (await pick.el.getAttribute("aria-checked").catch(() => null)) === "true";
         if (!(await on())) {
           await pick.el.scrollIntoViewIfNeeded({ timeout: 2500 }).catch(() => {});
-          await pick.el.click({ timeout: 3000 }).catch(() => pick.el.click({ timeout: 3000, force: true }).catch(() => {}));
+          await pick.el.click({ timeout: 3000 }).catch(() => pick.el.click({ timeout: 3000, force: true }).catch(lost("press")));
           await page.waitForTimeout(500);
         }
         const took = await on();
@@ -5438,7 +5442,7 @@ async function oracleRepair(page, form, profile, job, onlyReport = false, lookup
   for (let k = 0; k < 14; k++) {
     const next = await form.$('button:has-text("Next Issue"), a:has-text("Next Issue")').catch(() => null);
     if (!next) break;
-    await next.click({ timeout: 2500 }).catch(() => {});
+    await next.click({ timeout: 2500 }).catch(lost("press"));
     await page.waitForTimeout(700);
     // The issue this stop is about, in the form's own words.
     {
@@ -5512,7 +5516,7 @@ async function oracleRepair(page, form, profile, job, onlyReport = false, lookup
         console.log(`    oracle question "${about.label.slice(0, 70)}" ${want === null || want === undefined || want === "" ? "has no answer on file" : `wanted ${JSON.stringify(String(want).slice(0, 20))}, which none of its options says`}; offered ${JSON.stringify(picks.map((x) => x.text).slice(0, 5))}`);
         continue;
       }
-      await chosen.el.click({ timeout: 3000 }).catch(() => chosen.el.click({ timeout: 3000, force: true }).catch(() => {}));
+      await chosen.el.click({ timeout: 3000 }).catch(() => chosen.el.click({ timeout: 3000, force: true }).catch(lost("press")));
       await page.waitForTimeout(400);
       const on = (await chosen.el.getAttribute("aria-checked").catch(() => null)) === "true";
       console.log(`    oracle question "${about.label.slice(0, 50)}" -> "${chosen.text.slice(0, 20)}"${on ? "" : " (did not take)"}`);
@@ -5555,15 +5559,15 @@ async function oracleRepair(page, form, profile, job, onlyReport = false, lookup
       let took = false;
       let seen = 0;
       for (const typed of ["United States", "United", "US"]) {
-        await el.click({ timeout: 3000 }).catch(() => {});
-        await el.fill("", { timeout: 3000 }).catch(() => {});
-        await el.type(typed, { delay: 80 }).catch(() => {});
+        await el.click({ timeout: 3000 }).catch(lost("press"));
+        await el.fill("", { timeout: 3000 }).catch(lost("box"));
+        await el.type(typed, { delay: 80 }).catch(lost("box"));
         const list = (await until(async () => { const l = await rows(); return l.length ? l : null; }, 7000, 400)) ?? [];
         seen = Math.max(seen, list.length);
         for (const it of list.slice(0, 20)) {
           const t = ((await it.innerText().catch(() => "")) || "").replace(/\s+/g, " ").trim().toLowerCase();
           if (code ? (/united states/.test(t) && !/minor|virgin|outlying/.test(t)) || /^\+?1$/.test(t) : /^united states( of america)?$/.test(t)) {
-            await it.click({ timeout: 3000 }).catch(() => it.click({ timeout: 3000, force: true }).catch(() => {}));
+            await it.click({ timeout: 3000 }).catch(() => it.click({ timeout: 3000, force: true }).catch(lost("press")));
             took = true;
             break;
           }
@@ -5572,8 +5576,8 @@ async function oracleRepair(page, form, profile, job, onlyReport = false, lookup
       }
       if (!took && listId === "") {
         // No list of its own to read: take the first suggestion by key.
-        await page.keyboard.press("ArrowDown").catch(() => {});
-        await page.keyboard.press("Enter").catch(() => {});
+        await page.keyboard.press("ArrowDown").catch(lost("key"));
+        await page.keyboard.press("Enter").catch(lost("key"));
       }
       await page.waitForTimeout(code ? 800 : 3000);
       const bad = (await el.getAttribute("aria-invalid").catch(() => null)) === "true";
@@ -5622,8 +5626,8 @@ async function oracleRepair(page, form, profile, job, onlyReport = false, lookup
       const put = async (stem, value) => {
         for (const c of await form.$$(`input[id^="${stem}-"], textarea[id^="${stem}-"]`).catch(() => [])) {
           if (!(await c.isVisible().catch(() => false))) continue;
-          await c.fill(String(value).slice(0, 80), { timeout: 3000 }).catch(() => {});
-          await page.keyboard.press("Tab").catch(() => {});
+          await c.fill(String(value).slice(0, 80), { timeout: 3000 }).catch(lost("box"));
+          await page.keyboard.press("Tab").catch(lost("key"));
           return true;
         }
         return false;
@@ -5653,8 +5657,8 @@ async function oracleRepair(page, form, profile, job, onlyReport = false, lookup
           if (!(await c.isVisible().catch(() => false))) continue;
           const ph = String((await c.getAttribute("placeholder").catch(() => "")) ?? "").toLowerCase();
           const text = /yyyy.?mm/.test(ph) ? `${role.start_year}-${mm(role.start_month)}` : /mm.?dd.?yy/.test(ph) ? `${mm(role.start_month)}/01/${role.start_year}` : `${mm(role.start_month)}/${role.start_year}`;
-          await c.fill(text, { timeout: 3000 }).catch(() => {});
-          await page.keyboard.press("Tab").catch(() => {});
+          await c.fill(text, { timeout: 3000 }).catch(lost("box"));
+          await page.keyboard.press("Tab").catch(lost("key"));
           break;
         }
       }
@@ -5735,12 +5739,12 @@ async function oracleRepair(page, form, profile, job, onlyReport = false, lookup
         if (pressed?.pressed) {
           // Away from the last box first, so that what was typed in it has
           // been taken before the entry is kept.
-          await page.keyboard.press("Tab").catch(() => {});
+          await page.keyboard.press("Tab").catch(lost("key"));
           await page.waitForTimeout(600);
           const keep = await form.$('[data-applypilot-keep="1"]').catch(() => null);
           if (keep) {
             await keep.scrollIntoViewIfNeeded({ timeout: 2500 }).catch(() => {});
-            await keep.click({ timeout: 4000 }).catch(() => keep.click({ timeout: 4000, force: true }).catch(() => {}));
+            await keep.click({ timeout: 4000 }).catch(() => keep.click({ timeout: 4000, force: true }).catch(lost("press")));
             await keep.evaluate((n) => n.removeAttribute("data-applypilot-keep")).catch(() => {});
           }
           await page.waitForTimeout(3500);
@@ -5786,8 +5790,8 @@ async function oracleRepair(page, form, profile, job, onlyReport = false, lookup
         if (/relative|family member|related to/.test(l) && /list|name|describe|explain|specify|provide/.test(l)) say = "None";
         else say = lookupSaved(l);
         if (say) {
-          await el.fill(String(say).slice(0, 400), { timeout: 3000 }).catch(() => {});
-          await page.keyboard.press("Tab").catch(() => {});
+          await el.fill(String(say).slice(0, 400), { timeout: 3000 }).catch(lost("box"));
+          await page.keyboard.press("Tab").catch(lost("key"));
           console.log(`    oracle question in words "${about.label.slice(0, 40)}" answered`);
           fixed++;
         } else {
@@ -5953,9 +5957,9 @@ async function oracleRepair(page, form, profile, job, onlyReport = false, lookup
           }
         }
         if (value) {
-          await missing.click({ timeout: 3000 }).catch(() => {});
-          await missing.fill(value, { timeout: 4000 }).catch(() => {});
-          await page.keyboard.press("Tab").catch(() => {});
+          await missing.click({ timeout: 3000 }).catch(lost("press"));
+          await missing.fill(value, { timeout: 4000 }).catch(lost("box"));
+          await page.keyboard.press("Tab").catch(lost("key"));
           done = await oracleSave(page, form);
           console.log(`    oracle entry: ${missing === employer ? "employer" : "job title"} taken from the resume; ${done ? "saved" : "not saved"}`);
         } else {
@@ -5974,7 +5978,7 @@ async function oracleRepair(page, form, profile, job, onlyReport = false, lookup
         for (const c of await form.$$("button").catch(() => [])) {
           if (!(await c.isVisible().catch(() => false))) continue;
           if (!/^cancel$/i.test(((await c.innerText().catch(() => "")) || "").trim())) continue;
-          await c.click({ timeout: 2500 }).catch(() => {});
+          await c.click({ timeout: 2500 }).catch(lost("press"));
           break;
         }
         await page.waitForTimeout(1000);
@@ -6090,7 +6094,7 @@ async function oracleStart(page, profile, job) {
     await say("has no email box");
     return {};
   }
-  await email.fill(String(profile.email), { timeout: 5000 }).catch(() => {});
+  await email.fill(String(profile.email), { timeout: 5000 }).catch(lost("box"));
 
   // The terms box. Oracle draws its own, so the real input may be hidden
   // behind it; the label is what a person presses.
@@ -6103,8 +6107,8 @@ async function oracleStart(page, profile, job) {
       await box.check({ timeout: 2500 }).catch(async () => {
         const id = await box.getAttribute("id").catch(() => null);
         const label = id ? await page.$(`label[for="${id}"]`).catch(() => null) : null;
-        if (label) await label.click({ timeout: 2500 }).catch(() => {});
-        else await box.click({ force: true, timeout: 2500 }).catch(() => {});
+        if (label) await label.click({ timeout: 2500 }).catch(lost("press"));
+        else await box.click({ force: true, timeout: 2500 }).catch(lost("press"));
       });
     } catch {
       /* one box must not end the attempt */
@@ -6118,7 +6122,7 @@ async function oracleStart(page, profile, job) {
       if (!(await shown(b))) continue;
       const t = ((await b.innerText().catch(() => "")) || (await b.getAttribute("value").catch(() => "")) || "").replace(/\s+/g, " ").trim();
       if (!re.test(t)) continue;
-      await b.click({ timeout: 4000 }).catch(() => b.click({ force: true, timeout: 4000 }).catch(() => {}));
+      await b.click({ timeout: 4000 }).catch(() => b.click({ force: true, timeout: 4000 }).catch(lost("press")));
       return t;
     }
     return null;
@@ -6156,8 +6160,8 @@ async function oracleStart(page, profile, job) {
       await say("code box not found");
       return { stop: { status: "needs_help", help_reason: "email_verification", note: "Oracle asked for a code and no box for it was found." } };
     }
-    await first.click({ timeout: 3000 }).catch(() => {});
-    await page.keyboard.type(String(code), { delay: 60 }).catch(() => {});
+    await first.click({ timeout: 3000 }).catch(lost("press"));
+    await page.keyboard.type(String(code), { delay: 60 }).catch(lost("box"));
     await page.waitForTimeout(800);
     await press(/^(verify|next|continue|submit|confirm)$/i);
     await page.waitForTimeout(5000);
@@ -6648,7 +6652,7 @@ async function adpVerify(page, job) {
   // carrying its value: nothing read as chosen, before or after.
   const own = pane.locator('sdf-radio[value="EMAIL" i], sdf-radio-button[value="EMAIL" i], [role=radio][value="EMAIL" i], [data-value="EMAIL" i]').first();
   if ((await own.count().catch(() => 0)) > 0) {
-    await own.click({ force: true, timeout: 3000 }).catch(() => {});
+    await own.click({ force: true, timeout: 3000 }).catch(lost("sign-in press"));
     await own.evaluate((r) => {
       const inner = r.shadowRoot?.querySelector("input, [role=radio], label, button");
       if (inner && !(r.checked || r.hasAttribute("checked") || r.getAttribute("aria-checked") === "true")) inner.click();
@@ -6669,7 +6673,7 @@ async function adpVerify(page, job) {
   }
   const mail = pane.locator('input[type=radio][value="EMAIL" i]').first();
   if ((await mail.count().catch(() => 0)) > 0) {
-    await mail.check({ force: true, timeout: 3000 }).catch(() => {});
+    await mail.check({ force: true, timeout: 3000 }).catch(lost("sign-in tick"));
     if (!(await mail.isChecked().catch(() => false))) {
       await mail.evaluate((r) => {
         const host = r.getRootNode().host ?? r.closest("sdf-radio, sdf-radio-button, label") ?? r;
@@ -6679,7 +6683,7 @@ async function adpVerify(page, job) {
     }
   } else {
     const byMail = pane.locator('sdf-radio:has-text("mail"), sdf-radio-button:has-text("mail"), label:has-text("mail")').first();
-    if (await byMail.isVisible().catch(() => false)) await byMail.click({ timeout: 3000 }).catch(() => {});
+    if (await byMail.isVisible().catch(() => false)) await byMail.click({ timeout: 3000 }).catch(lost("sign-in press"));
   }
   const chosen = await pane
     .evaluate((root) => {
@@ -6695,7 +6699,7 @@ async function adpVerify(page, job) {
     .catch(() => null);
   console.log(`    the code is to be sent by: ${JSON.stringify(chosen)}`);
   const askedAt = Date.now();
-  await pane.locator('sdf-button:has-text("Send"), button:has-text("Send")').first().click({ timeout: 5000 }).catch(() => {});
+  await pane.locator('sdf-button:has-text("Send"), button:has-text("Send")').first().click({ timeout: 5000 }).catch(lost("sign-in press"));
   await page.waitForTimeout(3500);
   const after = await shapeOf();
   console.log(`    after Send, the pane holds: ${JSON.stringify(after)}`);
@@ -6711,13 +6715,13 @@ async function adpVerify(page, job) {
   console.log(`    ADP sent its code and waits for it ${onPage ? "on the page" : "in the pane"}`);
   const code = await waitForVerificationCode(hostOf(page.url()), null, 9, 10_000, askedAt);
   if (!code) return false;
-  await box.click({ timeout: 3000 }).catch(() => {});
+  await box.click({ timeout: 3000 }).catch(lost("sign-in press"));
   await page.keyboard.type(code, { delay: 60 });
   await page.waitForTimeout(600);
   const scope = onPage ? page : pane;
   const go = scope.locator('sdf-button, button').filter({ hasText: /^\s*(verify|submit|confirm|done)\s*$/i }).filter({ visible: true }).first();
-  if (await go.isVisible().catch(() => false)) await go.click({ timeout: 5000 }).catch(() => {});
-  else await page.keyboard.press("Enter").catch(() => {});
+  if (await go.isVisible().catch(() => false)) await go.click({ timeout: 5000 }).catch(lost("sign-in press"));
+  else await page.keyboard.press("Enter").catch(lost("sign-in key"));
   await page.waitForTimeout(6000);
   const still = await box.isVisible().catch(() => false);
   console.log(`    typed ADP's code; its box is ${still ? "still there" : "gone"}`);
@@ -6774,7 +6778,7 @@ async function workdayAvailability(page, form) {
     if (boxDecision(r.own, r.group, AVAIL.now) !== true) continue;
     const on = (await r.box.isChecked().catch(() => false)) || (await r.box.getAttribute("aria-checked").catch(() => null)) === "true";
     if (on) continue;
-    await r.box.click({ force: true, timeout: 3000 }).catch(() => {});
+    await r.box.click({ force: true, timeout: 3000 }).catch(lost("press"));
     ticked++;
   }
   console.log(`    availability: ${ticked} of ${about.length} box(es) ticked from the person's confirmed availability`);
@@ -6856,11 +6860,11 @@ async function workdaySigning(page, form, profile) {
         if (!box) continue;
         const now = String((await box.inputValue().catch(() => "")) || (await box.getAttribute("aria-valuenow").catch(() => "")) || "").trim();
         if (now) continue;
-        await box.click({ force: true, timeout: 3000 }).catch(() => {});
-        await page.keyboard.type(String(value), { delay: 40 }).catch(() => {});
+        await box.click({ force: true, timeout: 3000 }).catch(lost("sign-in press"));
+        await page.keyboard.type(String(value), { delay: 40 }).catch(lost("sign-in box"));
         // A box that takes keys but not events from the keyboard: its value set and said.
         if (!String((await box.inputValue().catch(() => "")) || "").trim()) {
-          await box.fill(String(value)).catch(() => {});
+          await box.fill(String(value)).catch(lost("sign-in box"));
           await box.dispatchEvent("change").catch(() => {});
         }
         if (String((await box.inputValue().catch(() => "")) || "").trim()) filled++;
@@ -6869,7 +6873,7 @@ async function workdaySigning(page, form, profile) {
     } else if (nameBlock && profile?.full_name) {
       const box = await b.$("input:not([type=hidden]):not([type=checkbox]):not([type=radio])").catch(() => null);
       if (!box || String((await box.inputValue().catch(() => "")) || "").trim()) continue;
-      await box.fill(String(profile.full_name)).catch(() => {});
+      await box.fill(String(profile.full_name)).catch(lost("sign-in box"));
       if (String((await box.inputValue().catch(() => "")) || "").trim()) { filled++; console.log("    signing: the person's own name typed as the signature"); }
     }
   }
@@ -7243,10 +7247,10 @@ async function workdaySkillsPrompt(form, page, label, terms) {
     if (have >= 1 && misses >= 2) break;
     const box = await w.input();
     if (!box) break;
-    await box.click({ timeout: 3000 }).catch(() => box.click({ force: true, timeout: 3000 }).catch(() => {}));
-    await box.fill("", { timeout: 3000 }).catch(() => {});
-    await box.type(term, { delay: 35 }).catch(() => {});
-    await box.press("Enter").catch(() => {});
+    await box.click({ timeout: 3000 }).catch(() => box.click({ force: true, timeout: 3000 }).catch(lost("press")));
+    await box.fill("", { timeout: 3000 }).catch(lost("box"));
+    await box.type(term, { delay: 35 }).catch(lost("box"));
+    await box.press("Enter").catch(lost("key"));
 
     let found = [];
     for (let i = 0; i < 7 && !found.length; i++) {
@@ -7280,13 +7284,13 @@ async function workdaySkillsPrompt(form, page, label, terms) {
       continue;
     }
     const inner = (await pick.el.$('[data-automation-id="promptOption"]').catch(() => null)) ?? pick.el;
-    await inner.click({ timeout: 3000 }).catch(() => inner.click({ force: true, timeout: 3000 }).catch(() => {}));
+    await inner.click({ timeout: 3000 }).catch(() => inner.click({ force: true, timeout: 3000 }).catch(lost("press")));
     await page.waitForTimeout(900);
     st = await w.mark();
     if (w.held(st) <= have) {
       // The row took the click and the box did not: tick its checkbox.
       const tick = await pick.el.$('input[type=checkbox], [role=checkbox], [data-automation-id="checkboxPanel"]').catch(() => null);
-      if (tick) await tick.click({ force: true, timeout: 3000 }).catch(() => {});
+      if (tick) await tick.click({ force: true, timeout: 3000 }).catch(lost("press"));
       await page.waitForTimeout(800);
       st = await w.mark();
     }
@@ -7330,10 +7334,10 @@ async function workdayStudyPrompt(form, page, label, want) {
     trace.push(`held ${JSON.stringify(sitting.map((t) => t.slice(0, 30)))} is not the resume's; removing`);
     for (let i = 0; i < 3 && w.held(st) > 0; i++) {
       const x = await form.$('[data-ap-src="1"] [data-automation-id="DELETE_charm"]').catch(() => null);
-      if (x) await x.click({ timeout: 3000 }).catch(() => x.click({ force: true, timeout: 3000 }).catch(() => {}));
+      if (x) await x.click({ timeout: 3000 }).catch(() => x.click({ force: true, timeout: 3000 }).catch(lost("press")));
       else {
         const b = await w.input();
-        if (b) { await b.click({ force: true, timeout: 3000 }).catch(() => {}); await page.keyboard.press("Backspace").catch(() => {}); }
+        if (b) { await b.click({ force: true, timeout: 3000 }).catch(lost("press")); await page.keyboard.press("Backspace").catch(lost("key")); }
       }
       await page.waitForTimeout(700);
       st = await w.mark();
@@ -7346,10 +7350,10 @@ async function workdayStudyPrompt(form, page, label, want) {
   for (const term of [...words.reverse(), ...kin]) {
     const box = await w.input();
     if (!box) break;
-    await box.click({ timeout: 3000 }).catch(() => box.click({ force: true, timeout: 3000 }).catch(() => {}));
-    await box.fill("", { timeout: 3000 }).catch(() => {});
-    await box.type(term, { delay: 35 }).catch(() => {});
-    await box.press("Enter").catch(() => {});
+    await box.click({ timeout: 3000 }).catch(() => box.click({ force: true, timeout: 3000 }).catch(lost("press")));
+    await box.fill("", { timeout: 3000 }).catch(lost("box"));
+    await box.type(term, { delay: 35 }).catch(lost("box"));
+    await box.press("Enter").catch(lost("key"));
     let found = [];
     for (let i = 0; i < 6 && !found.length; i++) {
       await page.waitForTimeout(600);
@@ -7362,7 +7366,7 @@ async function workdayStudyPrompt(form, page, label, want) {
     // Shortest first: "Law" before "Law Enforcement Administration".
     const pick = bestOption(found, want, label) ?? [...found].sort((x, y) => x.text.length - y.text.length)[0];
     const inner = (await pick.el.$('[data-automation-id="promptOption"]').catch(() => null)) ?? pick.el;
-    await inner.click({ timeout: 3000 }).catch(() => inner.click({ force: true, timeout: 3000 }).catch(() => {}));
+    await inner.click({ timeout: 3000 }).catch(() => inner.click({ force: true, timeout: 3000 }).catch(lost("press")));
     await page.waitForTimeout(900);
     st = await w.mark();
     trace.push(`"${term}" -> "${pick.text.slice(0, 26)}": ${w.held(st)} held`);
@@ -7423,12 +7427,12 @@ async function workdaySourcePrompt(form, page, label, want, company = "") {
       const x = await form
         .$('[data-ap-src="1"] [data-automation-id="DELETE_charm"], [data-ap-src="1"] [data-automation-id="selectedItem"] [role=button]')
         .catch(() => null);
-      if (x) await x.click({ timeout: 3000 }).catch(() => x.click({ force: true, timeout: 3000 }).catch(() => {}));
+      if (x) await x.click({ timeout: 3000 }).catch(() => x.click({ force: true, timeout: 3000 }).catch(lost("press")));
       else {
         const b = await input();
         if (b) {
-          await b.click({ force: true, timeout: 3000 }).catch(() => {});
-          await page.keyboard.press("Backspace").catch(() => {});
+          await b.click({ force: true, timeout: 3000 }).catch(lost("press"));
+          await page.keyboard.press("Backspace").catch(lost("key"));
         }
       }
       await page.waitForTimeout(700);
@@ -7443,15 +7447,15 @@ async function workdaySourcePrompt(form, page, label, want, company = "") {
   // Open it.
   let box = await input();
   if (!box) return finish(null);
-  await box.fill("", { timeout: 3000 }).catch(() => {});
-  await box.click({ timeout: 4000 }).catch(() => box.click({ force: true, timeout: 4000 }).catch(() => {}));
+  await box.fill("", { timeout: 3000 }).catch(lost("box"));
+  await box.click({ timeout: 4000 }).catch(() => box.click({ force: true, timeout: 4000 }).catch(lost("press")));
   await page.waitForTimeout(1200);
   let offered = await options();
   if (!offered.length) {
     const icon = await form
       .$('[data-ap-src="1"] [data-automation-id="promptIcon"], [data-ap-src="1"] [data-automation-id="promptSearchButton"]')
       .catch(() => null);
-    if (icon) await icon.click({ timeout: 3000 }).catch(() => icon.click({ force: true, timeout: 3000 }).catch(() => {}));
+    if (icon) await icon.click({ timeout: 3000 }).catch(() => icon.click({ force: true, timeout: 3000 }).catch(lost("press")));
     await page.waitForTimeout(1200);
     offered = await options();
     trace.push(`icon:${offered.length} opts`);
@@ -7527,7 +7531,7 @@ async function workdaySourcePrompt(form, page, label, want, company = "") {
       // Closed with nothing held: reopen before trying the next way.
       if (!now.length) {
         box = await input();
-        if (box) await box.click({ timeout: 3000 }).catch(() => box.click({ force: true, timeout: 3000 }).catch(() => {}));
+        if (box) await box.click({ timeout: 3000 }).catch(() => box.click({ force: true, timeout: 3000 }).catch(lost("press")));
         await page.waitForTimeout(1000);
         const again = await options(depth > 0);
         if (!again.length) break;
@@ -7542,10 +7546,10 @@ async function workdaySourcePrompt(form, page, label, want, company = "") {
   // Last: search for it. Workday searches on Enter and takes a single match.
   box = await input();
   if (box && lastHit) {
-    await box.click({ force: true, timeout: 3000 }).catch(() => {});
-    await box.fill("", { timeout: 3000 }).catch(() => {});
-    await box.type(lastHit, { delay: 40 }).catch(() => {});
-    await box.press("Enter").catch(() => {});
+    await box.click({ force: true, timeout: 3000 }).catch(lost("press"));
+    await box.fill("", { timeout: 3000 }).catch(lost("box"));
+    await box.type(lastHit, { delay: 40 }).catch(lost("box"));
+    await box.press("Enter").catch(lost("key"));
     await page.waitForTimeout(2200);
     st = await step(`typed "${lastHit.slice(0, 20)}"+Enter`);
     if (held(st) > 0) return finish(held(st));
@@ -7555,7 +7559,7 @@ async function workdaySourcePrompt(form, page, label, want, company = "") {
       const pick = chooseSource(found, want, label, company);
       if (!pick) return finish(held(await mark()));
       const inner = (await pick.el.$('[data-automation-id="promptOption"]').catch(() => null)) ?? pick.el;
-      await inner.click({ timeout: 3000 }).catch(() => inner.click({ force: true, timeout: 3000 }).catch(() => {}));
+      await inner.click({ timeout: 3000 }).catch(() => inner.click({ force: true, timeout: 3000 }).catch(lost("press")));
       await page.waitForTimeout(1200);
       st = await step(`clicked result "${pick.text.slice(0, 20)}"`);
       if (held(st) > 0) return finish(held(st));
@@ -7586,7 +7590,7 @@ async function workdaySourcePrompt(form, page, label, want, company = "") {
     })
     .catch(() => null);
   console.log(`    source prompt skeleton: ${JSON.stringify(skeleton)}`);
-  await page.keyboard.press("Escape").catch(() => {});
+  await page.keyboard.press("Escape").catch(lost("key"));
   return finish(held(await mark()));
 }
 
@@ -8619,7 +8623,7 @@ const CHECKED_INBOX = new Set();
 async function until(check, timeoutMs = 2000, stepMs = 100) {
   const deadline = Date.now() + timeoutMs;
   for (;;) {
-    const got = await check().catch(() => null);
+    const got = await check().catch(lost("tick", null));
     if (got) return got;
     if (Date.now() >= deadline) return null;
     await new Promise((r) => setTimeout(r, stepMs));
@@ -8726,6 +8730,8 @@ async function workHistory(profile, job) {
 
 // fc-thru3: postings told once that a work-experience date box was left (counts only).
 const BLOCK_DATE_SAID = new Set();
+// ren/exe: postings told once that an education date box was left (edublock.mjs).
+const EDU_DATE_SAID = new Set();
 /**
  * The work-experience block a box sits in, as its own boxes hold it:
  * { title, company }, or null where the box is in no such block (the first
@@ -8784,6 +8790,8 @@ async function workAnswer(label, profile, job) {
     return (
       profile?.school ||
       parseSchoolFromResume(job?.tailored_resume || profile?.resume_text) ||
+      // ren/exe (edublock.mjs): a school that is no university or college, named under the resume's Education heading.
+      schoolOf(job?.tailored_resume || profile?.resume_text) ||
       null
     );
   }
@@ -8875,7 +8883,7 @@ async function ukgAccount(page, form, profile, job, { signInOnly = false } = {})
       if (!(await b.isVisible().catch(() => false))) continue;
       // Never a third party's or single sign-on button, whatever it is drawn as (ukgflow.mjs).
       if (THIRD_PARTY.test((await b.innerText().catch(() => "")) || (await b.getAttribute("value").catch(() => "")) || "")) continue;
-      await b.click({ timeout: 5000 }).catch(() => {});
+      await b.click({ timeout: 5000 }).catch(lost("sign-in press"));
       return true;
     }
     return false;
@@ -8911,8 +8919,8 @@ async function ukgAccount(page, form, profile, job, { signInOnly = false } = {})
     UKG_TEST.codeRead = true;
     const box = await inAny('input[name*=code i], input[id*=code i], input[autocomplete=one-time-code], input[inputmode=numeric]');
     if (!box) { STOP.why = "no_code"; return false; }
-    await box.fill(code, { timeout: 4000 }).catch(() => {});
-    if (!(await press(/^\s*(continue|verify|submit|next)\s*$/i))) await box.press("Enter").catch(() => {});
+    await box.fill(code, { timeout: 4000 }).catch(lost("sign-in box"));
+    if (!(await press(/^\s*(continue|verify|submit|next)\s*$/i))) await box.press("Enter").catch(lost("sign-in key"));
     await page.waitForTimeout(5000);
     const step = await screenStep();
     console.log(`    after the emailed code, the board stands: ${step ?? "moved on"}`);
@@ -8921,7 +8929,7 @@ async function ukgAccount(page, form, profile, job, { signInOnly = false } = {})
     return true;
   };
 
-  await form.getByText(/^\s*sign in\s*$/i).first().click({ timeout: 6000 }).catch(() => {});
+  await form.getByText(/^\s*sign in\s*$/i).first().click({ timeout: 6000 }).catch(lost("sign-in press"));
   await page.waitForTimeout(3500);
   let pass = await inAny('input[type=password]');
   if (!pass) return { ok: false, reason: "its sign-in showed no password box" };
@@ -8974,7 +8982,7 @@ async function ukgAccount(page, form, profile, job, { signInOnly = false } = {})
   };
   // Back at the posting: does it still say Sign In and offer nothing to apply with?
   const stillWalled = async () => {
-    await page.goto(job.apply_url || job.url, { waitUntil: "domcontentloaded", timeout: 45_000 }).catch(() => {});
+    await page.goto(job.apply_url || job.url, { waitUntil: "domcontentloaded", timeout: 45_000 }).catch(lost("sign-in navigation"));
     await page.waitForTimeout(7000);
     // What the posting offers now, by its short words: a way to apply means
     // the board knows who this is, whatever else is printed on it.
@@ -8999,10 +9007,10 @@ async function ukgAccount(page, form, profile, job, { signInOnly = false } = {})
     const user = await inAny('input[name=username], input[name=email], input[type=email], input[type=text]');
     const pw = await inAny('input[type=password]');
     if (!user || !pw) return false;
-    await user.fill(email, { timeout: 4000 }).catch(() => {});
-    await pw.fill(password, { timeout: 4000 }).catch(() => {});
+    await user.fill(email, { timeout: 4000 }).catch(lost("sign-in box"));
+    await pw.fill(password, { timeout: 4000 }).catch(lost("sign-in box"));
     const since = Date.now();
-    if (!(await press(/^\s*(sign in|log in|continue)\s*$/i))) await pw.press("Enter").catch(() => {});
+    if (!(await press(/^\s*(sign in|log in|continue)\s*$/i))) await pw.press("Enter").catch(lost("sign-in key"));
     await page.waitForTimeout(6000);
     console.log(`    after its sign-in, the board stands: ${JSON.stringify(await stands())}`);
     const step = await screenStep();
@@ -9026,7 +9034,7 @@ async function ukgAccount(page, form, profile, job, { signInOnly = false } = {})
     const act = null;
     if (act) {
       const tab = await page.context().newPage();
-      await tab.goto(act, { waitUntil: "domcontentloaded", timeout: 45_000 }).catch(() => {});
+      await tab.goto(act, { waitUntil: "domcontentloaded", timeout: 45_000 }).catch(lost("sign-in navigation"));
       await tab.waitForTimeout(5000);
       await tab.close().catch(() => {});
       if (await signIn()) { console.log("    signed in after its activation link"); return { ok: true, key }; }
@@ -9042,37 +9050,37 @@ async function ukgAccount(page, form, profile, job, { signInOnly = false } = {})
       console.log(`    its reset screen: ${JSON.stringify(await shapeNow())}`);
       const box = await inAny('input[name=email], input[type=email], input[name=username], input[type=text]');
       if (box) {
-        await box.fill(email, { timeout: 4000 }).catch(() => {});
-        if (!(await press(/^\s*(continue|send|submit|reset( password)?|send (reset )?(email|link))\s*$/i))) await box.press("Enter").catch(() => {});
+        await box.fill(email, { timeout: 4000 }).catch(lost("sign-in box"));
+        if (!(await press(/^\s*(continue|send|submit|reset( password)?|send (reset )?(email|link))\s*$/i))) await box.press("Enter").catch(lost("sign-in key"));
         await page.waitForTimeout(5000);
         console.log(`    after asking for a reset, the board stands: ${JSON.stringify(await stands())}`);
         const link = await mailLink("reset", 3);
         if (link) {
           const fresh = generatePassword();
-          await page.goto(link, { waitUntil: "domcontentloaded", timeout: 45_000 }).catch(() => {});
+          await page.goto(link, { waitUntil: "domcontentloaded", timeout: 45_000 }).catch(lost("sign-in navigation"));
           await page.waitForTimeout(4500);
           console.log(`    its new-password screen: ${JSON.stringify(await shapeNow())}`);
           let typed = 0;
           for (const f of page.frames()) {
             for (const c of await f.$$('input[type=password]').catch(() => [])) {
-              if (await c.isVisible().catch(() => false)) { await c.fill(fresh, { timeout: 4000 }).catch(() => {}); typed++; }
+              if (await c.isVisible().catch(() => false)) { await c.fill(fresh, { timeout: 4000 }).catch(lost("sign-in box")); typed++; }
             }
           }
           if (typed) {
             await saveAccount(key, email, fresh, "pending_verification", job.id, "a new password being set through the board's own reset");
-            if (!(await press(/^\s*(continue|reset password|save|submit|set password|change password|confirm)\s*$/i))) await page.keyboard.press("Enter").catch(() => {});
+            if (!(await press(/^\s*(continue|reset password|save|submit|set password|change password|confirm)\s*$/i))) await page.keyboard.press("Enter").catch(lost("sign-in key"));
             await page.waitForTimeout(6000);
             console.log(`    after the new password, the board stands: ${JSON.stringify(await stands())}`);
             const wall = await stillWalled();
             if (!wall) { await saveAccount(key, email, fresh, "active", job.id, "password reset through the board; signed in"); return { ok: true, key }; }
-            await wall.getByText(/^\s*sign in\s*$/i).first().click({ timeout: 6000 }).catch(() => {});
+            await wall.getByText(/^\s*sign in\s*$/i).first().click({ timeout: 6000 }).catch(lost("sign-in press"));
             await page.waitForTimeout(3500);
             const user = await inAny('input[name=username], input[name=email], input[type=email], input[type=text]');
             const pw = await inAny('input[type=password]');
             if (user && pw) {
-              await user.fill(email, { timeout: 4000 }).catch(() => {});
-              await pw.fill(fresh, { timeout: 4000 }).catch(() => {});
-              if (!(await press(/^\s*(sign in|log in|continue)\s*$/i))) await pw.press("Enter").catch(() => {});
+              await user.fill(email, { timeout: 4000 }).catch(lost("sign-in box"));
+              await pw.fill(fresh, { timeout: 4000 }).catch(lost("sign-in box"));
+              if (!(await press(/^\s*(sign in|log in|continue)\s*$/i))) await pw.press("Enter").catch(lost("sign-in key"));
               await page.waitForTimeout(6000);
               console.log(`    after signing in with the new password: ${JSON.stringify(await stands())}`);
               if (!(await inAny('input[type=password]'))) {
@@ -9090,7 +9098,7 @@ async function ukgAccount(page, form, profile, job, { signInOnly = false } = {})
     console.log("    refused, and its reset brought no mail; going through its sign-up again");
     const again = await stillWalled();
     if (!again) return { ok: true, key };
-    await again.getByText(/^\s*sign in\s*$/i).first().click({ timeout: 6000 }).catch(() => {});
+    await again.getByText(/^\s*sign in\s*$/i).first().click({ timeout: 6000 }).catch(lost("sign-in press"));
     await page.waitForTimeout(3500);
   }
 
@@ -9106,13 +9114,13 @@ async function ukgAccount(page, form, profile, job, { signInOnly = false } = {})
   pass = await inAny('input[type=password]');
   if (!mail || !pass) return { ok: false, reason: "its sign-up showed no email and password boxes" };
   if ((await screenStep()) === "human_check") { UKG_TEST.humanCheck = true; console.log("    its sign-up carries a human check; nothing typed"); return { ok: false, reason: "human_check" }; }
-  await mail.fill(email, { timeout: 4000 }).catch(() => {});
-  await pass.fill(password, { timeout: 4000 }).catch(() => {});
+  await mail.fill(email, { timeout: 4000 }).catch(lost("sign-in box"));
+  await pass.fill(password, { timeout: 4000 }).catch(lost("sign-in box"));
   // Saved before it is sent: an account made and not remembered is one
   // nobody can ever sign in to.
   await saveAccount(key, email, password, "pending_verification", job.id, "being registered on this UKG board");
   const signupSent = Date.now();
-  if (!(await press(/^\s*(continue|sign up|create account|register)\s*$/i))) await pass.press("Enter").catch(() => {});
+  if (!(await press(/^\s*(continue|sign up|create account|register)\s*$/i))) await pass.press("Enter").catch(lost("sign-in key"));
   await page.waitForTimeout(4000);
   {
     // A human check, a lock, or a code it has emailed (ukgflow.mjs).
@@ -9171,20 +9179,20 @@ async function ukgAccount(page, form, profile, job, { signInOnly = false } = {})
     const first = await inAny('input[name*=first i], input[id*=first i]');
     const last = await inAny('input[name*=last i], input[id*=last i]');
     const names = String(profile.full_name ?? "").trim().split(/\s+/);
-    if (first) await first.fill(profile.first_name || names[0] || "", { timeout: 4000 }).catch(() => {});
-    if (last) await last.fill(profile.last_name || names.slice(1).join(" ") || "", { timeout: 4000 }).catch(() => {});
+    if (first) await first.fill(profile.first_name || names[0] || "", { timeout: 4000 }).catch(lost("sign-in box"));
+    if (last) await last.fill(profile.last_name || names.slice(1).join(" ") || "", { timeout: 4000 }).catch(lost("sign-in box"));
     for (const f of page.frames()) {
       for (const c of await f.$$('input[type=checkbox]').catch(() => [])) {
         if (!(await c.isVisible().catch(() => false))) continue;
         // fc-int2: the registration's terms box only where the person authorized that kind (formintel.mjs termsAuthorized).
         if (!termsOk(profile, (await c.evaluate(readLabel).catch(() => "")) || "terms")) continue;
-        if (!(await c.isChecked().catch(() => false))) await c.check({ force: true, timeout: 3000 }).catch(() => c.click({ force: true }).catch(() => {}));
+        if (!(await c.isChecked().catch(() => false))) await c.check({ force: true, timeout: 3000 }).catch(() => c.click({ force: true }).catch(lost("sign-in press")));
       }
     }
     const tel = await inAny('input[name*=phone i], input[type=tel]');
     if (tel) {
-      await tel.click({ timeout: 3000 }).catch(() => {});
-      await page.keyboard.type(String(profile.phone ?? "").replace(/\D/g, "").replace(/^1(?=\d{10}$)/, ""), { delay: 40 }).catch(() => {});
+      await tel.click({ timeout: 3000 }).catch(lost("sign-in press"));
+      await page.keyboard.type(String(profile.phone ?? "").replace(/\D/g, "").replace(/^1(?=\d{10}$)/, ""), { delay: 40 }).catch(lost("sign-in box"));
     }
     await page.waitForTimeout(500);
     let sent = await press(/^\s*(register|continue|submit|create( my)? account|save|next|sign up|done|finish|complete)\s*$/i);
@@ -9203,7 +9211,7 @@ async function ukgAccount(page, form, profile, job, { signInOnly = false } = {})
         if (hit?.offered?.length) console.log(`    its registration page offers: ${JSON.stringify(hit.offered)}`);
       }
     }
-    if (!sent && last) await last.press("Enter").catch(() => {});
+    if (!sent && last) await last.press("Enter").catch(lost("sign-in key"));
     console.log(`    its registration: name ${first && last ? "typed" : "boxes not found"}, agreement ticked, ${sent ? "sent" : "sent with Enter"}`);
     await page.waitForTimeout(6000);
     console.log(`    after its registration the board stands: ${JSON.stringify(await stands())}`);
@@ -9247,13 +9255,13 @@ async function ukgAccount(page, form, profile, job, { signInOnly = false } = {})
       console.log("    UKG holds an account under this email; asking UKG for a password reset to the person's own mailbox (they allowed account recovery)");
       const fresh = generatePassword();
       await saveAccount(key, email, password, "failed", job.id, "password reset requested through the portal's own email link");
-      await page.goto(startUrl, { waitUntil: "domcontentloaded", timeout: 45_000 }).catch(() => {});
+      await page.goto(startUrl, { waitUntil: "domcontentloaded", timeout: 45_000 }).catch(lost("sign-in navigation"));
       await page.waitForTimeout(2500);
       await press(/^\s*(sign\s*in|log\s*in)\s*$/i);
       await page.waitForTimeout(3000);
       if (await resetPassword(page, key, email, fresh)) {
         await saveAccount(key, email, fresh, "active", job.id, "password reset through the portal's own email link");
-        await page.goto(startUrl, { waitUntil: "domcontentloaded", timeout: 45_000 }).catch(() => {});
+        await page.goto(startUrl, { waitUntil: "domcontentloaded", timeout: 45_000 }).catch(lost("sign-in navigation"));
         await page.waitForTimeout(2500);
         return await ukgAccount(page, form, profile, job);
       }
@@ -9272,7 +9280,7 @@ async function ukgAccount(page, form, profile, job, { signInOnly = false } = {})
       // nothing asked for and nothing mailed: on to the proof below
     } else if (link) {
       const tab = await page.context().newPage();
-      await tab.goto(link, { waitUntil: "domcontentloaded", timeout: 45_000 }).catch(() => {});
+      await tab.goto(link, { waitUntil: "domcontentloaded", timeout: 45_000 }).catch(lost("sign-in navigation"));
       await tab.waitForTimeout(4000);
       await tab.close().catch(() => {});
       console.log("    opened the board's verification link");
@@ -9287,7 +9295,7 @@ async function ukgAccount(page, form, profile, job, { signInOnly = false } = {})
   // Proof, at the posting itself: registered is not the same as signed in.
   const wall = await stillWalled();
   if (wall) {
-    await wall.getByText(/^\s*sign in\s*$/i).first().click({ timeout: 6000 }).catch(() => {});
+    await wall.getByText(/^\s*sign in\s*$/i).first().click({ timeout: 6000 }).catch(lost("sign-in press"));
     await page.waitForTimeout(3500);
     if (!(await inAny('input[type=password]')) ) {
       // The sign-in went straight through on the session it already has.
@@ -9315,6 +9323,27 @@ const HISTORY = { rows: undefined, roles: [], enriched: new Set() };
 const HISTORY_WAIT = new Map();
 // Jobs whose work-history block shape has been logged (once each).
 const HISTORY_SHAPES = new Set();
+
+/**
+ * For the fixture applications (selftest.mjs) only: the review's record set as main() sets it from review_marks
+ * (the facts held for confirmation, the statements and when each was said), so a fresh, a partly confirmed and a
+ * fully confirmed person are each applied for as a round would. Returns the profile the applier answers from.
+ * `marks` null puts everything back as a run with no review record has it.
+ */
+export function reviewForTests(profileRow, marks) {
+  if (process.env.APPLY_SELFTEST !== "1") return profileRow;
+  if (marks === null) { Object.assign(HOLD, { marksRead: false, held: [], statements: {}, full: null, masked: null, more: { said: {}, at: {} }, marks: [] }); return profileRow; }
+  HOLD.marksRead = true;
+  HOLD.held = heldFacts(profileRow, marks);
+  if (INTEL) HOLD.held = HOLD.held.filter((f) => f !== "veteran_status");
+  HOLD.more = statementsWithTimes(marks);
+  HOLD.statements = { ...HOLD.more.said, ...statementsFrom(marks) };
+  HOLD.marks = marks;
+  const p = { ...asVerified(profileRow, HOLD.held), statements: HOLD.statements };
+  HOLD.full = { ...profileRow, statements: HOLD.statements };
+  HOLD.masked = p;
+  return p;
+}
 
 /** For the self-test: the next case reads the person's roles and stored addresses afresh. */
 export function resetEmployerHistory() {
@@ -9406,7 +9435,7 @@ async function fillHistoryBox(page, el, block, label, profile, job) {
   const want = { line: a.street, line2: a.street2, city: a.city, zip: a.zip, pick: a.state }[kind];
   if (!want) return { ok: false, how: "nothing on file for this box" };
   if (kind === "pick") return fillBox(page, el, "pick", want);
-  await el.fill("", { timeout: 3000 }).catch(() => {});
+  await el.fill("", { timeout: 3000 }).catch(lost("box"));
   return fillBox(page, el, "line", want);
 }
 
@@ -9698,7 +9727,7 @@ async function closePopups(page, form) {
       })
       .catch(() => 0);
 
-  await page.keyboard.press("Escape").catch(() => {});
+  await page.keyboard.press("Escape").catch(lost("key"));
   if (!(await open())) return;
   await page.waitForTimeout(250);
   if (!(await open())) return;
@@ -9713,7 +9742,7 @@ async function closePopups(page, form) {
     .catch(() => {});
   await page.waitForTimeout(250);
   if (!(await open())) return;
-  await page.keyboard.press("Escape").catch(() => {});
+  await page.keyboard.press("Escape").catch(lost("key"));
   await page.waitForTimeout(250);
 }
 
@@ -9727,7 +9756,7 @@ async function pickFromListbox(page, form, btn, want, label, how = null) {
   // over the button. Forced only when the ordinary one will not land.
   await btn
     .click({ timeout: 1500 })
-    .catch(() => btn.click({ timeout: 5000, force: true }).catch(() => {}));
+    .catch(() => btn.click({ timeout: 5000, force: true }).catch(lost("press")));
 
   // Scope the options to THIS widget's popup. Asking the whole form for
   // [role=option] returned another dropdown's leftovers — a state picker was
@@ -9778,7 +9807,7 @@ async function pickFromListbox(page, form, btn, want, label, how = null) {
 
   // One more try before giving up: these open late as often as they refuse.
   if (!options.length) {
-    await btn.click({ timeout: 4000, force: true }).catch(() => {});
+    await btn.click({ timeout: 4000, force: true }).catch(lost("press"));
     options = await openList(2000);
   }
 
@@ -9789,7 +9818,7 @@ async function pickFromListbox(page, form, btn, want, label, how = null) {
   if (!options.length) {
     await btn.focus().catch(() => {});
     for (const key of ["Enter", "ArrowDown"]) {
-      await page.keyboard.press(key).catch(() => {});
+      await page.keyboard.press(key).catch(lost("key"));
       options = await openList(1200);
       if (options.length) break;
     }
@@ -9909,7 +9938,7 @@ async function pickFromListbox(page, form, btn, want, label, how = null) {
     return { offered: texts.filter((t) => t && !/^select one$/i.test(t)) };
   }
 
-  await options[idx].click({ timeout: 4000, force: true }).catch(() => {});
+  await options[idx].click({ timeout: 4000, force: true }).catch(lost("press"));
   await until(
     async () =>
       !/^select one$/i.test(((await btn.innerText()) || "").replace(/\s+/g, " ").trim()),
@@ -10134,7 +10163,7 @@ async function attachResumeOnly(context, page, form, profile, job) {
         // The words of the button only when they are a button's words: this
         // log is public, and a file's name carries the applicant's.
         console.log(`    pressing "${/^[A-Za-z ]{3,24}$/.test(t) ? t : "an upload control"}" to bring out the file input`);
-        await b.click({ force: true, timeout: 4000 }).catch(() => {});
+        await b.click({ force: true, timeout: 4000 }).catch(lost("press"));
         await page.waitForTimeout(1500);
         fileInputs = await form.$$("input[type=file]").catch(() => []);
         if (fileInputs.length) break;
@@ -10386,7 +10415,7 @@ async function attachResumeOnly(context, page, form, profile, job) {
   if (held === 0) {
     const named = await page.evaluate((name) => (document.body?.innerText ?? "").includes(name), nodePath.basename(file)).catch(() => false);
     if (!named) {
-      await fileInputs[0].setInputFiles(file).catch(() => {});
+      await fileInputs[0].setInputFiles(file).catch(lost("upload"));
       await page.waitForTimeout(2500);
       held = await holding();
       const namedNow = await page.evaluate((name) => (document.body?.innerText ?? "").includes(name), nodePath.basename(file)).catch(() => false);
@@ -10468,7 +10497,7 @@ async function followExternalApply(page) {
       if (!APPLY_RE.test(plainWords(text))) continue;
       if (!(await link.isVisible().catch(() => false))) continue;
       const popupPromise = page.waitForEvent("popup", { timeout: 8000 }).catch(() => null);
-      await link.click({ timeout: 8000 }).catch(() => {});
+      await link.click({ timeout: 8000 }).catch(lost("press"));
       const popup = await popupPromise;
       if (popup) {
         await popup.waitForLoadState("domcontentloaded").catch(() => {});
@@ -10498,7 +10527,7 @@ async function followExternalApply(page) {
 
     // Some of these open a new tab; most navigate in place.
     const popupPromise = page.waitForEvent("popup", { timeout: 8000 }).catch(() => null);
-    await link.click({ timeout: 8000 }).catch(() => {});
+    await link.click({ timeout: 8000 }).catch(lost("press"));
     const popup = await popupPromise;
 
     if (popup) {
@@ -10874,7 +10903,7 @@ async function revealForm(page) {
       } else if (attempt >= 1 && /^https?:/i.test(href) && page.url() === before && href.split("#")[0] !== before.split("#")[0]) {
         // Pressed twice and nothing moved: go where the link points.
         console.log("    the press did not move the page; going to the link's own address");
-        await page.goto(href, { waitUntil: "domcontentloaded", timeout: 45000 }).catch(() => {});
+        await page.goto(href, { waitUntil: "domcontentloaded", timeout: 45000 }).catch(lost("navigation"));
       }
       clicked = true;
       break;
@@ -10921,7 +10950,7 @@ async function revealForm(page) {
       const stayed = !pressedTab && page.url() === pressedFrom;
       if (stayed && pressedHref && pressedHref.split("#")[0] !== pressedFrom.split("#")[0] && !(await applicationLike(found.frame))) {
         console.log("    the press left the page as it was and its boxes are not an application's; going to the link's own address");
-        await page.goto(pressedHref, { waitUntil: "domcontentloaded", timeout: 45000 }).catch(() => {});
+        await page.goto(pressedHref, { waitUntil: "domcontentloaded", timeout: 45000 }).catch(lost("navigation"));
         await page
           .waitForSelector("input:not([type=hidden]), textarea, select", { timeout: 12000 })
           .catch(() => {});
@@ -11007,7 +11036,14 @@ async function applyToJob(context, job, profile, answers) {
   // goes to the employer's own address it carries (boardGate), never the board.
   guard.begin(boardGate(job).job ?? job, profile, answers);
   try {
-    const out = outboundOutcome(job, await applyToJobSettled(context, job, profile, answers), submitPressed(job));
+    // ren/exe (fillerrors.mjs, pre-flight P3-A): what the fill path tried and the page did not take, counted by
+    // screen, control kind and cause for this posting and said once (counts only, never a label or a value).
+    const out = await fillScope(job, async () => {
+      const done = outboundOutcome(job, await applyToJobSettled(context, job, profile, answers), submitPressed(job));
+      const said = fillSummary();
+      if (said) { console.log(`    ${said}`); used("action on the fill path the page did not take (counted, fillerrors.mjs)", fillCounts()?.total ?? 0); }
+      return done;
+    });
     phaseEnd(job?.id, out?.status);
     return out;
   } finally {
@@ -11845,7 +11881,7 @@ async function applyToJobOnce(context, job, profile, answers) {
         } catch { /* nothing to say */ }
       }
       if (m) {
-        const sfResp = await page.goto(`${m[1]}/talentcommunity/apply/${m[2]}/?locale=en_US`, { waitUntil: "domcontentloaded", timeout: 45000 }).catch(() => null);
+        const sfResp = await page.goto(`${m[1]}/talentcommunity/apply/${m[2]}/?locale=en_US`, { waitUntil: "domcontentloaded", timeout: 45000 }).catch(lost("navigation", null));
         await page.waitForTimeout(3000);
         // Every hop that address was sent through: which kind of host, the
         // shape of the path, the names (never the values) of what was passed.
@@ -11878,7 +11914,7 @@ async function applyToJobOnce(context, job, profile, answers) {
             }
           };
           const ledTo = shapeOf(page.url());
-          await page.goto(here, { waitUntil: "domcontentloaded", timeout: 45000 }).catch(() => {});
+          await page.goto(here, { waitUntil: "domcontentloaded", timeout: 45000 }).catch(lost("navigation"));
           await page.waitForTimeout(2000);
           // A posting that has been taken down sends its address to the
           // search page, where "Apply now" belongs to some other job.
@@ -11971,7 +12007,15 @@ async function applyToJobOnce(context, job, profile, answers) {
     // this portal behind their own names.
     {
       const door = await icimsDoor(page, profile);
-      if (door.stop) return door.stop;
+      // ren/exe (the iCIMS "Please Enable Cookies" rehearsal, audit 10.4): where the email step stops, what the
+      // outbound guard did with this posting's requests off its own sites, by host class and verdict, and how many
+      // cookies the window holds for the portal. Counts and classes only; no check is passed over or changed.
+      if (door.stop) {
+        const jar = await page.context().cookies().catch(() => []);
+        const forPortal = jar.filter((c) => /(^|\.)icims\.com$/i.test(String(c.domain ?? "").replace(/^\./, ""))).length;
+        console.log(`    icims: the email step stopped; outbound guard for this posting, by host class | kind | verdict: ${JSON.stringify(outboundHosts(job))}; cookies held: ${jar.length} (${forPortal} for icims.com hosts, ${jar.filter((c) => c.sameSite === "None").length} SameSite=None, ${jar.filter((c) => !c.secure).length} not Secure)`);
+        return door.stop;
+      }
       if (door.passed) {
         revealed = await revealForm(page);
         form = revealed.frame;
@@ -12764,7 +12808,7 @@ async function applyToJobOnce(context, job, profile, answers) {
                 pageLists.push({ el, label, offered });
                 continue;
               }
-              unknown.push({ question: label.slice(0, 200), type: "select", ...(lines.length ? { options: offered } : {}) });
+              unknown.push({ question: label.slice(0, ITEM_MAX), type: "select", ...(lines.length ? { options: offered } : {}) });
               continue;
             }
             let ok = await el
@@ -12808,7 +12852,7 @@ async function applyToJobOnce(context, job, profile, answers) {
             }
 
             if (ok) { filled++; used(read?.route === "saved" || from === "confirmed" || from === "generated" ? Q_SAVED : Q_RULES); await noteIntent(el, await el.evaluate((sel) => sel.options[sel.selectedIndex]?.text ?? "").catch(() => null)); } // closure REL: what was chosen, read back before the press
-            else unknown.push({ question: label.slice(0, 200), type: "select" });
+            else unknown.push({ question: label.slice(0, ITEM_MAX), type: "select" });
             continue;
           }
 
@@ -12831,7 +12875,7 @@ async function applyToJobOnce(context, job, profile, answers) {
               const addr = which === "linkedin" && /^https?:\/\//i.test(String(profile.linkedin_url ?? "")) ? String(profile.linkedin_url) : "";
               const held = String(await el.inputValue().catch(() => "")).trim();
               if (held !== addr) {
-                await el.fill(addr, { timeout: 3000 }).catch(() => {});
+                await el.fill(addr, { timeout: 3000 }).catch(lost("box"));
                 if (addr) filled++;
               }
               continue;
@@ -12845,7 +12889,7 @@ async function applyToJobOnce(context, job, profile, answers) {
           // is refused for its length and the whole form with it.
           if (/\bother agency\b|employment support agency/i.test(String(label))) {
             const held = String(await el.inputValue().catch(() => "")).trim();
-            if (held && (await el.getAttribute("role").catch(() => null)) !== "combobox") await el.fill("", { timeout: 3000 }).catch(() => {});
+            if (held && (await el.getAttribute("role").catch(() => null)) !== "combobox") await el.fill("", { timeout: 3000 }).catch(lost("box"));
             continue;
           }
 
@@ -12856,7 +12900,7 @@ async function applyToJobOnce(context, job, profile, answers) {
           {
             const max = Number(await el.getAttribute("maxlength").catch(() => "")) || 0;
             if (existing && max > 0 && existing.length > max) {
-              await el.fill("", { timeout: 3000 }).catch(() => {});
+              await el.fill("", { timeout: 3000 }).catch(lost("box"));
               continue;
             }
           }
@@ -12883,11 +12927,11 @@ async function applyToJobOnce(context, job, profile, answers) {
             }
             if (value) {
               RETYPED.add(boxKey);
-              await el.click({ timeout: 3000 }).catch(() => {});
-              await page.keyboard.press("Control+A").catch(() => {});
-              await page.keyboard.press("Backspace").catch(() => {});
-              await el.type(String(value), { delay: 25 }).catch(() => {});
-              await el.press("Tab").catch(() => {});
+              await el.click({ timeout: 3000 }).catch(lost("press"));
+              await page.keyboard.press("Control+A").catch(lost("key"));
+              await page.keyboard.press("Backspace").catch(lost("key"));
+              await el.type(String(value), { delay: 25 }).catch(lost("box"));
+              await el.press("Tab").catch(lost("key"));
               filled++;
               continue;
             }
@@ -12895,17 +12939,17 @@ async function applyToJobOnce(context, job, profile, answers) {
           const adpPhone = type === "tel" && onAdp && !RETYPED.has(boxKey);
           if (adpPhone) {
             RETYPED.add(boxKey);
-            await el.click({ timeout: 3000 }).catch(() => {});
-            await page.keyboard.press("Control+A").catch(() => {});
-            await page.keyboard.press("Backspace").catch(() => {});
+            await el.click({ timeout: 3000 }).catch(lost("press"));
+            await page.keyboard.press("Control+A").catch(lost("key"));
+            await page.keyboard.press("Backspace").catch(lost("key"));
           }
           if (type === "tel" && (adpPhone || (existing && existing.trim() && existing.replace(/\D/g, "").length < 7))) {
             const digits = String(profile.phone ?? "").replace(/\D/g, "").replace(/^1(?=\d{10}$)/, "");
             if (digits) {
-              await el.click({ timeout: 3000 }).catch(() => {});
-              await el.press("End").catch(() => {});
-              await el.type(digits, { delay: 35 }).catch(() => {});
-              await el.press("Tab").catch(() => {});
+              await el.click({ timeout: 3000 }).catch(lost("press"));
+              await el.press("End").catch(lost("key"));
+              await el.type(digits, { delay: 35 }).catch(lost("box"));
+              await el.press("Tab").catch(lost("key"));
               filled++;
               console.log(`    typed the phone number into a box that shows its own pattern; it now holds ${String(await el.inputValue().catch(() => "")).replace(/\D/g, "").length} digit(s)`);
             }
@@ -12958,12 +13002,25 @@ async function applyToJobOnce(context, job, profile, answers) {
               }
             }
           }
+          // ren/exe (edublock.mjs): a date box of an education block is answered only from that education's own
+          // line on the resume, never from a job's dates; a part the record does not state is left empty.
+          // (The person's own saved answer for the box still comes first; only the job's dates are kept out of it.)
+          let eduBox = false;
+          let eduWant = null;
+          if (blockWant == null && eduDateBox(label)) {
+            const eb = await el.evaluate(blockKindInPage).catch(() => null);
+            if (eb?.kind === "education") {
+              eduBox = true;
+              eduWant = eduDateValue(label, educationOf(job?.tailored_resume || profile?.resume_text), eb.index);
+              if (eduWant == null && !EDU_DATE_SAID.has(job.id)) { EDU_DATE_SAID.add(job.id); console.log("    an education date box: the record does not state that part of the date; nothing is taken from a job's dates"); }
+            }
+          }
           const want =
             blockWant ??
             answerQuestion(label, profile) ??
             fieldValue(label, profile) ??
             lookupSaved(label) ??
-            (await workAnswer(label, profile, job)) ??
+            (eduBox ? eduWant : await workAnswer(label, profile, job)) ??
             lastResort(label, profile, job) ??
             // A list with nothing on file for it is still opened and read:
             // what it offers often settles it — a notice with one answer,
@@ -12989,9 +13046,9 @@ async function applyToJobOnce(context, job, profile, answers) {
             (await (async () => {
               if ((await el.getAttribute("role").catch(() => null)) !== "combobox") return null;
               if (!/^\s*(discipline|field of study|major|area of study)\b/i.test(label)) return null;
-              await el.click({ force: true, timeout: 3000 }).catch(() => {});
+              await el.click({ force: true, timeout: 3000 }).catch(lost("press"));
               const seen = await popupOptions(form, el).catch(() => []);
-              await page.keyboard.press("Escape").catch(() => {});
+              await page.keyboard.press("Escape").catch(lost("key"));
               const texts = seen.map((o) => o.text).filter(Boolean);
               const other = texts.find((t) => /^\s*(other|not listed|not applicable|n\/?a|none)\b/i.test(t)) ?? texts.find((t) => /^\s*general studies\s*$/i.test(t));
               console.log(`    "${label.slice(0, 24)}" has no subject on file; its list of ${texts.length} ${other ? `offers "${other.slice(0, 24)}"` : "offers no \"Other\""}`);
@@ -13003,9 +13060,9 @@ async function applyToJobOnce(context, job, profile, answers) {
               // "Do you hold any of these credentials?" is the same kind of
               // question, and so is any list that takes more than one answer.
               if (!/\b(which|what|where)\b[^?]{3,}\?|\ball that apply\b|\bwhich of the following\b|\bany of (these|the following)\b|question_\d+\[\]/i.test(label)) return null;
-              await el.click({ force: true, timeout: 3000 }).catch(() => {});
+              await el.click({ force: true, timeout: 3000 }).catch(lost("press"));
               const seen = await popupOptions(form, el).catch(() => []);
-              await page.keyboard.press("Escape").catch(() => {});
+              await page.keyboard.press("Escape").catch(lost("key"));
               const texts = seen.map((o) => o.text).filter(Boolean);
               if (texts.length < 2 || texts.length > 40) return null;
               return evidenceOption(label.replace(/\s+question_\d+.*$/, ""), texts, job?.tailored_resume || profile?.resume_text);
@@ -13033,8 +13090,8 @@ async function applyToJobOnce(context, job, profile, answers) {
             if (combo && /^(title|prefix|salutation|honorific|name prefix)\b/.test(label) && !/job|position|current|role|desired/.test(label)) {
               const held = String(await el.inputValue().catch(() => "")).trim();
               if (held) {
-                await el.fill("", { timeout: 3000 }).catch(() => {});
-                await page.keyboard.press("Tab").catch(() => {});
+                await el.fill("", { timeout: 3000 }).catch(lost("box"));
+                await page.keyboard.press("Tab").catch(lost("key"));
                 console.log(`    "${label.slice(0, 20)}" is a form of address; cleared what was there`);
               }
               continue;
@@ -13064,16 +13121,16 @@ async function applyToJobOnce(context, job, profile, answers) {
               // Typed as a person types, then the first suggestion taken:
               // it is the portal's own spelling of the address just typed,
               // and the box keeps nothing until one is chosen.
-              await el.click({ timeout: 3000 }).catch(() => {});
-              await el.fill("", { timeout: 3000 }).catch(() => {});
-              await el.type(String(want), { delay: 45 }).catch(() => {});
+              await el.click({ timeout: 3000 }).catch(lost("press"));
+              await el.fill("", { timeout: 3000 }).catch(lost("box"));
+              await el.type(String(want), { delay: 45 }).catch(lost("box"));
               await page.waitForTimeout(1800);
               const open = (await el.getAttribute("aria-expanded").catch(() => null)) === "true";
               if (open) {
-                await page.keyboard.press("ArrowDown").catch(() => {});
-                await page.keyboard.press("Enter").catch(() => {});
+                await page.keyboard.press("ArrowDown").catch(lost("key"));
+                await page.keyboard.press("Enter").catch(lost("key"));
               } else {
-                await page.keyboard.press("Tab").catch(() => {});
+                await page.keyboard.press("Tab").catch(lost("key"));
               }
               await page.waitForTimeout(700);
               const kept = String(await el.inputValue().catch(() => "")).trim();
@@ -13245,9 +13302,9 @@ async function applyToJobOnce(context, job, profile, answers) {
 
               // Arrow-down and Enter are handled by the widget that has
               // focus, so there is nothing to scope and nothing to mistake.
-              await node.click({ force: true, timeout: 4000 }).catch(() => {});
-              await node.fill("", { timeout: 3000 }).catch(() => {});
-              await node.type(String(want), { delay: 40 }).catch(() => {});
+              await node.click({ force: true, timeout: 4000 }).catch(lost("press"));
+              await node.fill("", { timeout: 3000 }).catch(lost("box"));
+              await node.type(String(want), { delay: 40 }).catch(lost("box"));
               await page.waitForTimeout(1500);
 
               let clickedText = null;
@@ -13271,8 +13328,8 @@ async function applyToJobOnce(context, job, profile, answers) {
               if (!offered.length) {
                 const short = String(want).trim().split(/\s+/)[0];
                 if (short && short.toLowerCase() !== String(want).trim().toLowerCase()) {
-                  await node.fill("", { timeout: 3000 }).catch(() => {});
-                  await node.type(short, { delay: 40 }).catch(() => {});
+                  await node.fill("", { timeout: 3000 }).catch(lost("box"));
+                  await node.type(short, { delay: 40 }).catch(lost("box"));
                   offered = await popupOptions(form, node);
                   if (offered.length) {
                     console.log(`    "${label.slice(0, 28)}" found options under "${short}"`);
@@ -13306,9 +13363,9 @@ async function applyToJobOnce(context, job, profile, answers) {
                 const asks = [...new Set([plain, ...words, "Other", "Not Listed"])].filter(Boolean);
                 for (const word of asks) {
                   const last = /^(other|not listed)$/i.test(word);
-                  await node.fill("", { timeout: 3000 }).catch(() => {});
-                  await node.type(word, { delay: 40 }).catch(() => {});
-                  await node.press("Enter").catch(() => {});
+                  await node.fill("", { timeout: 3000 }).catch(lost("box"));
+                  await node.type(word, { delay: 40 }).catch(lost("box"));
+                  await node.press("Enter").catch(lost("key"));
                   await page.waitForTimeout(1500);
                   if (((await chosenCount()) ?? 0) > 0) {
                     clickedText = word;
@@ -13325,11 +13382,11 @@ async function applyToJobOnce(context, job, profile, answers) {
                     try {
                       await (inner ?? pick.el).click({ timeout: 3000 });
                     } catch {
-                      await (inner ?? pick.el).click({ force: true, timeout: 3000 }).catch(() => {});
+                      await (inner ?? pick.el).click({ force: true, timeout: 3000 }).catch(lost("press"));
                     }
                     await page.waitForTimeout(900);
                     if (((await chosenCount()) ?? 0) === 0) {
-                      await page.keyboard.press("Enter").catch(() => {});
+                      await page.keyboard.press("Enter").catch(lost("key"));
                       await page.waitForTimeout(700);
                     }
                     if (((await chosenCount()) ?? 0) > 0) {
@@ -13350,13 +13407,13 @@ async function applyToJobOnce(context, job, profile, answers) {
                   .split(/[^A-Za-z]+/)
                   .filter((w) => w.length > 3 && !/^(studies|study|general|science|sciences|arts)$/i.test(w));
                 for (const word of tries) {
-                  await node.fill("", { timeout: 3000 }).catch(() => {});
-                  await node.type(word, { delay: 40 }).catch(() => {});
+                  await node.fill("", { timeout: 3000 }).catch(lost("box"));
+                  await node.type(word, { delay: 40 }).catch(lost("box"));
                   // Workday's list only searches when Enter is pressed; until
                   // then it goes on showing the top of the alphabet. A search
                   // with exactly one result selects it outright.
                   if ((await chosenCount()) !== null) {
-                    await node.press("Enter").catch(() => {});
+                    await node.press("Enter").catch(lost("key"));
                     await page.waitForTimeout(1500);
                     if (((await chosenCount()) ?? 0) > 0) {
                       clickedText = word;
@@ -13384,8 +13441,8 @@ async function applyToJobOnce(context, job, profile, answers) {
               // shows everything and bestOption knows that an agreement can
               // read "I acknowledge".
               if (!offered.length && !clickedText) {
-                await node.fill("", { timeout: 3000 }).catch(() => {});
-                await node.click({ force: true, timeout: 3000 }).catch(() => {});
+                await node.fill("", { timeout: 3000 }).catch(lost("box"));
+                await node.click({ force: true, timeout: 3000 }).catch(lost("press"));
                 offered = await popupOptions(form, node);
                 if (offered.length) {
                   console.log(
@@ -13446,7 +13503,7 @@ async function applyToJobOnce(context, job, profile, answers) {
                   .catch(() => null);
                 const toggle = handle ? handle.asElement() : null;
                 if (toggle) {
-                  await toggle.click({ force: true, timeout: 3000 }).catch(() => {});
+                  await toggle.click({ force: true, timeout: 3000 }).catch(lost("press"));
                   offered = await popupOptions(form, node);
                   console.log(
                     `    "${label.slice(0, 28)}" opened by its toggle: ${offered.length} option(s)`,
@@ -13542,13 +13599,13 @@ async function applyToJobOnce(context, job, profile, answers) {
                     try {
                       await target.click({ timeout: 3000 });
                     } catch {
-                      await target.click({ force: true, timeout: 3000 }).catch(() => {});
+                      await target.click({ force: true, timeout: 3000 }).catch(lost("press"));
                     }
                     if (inner) {
                       await page.waitForTimeout(700);
                       if ((await chosenCount()) === 0) {
                         // Highlighted but not taken: Enter takes the highlight.
-                        await page.keyboard.press("Enter").catch(() => {});
+                        await page.keyboard.press("Enter").catch(lost("key"));
                         await page.waitForTimeout(700);
                       }
                     }
@@ -13620,8 +13677,8 @@ async function applyToJobOnce(context, job, profile, answers) {
                     console.log(`    "${label.slice(0, 28)}" chose "${hit.text.slice(0, 26)}"`);
                   } else if (hit.text.toLowerCase() !== String(want).trim().toLowerCase()) {
                     console.log(`    "${label.slice(0, 28)}" retyping as "${hit.text.slice(0, 24)}"`);
-                    await node.fill("", { timeout: 3000 }).catch(() => {});
-                    await node.type(hit.text, { delay: 40 }).catch(() => {});
+                    await node.fill("", { timeout: 3000 }).catch(lost("box"));
+                    await node.type(hit.text, { delay: 40 }).catch(lost("box"));
                     await page.waitForTimeout(1200);
                   }
                 }
@@ -13731,7 +13788,7 @@ async function applyToJobOnce(context, job, profile, answers) {
                     try {
                       await inner.el.click({ timeout: 3000 });
                     } catch {
-                      await inner.el.click({ force: true, timeout: 3000 }).catch(() => {});
+                      await inner.el.click({ force: true, timeout: 3000 }).catch(lost("press"));
                     }
                     await page.waitForTimeout(900);
                     settled = ((await chosenCount()) ?? 0) > 0;
@@ -13746,7 +13803,7 @@ async function applyToJobOnce(context, job, profile, answers) {
               // a gender), and the box would then read as answered.
               const drawnUnmatched = drawnOpen && !clickedText;
               if (drawnUnmatched) {
-                await page.keyboard.press("Escape").catch(() => {});
+                await page.keyboard.press("Escape").catch(lost("key"));
                 console.log(`    "${label.slice(0, 28)}" none of its lines is the answer on file; the list was closed and nothing chosen`);
               }
 
@@ -13754,10 +13811,10 @@ async function applyToJobOnce(context, job, profile, answers) {
               // a re-render, so the handle typed into may already be gone.
               if (!settled && !drawnUnmatched) {
                 const t1 = (await freshEl()) ?? node;
-                await t1.press("ArrowDown").catch(() => {});
+                await t1.press("ArrowDown").catch(lost("key"));
                 await page.waitForTimeout(300);
                 const t2 = (await freshEl()) ?? t1;
-                await t2.press("Enter").catch(() => {});
+                await t2.press("Enter").catch(lost("key"));
                 await page.waitForTimeout(700);
               }
 
@@ -13799,14 +13856,14 @@ async function applyToJobOnce(context, job, profile, answers) {
                 // the field and still chose nothing: the box went empty, the
                 // widget stayed shut, and "0 items selected" stayed true.
                 const f1 = (await freshEl()) ?? node;
-                await f1.fill("", { timeout: 3000 }).catch(() => {});
-                await f1.click({ force: true, timeout: 4000 }).catch(() => {});
+                await f1.fill("", { timeout: 3000 }).catch(lost("box"));
+                await f1.click({ force: true, timeout: 4000 }).catch(lost("press"));
                 await page.waitForTimeout(700);
                 const f2 = (await freshEl()) ?? f1;
-                await f2.press("ArrowDown").catch(() => {});
+                await f2.press("ArrowDown").catch(lost("key"));
                 await page.waitForTimeout(500);
                 const f3 = (await freshEl()) ?? f2;
-                await f3.press("Enter").catch(() => {});
+                await f3.press("Enter").catch(lost("key"));
                 await page.waitForTimeout(800);
                 chosen = await chosenCount();
 
@@ -13821,11 +13878,11 @@ async function applyToJobOnce(context, job, profile, answers) {
                     .catch(() => null);
                   const openEl = opener?.asElement();
                   if (openEl) {
-                    await openEl.click({ force: true, timeout: 4000 }).catch(() => {});
+                    await openEl.click({ force: true, timeout: 4000 }).catch(lost("press"));
                     await page.waitForTimeout(700);
-                    await node.press("ArrowDown").catch(() => {});
+                    await node.press("ArrowDown").catch(lost("key"));
                     await page.waitForTimeout(400);
-                    await node.press("Enter").catch(() => {});
+                    await node.press("Enter").catch(lost("key"));
                     await page.waitForTimeout(800);
                     chosen = await chosenCount();
                   }
@@ -13856,7 +13913,7 @@ async function applyToJobOnce(context, job, profile, answers) {
                 try {
                   await inner.el.click({ timeout: 3000 });
                 } catch {
-                  await inner.el.click({ force: true, timeout: 3000 }).catch(() => {});
+                  await inner.el.click({ force: true, timeout: 3000 }).catch(lost("press"));
                 }
                 await page.waitForTimeout(1000);
                 chosen = await chosenCount();
@@ -13918,9 +13975,9 @@ async function applyToJobOnce(context, job, profile, answers) {
                 const denies = (t) => /\b(not|neither)\b/.test(t) && !/\bidentify as\b/.test(t);
                 const same = a === w || a.startsWith(w.slice(0, 14)) || w.startsWith(a.slice(0, 14)) || (/veteran/i.test(label) && denies(a) && denies(w));
                 if (!same) {
-                  await node.click({ timeout: 2000 }).catch(() => {});
-                  await node.fill("", { timeout: 3000 }).catch(() => {});
-                  await page.keyboard.press("Escape").catch(() => {});
+                  await node.click({ timeout: 2000 }).catch(lost("press"));
+                  await node.fill("", { timeout: 3000 }).catch(lost("box"));
+                  await page.keyboard.press("Escape").catch(lost("key"));
                   after = await node.inputValue().catch(() => "");
                   wrongHeld.push(label.replace(/\s+\d+:_input.*$/, "").slice(0, 50));
                   console.log(`    that is not the answer on file; the box was ${after ? "not emptied" : "emptied"} and the application will wait`);
@@ -14071,7 +14128,7 @@ async function applyToJobOnce(context, job, profile, answers) {
             (await el.getAttribute("required")) !== null ||
             (await el.getAttribute("aria-required")) === "true"
           ) {
-            unknown.push({ question: label.slice(0, 200), type: "text" });
+            unknown.push({ question: label.slice(0, ITEM_MAX), type: "text" });
           }
         } catch { /* one bad field must not end the application */ }
       }
@@ -14085,9 +14142,9 @@ async function applyToJobOnce(context, job, profile, answers) {
               filled++;
               used(chosen.sources?.[i] === "model" ? Q_MODEL : chosen.sources?.[i] === "kept" ? Q_SAVED : Q_RULES);
               console.log(`    select "${d.label.slice(0, 28)}" -> "${String(chosen[i]).slice(0, 28)}"`);
-            } else unknown.push({ question: d.label.slice(0, 200), type: "select", options: d.offered });
+            } else unknown.push({ question: d.label.slice(0, ITEM_MAX), type: "select", options: d.offered });
           } catch {
-            unknown.push({ question: d.label.slice(0, 200), type: "select", options: d.offered });
+            unknown.push({ question: d.label.slice(0, ITEM_MAX), type: "select", options: d.offered });
           }
         }
       }
@@ -14188,7 +14245,7 @@ async function applyToJobOnce(context, job, profile, answers) {
               used(how.from === "confirmed" || how.from === "generated" ? Q_SAVED : Q_RULES);
             } else {
               unknown.push({
-                question: (label || String(autoId)).slice(0, 200),
+                question: (label || String(autoId)).slice(0, ITEM_MAX),
                 type: "select",
                 options: offered.length
                   ? offered
@@ -14212,7 +14269,7 @@ async function applyToJobOnce(context, job, profile, answers) {
                 if (picked === true) await saveGeneratedAnswer(d.label, chosen[i], "select");
               }
               if (picked === true) { filled++; used(chosen.sources?.[i] === "model" ? Q_MODEL : chosen.sources?.[i] === "kept" ? Q_SAVED : Q_RULES); }
-              else unknown.push({ question: (d.label || String(d.autoId)).slice(0, 200), type: "select", options: d.offered });
+              else unknown.push({ question: (d.label || String(d.autoId)).slice(0, ITEM_MAX), type: "select", options: d.offered });
             } catch {
               /* one widget must not end the application */
             }
@@ -14270,12 +14327,12 @@ async function applyToJobOnce(context, job, profile, answers) {
               : null;
             if (read && !read.pick && ((wantFrom === "generated") || (["compound", "workauth", "sponsorship", "citizenship"].includes(topicOf(label)) && read.route === "person"))) {
               console.log(`    yes/no "${(label || gid || "?").slice(0, 34)}": the record does not settle it against these lines (${read.rule})`);
-              unknown.push({ question: String(label || gid).slice(0, 200), type: "text", options: lines.filter(Boolean) });
+              unknown.push({ question: String(label || gid).slice(0, ITEM_MAX), type: "text", options: lines.filter(Boolean) });
               continue;
             }
             if (!want && !read?.pick) {
               console.log(`    yes/no "${(label || gid || "?").slice(0, 34)}" has no answer on file`);
-              unknown.push({ question: String(label || gid).slice(0, 200), type: "text" });
+              unknown.push({ question: String(label || gid).slice(0, ITEM_MAX), type: "text" });
               continue;
             }
 
@@ -14284,7 +14341,7 @@ async function applyToJobOnce(context, job, profile, answers) {
               const t = ((await b.innerText().catch(() => "")) || "").replace(/\s+/g, " ").trim();
               const aria = (await b.getAttribute("aria-label").catch(() => "")) || "";
               if (read?.pick ? t.toLowerCase() !== target && aria.trim().toLowerCase() !== target : !`${t} ${aria}`.trim().toLowerCase().startsWith(target)) continue;
-              await b.click({ force: true, timeout: 4000 }).catch(() => {});
+              await b.click({ force: true, timeout: 4000 }).catch(lost("press"));
               await page.waitForTimeout(300);
               const took = (await b.getAttribute("aria-checked").catch(() => null)) === "true";
               console.log(
@@ -14329,7 +14386,7 @@ async function applyToJobOnce(context, job, profile, answers) {
             const read = chooseKnown({ question: label, options: ["Yes", "No"], profile, posting: job, want, wantFrom, know: knowCtx(profile) });
             if (read && !read.pick && (wantFrom === "generated" || (["compound", "workauth", "sponsorship", "citizenship"].includes(topicOf(label)) && read.route === "person"))) {
               console.log(`    yes/no buttons "${label.slice(0, 34)}": the record does not settle it (${read.rule})`);
-              unknown.push({ question: label.slice(0, 200), type: "text", options: ["Yes", "No"] });
+              unknown.push({ question: label.slice(0, ITEM_MAX), type: "text", options: ["Yes", "No"] });
               continue;
             }
             // "Yes, I am" is a yes; "Not applicable" is neither.
@@ -14337,7 +14394,7 @@ async function applyToJobOnce(context, job, profile, answers) {
             const target = /^yes\b/.test(said) ? "yes" : /^no\b/.test(said) ? "no" : said;
             if (target !== "yes" && target !== "no") {
               console.log(`    yes/no buttons "${label.slice(0, 34)}" has no answer on file`);
-              unknown.push({ question: label.slice(0, 200), type: "text", options: ["Yes", "No"] });
+              unknown.push({ question: label.slice(0, ITEM_MAX), type: "text", options: ["Yes", "No"] });
               continue;
             }
             let button = null;
@@ -14345,7 +14402,7 @@ async function applyToJobOnce(context, job, profile, answers) {
               if (((await b.innerText().catch(() => "")) || "").trim().toLowerCase() === target) { button = b; break; }
             }
             if (!button) continue;
-            await button.click({ timeout: 4000 }).catch(() => button.click({ force: true, timeout: 4000 }).catch(() => {}));
+            await button.click({ timeout: 4000 }).catch(() => button.click({ force: true, timeout: 4000 }).catch(lost("press")));
             await page.waitForTimeout(250);
             const took = await button
               .evaluate((b) => b.getAttribute("aria-pressed") === "true" || /(^|[_\s-])(active|selected|checked)/i.test(String(b.className || "")))
@@ -14445,7 +14502,8 @@ async function applyToJobOnce(context, job, profile, answers) {
         // Workday's account step drawn without its account widget (production: "current step 1 of 6 Create
         // Account/Sign In", no box, only the header's buttons; filed "Never reached an application form") is the same.
         const bareAccountStep = !!shape && shape.boxes === 0 && /create account|sign in/i.test(String(seen?.step ?? ""));
-        if ((isEmptyShape(shape) || bareAccountStep) && !BLANK_GIVEN.has(job.id)) {
+        // ren/exe: and so is the portal's own header alone (a language, Settings, the account's button; holds report A').
+        if ((isEmptyShape(shape) || bareAccountStep || isChromeOnly(shape)) && !BLANK_GIVEN.has(job.id)) {
           BLANK_GIVEN.add(job.id);
           const given = await giveScreenTime(page, form);
           console.log(`    step ${step + 1}: the screen held nothing to press or type into; ${given.drawn ? `drawn after ${given.reloaded ? "a reload" : "waiting"}` : "still empty after waiting and a reload"}`);
@@ -15134,7 +15192,7 @@ async function applyToJobOnce(context, job, profile, answers) {
               try {
                 const way = page.locator("a, button, sdf-button, sdf-link").filter({ hasText: /^\s*(sign in|log in|already have an account\??( sign in)?)\s*$/i }).first();
                 if (await way.isVisible().catch(() => false)) {
-                  await way.click({ timeout: 5000 }).catch(() => {});
+                  await way.click({ timeout: 5000 }).catch(lost("press"));
                   await page.waitForTimeout(5000);
                   console.log(`    ADP's sign-in screen: ${JSON.stringify(await lay(page))}`);
                   // Its sign-in asks one thing first: the email or the mobile
@@ -15142,15 +15200,15 @@ async function applyToJobOnce(context, job, profile, answers) {
                   // need, and what it asks next is read by shape.
                   const box = page.locator('input[type=text], input[type=email], input:not([type])').filter({ visible: true }).first();
                   if (profile?.email && (await box.isVisible().catch(() => false))) {
-                    await box.click({ timeout: 4000 }).catch(() => {});
-                    await page.keyboard.press("Control+A").catch(() => {});
+                    await box.click({ timeout: 4000 }).catch(lost("press"));
+                    await page.keyboard.press("Control+A").catch(lost("key"));
                     await page.keyboard.type(profile.email, { delay: 35 });
                     await page.waitForTimeout(1600);
                     let askedAt = Date.now();
                     const held = await box.evaluate((b) => String(b.value ?? "").length).catch(() => -1);
                     // Enter, in the box itself: the screen's Continue is the
                     // guest form's too, and pressing it folded the sign-in away.
-                    await page.keyboard.press("Enter").catch(() => {});
+                    await page.keyboard.press("Enter").catch(lost("key"));
                     await page.waitForTimeout(1800);
                     const glimpse = async () => {
                       const t = ((await page.evaluate(() => {
@@ -15182,15 +15240,15 @@ async function applyToJobOnce(context, job, profile, answers) {
                     // account may be held under the mobile number instead.
                     const digits = String(profile.email);
                     if ((next?.boxes ?? []).some((x) => /first name/i.test(x))) {
-                      await way.click({ timeout: 5000 }).catch(() => {});
+                      await way.click({ timeout: 5000 }).catch(lost("press"));
                       await page.waitForTimeout(3000);
                       if (await box.isVisible().catch(() => false)) {
-                        await box.click({ timeout: 4000 }).catch(() => {});
-                        await page.keyboard.press("Control+A").catch(() => {});
+                        await box.click({ timeout: 4000 }).catch(lost("press"));
+                        await page.keyboard.press("Control+A").catch(lost("key"));
                         await page.keyboard.type(digits, { delay: 70 });
                         await page.waitForTimeout(2500);
                         askedAt = Date.now();
-                        await page.keyboard.press("Enter").catch(() => {});
+                        await page.keyboard.press("Enter").catch(lost("key"));
                         await page.waitForTimeout(1500);
                         console.log(`    on a second, slower go ADP shows: ${JSON.stringify(await glimpse())}`);
                         await page.waitForTimeout(5000);
@@ -15211,12 +15269,12 @@ async function applyToJobOnce(context, job, profile, answers) {
                       if (!backAtGuest && !wantsPassword && /code/i.test(text) && (await codeBox.isVisible().catch(() => false))) {
                         const code = await waitForVerificationCode(hostOf(page.url()), job.company, 9, 10_000, askedAt);
                         if (code) {
-                          await codeBox.click({ timeout: 3000 }).catch(() => {});
+                          await codeBox.click({ timeout: 3000 }).catch(lost("press"));
                           await page.keyboard.type(code, { delay: 60 });
                           await page.waitForTimeout(600);
                           const ok = page.locator("sdf-button, button").filter({ hasText: /^\s*(verify|submit|continue|confirm|next|sign in|done)\s*$/i }).filter({ visible: true }).first();
-                          if (await ok.isVisible().catch(() => false)) await ok.click({ timeout: 5000 }).catch(() => {});
-                          else await page.keyboard.press("Enter").catch(() => {});
+                          if (await ok.isVisible().catch(() => false)) await ok.click({ timeout: 5000 }).catch(lost("press"));
+                          else await page.keyboard.press("Enter").catch(lost("key"));
                           await page.waitForTimeout(6000);
                           const now = await lay(page);
                           inside = !(now?.boxes ?? []).some((x) => /verification c/i.test(x));
@@ -15274,7 +15332,7 @@ async function applyToJobOnce(context, job, profile, answers) {
               for (let k = 0, n = Math.min(await way.count().catch(() => 0), 6); k < n && !looked; k++) {
                 const one = way.nth(k);
                 if (THIRD.test((await one.innerText().catch(() => "")) || "")) continue;
-                await one.click({ timeout: 5000 }).catch(() => {});
+                await one.click({ timeout: 5000 }).catch(lost("press"));
                 await page.waitForTimeout(5000);
                 looked = (await logAdpShape(page, "ADP sign-in page")) > 0;
               }
@@ -15324,7 +15382,7 @@ async function applyToJobOnce(context, job, profile, answers) {
                 const fresh = await context.browser().newContext(CONTEXT_OPTIONS).catch(() => null);
                 if (fresh) {
                   const p2 = await fresh.newPage();
-                  await p2.goto(job.apply_url || job.url, { waitUntil: "domcontentloaded", timeout: 45_000 }).catch(() => {});
+                  await p2.goto(job.apply_url || job.url, { waitUntil: "domcontentloaded", timeout: 45_000 }).catch(lost("navigation"));
                   await p2.waitForTimeout(5000);
                   const again = await ukgAccount(p2, p2, profile, job, { signInOnly: true }).catch(() => ({ ok: false }));
                   reuse = !!again.ok;
@@ -15370,7 +15428,7 @@ async function applyToJobOnce(context, job, profile, answers) {
                 console.log(`    UKG sign-in page: ${JSON.stringify(await shapeNow())}`);
                 const reg = form.locator('a, button, [role=button], span').filter({ hasText: /^\s*(register|create (an |your )?account|new user\??|sign up)\s*$/i }).first();
                 if (await reg.isVisible().catch(() => false)) {
-                  await reg.click({ timeout: 5000 }).catch(() => {});
+                  await reg.click({ timeout: 5000 }).catch(lost("press"));
                   await page.waitForTimeout(3500);
                   console.log(`    UKG registration page: ${JSON.stringify(await shapeNow())}`);
                 }
@@ -15410,6 +15468,11 @@ async function applyToJobOnce(context, job, profile, answers) {
       if (filled === 0 && BLANK_GIVEN.has(job.id) && isEmptyShape(await screenShape(form))) {
         console.log("    the portal's screen stayed empty through the wait and a reload");
         return { status: "needs_help", help_reason: "error", note: `${EMPTY_SCREEN_NOTE}${offeredNote}` };
+      }
+      // ren/exe (holds report A'): only the portal's own header drawn, after its time and a reload: said as that.
+      if (filled === 0 && BLANK_GIVEN.has(job.id) && isChromeOnly(await screenShape(form))) {
+        console.log("    the portal drew only its own header through the wait and a reload");
+        return { status: "needs_help", help_reason: "error", note: HEADER_ONLY_NOTE };
       }
       return { status: "needs_help", help_reason: "error",
                note: `No submit button found after filling ${filled} fields.${offeredNote}` };
@@ -15799,7 +15862,7 @@ async function applyToJobOnce(context, job, profile, answers) {
           (await Promise.all(cells.map((c) => c.inputValue().catch(() => "")))).join("");
         if ((await read()) !== code && cells.length >= code.length) {
           // The keystrokes did not land; put each character in its own box.
-          for (let k = 0; k < code.length; k++) await cells[k].fill(code[k]).catch(() => {});
+          for (let k = 0; k < code.length; k++) await cells[k].fill(code[k]).catch(lost("box"));
         }
         const got = await read();
         console.log(`    code in the boxes: ${got.length} of ${code.length} characters${got === code ? "" : " — does not match"}`);
@@ -15811,7 +15874,7 @@ async function applyToJobOnce(context, job, profile, answers) {
       if (!(await whenEnabled(again, 10_000))) {
         console.log("    typed the code, but the submit button stayed disabled");
       }
-      await press(again).catch(() => {});
+      await press(again).catch(lost("key"));
       await until(async () => {
         after = await bodyText();
         if (landed(after)) return true;
@@ -16249,7 +16312,7 @@ async function saveGeneratedAnswer(question, answer, fieldType) {
     headers: { Prefer: "resolution=merge-duplicates,return=minimal" },
     body: JSON.stringify([{
       q_key: key,
-      question: String(question).slice(0, 300),
+      question: wholeItem(question), // ren/exe: as recordUnknowns keeps it
       answer,
       field_type: fieldType ?? "longtext",
       confirmed: false,
@@ -16598,7 +16661,7 @@ async function recordUnknowns(all) {
 
     const row = {
       q_key: key,
-      question: String(u.question).slice(0, 300),
+      question: wholeItem(u.question), // ren/exe: whole to the row's own length; past it cut visibly ("…"), never silently
       answer: "",
       field_type: u.type ?? "text",
       confirmed: false,
@@ -17977,7 +18040,9 @@ const main = async () => {
         // offered again: the change did not reach it. Eight UKG boards that
         // take only signed-in applications were tried again after every
         // commit on 28 Nov and stopped at the same wall each time.
-        patch.last_error = `${String(outcome.note ?? "").slice(0, 300)} ${NO_FORM_AGAIN}`;
+        // ren/exe: the note whole (stopwords.mjs fitNote: cut only at an item's end), not its first 300 characters: a
+        // stop on several questions lost all but the first two the moment it was marked.
+        patch.last_error = `${fitNote(String(outcome.note ?? ""), NOTE_MAX - NO_FORM_AGAIN.length - 1)} ${NO_FORM_AGAIN}`;
         used("posting that stopped the same way again after a retry, not offered again");
       }
       // An error stopped by a run that knows its Submit was not pressed says
@@ -17992,7 +18057,7 @@ const main = async () => {
       if (patch.last_error && outcome.status === "needs_help" && outcome.help_reason === "incomplete" && HOLD.held.length) {
         const named = noteWithFacts(patch.last_error, (item) => heldFor(item, job));
         if (named !== patch.last_error) {
-          patch.last_error = named.slice(0, 600);
+          patch.last_error = fitNote(named); // ren/exe: every held question named whole (was cut at 600 characters)
           used("posting parked on a default fact held for the person's confirmation");
         }
       }
@@ -18005,7 +18070,7 @@ const main = async () => {
       if (INTEL && patch.last_error && outcome.status === "needs_help" && outcome.help_reason === "incomplete") {
         const { note: named, asked } = parkedOnAsks(patch.last_error, job);
         if (named !== patch.last_error) {
-          patch.last_error = named.slice(0, 600);
+          patch.last_error = fitNote(named); // ren/exe: every held question named whole (was cut at 600 characters)
           used("posting parked on what the person is asked for a former default");
         }
         const withLines = asked.filter((a) => Array.isArray(a?.options) && a.options.length >= 2 && a.perPosting);

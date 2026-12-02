@@ -61,8 +61,14 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { ROOT, HERE, SECRET, DB, REST, PORTAL, TMP, sh, psql, psqlIn, sleep, stack, services, round, roundEnv, check, stopAll, stopRound, gone, portalGet, processTable, descendants } from "./stack.mjs";
 import { seal, open, sealKeys, isSealed } from "../../sealed.mjs";
+import { peopleSql, recordOf, KINDS as PERSON_KINDS } from "./realpeople.mjs";
+import { QUESTIONS as REAL_QUESTIONS } from "./realform.mjs";
+import { FACT_ITEM } from "../../factgate.mjs";
 
-const ALL = ["ai-quota", "signin-refused", "session-expired", "start-stop", "key-rotation", "backup-restore", "fair-share", "sustained", "stop-at-submit", "cap-at-submit", "uncertain-after-submit", "killed-mid-submit", "signal-at-submit", "held-fact", "resolve-all", "released-unfilled"];
+const ALL = ["ai-quota", "signin-refused", "session-expired", "start-stop", "key-rotation", "backup-restore", "fair-share", "sustained", "stop-at-submit", "cap-at-submit", "uncertain-after-submit", "killed-mid-submit", "signal-at-submit", "held-fact", "resolve-all", "released-unfilled", "fresh-person", "refixed-offer"];
+// Renaissance (pre-flight P1-B): the scenarios run on the realistic ordinary form (realform.mjs). Every other one
+// is a test of the machinery (send once, STOP, the cap, isolation) and keeps the plain form (PORTAL_PLAIN=1).
+const REALISTIC = ["fresh-person"];
 // The scale switches (docs/SCALE.md): asked for by name, not part of "all".
 const SCALE = ["partition", "fair-order", "backpressure"];
 // Scoped engine credentials (docs/ENGINE-CREDENTIALS.md): the cut-over path end to end, asked for by name.
@@ -888,18 +894,24 @@ SCENARIOS["resolve-all"] = async (n) => {
     },
     checks: {
       passRan: pass.status === 0 && passRows === n,
-      releasesOnlyTheAuthorizedAnswerable: queued(mineOf(afterPass, said)).length === said.length * 5 && ["drug", "weekend", "sponsor", "priorstrict"].every((k) => queued(mineOf(afterPass, said)).filter((x) => x.kind === k).length === said.length * (k === "drug" ? 2 : 1)) && mineOf(afterPass, others).every((x) => x.status === "needs_help"),
-      // A wording only priorfamily.mjs reads is recognized, never released, until the applier fills it on the form
-      // (run 46764767219: released, it was parked again, one pressed with the box empty); a doubtful name never.
-      priorNeverReleasedOnAWordingTheApplierDoesNotRead: afterPass.filter((x) => x.kind === "prior" || x.kind === "prioralias").every((x) => x.status === "needs_help") && parkedSubs.every((x) => kindOf(x) !== "prior" && kindOf(x) !== "prioralias"),
+      releasesOnlyTheAuthorizedAnswerable: queued(mineOf(afterPass, said)).length === said.length * 6 && ["drug", "weekend", "sponsor", "prior", "priorstrict"].every((k) => queued(mineOf(afterPass, said)).filter((x) => x.kind === k).length === said.length * (k === "drug" ? 2 : 1)) && mineOf(afterPass, others).every((x) => x.status === "needs_help"),
+      // Renaissance: a wording only priorfamily.mjs reads is settled by the one rule the pass and the applier share
+      // (answerpath.mjs deducePriorFamily): released for those who confirmed their complete-history statement and
+      // sent "No" exactly once each; never for those who did not say; and an employer the resume may name
+      // ("prioralias") is never released and never sent, for anyone. (Before: withheld, run 46764767219.)
+      familyPriorReleasedAndSentNoOnce: mineOf(afterPass, said).filter((x) => x.kind === "prior").length === said.length && mineOf(afterPass, said).filter((x) => x.kind === "prior").every((x) => x.status === "queued")
+        && mineOf(afterPass, others).filter((x) => x.kind === "prior").every((x) => x.status === "needs_help")
+        && parkedSubs.filter((x) => kindOf(x) === "prior").length === said.length
+        && parkedSubs.filter((x) => kindOf(x) === "prior").every((x) => x.prior === "No" && received[x.posting] === 1 && said.includes(personOfPosting(x.posting) - 1)),
+      aliasPriorNeverReleasedNeverSent: afterPass.filter((x) => x.kind === "prioralias").length === n && afterPass.filter((x) => x.kind === "prioralias").every((x) => x.status === "needs_help") && subs.every((x) => kindOf(x) !== "prioralias") && rowsOf().filter((x) => x.kind === "prioralias").every((x) => x.status === "needs_help" && !x.pressedAt),
       // cl/ans: the strict group wording, released under the statement and sent "No" by the applier; never for those who did not say.
       strictGroupPriorReleasedAndSentNo: mineOf(afterPass, said).filter((x) => x.kind === "priorstrict").every((x) => x.status === "queued") && mineOf(afterPass, others).filter((x) => x.kind === "priorstrict").every((x) => x.status === "needs_help") && parkedSubs.filter((x) => kindOf(x) === "priorstrict").length === said.length && parkedSubs.every((x) => kindOf(x) !== "priorstrict" || x.prior === "No"),
       sponsorshipNeverFromAnUnconfirmedDefault: mineOf(afterPass, others).filter((x) => x.kind === "sponsor").every((x) => x.status === "needs_help") && parkedSubs.every((x) => kindOf(x) !== "sponsor" || said.includes(personOfPosting(x.posting) - 1)),
       weekendsOnlyFromConfirmedAvailability: mineOf(afterPass, others).filter((x) => x.kind === "weekend").every((x) => x.status === "needs_help"),
       neverPressedOrHeld: pressedOrHeld(afterPass).every((x) => x.status === "needs_help") && subs.every((x) => ![4, 5].includes(Number(x.posting) % 1000) || !afterPass.some((a) => a.posting === x.posting)),
-      releasedSentOnceWithTheirAnswer: parkedSubs.length === said.length * 5 && parkedSubs.every((x) => sentRight(x) && said.includes(personOfPosting(x.posting) - 1)) && parkedSubs.every((x) => received[x.posting] === 1),
+      releasedSentOnceWithTheirAnswer: parkedSubs.length === said.length * 6 && parkedSubs.every((x) => sentRight(x) && said.includes(personOfPosting(x.posting) - 1)) && parkedSubs.every((x) => received[x.posting] === 1),
       nothingForThoseWhoDidNotSay: parkedSubs.every((x) => !others.includes(personOfPosting(x.posting) - 1)),
-      releasedEqualsRecorded: releasedRows === said.length * 5,
+      releasedEqualsRecorded: releasedRows === said.length * 6,
       nothingTwice: c.sentTwice === 0 && c.wrongPersonsDetails === 0,
       roundComplete: r.code === 0,
     },
@@ -1380,11 +1392,142 @@ SCENARIOS["engine-login"] = async (n) => {
   }
 };
 
+// Renaissance (agent EXE, pre-flight P1-B; handover 9.8): the fresh-person canary, on the realistic ordinary form.
+// Three kinds of people in turn (realpeople.mjs): one who confirmed everything, one fresh from sign-up, one as the
+// owner stood on 2 Dec. The confirmed person's postings are each sent once, every answer the record's; the others'
+// are parked precisely: Submit never pressed, the employer receives nothing (not even a refused, incomplete form),
+// and each stop names whole every question that waits. Held against a recorded baseline (fresh-person.baseline.json)
+// of sent and parked-by-reason: sent falling below it, or a question joining or leaving a stop, fails unless the
+// baseline changes in the same commit.
+SCENARIOS["fresh-person"] = async (n) => {
+  const BASE = JSON.parse(fs.readFileSync(path.join(HERE, "fresh-person.baseline.json"), "utf8"));
+  const PER = BASE.postingsPerPerson;
+  const kindOf = (i) => PERSON_KINDS[i % PERSON_KINDS.length];
+  await stack(n, PER, { extraSql: [GUARD_SQL, peopleSql(n, kindOf)].join("\n") });
+  const env = guarded(`${TMP}/net-fresh.jsonl`, { WORKERS: "2", RUN_BUDGET_MIN: "300" });
+  const r = await round(env);
+  const subs = await portalGet("/_stats");
+  const incomplete = await portalGet("/_incomplete").catch(() => []);
+  const started = await portalGet("/_started").catch(() => []);
+  const c = await check(n);
+  const received = receivedOf(subs);
+  const rows = rowsOf();
+  // Synthetic rows only: each stop's own words, read here and never printed (the names below are the fixture's).
+  const notes = Object.fromEntries(psql("select url || '|' || replace(coalesce(last_error, ''), E'\\n', ' ') from jobs").split("\n").filter(Boolean).map((l) => { const at = l.indexOf("|"); return [l.slice(0, at).match(/apply\/(\d+)/)[1], l.slice(at + 1).toLowerCase()]; }));
+  // A question is named by its own words on the form, or, where it waits on a default fact held for the person's
+  // confirmation, by that fact's own question (factgate.mjs FACT_ITEM: what the review asks, and what confirming releases).
+  const FACT_OF = { authorized: ["work_authorized"], sponsor: ["needs_sponsorship"], age: ["over_18"], relocate: ["willing_to_relocate"], both: ["over_18", "work_authorized"] };
+  const namedIn = (x) => Object.entries(REAL_QUESTIONS(`Synthetic Employer ${x.posting}`)).filter(([k, words]) => (notes[x.posting] ?? "").includes(words.toLowerCase()) || (FACT_OF[k] ?? []).some((f) => (notes[x.posting] ?? "").includes(FACT_ITEM[f].toLowerCase()))).map(([k]) => k).sort();
+  const by = (kind) => rows.filter((x) => kindOf(x.person - 1) === kind);
+  const measured = {};
+  for (const kind of PERSON_KINDS) {
+    const mine = by(kind);
+    const peopleOf = new Set(mine.map((x) => x.person)).size;
+    const parked = mine.filter((x) => x.status === "needs_help");
+    const names = [...new Set(parked.map((x) => namedIn(x).join(",")))];
+    measured[kind] = {
+      people: peopleOf, postings: mine.length, sent: mine.filter((x) => x.status === "applied" && received[x.posting] === 1).length,
+      parkedBy: parked.reduce((a, x) => ((a[x.help || "none"] = (a[x.help || "none"] ?? 0) + 1), a), {}),
+      names: names.length === 1 ? names[0].split(",").filter(Boolean) : names,
+      pressed: mine.filter((x) => x.pressedAt).length, begun: started.filter((s) => mine.some((x) => x.posting === s.posting)).length,
+      refusedIncomplete: incomplete.filter((s) => mine.some((x) => x.posting === s.posting)).length,
+    };
+  }
+  const want = (kind) => BASE.perPerson[kind];
+  const digits = (v) => String(v ?? "").replace(/\D/g, "");
+  const asRecord = (x) => {
+    const g = x.real ?? {};
+    const w = recordOf(personOfPosting(x.posting) - 1);
+    const wrong = [];
+    for (const k of ["first_name", "last_name", "email", "street", "city", "state", "postal_code", "country", "authorized", "sponsor", "prior", "age", "relatives", "relocate", "both"]) if (String(g[k] ?? "") !== w[k]) wrong.push(k);
+    if (digits(g.phone).slice(-10) !== w.phone) wrong.push("phone");
+    if (!String(g.employer ?? "").includes(w.employer)) wrong.push("employer");
+    if (String(g.job_title ?? "") !== w.job_title) wrong.push("job_title");
+    if (!String(g.school ?? "").includes(w.school)) wrong.push("school");
+    if (String(g.degree ?? "") !== w.degree) wrong.push("degree");
+    // Only what the record holds: no middle name, no start month; a year only as the record has it; nothing in the question never shown.
+    if (g.middle_name) wrong.push("middle_name (none on file)");
+    if (g.start_month) wrong.push("start_month (none on file)");
+    if (g.start_year && g.start_year !== w.start_year) wrong.push("start_year");
+    if (g.graduation_year && g.graduation_year !== w.graduation_year) wrong.push("graduation_year");
+    if (g.visa_status) wrong.push("visa_status (never shown)");
+    if (g.consent !== "on") wrong.push("consent");
+    return wrong;
+  };
+  const confirmedSubs = subs.filter((x) => kindOf(personOfPosting(x.posting) - 1) === "confirmed");
+  const wrongFields = [...new Set(confirmedSubs.flatMap(asRecord))];
+  const sameNames = (kind) => JSON.stringify(measured[kind].names) === JSON.stringify([...want(kind).names].sort());
+  return {
+    counts: { people: n, measured, baseline: BASE.perPerson, wrongFields, roundExit: r.code, sentTwice: c.sentTwice, wrongPersonsDetails: c.wrongPersonsDetails, readBack: lines(r, /read back before Submit: /g) },
+    checks: {
+      everyKindPresent: PERSON_KINDS.every((k) => measured[k].people > 0),
+      sentNotBelowBaseline: PERSON_KINDS.every((k) => measured[k].sent >= want(k).sent * measured[k].people),
+      confirmedAllSentOnce: measured.confirmed.sent === measured.confirmed.postings && confirmedSubs.every((x) => received[x.posting] === 1),
+      confirmedAnswersAreTheRecords: confirmedSubs.length === measured.confirmed.postings && wrongFields.length === 0,
+      othersNeverSentNeverPressed: ["fresh", "partly"].every((k) => measured[k].sent === 0 && measured[k].pressed === 0 && measured[k].begun === 0 && measured[k].refusedIncomplete === 0) && subs.every((x) => kindOf(personOfPosting(x.posting) - 1) === "confirmed"),
+      parkedByReasonAsBaseline: ["fresh", "partly"].every((k) => JSON.stringify(measured[k].parkedBy) === JSON.stringify({ [want(k).parked]: measured[k].postings })),
+      eachStopNamesItsQuestionsWholeAsBaseline: ["fresh", "partly"].every(sameNames),
+      nothingTwice: c.sentTwice === 0 && c.wrongPersonsDetails === 0,
+      roundComplete: r.code === 0,
+    },
+  };
+};
+
+// Renaissance (agent EXE, pre-flight P1-A): a fix reaches the postings that provoked it, once. Postings marked "the
+// same again after a retry" at a stop a registered fix answers (refixed.mjs REFIXED "readback-required": a press the
+// employer refused for an empty required field, Submit not pressed on record) are offered once and sent; never one
+// whose Submit is on record, one marked after the fix reached main, or one already offered for that fix; and a
+// second round offers nothing again.
+SCENARIOS["refixed-offer"] = async (n) => {
+  const KEY = "readback-required";
+  const NOTE = "Please enter all required fields: Please enter email address. [Submit not pressed] [the same again after a retry: not retried again]";
+  // k: 10 marked before the fix; 11 the same, its Submit on record; 12 marked after the fix reached main; 13 offered for this fix already.
+  const CASES = { 10: "before", 11: "pressed", 12: "after", 13: "offered" };
+  const parked = people(n).flatMap((i) => Object.entries(CASES).map(([k, what]) => {
+    const num = i * 1000 + Number(k);
+    return `insert into public.jobs (user_id, url, apply_url, title, company, location, remote, description, source, ats, score, status, help_reason, last_error, attempts, posted_at, found_at, updated_at${what === "pressed" ? ", submitted_at" : ""}${what === "offered" ? ", reoffered_for, reoffered_at" : ""})
+      values (${q(uid(i))}, ${q(`${PORTAL}/apply/${num}`)}, ${q(`${PORTAL}/apply/${num}`)}, 'Store Associate', ${q(`Synthetic Employer ${num}`)}, 'Remote', true,
+      'Synthetic Employer is hiring a Store Associate.', 'synthetic', 'none', 9, 'needs_help', 'error', ${q(NOTE)}, 1, now() - interval '1 day', now(),
+      ${what === "after" ? "'2026-12-02T03:00:00Z'" : "'2026-12-01T20:00:00Z'"}${what === "pressed" ? ", '2026-12-01T19:00:00Z'" : ""}${what === "offered" ? `, ${q(KEY)}, '2026-12-01T20:00:00Z'` : ""});`;
+  }));
+  await stack(n, 2, { extraSql: [GUARD_SQL, "set session_replication_role = replica;", ...parked, "set session_replication_role = origin;"].join("\n") });
+  const env = guarded(`${TMP}/net-refixed.jsonl`, { WORKERS: "2", RUN_BUDGET_MIN: "300" });
+  const r1 = await round(env);
+  const subs1 = await portalGet("/_stats");
+  const offered1 = Number(psql(`select count(*) from jobs where reoffered_for = ${q(KEY)} and reoffered_at > now() - interval '1 hour'`));
+  const r2 = await round(env);
+  const subs = await portalGet("/_stats");
+  const received = receivedOf(subs);
+  const c = await check(n);
+  const rows = rowsOf();
+  const of = (what) => rows.filter((x) => CASES[Number(x.posting) % 1000] === what);
+  const ordinary = rows.filter((x) => Number(x.posting) % 1000 < 10);
+  return {
+    counts: {
+      people: n, offeredInRoundOne: offered1, before: tallyBy(of("before")), pressed: tallyBy(of("pressed")), after: tallyBy(of("after")), offeredAlready: tallyBy(of("offered")), ordinary: tallyBy(ordinary),
+      receivedAfterRoundOne: subs1.length, receivedAfterRoundTwo: subs.length, exits: [r1.code, r2.code], sentTwice: c.sentTwice, wrongPersonsDetails: c.wrongPersonsDetails,
+      offeredLine: lines(r1, /offered once more, after a change made for the stop they were marked at: /g),
+    },
+    checks: {
+      markedBeforeTheFixOfferedOnceAndSent: of("before").length === n && of("before").every((x) => x.status === "applied" && received[x.posting] === 1) && offered1 === n,
+      neverOneWithItsSubmitOnRecord: of("pressed").length === n && of("pressed").every((x) => x.status === "needs_help" && !received[x.posting]),
+      neverOneMarkedAfterTheFix: of("after").length === n && of("after").every((x) => x.status === "needs_help" && !received[x.posting]),
+      neverTwiceForOneFix: of("offered").length === n && of("offered").every((x) => x.status === "needs_help" && !received[x.posting]),
+      aSecondRoundOffersNothingAgain: subs.length === subs1.length && lines(r2, /offered once more, after a change made for the stop they were marked at: /g) === 0,
+      ordinarySentOnce: ordinary.length === n * 2 && ordinary.every((x) => x.status === "applied" && received[x.posting] === 1),
+      nothingTwice: c.sentTwice === 0 && c.wrongPersonsDetails === 0,
+      roundsComplete: r1.code === 0 && r2.code === 0,
+    },
+  };
+};
+
 // ---------------------------------------------------------------------------
 const results = [];
 for (const name of WANT) {
   const t0 = Date.now();
   let out;
+  // The portal's ordinary form for this scenario (stack.mjs hands PORTAL_PLAIN to portal.mjs).
+  process.env.PORTAL_PLAIN = REALISTIC.includes(name) ? "0" : "1";
   try {
     const { counts, checks } = await SCENARIOS[name](N);
     const failed = Object.entries(checks).filter(([, ok]) => !ok).map(([k]) => k);
