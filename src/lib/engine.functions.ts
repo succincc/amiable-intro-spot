@@ -31,7 +31,13 @@ export const runScoring = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
     const { runScore } = await import("@/lib/score.server");
-    return runScore(await mine(context));
+    // asr/life (20261211110000): a posting's score is the scorer's, never written on the person's
+    // own session (a score of the person's own making queued a posting). The scorer runs on the
+    // server for the signed-in, active person, limited to their rows, as the scheduled one does.
+    const { serverClientFor, NOT_ACTIVE } = await import("@/lib/activeperson.server");
+    const scoped = await serverClientFor(context);
+    if (!scoped) return { ok: false as const, error: NOT_ACTIVE, message: NOT_ACTIVE };
+    return runScore(scoped);
   });
 
 /**
@@ -364,9 +370,11 @@ export const gmailSync = createServerFn({ method: "POST" })
       // session, so a person's session cannot record (or refile) mail that moves an
       // application. The messages were just read from this person's own Gmail, and the
       // rows are scoped to this person (forUser), as the cron and the callback do.
-      const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-      const { forUser } = await import("@/lib/scope.server");
-      const stats = await ingestMessages(forUser(supabaseAdmin, context.userId), messages);
+      // Only for an active person (activeperson.server.ts): the one way to the server's client.
+      const { serverClientFor, NOT_ACTIVE } = await import("@/lib/activeperson.server");
+      const scoped = await serverClientFor(context);
+      if (!scoped) return { ok: false as const, message: NOT_ACTIVE, stored: 0 };
+      const stats = await ingestMessages(scoped, messages);
       return {
         ...stats,
         message: `Read ${messages.length}, kept ${stats.stored}, matched ${stats.matched} to applications.`,

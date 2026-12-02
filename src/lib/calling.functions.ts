@@ -5,14 +5,17 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 /**
  * The server's client, limited to the signed-in person. The keys are kept
  * where no browser can read them, so they are read with the server's own
- * key — and only ever that person's row.
+ * key — and only ever that person's row, and only for an active person
+ * (activeperson.server.ts): a login that was revoked, or is still waiting for
+ * the owner's yes, is shown nothing and changes nothing here.
  */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-async function own(userId: string): Promise<any> {
-  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-  const { forUser } = await import("@/lib/scope.server");
-  return forUser(supabaseAdmin, userId);
+async function own(context: { supabase: unknown; userId: string }): Promise<any | null> {
+  const { serverClientFor } = await import("@/lib/activeperson.server");
+  return serverClientFor(context);
 }
+
+const notActive = async () => ({ ok: false as const, message: (await import("@/lib/activeperson.server")).NOT_ACTIVE });
 
 type Keys = { voice_key?: string; voice_id?: string; phone_sid?: string; phone_token?: string; phone_number?: string; call_jurisdiction?: string };
 
@@ -20,7 +23,8 @@ type Keys = { voice_key?: string; voice_id?: string; phone_sid?: string; phone_t
 export const callingStatus = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
-    const supabaseAdmin = await own(context.userId);
+    const supabaseAdmin = await own(context);
+    if (!supabaseAdmin) return notActive();
     // call_keys is newer than the generated types.
     let { data, error } = await supabaseAdmin.from("call_keys").select("voice_key, voice_id, phone_sid, phone_token, phone_number, call_jurisdiction").eq("id", 1).maybeSingle();
     // Before migration 20261130130000 there is no jurisdiction to show.
@@ -44,7 +48,8 @@ export const saveCallingKeys = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: Keys) => d)
   .handler(async ({ context, data }) => {
-    const supabaseAdmin = await own(context.userId);
+    const supabaseAdmin = await own(context);
+    if (!supabaseAdmin) return notActive();
     const patch: Record<string, string> = {};
     for (const k of ["voice_key", "voice_id", "phone_sid", "phone_token", "phone_number"] as const) {
       const v = String(data[k] ?? "").trim();
@@ -76,7 +81,8 @@ export const saveCallingKeys = createServerFn({ method: "POST" })
 export const clearCallingKeys = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
-    const supabaseAdmin = await own(context.userId);
+    const supabaseAdmin = await own(context);
+    if (!supabaseAdmin) return notActive();
     const { error } = await supabaseAdmin.from("call_keys").delete().eq("id", 1);
     return error ? { ok: false as const, message: error.message } : { ok: true as const };
   });

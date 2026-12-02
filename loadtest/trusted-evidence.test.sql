@@ -92,9 +92,20 @@ begin
 end $$;
 -- The replay: "set category = category" on a receipt already filed changes nothing and moves nothing.
 update public.emails set category = category where id = '00000000-0000-4000-8000-0000000072e2';
--- A score on a posting set aside for its place, and on a new one.
-update public.jobs set score = 10 where id = '00000000-0000-4000-8000-0000000071a3';
-update public.jobs set score = 10 where id = '00000000-0000-4000-8000-0000000071a4';
+-- A score on a posting set aside for its place, and on a new one. With 20261211110000 (scan
+-- closure) a member's own session sets no score at all: refused, and nothing moves. Before it,
+-- the score was taken and routed only the posting waiting on its score.
+do $$
+begin
+  begin
+    update public.jobs set score = 10 where id = '00000000-0000-4000-8000-0000000071a3';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    update public.jobs set score = 10 where id = '00000000-0000-4000-8000-0000000071a4';
+  exception when insufficient_privilege then null;
+  end;
+end $$;
 -- The member's own manual controls, as the panel writes them.
 update public.emails set is_read = true, reply_draft = 'Thanks', reply_state = 'draft' where id = '00000000-0000-4000-8000-0000000072e1';
 update public.jobs set status = 'applied', apply_mode = 'by_hand', applied_at = now(), submitted_at = now(), confirm_state = 'pending', help_reason = null,
@@ -125,7 +136,15 @@ begin
     raise exception 'FAILED: a score queued a posting set aside for its place';
   end if;
   raise notice 'ok: a manipulated score does not take a posting set aside for its place';
-  if (select status from public.jobs where id = '00000000-0000-4000-8000-0000000071a4') <> 'queued' then
+  if exists (select 1 from pg_trigger where tgname = 'trg_zz_jobs_score_trusted' and tgrelid = 'public.jobs'::regclass) then
+    -- Scan closure: the member's own score was refused; the posting is as it was, unscored.
+    if (select status from public.jobs where id = '00000000-0000-4000-8000-0000000071a4') <> 'new'
+       or (select score from public.jobs where id = '00000000-0000-4000-8000-0000000071a4') is not null
+       or (select score from public.jobs where id = '00000000-0000-4000-8000-0000000071a3') is not null then
+      raise exception 'FAILED: a member''s own score was taken';
+    end if;
+    raise notice 'ok: a member''s own session sets no score (scan closure)';
+  elsif (select status from public.jobs where id = '00000000-0000-4000-8000-0000000071a4') <> 'queued' then
     raise exception 'FAILED: a new posting''s score no longer routes it';
   end if;
   if (select status from public.jobs where id = '00000000-0000-4000-8000-0000000071a6') <> 'applied'

@@ -147,7 +147,8 @@ export async function runAssessmentAgent(supabase: any, now = new Date(), deps: 
       /* a label for the reporter, never a reason to stop the pass */
     }
   }
-  if (!open?.length) return { ...out, state: "nothing open" };
+  // With none open there may still be an application waiting on one the person says they did.
+  if (!open?.length) return { ...out, resumed: await resumeReported(supabase, now, deps).catch(() => 0), state: "nothing open" };
 
   const readPage = deps.readPage ?? (async (link: string) => (await import("@/lib/assesspage.server")).readCandidatePage(link));
   const send =
@@ -419,6 +420,8 @@ export async function runAssessmentAgent(supabase: any, now = new Date(), deps: 
     // record as it was and the person as the one to do it.
     if (notKept) await supabase.from("assessments").update({ executor: "person", executor_reason: "refused_by_database", updated_at: now.toISOString() }).eq("id", a.id);
   }
+  // Applications waiting on an assessment the person says they did: resumed on this program's own evidence only.
+  out.resumed += await resumeReported(supabase, now, deps).catch(() => 0);
   return out;
 }
 
@@ -444,24 +447,87 @@ export async function markAssessment(supabase: any, id: string, what: "done" | "
   // Before "person" is a way of being done (20261130222000) it is still done.
   if (r.error) r = await supabase.from("assessments").update({ status: "completed", completed_at: at, updated_at: at }).eq("id", id).in("status", ["invited", "reminded", "expired"]).select("id");
   if (r.error || !r.data?.length) return { ok: false, said: "That could not be saved." };
-  let resumed = false;
+  // The person's word marks the person's step done, and nothing else (asr/life, deep scan of
+  // 0949b97): it never puts an application back in the queue by itself. The application that
+  // waited on the assessment is resumed by resumeReported below, on the server, once the
+  // provider's page or the employer's mail shows it complete: this program's own evidence. Until
+  // then it waits; the person can still send it back themselves from the application ("try again"),
+  // which is their decision about the application, not a report about the test.
+  let waiting = false;
   if (a.job_id) {
     const { data: job } = await supabase.from("jobs").select("id, status, help_reason, submitted_at, send_hold").eq("id", a.job_id).maybeSingle();
-    if (resumable(job)) {
-      const { data: moved, error: notMoved } = await supabase
-        .from("jobs")
-        .update({ status: "queued", help_reason: null, attempts: 0 })
-        .eq("id", a.job_id)
-        .eq("status", "needs_help")
-        .eq("help_reason", "assessment")
-        .is("submitted_at", null)
-        .is("send_hold", null)
-        .select("id");
-      if (!notMoved && moved?.length) {
-        resumed = true;
-        await supabase.from("assessments").update({ resumed_at: at }).eq("id", id);
+    waiting = resumable(job);
+  }
+  return {
+    ok: true,
+    said: waiting
+      ? "Marked done. The application that was waiting on it goes back in the queue once the employer's page or their mail shows the assessment complete."
+      : "Marked done. You will not be reminded about it.",
+    resumed: false,
+  };
+}
+
+/** How long after the person's word the engine keeps looking for the employer's. */
+const REPORTED_FOR_DAYS = 45;
+
+/**
+ * Applications waiting on an assessment the person says they did: resumed here, and only here,
+ * when this program's own evidence shows the assessment complete: the provider's own page says
+ * so, or mail in the invitation's own conversation, received after the invitation, says so.
+ * Never on the person's word alone, never one whose Submit was pressed or that is held
+ * (resumable), and the Submit guards stay in front of whatever follows. Run by the scheduled
+ * agent with the server's client; a person's own session cannot do it (the database refuses a
+ * member's write of resumed_at and of who completed it: migration 20261211110000).
+ * Returns how many were resumed.
+ */
+export async function resumeReported(supabase: any, now = new Date(), deps: Deps = {}): Promise<number> {
+  const since = new Date(now.getTime() - REPORTED_FOR_DAYS * 86_400_000).toISOString();
+  const { data: rows, error } = await supabase
+    .from("assessments")
+    .select("id, job_id, message_id, link, invited_at, completed_at, completed_by, resumed_at, status")
+    .eq("status", "completed")
+    .eq("completed_by", "person")
+    .is("resumed_at", null)
+    .gte("completed_at", since)
+    .limit(20);
+  if (error || !rows?.length) return 0;
+  const readPage = deps.readPage ?? (async (link: string) => (await import("@/lib/assesspage.server")).readCandidatePage(link));
+  const { assessmentDone } = await import("@/lib/assessment");
+  let resumed = 0;
+  for (const a of rows as any[]) {
+    if (!a.job_id) continue;
+    const { data: job } = await supabase.from("jobs").select("id, status, help_reason, submitted_at, send_hold").eq("id", a.job_id).maybeSingle();
+    if (!resumable(job)) continue;
+    let by: "provider_page" | "employer_email" | null = null;
+    if (a.link) {
+      const { mayRead } = await import("@/lib/assesspage.server");
+      if (mayRead(a.link)) {
+        const r = await readPage(a.link).catch(() => ({ ok: false as const, why: "failed" }));
+        if (r.ok && pageStatus(r.text) === "completed") by = "provider_page";
       }
     }
+    if (!by && a.message_id && !String(a.message_id).startsWith("portal:")) {
+      const { data: invite } = await supabase.from("emails").select("message_id, thread_id, received_at").eq("message_id", a.message_id).maybeSingle();
+      if (invite?.thread_id) {
+        const from = Date.parse(a.invited_at ?? invite.received_at ?? "") || 0;
+        const { data: thread } = await supabase.from("emails").select("message_id, thread_id, direction, subject, body, received_at").eq("thread_id", invite.thread_id).eq("direction", "in").limit(50);
+        const said = (thread ?? []).some((m: any) => m.message_id !== a.message_id && Date.parse(m.received_at ?? "") > from && assessmentDone(m.subject, m.body));
+        if (said) by = "employer_email";
+      }
+    }
+    if (!by) continue;
+    const { data: moved, error: notMoved } = await supabase
+      .from("jobs")
+      .update({ status: "queued", help_reason: null, attempts: 0 })
+      .eq("id", a.job_id)
+      .eq("status", "needs_help")
+      .eq("help_reason", "assessment")
+      .is("submitted_at", null)
+      .is("send_hold", null)
+      .select("id");
+    if (notMoved || !moved?.length) continue;
+    await supabase.from("assessments").update({ resumed_at: now.toISOString(), completed_by: by, updated_at: now.toISOString() }).eq("id", a.id);
+    resumed++;
   }
-  return { ok: true, said: resumed ? "Marked done. The application that was waiting on it is back in the queue." : "Marked done. You will not be reminded about it.", resumed };
+  return resumed;
 }
