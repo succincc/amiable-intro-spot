@@ -69,7 +69,26 @@ Not run on the final commit: the load test (no SQL or migration changed in the 1
 
 ## 5. Production
 
-PRODUCTION_BLOCK
+**State at 22:00 UTC. Sending has not recovered; no application was sent today (0 of 300 at the last round that ran).**
+
+- **Deployed:** main `552d5fc` at 21:25 UTC (tree identical to the certified branch), then hotfix `048d197` at 21:56.
+- **A release defect reached production and stopped two rounds (21:36 and 21:41 UTC, runs 46976072429,
+  46976973388).** The round's gate runs `node unit.mjs` before the browser library is installed; the two new
+  required checks (parity, accuracy) load `apply.mjs`, which imports it. Certification could not see this:
+  `checks.yml` installs the library first. Both rounds stopped at the gate: nothing was opened, pressed or
+  sent. Fixed in `048d197` (reproduced locally without `node_modules`: 1 failed before, all pass after; with
+  the library both probes run). **Not yet seen passing in a production round** at the time of writing.
+  Lesson recorded: the gate's own environment needs a certification job (continuation, first item).
+- **Mistake by the coordinator:** an audit runner dispatched `audit.yml` every few minutes from 18:49 to
+  19:20 UTC while rounds ran; each was refused in seconds and mailed the owner (at least 12). Stopped at
+  19:22; nothing in production was read or changed by them.
+- **Measured runs (production, main):** `natcat.yml` 46947960724 success; `resolve.yml` 46955471179 success
+  (452 database calls, 0 of 5xx, 0 writes lost, 28 careers systems found in 51 min). Both restored to the clock.
+- **Answers audit** (masked wordings, layers): run started 21:37 UTC, in progress at the time of writing.
+  **Resolve All** and the **holds audit** (day-by-day history) follow it. Their figures are not in this
+  report; they go into `MASTER-REQUIREMENTS-AUDIT.md` section 12 when read.
+- **Production figures still at their earlier values:** 428 answer-blocked postings; 996 questions, 23
+  settled, 1 released (run 46809686346, before this release).
 
 ## 6. Every outstanding item, classified
 
@@ -107,6 +126,7 @@ iCIMS 6); boards that take signed-in accounts only.
 ### Unfinished, with exact continuation
 | Item | Continuation |
 |---|---|
+| The gate's environment is not certified | Add a checks.yml job that runs `node unit.mjs` and `node --check` exactly as apply.yml's gate does (no browser library, Node 20), and set `UNIT_REQUIRE_PROBES=1` in the jobs that install the library; confirm the next round passes the gate on `048d197` |
 | 137 prior-employment wordings no reader recognises; 72 one-offs; 42 compound | Run `audit.yml only=answers` on main in a gap; save the `backlog wording [` lines; `node loadtest/heldout/wordingsread.mjs <file>` on `ren/int-next`; extend `priorfamily.mjs` by pattern, two dev and two held-out cases each; certify; merge |
 | 9 defect postings never reproduced (Greenhouse 4, Paylocity 1, Oracle 2, SuccessFactors 2) and the iCIMS email step | `apply.yml` on main, `dry_run=true`, one lane each; read "fill path:" and "Last step reached"; fixture, fix, register |
 | Applier rules still answering where the pass asks the person | `fromProfile`, `livesInListedState`, "did you graduate", government employment, licensed physician: move into the engine or delete, under parity |
