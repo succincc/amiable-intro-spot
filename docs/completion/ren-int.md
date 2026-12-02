@@ -24,7 +24,9 @@ Branch `ren/int` (from `ren/night` 97bd0fb). Times UTC, 2 Dec 2026. Everything b
 - ENG's set (heldout-aud.mjs): 18 of 18. heldout.mjs 200 of 200. defects.mjs 0 of 25 reproduce.
 - parity.mjs: 42 of 48 -> **48 of 48**.
 - accuracy.mjs (new): 48 cases, both readers 15 correct, 0 wrong, 1 left ("Do you live in New Jersey?": a miss, not an error).
-- unit.mjs: 1313 -> 1325, all pass. eslint, tsc, wfcheck clean.
+- unit.mjs: 1313 -> 1326, all pass. eslint, tsc, wfcheck clean.
+- Targeted selftest (local, 26 fixtures across workday, ashby, lever, pinpoint, paylocity, greenhouse read-back, the fall-back reader, the fault cases and the six former-default cases, plus the answering table of 70 + 21 rules): all pass.
+- Differential run against 97bd0fb with the record's reading on (as production): of 11,608 label x person answers, 21 new answers (profile and work-rights readings the pass already had), 66 answers no longer given (letters and notices read as labels, a label read twice, and the two owner-rule corrections below), 4 changed (an EEO policy acknowledgement no longer answered with a decline).
 
 ## Engine defects found and closed (they were in the pass as well as the applier)
 
@@ -38,7 +40,12 @@ Found by the differential run (the applier's answers before and after, 2,902 lab
 3. **AI screening by "automated tools" ticked without the standing authorization** (`formintel.mjs termsKind` missed the plural).
 4. **Holding a permit or a visa read off the sponsorship fact.** "Do you have a work permit?" answered No from "needs no
    sponsorship". Now the person's (`legaltopic.mjs permitHeldAsked`).
-5. **A policy's consequences read as a statement about the person**: "... falsification may result in termination" was refused
+5. **A self-identification column's default read as a confirmed fact** once the engine was asked first ("Veteran Status" ->
+   "I am not a protected veteran"): the applier's context now holds the standing choices only (`selfid.mjs maskSelfId`). Caught by
+   the targeted selftest before any push.
+6. **A label read twice weighed as two conditions** (Workday: the question, the question again, the control's words): now one
+   question, left for the applier's own once-read label. Caught by the targeted selftest.
+7. **A policy's consequences read as a statement about the person**: "... falsification may result in termination" was refused
    as a termination question; now acknowledged as the accuracy attestation it is.
 
 ## Applier rule families removed from `apply.mjs answerQuestion` (now the engine's; a guard that only withholds is left where noted)
