@@ -173,6 +173,9 @@ export const WORDING_CLASSES = [
   ["prior employment, no reader recognises the wording", (i) => i.cls.startsWith("personal: prior employment") && i.why === "the deduction does not read this phrasing", 150],
   ["one-off", (i) => i.cls === "one-off", 60],
   ["several conditions in one", (i) => i.cls.includes("several conditions in one"), 60],
+  // asr/rec: the read-back layer (a stop whose note kept only the start of the wording, with no whole writing on record):
+  // the starts themselves, so the cut can be traced to the control that wrote it and the start to what it asks.
+  ["cut short, no whole wording on record", (i) => i.cls === "faulty parsing" && /cut short/.test(String(i.why ?? "")), 80],
 ];
 
 /** One line per distinct masked wording with its posting count, most postings first; then how many were not shown. */
@@ -260,7 +263,8 @@ export function classifyItems(plans, rec) {
       }
       // For prior employment no reader recognises: the gate of the family reader it fails (priorfamily.mjs), by name only.
       const gate = cls.startsWith("personal: prior employment") && why === "the deduction does not read this phrasing" ? priorFamilyWhy(q, company)?.gate ?? "read by the family reader, not by the deduction" : null;
-      out.push({ jobId: job.id, cls, why, gate, layer: layerOf(cls, why), key, wording: i.source === "person" ? maskWording(q, company, names) : null, ask: i.ask ?? null, options: (i.options ?? []).length, source: i.source, refused: Boolean(i.refused) });
+      const cutShort = cls === "faulty parsing" && /cut short/.test(String(why ?? ""));
+      out.push({ ...(cutShort ? { start: leftKind(q, company, false), len: q.length } : {}), jobId: job.id, cls, why, gate, layer: layerOf(cls, why), key, wording: i.source === "person" ? maskWording(q, company, names) : null, ask: i.ask ?? null, options: (i.options ?? []).length, source: i.source, refused: Boolean(i.refused) });
     }
   }
   return out;
@@ -298,6 +302,19 @@ export function reportLines(plans, rec, extra = {}) {
   const layerPostings = {};
   for (const it of left) { bump(layers, it.layer ?? "person"); (layerPostings[it.layer ?? "person"] ??= new Set()).add(it.jobId); }
   L.push(`backlog layers (items left open, by the layer at fault): ${["recognition", "answer", "fill", "read-back", "release", "person"].map((k) => `${k} ${layers[k] ?? 0} on ${layerPostings[k]?.size ?? 0} postings`).join("; ")}`);
+  // asr/rec: the read-back layer by what the start of each cut wording asks (counts only), and by its length (a cut at a
+  // fixed length names the cap that made it: 60 a label, 70 a group's question, 90 a refused screen's label).
+  {
+    const starts = {};
+    const lens = {};
+    for (const it of left) {
+      if (it.layer !== "read-back") continue;
+      bump(starts, it.start ?? "other");
+      bump(lens, it.len >= 88 && it.len <= 90 ? "88 to 90" : it.len >= 68 && it.len <= 70 ? "68 to 70" : it.len >= 58 && it.len <= 60 ? "58 to 60" : it.len >= 295 ? "295 or more" : it.len < 58 ? "under 58" : "another length");
+    }
+    L.push(`backlog read-back (cut short, no whole wording), by what the start asks: ${list(starts)}`);
+    L.push(`backlog read-back (cut short, no whole wording), by the length kept: ${list(lens)}`);
+  }
   const gates = {};
   for (const it of left) if (it.gate) bump(gates, it.gate);
   L.push(`backlog prior employment no reader recognises, by the gate it fails (priorfamily.mjs): ${list(gates)}`);

@@ -84,6 +84,7 @@ import { FRESH_DAYS } from "./fresh.mjs";
 import { laneTiers, laneWindow, fastSince } from "./fastlane.mjs";
 import { schoolNameOnly, schoolOption } from "./school.mjs";
 import { fromProfile } from "./fromprofile.mjs";
+import { livesInListedState } from "./livesin.mjs";
 import { ageFrom, ageThreshold, ageAnswer } from "./eligibility.mjs";
 import { aboutUS, compoundAnswer, isCompound, sponsorshipAnswer, postingCountry, PERSONAL_FACT, WORK_AUTH, GENERAL_YEARS, personOnly, machineAssumed } from "./screening.mjs";
 import { resetRecently, ukgRecovery, ukgRecoveryOffNote } from "./recovery.mjs";
@@ -1188,38 +1189,6 @@ const readGroupQuestion = (n) => {
 };
 
 /**
- * "Do you live in any of the following states: …" — the form's own list
- * against the state on file. Answered only when the list is in the text
- * given and the state on file is one this can name. State codes count only
- * as capitals, so the text is wanted as the form wrote it.
- */
-function livesInListedState(label, p) {
-  // "Do you reside in the US?" A state on file that is one of the fifty (or
-  // the District) says yes; anything else on file leaves it to the owner.
-  if (/\b(do you|are you)\b[^?]{0,30}\b(live|reside|residing|located|based)\b[^?]{0,20}\b(in|within) the (u\.?s\.?a?\.?|united states)( of america)?\s*\*?\s*(\?|$)/i.test(String(label).trim().split(/\?/)[0] + "?")) {
-    const st = String(p?.state ?? "").trim();
-    const known = STATE_NAMES[st.toUpperCase()] || Object.values(STATE_NAMES).some((n) => n.toLowerCase() === st.toLowerCase());
-    return known ? "Yes" : null;
-  }
-  if (!/\b(live|reside|residing|resident|located)\b[^?]{0,40}\bfollowing (states|locations)\b/i.test(String(label))) return null;
-  const tail = String(label).split(/following (?:states|locations)/i)[1] ?? "";
-  const mine = String(p?.state ?? "").trim();
-  const code = STATE_NAMES[mine.toUpperCase()]
-    ? mine.toUpperCase()
-    : Object.keys(STATE_NAMES).find((k) => STATE_NAMES[k].toLowerCase() === mine.toLowerCase());
-  if (!code) return null;
-  // A list written small — "az, fl, ga, id" — is still a list of codes when
-  // nearly every word in it is one.
-  const words = tail.split(/[^A-Za-z]+/).filter(Boolean);
-  const codes = words.filter((w) => w.length === 2 && STATE_NAMES[w.toUpperCase()]).map((w) => w.toUpperCase());
-  const codeList = codes.length >= 3 && codes.length >= words.length * 0.7;
-  const listed = Object.keys(STATE_NAMES).filter(
-    (k) => new RegExp(`\\b${k}\\b`).test(tail) || (codeList && codes.includes(k)) || new RegExp(`\\b${STATE_NAMES[k]}\\b`, "i").test(tail),
-  );
-  return listed.length ? (listed.includes(code) ? "Yes" : "No") : null;
-}
-
-/**
  * The day the owner could start, from what the profile says: a date as a
  * date, "two weeks" as two weeks from today — the day of the application —
  * "immediately" as a few days on. Nothing where it says nothing that can be
@@ -1345,14 +1314,6 @@ function answerQuestion(label, p) {
   // Two questions in one ("Are you 18 or older and able to lift 50 lbs?"): the engine weighs each condition on its
   // own (above; resolveall.mjs). One it left open is the person's as written: a guard, no rule below answers it.
   if (compoundAnswer(label, p).compound) return null;
-  // What the profile itself settles — citizenship in each shape it is asked
-  // in, the owner's links. The answers page was already answered this way;
-  // a live form was not, and one stopped on "which, if any, of these
-  // countries are you a citizen of" with the answer sitting in the profile.
-  {
-    const settled = fromProfile(label, p);
-    if (settled) return settled;
-  }
   // Work authorization, a student status, sponsorship, a visa or a permit: the engine's alone (above: the person's
   // confirmed facts, U.S. questions only, each with its polarity; answerpath.mjs planAnswer, legaltopic.mjs
   // workAuthFromFacts). What it left open is the person's to say: a guard, so no rule below answers one.
@@ -1390,10 +1351,6 @@ function answerQuestion(label, p) {
       return /^(y|true)/i.test(String(over)) ? "No" : "Yes";
     }
     return over;
-  }
-  {
-    const lives = livesInListedState(label, p);
-    if (lives) return lives;
   }
   // Sharing a personal social profile with an employer is nobody's default.
   if (/willing to share your (facebook|twitter|instagram|tiktok|x|social)/i.test(String(label))) return "No";
@@ -1495,10 +1452,6 @@ function answerQuestion(label, p) {
       || /\bprocess(ing)? (of )?(my |personal |the )?(application )?(information|data)\b|\bdata processing\b/i.test(String(label))) {
     return null;
   }
-  // The resume says whether they graduated; the degree reader already knows.
-  if (has(label, "did you graduate", "graduated", "degree completed", "complete your degree")) {
-    return highestDegree(String(p.resume_text ?? "")) ? "Yes" : null;
-  }
   // A criminal record is the person's to state, never assumed: no answer
   // here, so the form asks them (the questionnaire) unless they said it.
   if (has(label, "convicted", "felony", "criminal", "conviction", "misdemeanor", "misdemeanour")) return null;
@@ -1509,26 +1462,6 @@ function answerQuestion(label, p) {
   if (has(label, "non-compete", "noncompete", "restrictive covenant",
                  "entered into any agreement", "non-solicitation")) {
     return null;
-  }
-
-  // Post-government employment restrictions, which a federal contractor asks
-  // of everyone and which apply only to former government employees.
-  //
-  // Zscaler's reads "Have you been involved in procurement or contract award
-  // activities..." — the same screen for a seller to government. It is No for
-  // anyone who has not worked in government, and that is checked against the
-  // resume rather than assumed: where the resume mentions government work,
-  // the question is left for the person.
-  if (has(label, "federal government employment", "post-government",
-                 "government employment", "federal employee", "public official",
-                 "involved in procurement", "contract award", "government official",
-                 "government employee", "procurement official", "contracting officer")) {
-    // No only where the person said their resume lists every employer and
-    // it shows no government work; a resume that may leave some out says
-    // nothing either way.
-    const worked = /\b(federal|government|municipal|state agency|department of|u\.?s\.? (army|navy|air force)|contracting officer|GS-\d)/i;
-    if (worked.test(String(p.resume_text ?? ""))) return null;
-    return p.statements?.resume_complete === "Yes" ? "No" : null;
   }
 
   // Working arrangements. The search only ever offers jobs inside the radius
@@ -1566,15 +1499,6 @@ function answerQuestion(label, p) {
     return null;
   }
 
-  // Asked by every pharma employer, and the resume is what knows.
-  // A licence the resume names is a yes; one it does not name is the
-  // person's to answer, never a no on their behalf.
-  if (has(label, "licensed physician", "licensed healthcare", "medical license",
-                 "licensed practitioner")) {
-    return /\b(m\.? ?d\.?|physician|doctor of medicine)\b/i.test(String(p.resume_text ?? ""))
-      ? "Yes"
-      : null;
-  }
   return null;
 }
 

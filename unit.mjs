@@ -12798,7 +12798,42 @@ if (process.features?.typescript) {
   const m = String(run.stdout).match(/settled (\d+) of (\d+) \([\d.]+%\), postings (\d+) of (\d+) \([\d.]+%\); wrong (\d+)/);
   const stands = String(run.stdout).match(/as production stands[^:]*: settled (\d+) wordings on (\d+) postings/);
   check("production wordings (loadtest/heldout/production): no wrong answer on any masked production wording, and the share settled does not fall below the certified one",
-    [run.status, m ? [Number(m[5]), Number(m[1]) >= 40, Number(m[3]) >= 106, Number(m[2])] : null, stands ? Number(stands[2]) >= 36 : null], [0, [0, true, true, 145], true]);
+    [run.status, m ? [Number(m[5]), Number(m[1]) >= 41, Number(m[3]) >= 111, Number(m[2])] : null, stands ? Number(stands[2]) >= 41 : null], [0, [0, true, true, 145], true]);
+}
+
+{
+  // Operation Assurance (agent REC), one engine, the remainder: the applier's own readings after the engine's call are
+  // gone from apply.mjs answerQuestion. Where the person lives against a list of states and citizenship in its other
+  // shapes are the engine's (plainrules.mjs); "did you graduate", government employment and a licensed physician were
+  // read off words of the resume ("MD" of an address in Maryland said a physician; "graduated within the last 12
+  // months" was Yes for any diploma; a city clerk was no government employee) and are the person's.
+  process.env.RESOLVEALL_IMPORT_ONLY = "1";
+  const fs = await import("node:fs");
+  const ra = await import("./resolveall.mjs");
+  const src = fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
+  const body = src.slice(src.indexOf("function answerQuestion(label, p) {"), src.indexOf("\n}\n", src.indexOf("function answerQuestion(label, p) {")));
+  check("one engine, the remainder: answerQuestion holds no reading of its own for citizenship shapes, residence in listed states, graduation, government employment or a medical licence",
+    [/fromProfile\(/.test(body), /livesInListedState\(/.test(body), /did you graduate/.test(body), /government employ/.test(body), /licensed physician/.test(body), body.length > 2000], [false, false, false, false, false, true]);
+  const C = "Acme Parts";
+  const me = (extra = {}) => ({ profile: { posting_company: C, state: "MD", city: "Baltimore", country: "United States", resume_text: "Jordan Sample\nBaltimore, MD\nClerk, City of Baltimore, 2019 - present\nHigh School Diploma, 2016", statements: { resume_complete: "Yes" }, ...extra }, facts: { citizenship: extra.citizenship ?? null }, roles: [], answers: [], selfid: {}, at: { resume_complete: "2026-12-01T12:00:00Z" }, posting: { company: C, title: "Clerk" }, fieldRelease: true });
+  const ans = (q, o = ["Yes", "No"], c = me()) => { const r = ra.resolveQuestion(q, o, c); return r.source === "person" ? null : r.answer; };
+  const lands = ["Cuba", "Iran", "None of the above"];
+  check("one engine, the remainder: residence against the form's list and citizenship's other shapes are answered from the profile by the engine; a licence, government employment and a graduation are never read off the resume's words", [
+    ans("Do you live in any of the following states: MD, VA, DC?"), ans("Do you reside in one of the following states: California, Texas, Florida?"), ans("Do you currently reside in the United States?"),
+    ans("Do you live in any of the following states: MD, VA, DC?", ["Yes", "No"], me({ state: "" })),
+    ans("Which, if any, of these countries are you a citizen of?", lands, me({ citizenship: "United States only" })), ans("Which, if any, of these countries are you a citizen of?", lands, me({ citizenship: null })),
+    ans("Are you a licensed physician?"), ans("Do you hold a medical license?"), ans("Are you a current or former federal government employee?"), ans("Are you a public official?"),
+    ans("Have you graduated within the last 12 months?"), ans("Did you graduate from high school?"), ans("Did you graduate from high school?", ["Yes", "No"], me({ resume_text: "Cashier, 2019 - present" })),
+  ], ["Yes", "No", "Yes", null, "None of the above", null, null, null, null, null, null, "Yes", null]);
+  const PR = await import("./plainrules.mjs");
+  check("on site, by pattern: willing to work at the posting's own location is the radius the person set; relocating, a schedule, travel or another named office is theirs", [
+    "If there is a specific location(s), are you willing to work in that location (not applicable to fully remote roles)?", "Are you willing to work at this location?", "Are you willing to relocate to work at this location?",
+    "Are you willing to work in that location five days a week?", "Are you willing to work in the Dallas office?", "Are you willing to travel to work at this site?",
+  ].map((q) => PR.plainAnswer(q, {}, C)?.answer ?? null), ["Yes", "Yes", null, null, null, null]);
+  // The read-back layer is traced by what its cut wordings start with and by the length kept (backlogclass.mjs).
+  const B = await import("./backlogclass.mjs");
+  check("backlog, the read-back layer: the audit prints the cut starts masked, as a class of their own", [B.WORDING_CLASSES.map((c) => c[0]).includes("cut short, no whole wording on record"),
+    B.wordingLines([{ cls: "faulty parsing", why: "cut short, no whole wording on record", wording: "are you currently, or have you previously been employed by the [the employer], or any of our s", jobId: 1 }]).filter((l) => /cut short/.test(l)).length], [true, 2]);
 }
 
 // Assurance (agent EXE): certification runs what production runs (gateenv.mjs). A step of any workflow that runs a

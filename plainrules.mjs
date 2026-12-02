@@ -15,6 +15,9 @@
  *   marketing     newsletters, a talent community, promotional messages: "No" (owner rule 7: never)
  *   commute       the search only offers postings inside the radius the person set: "Yes"
  *   on site       the same, for working at the posting's own place; a schedule (days a week, hybrid) is theirs
+ *   citizenship, other shapes   a list of countries with "None of the above", another citizenship, the country of
+ *                 citizenship: from the confirmed citizenship (fromprofile.mjs)
+ *   lives in      the state on the profile against the form's own list of states, or the United States (livesin.mjs)
  *
  * Never a legally significant matter by a default: every rule but citizenship
  * stands behind legalguard.mjs fallbackMay, and citizenship speaks only from
@@ -24,13 +27,16 @@
 import { questionKey } from "./normalize.mjs";
 import { aboutUS, isCompound } from "./screening.mjs";
 import { fallbackMay } from "./legalguard.mjs";
+import { fromProfile } from "./fromprofile.mjs";
+import { livesInListedState } from "./livesin.mjs";
 
 const US_CITIZEN = /\b(u\.?s\.?a?\.?|united states)\s+citizen\b|\bcitizen of the (u\.?s\.?a?\.?|united states)\b/i;
 const OR_OTHER_STATUS = /\b(or|and)\b[^?]*\b(permanent resident|national|green card|lawful|asylee|refugee|resident alien|protected individual)\b/i;
 const REFERRED = /\b(were|was|are|have) you (been )?referred\b|referred by (a|an) (current|existing)|encouraged? or refer(red)? you|refer(red)? you to apply/i;
 const REFERRER_NAME = /^\s*if (applicable|any|so|yes)\b[^.?]{0,90}\bname of the (person|employee|individual|team member)\b/i;
 const MARKETING = /\b(additional emails?|marketing communications?|newsletters?|talent (community|network)|promotional)\b/i;
-const ON_SITE = /\b(on-?site|in the office|work from the office)\b/i;
+// asr/rec (production wording, 5 postings): "if there is a specific location, are you willing to work in that location": the posting's own place.
+const ON_SITE = /\b(on-?site|in the office|work from the office)\b|\bwilling to work (?:in|at|from|out of) (?:that|this|the (?:posted|listed|specified|job s|position s)) (?:specific |work )?(?:location|office|site)\b/i;
 const SCHEDULE = /\b(five days a week|5 days a week|hybrid schedule|days per week|days a week)\b/i;
 /** A line of a letter or a notice read as a label ("Thanks for joining our talent community!"): never a question put to the person. */
 const LETTER = /^(thanks|thank you|your |you |we |hi |hello|dear |sorry|congratulations|unfortunately|note |filled |it has |stopped )/;
@@ -48,7 +54,20 @@ export function plainAnswer(question, p = {}, company = "") {
     if (!us && OR_OTHER_STATUS.test(q)) return null;
     return { source: "verified", answer: us ? "Yes" : "No", why: "the person's own citizenship on file, asked of the United States" };
   }
+  // asr/rec: the last of the applier's own readings (apply.mjs answerQuestion called fromprofile.mjs and its own
+  // livesInListedState after the engine until 3 Dec 2026). Citizenship in the other shapes it is asked in, from the
+  // person's own confirmed citizenship only: a list of countries with "None of the above", another citizenship, the
+  // country of citizenship. (The profile's links are a field's value: fieldanswer.mjs and the applier's fieldValue.)
+  if (p?.citizenship && /\bcitizen/i.test(q) && asked(k)) {
+    const c = fromProfile(q, p);
+    if (c) return { source: "verified", answer: c, why: "the person's own citizenship on file" };
+  }
   if (!fallbackMay(q, company)) return null;
+  // Where the person lives against the form's own list of states, or the United States (livesin.mjs): the state on the profile.
+  {
+    const lives = asked(k) ? livesInListedState(q, p) : null;
+    if (lives) return { source: "verified", answer: lives, why: "the state on the person's own profile, against the places the question lists" };
+  }
   if (REFERRER_NAME.test(q) && !/\b(relative|related|family|household)\b/i.test(q)) return { source: "derived", answer: "N/A", why: "nobody referred an application found by search: the name that goes with it" };
   if (REFERRED.test(q) && asked(k) && !/\b(relative|related|family|household|who|whom|name)\b/i.test(q)) return { source: "derived", answer: "No", why: "nobody referred an application found by search" };
   if (MARKETING.test(q) && asked(k) && !/\b(application|apply|privacy|terms)\b/i.test(q)) return { source: "derived", answer: "No", why: "marketing, a newsletter or a talent community: never (owner rule 7)" };

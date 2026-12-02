@@ -102,6 +102,12 @@ export const CASES = [
   ["sponsorship", true, "Do you require visa sponsorship to work for Stellar Hardware in the United States? Do you require visa to work for Stellar Hardware in the United States?", YN, S, "No"],
   ["sponsorship", true, "Do you require visa sponsorship to work for Stellar Hardware in the United States? Do you require visa to work for Stellar Hardware in the United States?", YN, S, null, "nofacts"],
   ["workauth", true, "Are you legally authorized to work in the United States? The field Are you legally authorized to work in the United States? is required", YN, S, "Yes"],
+  // asr/rec: the last applier-only readings, moved into the engine (where the person lives) or removed (never read off a resume's letters).
+  ["profile", false, "Do you currently live in one of the following states: NJ, NY, CT?", YN, S, "Yes"],
+  ["profile", false, "Are you a resident of any of the following states: Ohio, Michigan, Indiana?", YN, S, "No"],
+  ["licence", true, "Are you a licensed physician in the state of New Jersey?", YN, S, null],
+  ["government", true, "Are you a current or former government employee or public official?", YN, S, null],
+  ["education", false, "Have you graduated from college within the past two years?", YN, S, null],
 ];
 
 const side = () => ({ answered: 0, correct: 0, wrong: 0, wrongLegal: 0, left: 0 });
