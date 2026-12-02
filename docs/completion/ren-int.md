@@ -26,7 +26,7 @@ Branch `ren/int` (from `ren/night` 97bd0fb). Times UTC, 2 Dec 2026. Everything b
 - ENG's set (heldout-aud.mjs): 18 of 18. heldout.mjs 200 of 200. defects.mjs 0 of 25 reproduce.
 - parity.mjs: 42 of 48 -> **48 of 48**.
 - accuracy.mjs (new): 63 cases, both readers 23 correct, 0 wrong, 1 left; the two agree on 63 of 63.
-- unit.mjs: 1313 -> 1344 (with ren/rel merged in), all pass, also with GITHUB_ACTIONS=true. eslint, tsc, wfcheck clean.
+- unit.mjs: 1313 -> 1344 (with ren/rel 6a5ed68 merged in), all pass, also with GITHUB_ACTIONS=true. eslint, tsc, wfcheck clean.
 - Targeted selftest (local, 26 fixtures across workday, ashby, lever, pinpoint, paylocity, greenhouse read-back, the fall-back reader, the fault cases and the six former-default cases, plus the answering table of 70 + 21 rules): all pass.
 - Differential run against 97bd0fb with the record's reading on (as production): of 11,608 label x person answers, 21 new answers (profile and work-rights readings the pass already had), 66 answers no longer given (letters and notices read as labels, a label read twice, and the two owner-rule corrections below), 4 changed (an EEO policy acknowledgement no longer answered with a decline).
 
@@ -141,6 +141,16 @@ Send back the lines starting `backlog wordings:` and `backlog wording [` (at mos
 ## CI
 
 - checks.yml 46947275789 on 8d3b919: cancelled by my own re-dispatch after it had failed on one unit check ("parity (required)":
-  the log filter struck the word "parity" from the probe's line in CI; fixed by renaming the line, verified with GITHUB_ACTIONS=true).
-- checks.yml 46950257216 on ce2757f: applier, applier-node22, panel passed; fixtures and window: see the hand-back.
-- No checks run of my own on aa2fd5a (the coordinator cut the release candidate from it); no e2e dispatched by me (coordinator's).
+  the log filter struck the word "parity" from the probe's line in CI; fixed by renaming the line).
+- checks.yml 46950257216 on ce2757f: applier, applier-node22, panel, window passed; fixtures FAILED on one case
+  ("realistic form: the end-to-end test's own confirmed person": the previous case's employer and title in the work-history boxes).
+  Cause: apply.mjs keeps the most recent job in a per-run global (WORK); the self-test's reset between cases did not clear it.
+  Fixed in 7e5c529 (resetEmployerHistory clears it). Production runs one process per person (forusers.mjs spawns), so no leak there.
+- checks.yml **46957386404 on 7e5c529: success, all five jobs** (applier, applier-node22, panel, window, fixtures).
+- No e2e dispatched by me (the coordinator's, on ren/rel).
+
+## Branches
+
+- `ren/int` 7e5c529: everything above; the release candidate's input.
+- `ren/int-next`: 7e5c529 plus `loadtest/heldout/wordingsread.mjs` (reads the audit's masked wordings again with every reader and
+  names the gate each fails) and this tracker. Nothing else. Continue item 4b there.
