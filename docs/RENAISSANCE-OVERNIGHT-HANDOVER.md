@@ -128,15 +128,21 @@ The 167 historical requirements stay in `docs/MASTER-REQUIREMENTS-AUDIT.md`; not
 - `answerback.mjs`: the offer is recorded under the key its note calls for; 8 a round as before.
 - `unit.mjs`: one expectation changed on purpose (an old-form note after the first key is now offered),
   one new block of 10 cases.
-- Tests: `node unit.mjs` 1311 of 1311. No CI run was started (none requested tonight).
+- `holdreport.mjs`: new pure `sentByDay` and report section 8 (sent per UTC day and system for 30 days, and
+  each day's parked postings by reason; reads only, counts only). It runs with `audit.yml only=holds`, so
+  step 1 of section 5 needs no new workflow.
+- Tests: `node unit.mjs` 1312 of 1312; eslint and wfcheck clean. One `checks.yml` run was dispatched on the
+  branch at the end of the night (read its result first); no e2e and no production run.
 
 ## 7. Unfinished
 
-- Steps 1, 4, 5 are designed, not built.
-- CI and e2e for this branch have not run.
+- Step 1 is built, not yet run in production (needs the branch on main, then `audit.yml only=holds`).
+- Steps 4 and 5 are designed, not built.
+- e2e for this branch has not run.
 
 ## 8. Start here tomorrow
 
 1. Ask the owner to do step 2 first thing; it needs no code.
-2. Dispatch checks on `ren/night`; build step 1 on it; merge when green; run the histogram.
+2. Read the `checks.yml` result on `ren/night`; run e2e `resolve-all,held-fact,released-unfilled` on it; merge
+   when green; run `audit.yml only=holds` and read section 8 (the day sending fell), then `only=answers`.
 3. Then steps 4 and 5 as one change (the single answer function), certified with parity and e2e.

@@ -208,6 +208,33 @@ export function laneRanks(queued, ctx) {
   return out;
 }
 
+/**
+ * ren/night: applications sent per UTC day and system, and each day's stops, from rows
+ * { applied_at, ats } and { updated_at, help_reason }: counts only. Pure.
+ */
+export function sentByDay(sent = [], stops = [], days = 30, now = Date.now()) {
+  const since = now - days * 86400000;
+  const out = new Map();
+  const at = (d) => out.get(d) ?? out.set(d, { day: d, sent: 0, bySystem: {}, stops: 0, byReason: {} }).get(d);
+  for (const r of sent) {
+    const t = Date.parse(r?.applied_at ?? "");
+    if (!Number.isFinite(t) || t < since) continue;
+    const e = at(new Date(t).toISOString().slice(0, 10));
+    e.sent++;
+    const sys = String(r.ats || "none");
+    e.bySystem[sys] = (e.bySystem[sys] ?? 0) + 1;
+  }
+  for (const r of stops) {
+    const t = Date.parse(r?.updated_at ?? "");
+    if (!Number.isFinite(t) || t < since) continue;
+    const e = at(new Date(t).toISOString().slice(0, 10));
+    e.stops++;
+    const why = String(r.help_reason || "none");
+    e.byReason[why] = (e.byReason[why] ?? 0) + 1;
+  }
+  return [...out.values()].sort((a, b) => a.day.localeCompare(b.day));
+}
+
 export async function main() {
   const env = process.env;
   const { SUPABASE_URL, SUPABASE_ANON_KEY: ANON } = env;
@@ -326,6 +353,17 @@ export async function main() {
   const map = {};
   for (const r of rows.filter((x) => x.status === "needs_help")) { const s = stopRecovery(r); const k = `${s.cls} -> ${s.action}`; map[k] = (map[k] ?? 0) + 1; }
   console.log(`7. every stop by its class and recovery action: ${JSON.stringify(Object.fromEntries(Object.entries(map).sort((a, b) => b[1] - a[1])))}`);
+  // 8. ren/night: when sending fell, day by day (UTC), and what each day's parked postings stopped on. Reads only.
+  try {
+    const since = new Date(Date.now() - 30 * 86400000).toISOString();
+    const sent = await pages(`jobs?select=id,applied_at,ats&applied_at=gte.${since}`, 10);
+    const parked = await pages(`jobs?select=id,updated_at,help_reason&status=eq.needs_help&updated_at=gte.${since}`, 10);
+    const daysOut = sentByDay(sent, parked);
+    console.log(`8. sent per day, 30 days (UTC): ${daysOut.reduce((a, d) => a + d.sent, 0)} sent; parked postings last touched in the window ${parked.length}`);
+    for (const d of daysOut) console.log(`    ${d.day}: sent ${d.sent} ${JSON.stringify(d.bySystem)}; parked that day ${d.stops} ${JSON.stringify(d.byReason)}`);
+  } catch (e) {
+    console.log(`8. sent per day: not read (${String(e?.message ?? e).slice(0, 60)})`);
+  }
 }
 
 const isMain = (() => { try { return import.meta.url === pathToFileURL(path.resolve(process.argv[1] ?? "")).href; } catch { return false; } })();

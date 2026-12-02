@@ -11796,5 +11796,19 @@ if (process.features?.typescript) {
       /!\/hear about\|learn about\|find \(out \)\?about\|source\|referr\/i\.test\(label\) &&\n[^\n]*\n\s*fallbackMay\(label, job\?\.company \?\? ""\)/.test(src)],
     [true, true, true, 0, 2, true]);
 }
+{
+  // ren/night: the holds report's day-by-day history is counts only, by UTC day, inside the window.
+  process.env.HOLDREPORT_IMPORT_ONLY = "1";
+  const H = await import("./holdreport.mjs");
+  const now = Date.parse("2026-12-02T12:00:00Z");
+  const d = H.sentByDay(
+    [{ applied_at: "2026-11-30T23:59:00Z", ats: "workday" }, { applied_at: "2026-12-01T04:40:00Z", ats: "oracle" }, { applied_at: "2026-12-01T04:41:00Z", ats: "oracle" }, { applied_at: "2026-10-01T00:00:00Z", ats: "workday" }, { applied_at: null }],
+    [{ updated_at: "2026-12-01T10:00:00Z", help_reason: "incomplete" }, { updated_at: "bad" }],
+    30, now);
+  check("holdreport (ren/night): sent per UTC day and system, stops per day, nothing outside the window", [
+    d.map((x) => x.day), d.map((x) => x.sent), d[1].bySystem, d[1].stops, d[1].byReason,
+  ], [["2026-11-30", "2026-12-01"], [1, 2], { oracle: 2 }, 1, { incomplete: 1 }]);
+}
+
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);
