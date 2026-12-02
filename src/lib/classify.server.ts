@@ -1018,7 +1018,11 @@ export function matchJob(
     // Exact job title present. Only meaningful alongside the company, which
     // the threshold below enforces — titles like "Analyst" are everywhere.
     const title = (job.title || "").toLowerCase();
-    if (title.length >= 10 && haystack.includes(title)) score += 4;
+    // Assurance (agent EXE; loadtest/e2e "receipt-confirms"): the title counts only once the company is there.
+    // Alone it scored 4, which is the threshold: a receipt naming ANOTHER employer and the same title ("Store
+    // Associate") was filed under the newest application with that title, and confirmed it (or rejected it).
+    // A receipt that names nobody is placed by receiptmatch.ts, and only where exactly one application fits.
+    if (score > 0 && title.length >= 10 && haystack.includes(title)) score += 4;
 
     if (score > 0 && (!best || score > best.score)) best = { id: job.id, score };
   }
