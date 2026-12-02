@@ -64,3 +64,22 @@ export const sensitiveProvenance = createServerFn({ method: "POST" })
     const { data: answers } = await sb.from("answers").select("q_key,answer,provenance").eq("provenance", "person").limit(2000);
     return { provenance: provenanceOf(profile ?? {}, marks ?? [], answers ?? [], (q) => profileFieldFor(q)) };
   });
+
+/**
+ * What the person has confirmed for the two U.S. questions, so the buttons show the saved answer
+ * (assurance, owner's live test 2 Dec: the page rendered the buttons with nothing selected after a save).
+ * A value counts only where it is the person's own (provenance not "unknown"); otherwise null.
+ * { authorized: "Yes" | "No" | null, sponsorship: "Yes" | "No" | null }.
+ */
+export const workAuthState = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    const sb = await mine(context);
+    const { confirmedFact } = await import("@/lib/provenance");
+    const { profileFieldFor } = await import("@/lib/questionnaire");
+    const { data: profile } = await sb.from("profile").select("work_authorized,needs_sponsorship").eq("id", 1).maybeSingle();
+    const { data: marks } = await sb.from("review_marks").select("item,state,value").in("item", ["fact:work_authorized", "fact:needs_sponsorship"]).limit(10);
+    const { data: answers } = await sb.from("answers").select("q_key,answer,provenance").eq("provenance", "person").limit(2000);
+    const pick = (f: string) => yesNo(confirmedFact(f, profile ?? {}, marks ?? [], answers ?? [], (q) => profileFieldFor(q)));
+    return { authorized: pick("work_authorized"), sponsorship: pick("needs_sponsorship") };
+  });
