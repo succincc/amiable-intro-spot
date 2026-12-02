@@ -11999,10 +11999,11 @@ if (process.features?.typescript) {
       R("How many years did you work at Contoso Ltd?"), R("How long did you work at Contoso?"), R("How long did you work at Globex?"), R("How long did you work at Contoso?", [], p, [{ company: "Contoso Ltd", title: "x", start_date: "", end_date: "2021-01" }]),
       R("What is your highest level of education?"), R("Highest level of education completed", ["High school", "Associate's degree", "Bachelor's degree"]), R("Highest level of education completed", ["Bachelor's degree", "Master's degree"]),
       R("Do you have a high school diploma or GED?", YN), R("Do you have a high school diploma or GED?", YN, { resume_text: "Clerk, Fixture Goods, 2020 - Present" }),
+      R("Do you have a high school diploma or GED?", YN, { resume_text: "Clerk, Fixture Goods, 2020 - Present. Skills: MS Office, BA tools, MBA-level reporting" }),
       R("What is your desired salary?"), R("Have you ever worked for Contoso?", YN),
       currentRole(roles)?.company, latestRole(roles)?.company, roleMonths(roles[1], now), roleMonths({ start_date: "2021-01", end_date: "2020-01" }, now)],
     ["Yes", "No", null, null, null, null, "Trenton", "12 Elm St", null, "Pat", "Northwind Traders", "Store Manager", "Northwind Traders", null,
-      "3", "3 years", null, null, "Associate degree", "Associate's degree", null, "Yes", null, null, null, "Northwind Traders", "Northwind Traders", 36, null]);
+      "3", "3 years", null, null, "Associate degree", "Associate's degree", null, "Yes", null, null, null, null, "Northwind Traders", "Northwind Traders", 36, null]);
   process.env.RESOLVEALL_IMPORT_ONLY = "1";
   const ra = await import("./resolveall.mjs");
   const ctx = { profile: { ...p, posting_company: "Contoso Ltd" }, roles, answers: [], selfid: {}, at: {} };
