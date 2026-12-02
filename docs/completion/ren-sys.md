@@ -25,7 +25,8 @@ Status words: built / tested (isolated) / on main / published / proven in produc
 
 - The two restore commits are merged only after their measured runs (SYSTEM-MAP section 9, rows 1 and 2). If a run fails, revert that one commit; the dated hold line comes back with it.
 - `begin_submit` and `claim_next_job` still count the UTC day. To move them: recreate both from their newest bodies (20261206140000, 20261202130000) with `person_day_start()`, after confirming those migrations are the ones live.
-- `calendar.server.ts` reads `profile.timezone`, which does not exist; it should read `scheduling_prefs.timezone`.
+- `calendar.server.ts` line 200 reads only `profile.timezone`, which does not exist; it should take the zone from `scheduling_prefs` as line 232 does.
+- A pass that gives way inside its own job (a round began in the seconds after the clock looked) still counts as the pass's turn, so the next is 6 hours on. Rare; to remove it, have the clock read the pass's own log line or count only passes that ran.
 - No production run was made: the alarm, the pass on the clock, the provenance breakdown and the restored jobs are all unproven in production.
 
 ## Mistake made in this operation
