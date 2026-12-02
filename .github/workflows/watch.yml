@@ -95,6 +95,71 @@ jobs:
       # For quiet.mjs, which makes the panel's answers safe to print.
       - uses: actions/checkout@v4
         continue-on-error: true
+      # The list of jobs in the step below (jobs_list), explained here and not inside the
+      # script: a step's script that carries an expression may be 21,000 characters at
+      # most, and with these lines inside it the file stopped being read by GitHub at all
+      # (2 Dec: two pushes of a branch each made a run named after the file, with no jobs).
+      # wfcheck.mjs now fails on a script over the limit.
+      #
+      # workflow file | hours between runs | what to give it when started
+      # here, so that it runs as its timer would have ("-" for nothing) |
+      # optionally, the one hour of the day (UTC) it may be started in.
+      # The summary is a morning email: twelve UTC is seven Eastern.
+      #
+      # Finding, measuring and applying come round every hour, so a new
+      # posting is applied to within about an hour of appearing. The
+      # slower jobs keep intervals that are whole hours, so what comes
+      # due together runs together and the database sleeps between.
+      # The sweep leads each round and hands on: what it finds is measured
+      # as it ends, and applied to as the measuring ends. Measuring and
+      # applying are listed here with longer intervals than the round, so
+      # that this starts them only when that hand-off has not happened.
+      #
+      # The owner's decision of 28 Nov: the readers of employers' own
+      # lists come round every four hours (sweep, Oracle, SuccessFactors,
+      # iCIMS, ADP, UKG, the smaller boards, employers' own sites). The
+      # feeds keep twelve hours (their keys have daily allowances), the
+      # map three days (it does not change faster), and SmartRecruiters
+      # twelve (every application there meets a human check).
+      #
+      # The owner's rule, as of the twenty-seventh: the first START reads
+      # everything from the last thirty days and applies to all of it;
+      # after that, new postings are looked for twice a day, and only
+      # what is new is applied to. So every reader comes round each
+      # twelve hours. Applying still comes round hourly — it costs
+      # nothing when the queue is empty, and it is what works off a queue
+      # the first reading filled, and tries again what a portal turned
+      # away. Mail is read every half hour by its own clock, not here.
+      # The quick reader (quick.yml, the owner's approval of 29 Nov for
+      # more frequent discovery) comes round every hour and reads only
+      # the employers whose turn has come: the busiest hourly, the
+      # quietest every eight hours (cadence.mjs). It took over the
+      # sweep's newest-Workday step; the sweep keeps its four hours for
+      # the panel's own search by title.
+      # Discovery beyond the known systems (discover.yml) every two hours
+      # since 30 Nov (was six): one turn of its rotation a run, and each
+      # site that has shown a wanted posting read again on its own
+      # cadence (discofocus.mjs). Applying's schedule is unchanged.
+      # The sweep is started here, not by GitHub's timer (3 of 144 fired),
+      # so it is told to save the newest Workday postings: as "-" it ran
+      # with its hand-start default, fresh=false, and the reader counted
+      # every new posting and saved none (28 Nov, 18:10 UTC: 3,846 wanted,
+      # 253 within reach, 0 saved).
+      # mail.yml every 2 hours: its mailbox catch-up (mailcatchup.mjs)
+      # ran only when GitHub's timer fired it, which it did twice in 29
+      # hours (docs/CI-AUDIT.md); the panel's own reading is asked above
+      # every run, and the panel answers that at most once in 50 minutes.
+      # health.yml every run (0: whenever the clock looks, about every 25
+      # minutes): GitHub's own timer never started it (its cron had made
+      # no scheduled run by 1 Dec 04:07 UTC; docs/CI-AUDIT.md). Read-only,
+      # counts only; the breaker reads its latest record (breaker.mjs).
+      # answers.yml every 6 hours (2 Dec, Renaissance): the whole Resolve All
+      # pass ran only when somebody pressed the button (its one run on
+      # record: 2 Dec 04:25 UTC, by hand). Listed last, after the round's
+      # own jobs: it is started only when no application round is running
+      # or was just started (below), behind the same breaker as the rest,
+      # and never beside itself (its own concurrency group, and "running
+      # now" here). It sends nothing.
       - name: Look at every job, then hand on
         env:
           GH_TOKEN: ${{ github.token }}
@@ -102,6 +167,7 @@ jobs:
           RUN_ID: ${{ github.run_id }}
           LINK: ${{ github.event.inputs.link }}
           FORCE: ${{ github.event.action == 'backfill' }}
+          EVENT: ${{ github.event_name }}
           APP_URL: https://applynow.lol
           # The engine's key: the panel's clock route answers only the engine (tick.ts).
           ENGINE_API_KEY: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_API_KEY || '' }}
@@ -136,7 +202,7 @@ jobs:
           # timer started finds out how long the chain has been quiet; past
           # 45 minutes it says so, carries on as the clock, and opens one
           # issue so the owner hears of it (one, not one a run).
-          if [ "${{ github.event_name }}" = "schedule" ]; then
+          if [ "${EVENT}" = "schedule" ]; then
             last=$(gh api "repos/$REPO/actions/workflows/watch.yml/runs?event=repository_dispatch&per_page=1" --jq '.workflow_runs[0].created_at // empty' 2>/dev/null || true)
             if [ -n "$last" ]; then
               quiet_m=$(( ( $(date -u +%s) - $(date -u -d "$last" +%s) ) / 60 ))
@@ -204,65 +270,7 @@ jobs:
           fi
           echo "Breaker: ${BREAKER_ACT} (${BREAKER_STATE:-no state})." >> "$GITHUB_STEP_SUMMARY"
           now=$(date -u +%s)
-          # workflow file | hours between runs | what to give it when started
-          # here, so that it runs as its timer would have ("-" for nothing) |
-          # optionally, the one hour of the day (UTC) it may be started in.
-          # The summary is a morning email: twelve UTC is seven Eastern.
-          #
-          # Finding, measuring and applying come round every hour, so a new
-          # posting is applied to within about an hour of appearing. The
-          # slower jobs keep intervals that are whole hours, so what comes
-          # due together runs together and the database sleeps between.
-          # The sweep leads each round and hands on: what it finds is measured
-          # as it ends, and applied to as the measuring ends. Measuring and
-          # applying are listed here with longer intervals than the round, so
-          # that this starts them only when that hand-off has not happened.
-          #
-          # The owner's decision of 28 Nov: the readers of employers' own
-          # lists come round every four hours (sweep, Oracle, SuccessFactors,
-          # iCIMS, ADP, UKG, the smaller boards, employers' own sites). The
-          # feeds keep twelve hours (their keys have daily allowances), the
-          # map three days (it does not change faster), and SmartRecruiters
-          # twelve (every application there meets a human check).
-          #
-          # The owner's rule, as of the twenty-seventh: the first START reads
-          # everything from the last thirty days and applies to all of it;
-          # after that, new postings are looked for twice a day, and only
-          # what is new is applied to. So every reader comes round each
-          # twelve hours. Applying still comes round hourly — it costs
-          # nothing when the queue is empty, and it is what works off a queue
-          # the first reading filled, and tries again what a portal turned
-          # away. Mail is read every half hour by its own clock, not here.
-          # The quick reader (quick.yml, the owner's approval of 29 Nov for
-          # more frequent discovery) comes round every hour and reads only
-          # the employers whose turn has come: the busiest hourly, the
-          # quietest every eight hours (cadence.mjs). It took over the
-          # sweep's newest-Workday step; the sweep keeps its four hours for
-          # the panel's own search by title.
-          # Discovery beyond the known systems (discover.yml) every two hours
-          # since 30 Nov (was six): one turn of its rotation a run, and each
-          # site that has shown a wanted posting read again on its own
-          # cadence (discofocus.mjs). Applying's schedule is unchanged.
-          # The sweep is started here, not by GitHub's timer (3 of 144 fired),
-          # so it is told to save the newest Workday postings: as "-" it ran
-          # with its hand-start default, fresh=false, and the reader counted
-          # every new posting and saved none (28 Nov, 18:10 UTC: 3,846 wanted,
-          # 253 within reach, 0 saved).
-          # mail.yml every 2 hours: its mailbox catch-up (mailcatchup.mjs)
-          # ran only when GitHub's timer fired it, which it did twice in 29
-          # hours (docs/CI-AUDIT.md); the panel's own reading is asked above
-          # every run, and the panel answers that at most once in 50 minutes.
-          # health.yml every run (0: whenever the clock looks, about every 25
-          # minutes): GitHub's own timer never started it (its cron had made
-          # no scheduled run by 1 Dec 04:07 UTC; docs/CI-AUDIT.md). Read-only,
-          # counts only; the breaker reads its latest record (breaker.mjs).
-          # answers.yml every 6 hours (2 Dec, Renaissance): the whole Resolve All
-          # pass ran only when somebody pressed the button (its one run on
-          # record: 2 Dec 04:25 UTC, by hand). Listed last, after the round's
-          # own jobs: it is started only when no application round is running
-          # or was just started (below), behind the same breaker as the rest,
-          # and never beside itself (its own concurrency group, and "running
-          # now" here). It sends nothing.
+          # (What each line of the list means, and why each interval: the comment above this step.)
           jobs_list="
           health.yml|0|-
           quick.yml|1|apply=true

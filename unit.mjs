@@ -11956,5 +11956,81 @@ if (process.features?.typescript) {
     [true, true, true, { engine: 2, found_applied: 2, by_hand: 2 }, 2, false, true]);
 }
 
+{
+  // ren/sys (pre-flight P3-B): every root module is invoked by something that runs (a workflow, an import or a
+  // start from another module, a test driver, the package's scripts), or is listed here as standing alone on
+  // purpose, with why. A mention in a comment is not an invocation. A listed module that has since been wired
+  // must come off the list.
+  const fsM = await import("node:fs");
+  const pathM = await import("node:path");
+  const here = new URL(".", import.meta.url).pathname;
+  /** Started by hand on purpose; each with its reason. */
+  const STANDALONE = {};
+  const walk = (dir, keep, out = []) => {
+    let names = [];
+    try { names = fsM.readdirSync(pathM.join(here, dir), { withFileTypes: true }); } catch { return out; }
+    for (const e of names) {
+      if (e.name === "node_modules" || e.name === "results") continue;
+      const rel = pathM.join(dir, e.name);
+      if (e.isDirectory()) walk(rel, keep, out); else if (keep.test(e.name)) out.push(rel);
+    }
+    return out;
+  };
+  const roots = fsM.readdirSync(here).filter((f) => f.endsWith(".mjs")).sort();
+  const code = [...roots, ...walk("loadtest", /\.(mjs|sh)$/), ...walk("src", /\.ts$/), ...walk("extension", /\.js$/), "package.json"];
+  const flows = walk(".github/workflows", /\.yml$/);
+  const read = (p) => { try { return fsM.readFileSync(pathM.join(here, p), "utf8"); } catch { return ""; } };
+  const noComments = (t, yml) => t.split("\n").filter((l) => (yml ? !/^\s*#/.test(l) : !/^\s*(\/\/|\*|\/\*)/.test(l))).join("\n");
+  const codeText = Object.fromEntries(code.map((p) => [p, noComments(read(p), false)]));
+  const flowText = flows.map((p) => noComments(read(p), true)).join("\n");
+  const esc = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const invoked = (f) => {
+    const n = esc(f);
+    if (new RegExp(`(?<![\\w./-])${n}`).test(flowText)) return true;
+    const quoted = new RegExp(`["'\`](\\./|\\.\\./|\\.\\./\\.\\./)?${n}["'\`]`);
+    const started = new RegExp(`node\\s+(--\\S+\\s+)*(\\./)?${n}`);
+    return Object.entries(codeText).some(([p, t]) => p !== f && (quoted.test(t) || started.test(t)));
+  };
+  const loose = roots.filter((f) => !invoked(f));
+  check("modules (ren/sys): every root module is invoked by a workflow, another module, a test driver or the package's scripts, or is listed as standing alone on purpose with its reason; nothing listed that is wired",
+    [loose.filter((f) => !STANDALONE[f]), Object.keys(STANDALONE).filter((f) => !loose.includes(f)), Object.values(STANDALONE).every((why) => String(why).length >= 20)],
+    [[], [], true]);
+  check("modules (ren/sys): the five named in the pre-flight are wired by name: the assessment lane's database test in e2e.yml through its runner, the fallback audit in audit.yml, the archive benchmark in storagebench.yml",
+    [/node loadtest\/assesslane\.run\.mjs/.test(read(".github/workflows/e2e.yml")), /"assesslane\.e2e\.mjs"/.test(read("loadtest/assesslane.run.mjs")), /node fallbackaudit\.mjs logs/.test(read(".github/workflows/audit.yml")),
+      /node archivebench\.mjs/.test(read(".github/workflows/storagebench.yml"))],
+    [true, true, true, true]);
+}
+{
+  // ren/sys (pre-flight P3-B): lifecycleaudit.mjs was run by nothing. The mail reader on the held-out made-up
+  // mail (loadtest/mail-corpus6.mjs), every push: no status-moving reading wrong, and the share read right
+  // never under the recorded floor (71 of 75 on 2 Dec 2026). Reads the panel's TypeScript: Node 22.
+  if (process.features?.typescript) {
+    const LA = await import("./lifecycleaudit.mjs");
+    const { heldOut6Corpus } = await import("./loadtest/mail-corpus6.mjs");
+    const corpus = heldOut6Corpus();
+    const m = await LA.measure(corpus);
+    const wrongMoves = m.moving.filter((g, i) => g !== "no move" && g !== m.want[i]).length;
+    const moved = m.moving.filter((g) => g !== "no move").length;
+    check("mail reader, held-out made-up mail (lifecycleaudit.mjs): 75 messages, no status-moving reading wrong, at least 40 moved, read right never under the recorded floor of 71",
+      [corpus.length, wrongMoves, moved >= 40, corpus.length - m.wrong.length >= 71], [75, 0, true, true]);
+  }
+}
+
+{
+  // ren/sys: a step's script that carries an expression is one string GitHub reads to 21,000 characters and no
+  // further; past it the whole file is unread (watch.yml on a branch, 2 Dec). wfcheck refuses one; the clock's
+  // own script carries no expression at all (its values come through env) and stays under the limit either way.
+  const WF = await import("./wfcheck.mjs");
+  const y = { load: (x) => JSON.parse(x) };
+  const wf = (run) => JSON.stringify({ name: "x", on: { workflow_dispatch: {} }, jobs: { j: { "runs-on": "ubuntu-latest", steps: [{ run }] } } });
+  const long = "echo a\n".repeat(3000);
+  const watch = (await import("node:fs")).readFileSync(new URL("./.github/workflows/watch.yml", import.meta.url), "utf8");
+  const look = watch.slice(watch.indexOf("        run: |", watch.indexOf("- name: Look at every job, then hand on")), watch.indexOf("- name: Keep the time, then hand on"));
+  check("wfcheck: a script over the limit that carries an expression is refused; the same script without one, and a short one with one, pass; the clock's look carries no expression and is under the limit",
+    [WF.checkWorkflow("a.yml", wf(`${long}echo \${{ github.ref }}`), y).some((e) => /^limits: .* carries an expression/.test(e)), WF.checkWorkflow("a.yml", wf(long), y), WF.checkWorkflow("a.yml", wf("echo ${{ github.ref }}"), y),
+      /\$\{\{/.test(look.split("\n").filter((l) => !/^\s*#/.test(l)).join("\n")), look.split("\n").map((l) => l.replace(/^ {10}/, "")).join("\n").length < WF.MAX_EXPRESSION_CHARS, look.length > 5000],
+    [true, [], [], false, true, true]);
+}
+
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);
