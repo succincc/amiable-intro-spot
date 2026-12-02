@@ -85,6 +85,7 @@ import { laneTiers, laneWindow, fastSince } from "./fastlane.mjs";
 import { schoolNameOnly, schoolOption } from "./school.mjs";
 import { fromProfile } from "./fromprofile.mjs";
 import { livesInListedState } from "./livesin.mjs";
+import { namedOption, yearsOption, licenceStated, experienceStated, stated as resumeStates } from "./resumeclaims.mjs";
 import { ageFrom, ageThreshold, ageAnswer } from "./eligibility.mjs";
 import { aboutUS, compoundAnswer, isCompound, sponsorshipAnswer, postingCountry, PERSONAL_FACT, WORK_AUTH, GENERAL_YEARS, personOnly, machineAssumed } from "./screening.mjs";
 import { resetRecently, ukgRecovery, ukgRecoveryOffNote } from "./recovery.mjs";
@@ -112,7 +113,7 @@ import { refixedStop, markedOfferable, unprovenOffer, setOutAfterOffer, SET_OUT_
 import { screenSnapshot, challengeFrom, capabilityOffer, capMarked } from "./humangate.mjs";
 import { tidyWriting, unsupportedClaims, documentCheck, requirementReport } from "./quality.mjs";
 import { BOARDS, boardOf, boardOfPosting, carriedAddress, systemOf, handoffRecord, handoffNote, boardSignInWrite } from "./boardroute.mjs";
-import { heldFacts, asVerified, statementsFrom, statementAnswer, statementFor, noteWithFacts, factOfQuestion, PERSON_TOPIC, FACT_ITEM } from "./factgate.mjs";
+import { heldFacts, confirmedBlankFacts, asVerified, statementsFrom, statementAnswer, statementFor, noteWithFacts, factOfQuestion, PERSON_TOPIC, FACT_ITEM } from "./factgate.mjs";
 import { deducePrior, statementsWithTimes, writtenSound } from "./answerpath.mjs";
 import { answerableBack } from "./answerback.mjs";
 import { applierAnswer, secondCondition } from "./resolveall.mjs";
@@ -7728,7 +7729,8 @@ function defaultYesNo(label, p) {
     // several was ("Example Ledger Cloud" on a resume that says "Example
     // Ledger Desktop"). A resume that does not name it is the person's to answer: a
     // No there turns away somebody who has it and did not write it down.
-    if (words.length) return words.every((w) => new RegExp(`\\b${w.replace(/[+#]/g, "\\$&")}\\b`).test(resume)) ? "Yes" : null;
+    // asr/rec: in ONE line of the resume, as whole words (resumeclaims.mjs), never a word here and a word there.
+    if (words.length) return resumeStates(words.join(" "), p?.resume_text ?? "") ? "Yes" : null;
   }
   // A resume that shows a business of the person's own running now says
   // yes; one that does not says no only where the person said it lists
@@ -7824,7 +7826,8 @@ function defaultYesNo(label, p) {
           : resume.includes(w.replace(/(ing|s)$/, ""));
       if (subject.length) {
         const hits = subject.filter(shows).length;
-        return yearsAnswer(need, m[2], hits * 2 >= subject.length, p);
+        // asr/rec: with no number of years asked, a Yes is the claim itself: only where one line of the resume states it.
+        return yearsAnswer(need, m[2], need === 0 ? resumeStates(subject.join(" "), p?.resume_text ?? "") : hits * 2 >= subject.length, p);
       }
     }
   }
@@ -8033,14 +8036,15 @@ function lastResort(label, p, job) {
       const what = m[1].trim().toLowerCase();
       const text = String(p?.resume_text ?? "").toLowerCase();
       const words = what.split(/[^a-z0-9]+/).filter((w) => w.length > 1);
-      const there = words.length > 0 && (text.includes(what) || (words.length === 1 && new RegExp(`\\b${words[0]}\\b`).test(text)));
+      // asr/rec: stated as a licence in one line of the resume (resumeclaims.mjs), never a phrase found anywhere in it.
+      const there = words.length > 0 && text.length > 0 && licenceStated(what, p?.resume_text ?? "");
       // Never a No on the person's behalf: a licence held and not written
       // on the resume would be denied to an employer under their name.
       if (!there) {
         console.log(`    "${l.slice(0, 50)}" is left for the person: the resume does not name it`);
         return null;
       }
-      console.log(`    assumed "Yes" for "${l.slice(0, 50)}" (the resume names it)`);
+      console.log(`    from the resume: "Yes" for "${l.slice(0, 50)}" (stated as a licence in one line)`);
       return "Yes";
     }
   }
@@ -8051,16 +8055,14 @@ function lastResort(label, p, job) {
   {
     const m = l.match(/^\s*do you have (?:any |prior |previous |direct |professional |hands-on )*experience (?:with|in|within|using|working (?:with|in))\s+([a-z0-9][a-z0-9 .&/,+-]{1,70}?)\s*\*?\s*(\?|$)/i);
     if (m && !NEVER_INFER.test(l)) {
-      const text = ` ${`${p?.resume_text ?? ""} ${CONFIRMED_QUALS.map((q) => q.term).join(" ")}`.toLowerCase().replace(/[^a-z0-9+#]+/g, " ")} `;
-      const things = m[1].toLowerCase().split(/\s*(?:,|\/|\bor\b|\band\b|&)\s*/).map((t) => t.replace(/[^a-z0-9+# ]+/g, " ").replace(/\s+/g, " ").trim()).filter((t) => t.length > 1);
-      // The phrase as written, or each of its words somewhere: "B2B SaaS"
-      // is on a resume that says "SaaS" in one line and "B2B" in another.
-      const named = things.find((t) => text.includes(` ${t} `) || (t.includes(" ") && t.split(" ").every((w) => w.length > 2 && text.includes(` ${w} `))));
+      // asr/rec: each thing asked about as the resume states it, in one line ("X or Y": either; "X and Y": both); "B2B"
+      // in one line and "SaaS" in another was read as "B2B SaaS" until 3 Dec 2026. The person's confirmed qualifications count as lines of theirs.
+      const named = experienceStated(m[1], `${p?.resume_text ?? ""}\n${CONFIRMED_QUALS.map((q) => `- ${q.term} (confirmed)`).join("\n")}`);
       if (named) {
-        console.log(`    assumed "Yes" for "${l.slice(0, 50)}" (the resume names ${named})`);
+        console.log(`    from the resume: "Yes" for "${l.slice(0, 50)}" (stated in one line)`);
         return "Yes";
       }
-      console.log(`    "${l.slice(0, 50)}" is left for the person: the resume names none of ${JSON.stringify(things.slice(0, 4))}`);
+      console.log(`    "${l.slice(0, 50)}" is left for the person: no line of the resume states what is asked`);
     }
   }
   // "Do you want to work in <the place the posting is in>?" Applying says so.
@@ -8150,10 +8152,10 @@ function lastResort(label, p, job) {
     if (word) return word;
   }
 
-  const assumed = defaultYesNo(l, p);
-  if (assumed) {
-    console.log(`    assumed "${assumed}" for "${l.replace(/\s+/g, " ").slice(0, 60)}"`);
-    return assumed;
+  const settled = defaultYesNo(l, p);
+  if (settled) {
+    console.log(`    from the record's own rules: "${settled}" for "${l.replace(/\s+/g, " ").slice(0, 60)}"`);
+    return settled;
   }
 
   // "Select all the languages you speak fluently." The resume and every
@@ -9309,6 +9311,7 @@ export function reviewForTests(profileRow, marks) {
   if (process.env.APPLY_SELFTEST !== "1") return profileRow;
   if (marks === null) { Object.assign(HOLD, { marksRead: false, held: [], statements: {}, full: null, masked: null, more: { said: {}, at: {} }, marks: [] }); return profileRow; }
   HOLD.marksRead = true;
+  profileRow = { ...profileRow, ...confirmedBlankFacts(profileRow, marks) };
   HOLD.held = heldFacts(profileRow, marks);
   if (INTEL) HOLD.held = HOLD.held.filter((f) => f !== "veteran_status");
   HOLD.more = statementsWithTimes(marks);
@@ -9433,57 +9436,21 @@ async function fillHistoryBox(page, el, block, label, profile, job) {
  * "None of the above", "No experience" — that line is taken, which is the
  * resume's answer and not a guess. A list with neither is left alone.
  */
-function evidenceOption(question, options, resume, { onlyNamed = false } = {}) {
-  const q = String(question ?? "").toLowerCase();
-  if (!/\b(which|what|where|do you (have|hold)|have you|select|in what|all that apply|any of (these|the following))\b/.test(q)) return null;
-  if (options.length < 2 || options.length > 40) return null;
-  // A yes or a no is not a list of things the resume could name: "Do you
-  // have a valid driver's license?" over Yes / No was answered No because
-  // "Yes" names nothing. The person's to answer.
-  if (options.every((o) => /^\s*(yes|no|y|n|true|false)\b/i.test(String(o)))) return null;
-  const text = String(resume ?? "").toLowerCase();
-  if (!text.trim()) return null;
-  const STOP = /^(with|from|that|this|have|been|work|worked|working|experience|years?|other|some|none|above|following|and\/or|such|like|using|including|general|basic|related)$/;
-  const isNone = (o) => /^\s*(none|no\b|not applicable|n\/a|i have not|i do not|i don'?t|neither)/i.test(o) || /none of (the|these)|no (prior |previous |formal )?experience/i.test(o);
-  let best = null;
-  let bestHits = 0;
-  for (const o of options) {
-    if (isNone(o)) continue;
-    const words = String(o).toLowerCase().split(/[^a-z0-9+#]+/).filter((w) => w.length > 3 && !STOP.test(w));
-    if (!words.length) continue;
-    const hits = words.filter((w) => text.includes(w.replace(/(ing|s)$/, ""))).length;
-    if (hits * 2 >= words.length && hits > bestHits) { best = o; bestHits = hits; }
-  }
-  // With onlyNamed (every free model spent), the line the resume names, and
-  // never "None" for a resume that names none: that is a guess about them.
-  const pick = best ?? (onlyNamed ? null : options.find(isNone)) ?? null;
-  if (pick) console.log(`    assumed "${String(pick).slice(0, 24)}" for "${q.slice(0, 50)}" (${best ? "the resume's own words" : "the resume shows none of them"})`);
-  return pick;
+function evidenceOption(question, options, resume) {
+  // asr/rec (resumeclaims.mjs; production 2 Dec 2026: 'assumed "Both direct and through ..." for "have you sold through a
+  // channel partner"'): only the ONE line of the list the person's own resume states, every word of it in one line of
+  // theirs; two lines stated, or none: the person's. Never "None of the above" from a resume that is silent.
+  const hit = namedOption(question, (options ?? []).map(String), resume);
+  if (hit) console.log(`    from the resume, stated in one line: "${String(hit.option).slice(0, 24)}" for "${String(question ?? "").toLowerCase().slice(0, 50)}"`);
+  return hit ? hit.option : null;
 }
 
-function rangeOption(question, options, profile, { onlyKnown = false } = {}) {
-  const q = String(question ?? "").toLowerCase();
-  if (!/\bhow (many|much|long)\b|\bnumber of\b|\byears? of\b|\bsize of\b/.test(q)) return null;
-  const spans = options.map((o) => {
-    const t = String(o).toLowerCase().replace(/,/g, "");
-    const n = (t.match(/\d+(?:\.\d+)?/g) ?? []).map(Number);
-    if (!n.length) return /^(none|no experience)\b/.test(t.trim()) ? [0, 0] : null;
-    if (/\b(under|less than|fewer than|below|up to)\b|^\s*</.test(t)) return [0, n[0]];
-    if (/\+|\b(or more|more than|over|above|at least)\b|>/.test(t)) return [n[0], Infinity];
-    return n.length >= 2 ? [n[0], n[1]] : [n[0], n[0]];
-  });
-  if (spans.length < 2 || spans.some((x) => !x)) return null;
-  const years = Number(profile?.years_experience ?? 0);
-  let i = -1;
-  if (years && /\b(total|overall|professional|work(ing)?)\b[^?]{0,20}\bexperience\b|years? of experience do you have\s*\??\s*$/.test(q)) {
-    i = spans.findIndex(([lo, hi]) => years >= lo && years <= hi);
-  }
-  // With onlyKnown (every free model spent), the years on file or nothing:
-  // the most modest line is an assumption about them.
-  if (i < 0 && onlyKnown) return null;
-  if (i < 0) i = spans.reduce((best, x, k) => (x[0] < spans[best][0] || (x[0] === spans[best][0] && x[1] < spans[best][1]) ? k : best), 0);
-  console.log(`    assumed "${String(options[i]).slice(0, 24)}" for "${q.slice(0, 50)}"`);
-  return options[i];
+function rangeOption(question, options, profile) {
+  // asr/rec (resumeclaims.mjs): the person's own total years on file, for a question about their work in general; a list
+  // of any other sizes ("accounts in your book") is theirs to answer: the smallest line was taken until 3 Dec 2026.
+  const hit = yearsOption(question, options, profile);
+  if (hit) console.log(`    from the years on file: "${String(hit.option).slice(0, 24)}" for "${String(question ?? "").toLowerCase().slice(0, 50)}"`);
+  return hit ? hit.option : null;
 }
 
 // A model's pick from a list, kept for the same person, the same question,
@@ -9560,9 +9527,9 @@ async function answerManyFromResume(items, profile, job) {
   if (!ask.length) return out;
   // Only what the resume's own words settle; nothing assumed.
   const evidenced = (q, options) => {
-    const years = rangeOption(q, options, profile, { onlyKnown: true });
+    const years = rangeOption(q, options, profile);
     if (years) return years;
-    return evidenceOption(q, options, resume, { onlyNamed: true });
+    return evidenceOption(q, options, resume);
   };
   if (!process.env.GEMINI_API_KEY) {
     for (const i of ask) { out[i] = rangeOption(items[i].question, items[i].options, profile) ?? evidenceOption(items[i].question, items[i].options, resume); out.sources[i] = "record"; }
@@ -12401,10 +12368,13 @@ async function applyToJobOnce(context, job, profile, answers) {
 
             if (
               /appl(y|ies) to you|select all that apply|prior question|previous question|any of the (below|following)/i.test(String(asks)) &&
-              /^(none of the above|none of these|none apply|none|not applicable|n\/?a)\b/i.test(String(label ?? "").trim())
+              /^(none of the above|none of these|none apply|none|not applicable|n\/?a)\b/i.test(String(label ?? "").trim()) &&
+              // asr/rec (REC's hunk): "None" is the person's own saved answer to this question, or it is not ticked: it was
+              // ticked for everybody until 3 Dec 2026 ("None is the answer unless something on file says otherwise").
+              /^(none|n\/?a|not applicable)\b/i.test(String(lookupSaved(String(asks)) ?? "").trim())
             ) {
               if (!(await el.isChecked().catch(() => false))) {
-                console.log(`    assumed "${String(label).trim().slice(0, 24)}" for "${String(asks).slice(0, 50)}"`);
+                console.log(`    the person's saved answer: "${String(label).trim().slice(0, 24)}" for "${String(asks).slice(0, 50)}"`);
                 if (await checkBox(el, label)) filled++;
               }
               continue;
@@ -12561,9 +12531,10 @@ async function applyToJobOnce(context, job, profile, answers) {
                     o === w ||
                     sameAnswer(want, opt, q) || sameAnswer(want, optWords, q) ||
                     (w === "no" && refuses) ||
-                    (w !== "no" && w !== "yes" && w.length > 3 && (o.includes(w) || w.includes(o)));
+                    // asr/rec (REC's hunk): one inside the other as whole words ("male" is not in "female").
+                    (w !== "no" && w !== "yes" && w.length > 3 && (` ${o} `.includes(` ${w} `) || ` ${w} `.includes(` ${o} `)));
                   if (mine && !(await el.isChecked().catch(() => false))) {
-                    console.log(`    assumed "${opt.slice(0, 30)}" for "${q.slice(0, 50)}"`);
+                    console.log(`    the answer on file, in the form's words: "${opt.slice(0, 30)}" for "${q.slice(0, 50)}"`);
                     if (await checkBox(el, label)) filled++;
                   }
                   // Said once for each list: what was on file and how the
@@ -17259,6 +17230,12 @@ const main = async () => {
     const marks = gateReady ? await allRows(db, "review_marks?select=item,state,value,at&order=item.asc", 5000).catch(() => allRows(db, "review_marks?select=item,state,value&order=item.asc", 5000)).then((r) => r ?? [], () => null) : null;
     HOLD.marksRead = marks !== null;
     if (!gateReady) console.log("default facts: the database cannot yet release a held posting on confirmation (migration 20261129170000), so nothing is held");
+    // asr/rec (REC's hunk): a work fact the person confirmed in the review whose profile column is empty is read from
+    // their own mark (factgate.mjs confirmedBlankFacts); counted, by the fact's name only.
+    {
+      const fromMarks = marks === null ? {} : confirmedBlankFacts(profileRow, marks);
+      if (Object.keys(fromMarks).length) { Object.assign(profileRow, fromMarks); console.log(`confirmed facts read from the review's own record, the profile's column being empty: ${Object.keys(fromMarks).length} (${Object.keys(fromMarks).join(", ")})`); }
+    }
     HOLD.held = marks === null ? [] : heldFacts(profileRow, marks);
     // The person's standing choices for voluntary self-identification
     // (selfid.mjs): from the review's record and from a column of the

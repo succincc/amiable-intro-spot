@@ -43,6 +43,13 @@ export function onceAsked(label) {
   let rest = raw.slice(at + 1).trim();
   const fk = wordsOf(first);
   if (fk.length < 3) return raw;
+  // The control's own machine names between the copies ("...? question_35522267003 Do you ...?", Greenhouse): never words
+  // of the question (an underscore, or letters run into five digits or more, and not a word the question itself uses).
+  {
+    const own = new Set(first.toLowerCase().split(/\s+/));
+    rest = rest.split(/\s+/).filter((t) => !((/_/.test(t) || /^[a-z]*\d{5,}$/i.test(t) || /^\[(?:number|phone)\]$/i.test(t)) && !own.has(t.toLowerCase()))).join(" ");
+    if (!rest) return first;
+  }
   // A select's placeholder after the question.
   const noPlace = rest.replace(PLACEHOLDER, "").trim();
   if (!noPlace.replace(/[*\s.]+/g, "")) return first;

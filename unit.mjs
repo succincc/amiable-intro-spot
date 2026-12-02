@@ -11841,7 +11841,7 @@ if (process.features?.typescript) {
   check("legalguard: defaultYesNo refuses a protected question before any rule; lastResort answers prior employment only by deducePrior and nothing else protected; no first line of a list for one",
     [/if \(knowledgeBlocks\(label, knowCtx\(p\)\)\) return null;\n[^\n]*\n[^\n]*\n  if \(!fallbackMay\(label, p\?\.posting_company \?\? ""\)\) return null;/.test(src),
       /const ask = protectedAsk\(l, job\?\.company \?\? p\?\.posting_company \?\? ""\);\s*if \(ask === "prior"\) \{[\s\S]{0,240}return deducePrior\(l, pp, ROLE_ROWS, HOLD\.more\.at\?\.resume_complete \?\? null\)\?\.answer \?\? null;\s*\}\s*if \(ask\) return null;/.test(lr),
-      src.indexOf("const ask = protectedAsk(l,") > src.indexOf("function lastResort(label, p, job) {") && src.indexOf("const ask = protectedAsk(l,") < src.indexOf("const assumed = defaultYesNo(l, p);"),
+      src.indexOf("const ask = protectedAsk(l,") > src.indexOf("function lastResort(label, p, job) {") && src.indexOf("const ask = protectedAsk(l,") < src.indexOf("const settled = defaultYesNo(l, p);"),
       (src.match(/\?\? sub\[0\]/g) ?? []).length, (src.match(/fallbackMay\(label, job\?\.company \?\? ""\) \? sub\[0\] : null/g) ?? []).length,
       /!\/hear about\|learn about\|find \(out \)\?about\|source\|referr\/i\.test\(label\) &&\n[^\n]*\n\s*fallbackMay\(label, job\?\.company \?\? ""\)/.test(src)],
     [true, true, true, 0, 2, true]);
@@ -13103,6 +13103,73 @@ if (process.features?.typescript) {
   check("high school, from the record's own words: a degree or a diploma named as one, never a job title that holds the word",
     [hs("Sales Associate of the Year, 2022\nCashier, 2019 - present"), hs("Master of Ceremonies, city fair"), hs("Associate of Science, Mercer County College, 2018"), hs("High School Diploma, 2016"), hs("Bachelor of Science in Biology")],
     [null, null, "Yes", "Yes", "Yes"]);
+}
+
+{
+  // asr/rec (production round 46983934974): a sponsorship fact the person confirmed did not reach the applier's lists.
+  // Two causes on the engine's side: the review's mark held the confirmation while the profile's column was empty (its
+  // default withdrawn), and a Greenhouse label carries the control's id between two copies of the question.
+  process.env.RESOLVEALL_IMPORT_ONLY = "1";
+  const fs = await import("node:fs");
+  const fg = await import("./factgate.mjs");
+  const ra = await import("./resolveall.mjs");
+  const { onceAsked } = await import("./labelagain.mjs");
+  const mark = (f, v, state = "confirmed") => ({ item: `fact:${f}`, state, value: v });
+  check("confirmed in the review, the column empty: the person's own mark is the fact (Yes or No only); never over a value on file, never from another fact, never an unconfirmed mark", [
+    fg.confirmedBlankFacts({ needs_sponsorship: null, work_authorized: null }, [mark("needs_sponsorship", "No")]),
+    fg.confirmedBlankFacts({ needs_sponsorship: "", work_authorized: null }, [mark("needs_sponsorship", "No"), mark("work_authorized", "Yes")]),
+    fg.confirmedBlankFacts({ needs_sponsorship: "Yes" }, [mark("needs_sponsorship", "No")]),
+    fg.confirmedBlankFacts({ needs_sponsorship: null }, [mark("needs_sponsorship", "No", "skipped"), mark("work_authorized", "maybe")]),
+    fg.confirmedBlankFacts({ needs_sponsorship: null }, [mark("citizenship", "United States")]), fg.confirmedBlankFacts(null, null),
+  ], [{ needs_sponsorship: "No" }, { work_authorized: "Yes", needs_sponsorship: "No" }, {}, {}, {}, {}]);
+  const src = fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
+  const rsrc = fs.readFileSync(new URL("./resolveall.mjs", import.meta.url), "utf8");
+  check("confirmed in the review, the column empty: the round and the pass both read the mark before anything is held",
+    [/Object\.assign\(profileRow, fromMarks\);[\s\S]{0,400}HOLD\.held = marks === null \? \[\] : heldFacts\(profileRow, marks\)/.test(src), /confirmedBlankFacts\(profileRow0, marks\)/.test(rsrc)], [true, true]);
+  const C = "Acme Parts";
+  const row = { needs_sponsorship: null, work_authorized: null, citizenship: null, resume_text: "Cashier, 2019 - 2024" };
+  const person = (marks) => { const p = { ...row, ...fg.confirmedBlankFacts(row, marks), posting_company: C, statements: {} }; return ra.applierContext(p, {}, [], {}); };
+  const ans = (q, marks) => { const r = ra.resolveQuestion(q, [], person(marks)); return r.source === "person" ? null : r.answer; };
+  const wordings = [
+    "will you now or in the future require sponsorship by the acme parts to obtain or maintain your employment eligibility?",
+    "do you now, or will you in the future, require employment sponsorship (e.g., h-1b visa status) to work legally for acme parts in the united states",
+    "do you now, or will you in the future, require sponsorship to work in the u.s. (e.g., stem opt, h-1b)?",
+    "Do you require any sponsorship now or in the future? question_48213377002 Do you require any now or in the future?",
+  ];
+  check("sponsorship, the production wordings, as the applier asks the engine (the bare label, no list): the confirmed fact answers each; unconfirmed, none; work authorization is never read off it",
+    [wordings.map((q) => ans(q, [mark("needs_sponsorship", "No")])), wordings.map((q) => ans(q, [])), ans("Are you legally authorized to work in the United States?", [mark("needs_sponsorship", "No")]),
+      onceAsked("Do you require any sponsorship now or in the future? question_48213377002 Do you require any now or in the future?"), onceAsked("Do you hold an H-1B? question_48213377002 If so, until when?")],
+    [["No", "No", "No", "No"], [null, null, null, null], null, "Do you require any sponsorship now or in the future?", "Do you hold an H-1B? question_48213377002 If so, until when?"]);
+}
+
+{
+  // asr/rec (production round 46983934974): 'assumed "Both direct and through ..." for "have you sold through a channel
+  // partner" (the resume's own words)'. No experience claim is assumed: the applier answers one only where the person's
+  // own resume states it in one line (resumeclaims.mjs), and nothing it logs or enters is "assumed".
+  const fs = await import("node:fs");
+  const R = await import("./resumeclaims.mjs");
+  const resume = "Jordan Sample\nAccount Director, Brightline, 2019 - present\n- Directed enterprise accounts; reported pipeline weekly.\n- Sold through resellers in the Northeast.\n- Managed partner onboarding for the channel team.\nLicensed Real Estate Salesperson, New Jersey\nSkills: Excel, Salesforce";
+  const channel = ["Direct only", "Through channel partners only", "Both direct and through channel partners", "Neither"];
+  const Q = "Have you sold through a channel partner?";
+  check("resume claims: the production case is the person's (half the words of a line, found inside other words and across lines, is no statement); the line is taken only where one line of the resume states all of it", [
+    R.namedOption(Q, channel, resume), R.namedOption(Q, channel, `${resume}\n- Sold both direct and through channel partners across three regions.`)?.option ?? null,
+    R.namedOption("Which of the following have you used?", ["Salesforce", "HubSpot", "None of the above"], resume)?.option ?? null,
+    R.namedOption("Which of the following have you used?", ["Marketo", "HubSpot", "None of the above"], resume), R.namedOption("Which of these tools have you used?", ["Excel", "Salesforce", "None"], resume),
+    R.namedOption("Do you have a valid driver's license?", ["Yes", "No"], resume), R.namedOption("Which of the following have you used?", ["Salesforce", "HubSpot"], ""),
+  ], [null, "Both direct and through channel partners", "Salesforce", null, null, null, null]);
+  check("resume claims: a list of sizes is answered only from the person's own total years, for their work in general; a licence only where a line says it is one; experience with X only where a line states X (X or Y: either; X and Y: both)", [
+    R.yearsOption("How many years of professional experience do you have?", ["0-2", "3-5", "6+"], { years_experience: 7 })?.option ?? null, R.yearsOption("How many years of professional experience do you have?", ["0-2", "3-5", "6+"], {}),
+    R.yearsOption("How many accounts were in your most recent book?", ["Under 50", "50 to 150", "300+"], { years_experience: 7 }),
+    R.licenceStated("real estate salesperson", resume), R.licenceStated("real estate broker", resume), R.licenceStated("accounts", resume),
+    R.experienceStated("b2b saas or enterprise accounts", resume), R.experienceStated("salesforce and hubspot", resume), R.experienceStated("salesforce and excel", resume), R.experienceStated("direct sales", resume), R.stated("channel partners", resume),
+  ], ["6+", null, null, true, false, false, "enterprise accounts", null, "salesforce and excel", null, false]);
+  const src = fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
+  const fn = (name) => { const a = src.indexOf(`function ${name}(`); return src.slice(a, src.indexOf("\n}\n", a)); };
+  check("no assumed answer reaches a form: the applier logs and enters none; its list readers are the resume's own statement or nothing; None of the above is the person's saved answer or left", [
+    (src.match(/console\.log\(`[^`]*\bassumed "/g) ?? []).length, /namedOption\(/.test(fn("evidenceOption")), /isNone|bestHits|hits \* 2/.test(fn("evidenceOption")),
+    /yearsOption\(/.test(fn("rangeOption")), /spans\.reduce/.test(fn("rangeOption")), /licenceStated\(/.test(fn("lastResort")), /experienceStated\(/.test(fn("lastResort")), /text\.includes\(what\)/.test(fn("lastResort")),
+    /none apply\|none\|not applicable\|n\\\/\?a\)\\b\/i\.test\(String\(label \?\? ""\)\.trim\(\)\) &&[\s\S]{0,400}lookupSaved\(String\(asks\)\)/.test(src),
+  ], [0, true, false, true, false, true, true, false, true]);
 }
 
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);

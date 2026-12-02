@@ -145,6 +145,27 @@ export function factOfQuestion(question) {
   return null;
 }
 
+/**
+ * asr/rec (production, 2 Dec 2026): the two U.S. work facts the person CONFIRMED in the review while the profile's own
+ * column is empty. The column's default was withdrawn (migration 20261203120500 sets an unconfirmed "Yes" / "No" to
+ * NULL), and a confirmation at the value that used to be on file writes the review's mark without the column: the
+ * mark then says "confirmed: No" and the profile says nothing, so every reader (the applier's pickers, the pass) had
+ * no fact and six Workday sponsorship lists were left "wanted null" in one round. The mark is the person's own act
+ * and carries their value: { field: "Yes" | "No" } for each such fact, {} otherwise. Never where the column holds a
+ * value (the column stands, and a mark that disagrees with it confirms nothing), never another value than Yes or No,
+ * never one fact from the other. Pure.
+ */
+export function confirmedBlankFacts(p, marks = []) {
+  const out = {};
+  for (const f of ["work_authorized", "needs_sponsorship"]) {
+    if (!blank(p?.[f])) continue;
+    const mark = (marks ?? []).find((m) => m?.item === `fact:${f}` && m?.state === "confirmed");
+    const v = String(mark?.value ?? "").trim();
+    if (v === "Yes" || v === "No") out[f] = v;
+  }
+  return out;
+}
+
 /** The profile as the applier may answer from it: each held fact as though not on file (a veteran status, declined). */
 export function asVerified(p, held) {
   const out = { ...(p ?? {}) };

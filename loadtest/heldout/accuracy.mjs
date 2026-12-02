@@ -110,6 +110,15 @@ export const CASES = [
   ["education", false, "Have you graduated from college within the past two years?", YN, S, null],
   ["prior", true, "Have you ever been employed by, or worked as a contractor, extern or intern for, Stellar Hardware or any of its affiliates, including Stellar Tools/Supply and Corner Hardware?", YN, S, "No"],
   ["prior", true, "Have you ever been employed by, or worked as a contractor, extern or intern for, Stellar Hardware or any of its affiliates, including Stellar Tools/Supply and Bayview Pharmacy?", YN, S, null],
+  // asr/rec: the sponsorship wordings production left unanswered for a person who had confirmed the fact (round 46983934974: six Workday lists, twenty Greenhouse forms).
+  ["sponsorship", true, "Will you now or in the future require sponsorship by Stellar Hardware to obtain or maintain your employment eligibility?", YN, S, "No"],
+  ["sponsorship", true, "Will you now or in the future require immigration sponsorship by our company to obtain or maintain your employment eligibility (e.g., H-1B, E-3, TN, O-1)?", YN, S, "No"],
+  ["sponsorship", true, "Do you now, or will you in the future, require employment sponsorship (e.g., H-1B visa status) to work legally for Stellar Hardware in the United States", YN, S, "No"],
+  ["sponsorship", true, "Do you now, or will you in the future, require sponsorship to work in the U.S. (e.g., STEM OPT, H-1B)?", YN, S, "No"],
+  ["sponsorship", true, "Do you require any sponsorship now or in the future? question_48213377002 Do you require any now or in the future?", YN, S, "No"],
+  ["sponsorship", true, "Do you require immigration sponsorship to work for Stellar Hardware in the United States? question_35522267003", YN, S, "No"],
+  ["sponsorship", true, "Will you now or in the future require sponsorship by Stellar Hardware to obtain or maintain your employment eligibility?", YN, S, null, "nofacts"],
+  ["sponsorship", true, "Do you require any sponsorship now or in the future? question_48213377002 Do you require any now or in the future?", YN, S, null, "nofacts"],
 ];
 
 const side = () => ({ answered: 0, correct: 0, wrong: 0, wrongLegal: 0, left: 0 });

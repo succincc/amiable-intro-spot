@@ -55,7 +55,7 @@ import { stretch } from "./knowledge.mjs";
 import { intelOn } from "./intel.mjs";
 import { questionKey } from "./normalize.mjs";
 import { knowledgeAnswer, resumeSkills, resumeEducation } from "./knowledge.mjs";
-import { heldFacts, asVerified, statementsFrom, factOfQuestion } from "./factgate.mjs";
+import { heldFacts, confirmedBlankFacts, asVerified, statementsFrom, factOfQuestion } from "./factgate.mjs";
 import { SENSITIVE_FACTS, confirmedFact, provenanceOf } from "./provenance.mjs";
 import { wordingRows } from "./wording.mjs";
 import { allRows } from "./pages.mjs";
@@ -942,9 +942,11 @@ export function consolidate(plans) {
  * jobs, answers, waiting, wordings, roles, search, at, selfid }.
  */
 export async function readRecord(db, { submitColumn = true, reofferColumn = true } = {}) {
-  const [profileRow] = (await db("profile?id=eq.1&select=*").catch(() => [])) ?? [];
-  if (!profileRow) return null;
+  const [profileRow0] = (await db("profile?id=eq.1&select=*").catch(() => [])) ?? [];
+  if (!profileRow0) return null;
   const marks = (await allRows(db, "review_marks?select=item,state,value,at&order=item.asc", 5000).catch(() => [])) ?? [];
+  // A work fact confirmed in the review whose column is empty is read from the person's own mark (factgate.mjs confirmedBlankFacts).
+  const profileRow = { ...profileRow0, ...confirmedBlankFacts(profileRow0, marks) };
   // Columns a database may not have yet (each migration feature-detected): asked only where they answer.
   const has = async (c) => db(`jobs?select=${c}&limit=1`).then(() => true, () => false);
   const cols = ["id", "company", "title", "location", "status", "help_reason", "last_error", "applied_at", "confirm_state", "url", "apply_url", "source"];
