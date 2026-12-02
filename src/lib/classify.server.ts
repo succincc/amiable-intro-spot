@@ -440,9 +440,13 @@ function notConditional(text: string): string {
     .join(" \n ");
 }
 
-/** A sentence about a job alert, saved search or search agent being cancelled, removed or unsubscribed from. */
+/**
+ * The words that say a job alert, a saved search or a search agent was cancelled, removed or
+ * unsubscribed from: the alert and its own verb, never across a comma (so "your alert is active,
+ * but the position has been cancelled" keeps its second half).
+ */
 const ALERT_ENDED =
-  /\b(?:(?:job|career|search)s? ?(?:alert|agent|notification|subscription)s?|saved (?:job )?search(?:es)?|job search(?: agent)?)\b[^.!?]{0,80}\b(?:cancell?ed|deleted|removed|unsubscribed|withdrawn)\b|\b(?:cancell?ed|deleted|removed|unsubscribed from)\b[^.!?]{0,30}\b(?:(?:job|career|search)s? ?(?:alert|agent|notification|subscription)s?|saved (?:job )?search(?:es)?)\b/i;
+  /\b(?:(?:job|career|search)s? ?(?:alert|agent|notification|subscription)s?|saved (?:job )?search(?:es)?)\b[^.!?,;]{0,80}?\b(?:cancell?ed|deleted|removed|unsubscribed)\b|\b(?:cancell?ed|deleted|removed|unsubscribed from)\s+(?:(?:the|your|this|that|my|an?)\s+)?(?:(?:job|career|search)s? ?(?:alert|agent|notification|subscription)s?|saved (?:job )?search(?:es)?)\b/gi;
 
 export type Rejection = {
   kind: "rejection" | "position_closed";
@@ -467,11 +471,9 @@ export function rejectionOf(subject?: string | null, body?: string | null): Reje
     /\b(?:thank(?:s| you) for (?:taking the time to )?(?:interviewing|meeting|speaking|coming in|the conversation|your time with)|(?:after|following) (?:our|your) (?:interview|conversation|meeting)s?|interview(?:ing|ed)? with (?:us|our team|the team)|(?:final|second|third|last) round)\b/i.test(words);
   const hiring = RECRUITING.test(words) || /\b(?:opening|vacancy|role|hire)\b/i.test(words);
   // A job alert, a saved search or a search agent cancelled is the person's own subscription ended,
-  // not a position withdrawn (audit D1): those sentences decide nothing about an application.
-  const closing = deciding
-    .split(/(?<=[.!?])\s+|\n+/)
-    .filter((sentence) => !ALERT_ENDED.test(sentence))
-    .join(" \n ");
+  // not a position withdrawn (audit D1): those words decide nothing about an application.
+  // Only those words are set aside: a position cancelled in the same message, or the same sentence, still reads.
+  const closing = deciding.replace(ALERT_ENDED, " ");
   if (CLOSED.test(closing) && hiring) return { kind: "position_closed", why: "the position was withdrawn", afterInterview, strong: true };
   if (REJECT.test(deciding) && (hiring || ABOUT_YOU.test(words))) return { kind: "rejection", why: "rejection phrasing", afterInterview, strong: true };
   // "The position has been filled" is news about the job; a no only when it is written to the applicant.

@@ -23,6 +23,11 @@ describe("a cancelled job alert is not a cancelled position", () => {
     ["Requisition update", "Thank you for applying. This requisition was withdrawn by the hiring team."],
     // Both in one message: the position's own sentence still decides.
     ["Update", "The role you applied for has been cancelled. Your job alert has been cancelled as well."],
+    // In one sentence, and after a comma: only the alert's own words are set aside.
+    ["Update on your application", "The role you applied for has been cancelled and your job alert has been removed."],
+    ["Update on your application", "Your job alert is still active, but the position you applied for has been cancelled."],
+    // "Search" as the employer's word for the hiring itself is not an alert.
+    ["Update on your application", "The search for this role has been cancelled. Thank you for applying."],
   ];
   it.each(positions)("%s: still the position withdrawn", (subject, body) => {
     expect(rejectionOf(subject, body)?.kind).toBe("position_closed");

@@ -1257,7 +1257,7 @@ are another row's step ("as W2", "as S2", "as O13").
 | C13 | Web archive index | PROVEN | proven in production | crawl 46931271716 |
 | C15 | Job boards (LinkedIn, Indeed ...) | EXT | externally blocked | boards that take signed-in accounts only; never automated by rule |
 | C16 | Board copies per person at 30 people | MISSING | unfinished | step: open (I28) |
-| D1 | Status reading | INCORRECT | certified awaiting deployment | fixed on `asr/life`: a cancelled job alert, saved search or search agent is not a withdrawn position (3 of 5 wordings were read as one; `classify-alert-cancel.test.ts`, 8 of 8; 202 classifier tests pass). Panel code: needs Lovable's publish |
+| D1 | Status reading | INCORRECT | certified awaiting deployment | fixed on `asr/life`: a cancelled job alert, saved search or search agent is not a withdrawn position (3 of 5 wordings were read as one; `classify-alert-cancel.test.ts`, 11 of 11; 205 classifier tests pass). Panel code: needs Lovable's publish |
 | D3 | Mailbox catch-up cursor | UNPROVEN | proven in production | mail 46977018738 (2 Dec 21:41): "listed 6, already on file 5, read 1 ... cursor saved 0 time(s)" for each of 2 people: the cursor is kept. "11 h behind" there is the age of the newest message, reworded on this branch |
 | D6 | Strict emailed-code path | DISCONNECTED | unfinished | step: the strict emailed-code path is built and called by nothing (as A12): connect in `vcode.mjs` after I1 |
 | D7 | Follow-ups after silence | OWNER | requires the owner | sending needs `OUTREACH_SEND_KEY`; eligibility now needs a confirmed send (this branch) |

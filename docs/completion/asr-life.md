@@ -12,7 +12,7 @@ Agent LIFE: the lifecycle end to end. Branch `asr/life` from main `3332970`. Con
 | 2a | Held jobs running; supply by rule | each with its newest run; supply never overriding a rule | done | clock 46981395354: 28 jobs, none held; audit 13.4 (334 queued and tried; the rest by rule) |
 | 2b | **B12 (new)** slower jobs restarted when their run leaves the record | a job of a day or more waits out its own period | tested (isolated: unit 4 checks; the clock's own look script with stand-in `gh`, `node`, `curl`) | `clocknote.mjs`, `watch.yml` (3 small hunks); before: "indexes.yml: never run -> never run; started" (clock 46972368176); after: "no run on record; the clock's note: 25.4 h ago -> not due" |
 | 2c | **B13 (new)** resume tailoring reaches the application | the read-back works on the applier's Node | tested (isolated, Node 20.20.2 and 22) | `resumeverify.mjs`; before on Node 20: reader error, 6 problems on a 5-line file (production: 50 of 50 failed, 38 "own", four rounds); after: 5 lines read. Unit: 3 checks, one reads a real file where pdfjs is installed (checks.yml, both Nodes) |
-| 2d | Mail ingestion and classification | fix what the code shows; request the audit | tested (isolated) | D1: a cancelled job alert was read as a withdrawn position (3 of 5 wordings): fixed, `classify-alert-cancel.test.ts` 8 of 8, 202 classifier tests pass. "N h behind" for a quiet mailbox: reworded, unit. Production figure: request 2 |
+| 2d | Mail ingestion and classification | fix what the code shows; request the audit | tested (isolated) | D1: a cancelled job alert was read as a withdrawn position (3 of 5 wordings): fixed, `classify-alert-cancel.test.ts` 11 of 11 (a position cancelled in the same sentence, or after a comma, still reads), 205 classifier tests pass. "N h behind" for a quiet mailbox: reworded, unit. Production figure: request 2 |
 | 2e | Follow-ups require a confirmed send | rule and test | tested (isolated) | `outreachgate.ts sendConfirmed`, route, `outreach.mjs`, `secaudit.mjs`; vitest 6, unit 2. Sending stays off |
 | 2f | Booking guard; assessments permission per test | verified | verified, unchanged | vitest: `assess-permitted.e2e`, `assessagent`, `assessment`, `scheduling-flow`, `schedprefs`, `correspondence-gates`: 43 pass |
 | 2g | Recruiter intelligence, offers, outcome feedback | what exists, who consumes it | traced | audit 13.5 |
@@ -47,7 +47,7 @@ report). With the hunk and nobody having chosen, behaviour is exactly as today (
 | Clock note | indexes and nearby started at every loss of their record | the clock's own script, stand-ins | none | no: applying, measuring and the hourly readers are untouched (periods under a day never ask the note) |
 | Confirmed send for a note | 6 notes on record for applications never sent | vitest, unit | none | notes only, and sending is off: a note for an application with no press, no receipt and no "by hand" is refused; the receipt or the person's "I applied" restores it |
 | Calendar zone | every person's offered times named in Eastern | vitest with the calendar stand-in | none | no |
-| Cancelled job alert | 3 of 5 wordings closed an application | vitest; 202 classifier tests; the held-out floor (unit, 71 of 75) unchanged | none | no: fewer false rejections |
+| Cancelled job alert | 3 of 5 wordings closed an application | vitest; 205 classifier tests; the held-out floor (unit, 71 of 75) unchanged | none | no: fewer false rejections |
 | phones.yml limit | ended at 12, 14, 14 of 15 minutes | wfcheck | none | no |
 
 ## CI on this branch
