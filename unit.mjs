@@ -12764,8 +12764,11 @@ if (process.features?.typescript) {
     read("Have you previously been employed by Acme Parts or engaged as a contingent resource?"),
     read("Have you previously worked for Acme Parts (including as a contractor or intern)? Current Acme Parts employees are required to apply through the internal portal."),
     read("Have you ever worked for Acme? The field Have you ever worked for Acme? is required"),
+    read("Are you currently, or have you previously worked within an Acme Parts agency?"), read("Have you ever worked for Acme Parts directly or through an agency?"), read("Have you ever worked for Beta Foods or an affiliated organization?"), read("Have you worked for or its affiliated practices?"),
+    read("Have you ever been employed by, worked as a contingent worker, contractor, intern, extern, or otherwise provided services to Acme Parts or any of its affiliates or subsidiaries, including Acme Tools/Hardware, Boltwell, Cogsworth Care, and Oak Lane Supply?"),
   ], [[false, "capacity", true, []], [false, "any", true, []], [true, "capacity", true, []], [false, "any", true, []],
-    [true, "any", true, ["bolts 33", "gearhouse", "sprocket supply"]], [true, "any", true, ["bj gears", "gearhouse", "sprocket"]], [true, "any", false, []], [false, "any", false, []], [false, "any", true, []], [false, "any", false, []]]);
+    [true, "any", true, ["bolts 33", "gearhouse", "sprocket supply"]], [true, "any", true, ["bj gears", "gearhouse", "sprocket"]], [true, "any", false, []], [false, "any", false, []], [false, "any", true, []], [false, "any", false, []], "what the complete-history statement does not cover", "what the complete-history statement does not cover", "named by a name the posting does not carry", "the employer is not named",
+    [true, "any", false, ["acme tools", "acme hardware", "boltwell", "cogsworth care", "oak lane supply"]]]);
   check("prior employment, what stays the person's: acquisitions, predecessors, legacy companies, an agency, a government, relatives, applications, interviews, details asked here, a termination, another organisation, a tool, a job title, a label in title case", [
     "Have you ever worked for Acme Parts or any company it has acquired (e.g. Gearhouse)?", "Have you ever worked for Acme Parts or any of its predecessor companies?", "Have you ever been employed by Acme Parts or any of its legacy companies?",
     "Have you ever worked for Acme Parts directly or through an agency?", "Have you ever worked for Acme Parts or a government entity?", "Have you or a relative ever worked for Acme Parts?", "Have you applied for employment with Acme Parts previously?",
@@ -12793,6 +12796,15 @@ if (process.features?.typescript) {
     ans("Will you not require sponsorship and are you authorized to work? Will you require sponsorship and are you authorized to work?"),
     ans(`${goOn}`),
   ], ["No", "No", null, null, null]);
+  // The person's own answer to a label as it was stored (said twice and all) still stands under those words.
+  {
+    const said = "Are you comfortable working in a freezer? Are you comfortable in a freezer?";
+    const { questionKey } = await import("./normalize.mjs");
+    const withOwn = { ...ctx, answers: [{ q_key: questionKey(said, C), question: said, answer: "Yes", confirmed: true, provenance: "person" }] };
+    check("label said again: the person's own answer to the label as stored (it was not found before) answers the question read once; never another wording", [
+      ra.asAsked(said), ans(said, withOwn), ans(said, ctx), ans("Are you comfortable working in a freezer?", withOwn),
+    ], ["Are you comfortable working in a freezer?", "Yes", null, null]);
+  }
   // The production-derived benchmark is a permanent check: no wrong answer, and the share settled never falls below what was certified.
   const { spawnSync } = await import("node:child_process");
   const run = spawnSync(process.execPath, [new URL("./loadtest/heldout/production.mjs", import.meta.url).pathname], { encoding: "utf8" });

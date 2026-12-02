@@ -546,7 +546,7 @@ export function contractOf(r, question0, options = [], ctx0 = {}) {
   const lines = (options ?? []).map((o) => String(o ?? "").trim()).filter(Boolean);
   const p = ctx0.profile ?? {};
   const company = String(p.posting_company ?? ctx0.posting?.company ?? "");
-  question0 = onceAsked(withoutMachineTail(question0));
+  question0 = asAsked(question0);
   const question = cleanLabel(question0) || String(question0 ?? "");
   const needsPerson = r.source === "person" || !String(r.answer ?? "").trim();
   const why = String(r.why ?? "");
@@ -580,13 +580,37 @@ export function contractOf(r, question0, options = [], ctx0 = {}) {
   };
 }
 
+/**
+ * The label as the engine reads it: the control's machine names off (labeltail.mjs) and a question said again read
+ * once (labelagain.mjs). Pure.
+ */
+export function asAsked(question0) {
+  return onceAsked(withoutMachineTail(question0));
+}
+
+/**
+ * The person's own answers to a label as it was stored (said twice and all), filed under the question read once as
+ * well: the same question, so their answer to it stands. The rows unchanged where the label says nothing twice. Pure.
+ */
+export function answersAsAsked(question0, ctx0 = {}) {
+  const answers = ctx0?.answers ?? [];
+  const bare = String(withoutMachineTail(question0) ?? "").replace(/\s+/g, " ").trim();
+  const once = onceAsked(bare);
+  if (once === bare || !answers.length) return answers;
+  const company = String(ctx0?.profile?.posting_company ?? ctx0?.posting?.company ?? "");
+  const keys = new Set([questionKey(bare, company), questionKey(bare)]);
+  const own = answers.filter((a) => String(a?.answer ?? "").trim() && (keys.has(String(a?.q_key ?? "")) || keys.has(questionKey(a?.question ?? "", company))));
+  return own.length ? [...answers, ...own.map((a) => ({ ...a, q_key: questionKey(once, company), question: once }))] : answers;
+}
+
 function resolveLayers(question0, options = [], ctx0 = {}) {
   // fc-int2: the question as a person reads it (formintel.mjs): machine names off; "previous employment with X" as the question it is.
   // ren/exe's labeltail.mjs, once at the engine's entry so every reader benefits: the control's own machine names
   // after the question ("...affiliates? prior prior") are not part of what is asked.
   // asr/rec (labelagain.mjs): the question once, where the stored label says it again (its validation message, its
   // accessible name with the emphasised words left out): never weighed as a second question.
-  question0 = onceAsked(withoutMachineTail(question0));
+  ctx0 = { ...ctx0, answers: answersAsAsked(question0, ctx0) };
+  question0 = asAsked(question0);
   const question = priorPhraseQuestion(cleanLabel(question0) || question0) ?? (cleanLabel(question0) || String(question0 ?? ""));
   const ctx = { ...ctx0, intel: ctx0.intel ?? intelOn(), profile: { ...(ctx0.profile ?? {}), selfid: ctx0.profile?.selfid ?? ctx0.selfid ?? {} } };
   const p = ctx.profile;

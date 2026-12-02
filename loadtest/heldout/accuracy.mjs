@@ -108,6 +108,8 @@ export const CASES = [
   ["licence", true, "Are you a licensed physician in the state of New Jersey?", YN, S, null],
   ["government", true, "Are you a current or former government employee or public official?", YN, S, null],
   ["education", false, "Have you graduated from college within the past two years?", YN, S, null],
+  ["prior", true, "Have you ever been employed by, or worked as a contractor, extern or intern for, Stellar Hardware or any of its affiliates, including Stellar Tools/Supply and Corner Hardware?", YN, S, "No"],
+  ["prior", true, "Have you ever been employed by, or worked as a contractor, extern or intern for, Stellar Hardware or any of its affiliates, including Stellar Tools/Supply and Bayview Pharmacy?", YN, S, null],
 ];
 
 const side = () => ({ answered: 0, correct: 0, wrong: 0, wrongLegal: 0, left: 0 });

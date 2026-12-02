@@ -32,7 +32,10 @@ const VOCAB = new Set(("have has had are were was is do did will you your ever p
   // cl/ans: "held a position with X, whether as an employee, a contractor or an intern"
   "held position job role whether " +
   // asr/rec (production wordings, 2 Dec 2026): more ways of saying a capacity, and when.
-  "resource resources third party direct directly within hire hired freelance freelancer apprentice trainee payroll also etc company").split(" "));
+  "resource resources third party direct directly within hire hired freelance freelancer apprentice trainee payroll also etc company " +
+  // More capacities (a word the audit's mask struck between "intern" and "or otherwise provided services"): each a way of having worked there.
+  // Each a form of a capacity the complete-history statement names (an intern, a contractor, a contingent worker, an employee); a fellow or a secondee is not.
+  "extern externs externship subcontractor subcontractors freelancers leased payrolled temps trainees apprentices").split(" "));
 /** Further words a sentence after the question may use to say what "employed" includes. */
 const SCOPE_WORDS = new Set(["this", "includes", "include", "included", "that", "means", "employment"]);
 /** A verb or noun of working somewhere: one must be there. */
@@ -140,6 +143,8 @@ function namesAmong(words, caps, allowed) {
 /** The names a text gives, one by one: the runs of capital words between its commas and its other words. */
 function fineNames(text, company, caps) {
   const out = [];
+  // "Gearhouse Tools/Hardware": two names with one head ("Gearhouse Tools", "Gearhouse Hardware").
+  text = String(text ?? "").replace(/((?:[A-Z][\w&'’.-]*\s+)+)([A-Z][\w-]*)\/([A-Z][\w-]*)/g, "$1$2, $1$3");
   for (const chunk of String(text ?? "").split(/[,;/]|\s+(?:or|and)\s+/)) {
     let run = [];
     const close = () => { const n = run.join(" ").replace(/(?: (?:and|of|the|inc|llc|ltd|corp|co|plc|lp))+$/, "").trim(); if (n) out.push(n); run = []; };
@@ -218,7 +223,7 @@ function readFamily(question, company = "") {
   if (!named) return no("a word outside how, when and in which capacity", [...new Set(rest.filter((w) => !VOCAB.has(w) && !caps.has(w)))]);
   // Named only by a name the posting does not carry: read where it is the employer's own under another writing
   // (SAME: the same words, one the other's start, one family); another organisation's name is never read.
-  if (!/\bthis employer\b/.test(k) && !(named.length && fineNames(first, company, caps).some((n) => SAME(n, company)))) return no("the employer is not named");
+  if (!/\bthis employer\b/.test(k) && !(named.length && fineNames(first, company, caps).some((n) => SAME(n, company)))) return no(named.length ? "named by a name the posting does not carry" : "the employer is not named");
   // A name stands where an employer does: after "for / by / at / with / of / to", or in a list after the employer or another name.
   for (const n of named) {
     const w0 = n.split(" ")[0];
