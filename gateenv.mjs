@@ -43,12 +43,13 @@ export function workflowJobs(text) {
     if (/^jobs:\s*$/.test(line)) { inJobs = true; continue; }
     if (!inJobs) continue;
     if (/^\S/.test(line)) { inJobs = false; job = null; step = null; continue; }
-    const j = line.match(/^ {2}([A-Za-z0-9_-]+):\s*$/);
+    const j = line.match(/^ {2}([A-Za-z0-9_-]+):\s*(?:#.*)?$/);
     if (j) { job = { name: j[1], node: null, matrixNode: [], steps: [] }; jobs.push(job); step = null; continue; }
     if (!job) continue;
     if (/^ {6}- /.test(line)) { step = { name: "", lines: [] }; job.steps.push(step); }
     const v = line.match(/^\s*node-version:\s*(.+?)\s*$/);
-    if (v) job.node = /matrix\.node/.test(v[1]) ? "matrix.node" : v[1].replace(/^["']|["']$/g, "");
+    // any expression (a matrix under whatever name) is "from the matrix"; one this reader cannot list is "unknown" below
+    if (v) job.node = /\$\{\{/.test(v[1]) ? "matrix.node" : v[1].replace(/^["']|["']$/g, "");
     const m = line.match(/^\s*node:\s*\[([^\]]*)\]/);
     if (m) job.matrixNode = m[1].split(",").map((x) => x.trim().replace(/^["']|["']$/g, "")).filter(Boolean);
     // a matrix written out entry by entry (`include:` with `- node: "20"`)
@@ -86,7 +87,8 @@ export function bareSteps(file, text) {
   const out = [];
   for (const job of workflowJobs(text)) {
     if (path.basename(file) === "checks.yml" && job.name === GATE_JOB) continue;
-    const nodes = job.node && /matrix\.node/.test(job.node) ? job.matrixNode : [job.node ?? "runner"];
+    // A matrix this reader cannot list is "unknown", which no job reproduces: reported, never dropped.
+    const nodes = job.node === "matrix.node" ? (job.matrixNode.length ? job.matrixNode : ["unknown"]) : [job.node ?? "runner"];
     for (const step of job.steps) {
       if (INSTALLS.test(step.lines.join("\n"))) break;
       const scripts = stepScripts(step), shared = stepShared(step);
@@ -101,7 +103,7 @@ export function bareSteps(file, text) {
 export function gateCover(checksText) {
   const job = workflowJobs(checksText).find((j) => j.name === GATE_JOB);
   if (!job) return { nodes: [], shared: [], bare: false, lists: false };
-  const nodes = job.node && /matrix\.node/.test(job.node) ? job.matrixNode : job.node ? [job.node] : [];
+  const nodes = job.node === "matrix.node" ? job.matrixNode : job.node ? [job.node] : [];
   const bodies = job.steps.map((s) => s.lines.join("\n"));
   return {
     nodes,
