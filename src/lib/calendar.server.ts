@@ -197,7 +197,10 @@ export async function timesToOffer(
   profile: { availability?: string | null; timezone?: string | null },
   now = new Date(),
 ): Promise<string | null> {
-  const zone = String(profile.timezone ?? "").trim() || "America/New_York";
+  // The person's own zone (scheduling_prefs.timezone), as timesFromWindows reads it. The profile
+  // has no timezone column: read from it alone, every person's times were named in Eastern.
+  const { personZone } = await import("@/lib/schedprefs.server");
+  const zone = await personZone(supabase, profile);
   const busy = await busyBetween(supabase, now, new Date(now.getTime() + 12 * 24 * 60 * 60_000));
   if (!busy) return null;
   const hours = hoursFrom(profile.availability);

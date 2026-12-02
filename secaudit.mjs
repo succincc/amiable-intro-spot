@@ -107,6 +107,7 @@ const WHY = [
   [/already sent/, "a note for this application was already sent"],
   [/not an address/, "not an address"],
   [/no page of the employer's/, "no page of the employer's is named for the address"],
+  [/send is not confirmed/, "the application's send is not confirmed"],
   [/not on the site it was found on/, "the address is not on the site it was found on"],
   [/not on a site known/, "the address is not on a site known to be this employer's"],
   [/copied address/, "the copied address is not the employer's"],
@@ -351,7 +352,7 @@ async function main(what) {
       const seen = new Set();
       for (const note of got.rows) {
         n++;
-        const job = note.job_id ? (await get(`jobs?id=eq.${encodeURIComponent(note.job_id)}&select=id,company,title,status,url,apply_url`, id)).rows?.[0] ?? null : null;
+        const job = note.job_id ? (await get(`jobs?id=eq.${encodeURIComponent(note.job_id)}&select=id,company,title,status,url,apply_url,submitted_at,confirmed_at,apply_mode`, id)).rows?.[0] ?? null : null;
         const named = String(job?.company ?? "");
         const sites = [];
         if (named) {

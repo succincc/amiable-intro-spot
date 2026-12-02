@@ -11629,14 +11629,16 @@ if (process.features?.typescript) {
     [true, true, "the application was not sent", "another reason"]);
   if (process.features?.typescript) {
     const { authorizeOutreach } = await import("./src/lib/outreachgate.ts");
-    const job = { id: "j1", company: "Acme Stores Inc", title: "Clerk", status: "applied", url: "https://acme.example/jobs/1", apply_url: null };
+    const job = { id: "j1", company: "Acme Stores Inc", title: "Clerk", status: "applied", url: "https://acme.example/jobs/1", apply_url: null, submitted_at: "2026-12-01T15:00:00Z" };
     const note = { to_addr: "careers@acme.example", found_on: "https://acme.example/contact", body: "Thank you for considering my application for the clerk role. I look forward to hearing from you." };
     const ctx = { job, earlier: false, knownSites: [], ownAddresses: ["me@example.test"], ownLinks: [] };
     check("secaudit: notes judged by today's outreach rules: authorized, not sent, not theirs, a second note, a mailbox provider, an address off the site found on",
       [SA.judgeNote(authorizeOutreach, note, ctx), SA.judgeNote(authorizeOutreach, note, { ...ctx, job: { ...job, status: "needs_help" } }).why, SA.judgeNote(authorizeOutreach, note, { ...ctx, job: null }).why,
         SA.judgeNote(authorizeOutreach, note, { ...ctx, earlier: true }).why, SA.judgeNote(authorizeOutreach, { ...note, to_addr: "x@gmail.com", found_on: "https://gmail.com/" }, ctx).why,
-        SA.judgeNote(authorizeOutreach, { ...note, found_on: "https://other.example/" }, ctx).why],
-      [{ ok: true, why: "", applied: true, theirs: true }, "the application was not sent", "no application of this person's is named", "a note for this application was already sent", "the address is not on a site known to be this employer's", "the address is not on the site it was found on"]);
+        SA.judgeNote(authorizeOutreach, { ...note, found_on: "https://other.example/" }, ctx).why,
+        // asr/life: marked applied with no press, no receipt and not by hand is not a confirmed send
+        SA.judgeNote(authorizeOutreach, note, { ...ctx, job: { ...job, submitted_at: null } }).why],
+      [{ ok: true, why: "", applied: true, theirs: true }, "the application was not sent", "no application of this person's is named", "a note for this application was already sent", "the address is not on a site known to be this employer's", "the address is not on the site it was found on", "the application's send is not confirmed"]);
   }
 }
 {
@@ -12527,6 +12529,45 @@ if (process.features?.typescript) {
     rest(three, [{ company: "Acme Co" }]), rest(three, [{ company: "Other" }]), rest([...three, chk("", 1), chk(null, 1), { company: "Acme Co", seen: true, updated_at: "bad" }]),
     P.restingRow({ company: "ACME Co" }, new Set(["acme co"])), P.restingRow({ company: "ACME Co", reoffered_for: "icims-door" }, new Set(["acme co"])), P.restingRow({ company: "Other" }, new Set(["acme co"])), P.restingRow({ company: "Acme Co" }, new Set()),
   ], [["acme co"], [], [], [], ["acme co"], [], ["acme co"], ["acme co"], true, false, false, false]);
+}
+
+// Assurance (agent LIFE): a follow-up note needs a confirmed send, not the status alone (six notes on record on 2 Dec
+// were for applications never sent). The engine's rule and the panel's (outreachgate.ts) are the same words.
+{
+  const t = "2026-12-01T15:00:00Z";
+  const j = (over) => ({ id: "j", status: "applied", ...over });
+  check("outreach: a note is written only for an application whose send is confirmed (press on record, receipt, or by hand)", [
+    outreach.sendConfirmed(j({})), outreach.sendConfirmed(j({ apply_mode: "found_applied" })), outreach.sendConfirmed(j({ submitted_at: "soon" })),
+    outreach.sendConfirmed(j({ submitted_at: t })), outreach.sendConfirmed(j({ confirmed_at: t })), outreach.sendConfirmed(j({ apply_mode: "by_hand" })),
+    outreach.sendConfirmed(j({ status: "incomplete", submitted_at: t, confirmed_at: t })), outreach.sendConfirmed(j({ status: "queued", apply_mode: "by_hand" })), outreach.sendConfirmed(null),
+  ], [false, false, false, true, true, true, false, false, false]);
+  const fs = await import("node:fs");
+  const src = fs.readFileSync(new URL("./outreach.mjs", import.meta.url), "utf8");
+  const gate = fs.readFileSync(new URL("./src/lib/outreachgate.ts", import.meta.url), "utf8");
+  const route = fs.readFileSync(new URL("./src/routes/api/public/email/outreach.ts", import.meta.url), "utf8");
+  check("outreach: the picked applications pass the rule, the panel refuses on the same rule, and its route reads the send's evidence", [
+    /const jobs = marked\.filter\(sendConfirmed\)/.test(src),
+    /if \(!sendConfirmed\(job\)\) return \{ ok: false/.test(gate),
+    /return when\(job\.submitted_at\) \|\| when\(job\.confirmed_at\) \|\| job\.apply_mode === "by_hand";/.test(gate) && /return when\(job\.submitted_at\) \|\| when\(job\.confirmed_at\) \|\| job\.apply_mode === "by_hand";/.test(src),
+    /select\("id, company, title, status, url, apply_url, submitted_at, confirmed_at, apply_mode"\)/.test(route),
+  ], [true, true, true, true]);
+}
+
+// Assurance (agent LIFE): the held band's switch is the same for a member as for the owner; never chosen is as before.
+{
+  const RB = await import("./reviewband.mjs");
+  const d = (stored, owner, env = {}) => RB.sendsReviewBand({ stored, owner, env }).send;
+  check("review band: a stored choice decides for a member exactly as for the owner; never chosen is as before; the operator's stop holds everybody", [
+    d(true, true), d(true, false), d(false, true), d(false, false), d(undefined, true), d(undefined, false),
+    d(true, true, { SEND_REVIEW: "false" }), d(true, false, { SEND_REVIEW: "false" }), d(undefined, true, { SEND_REVIEW: "false" }),
+  ], [true, true, false, false, true, false, false, false, false]);
+  const asked = [];
+  const reader = (rows) => async (path) => { asked.push(path); if (rows instanceof Error) throw rows; return rows; };
+  check("review band: the stored choice is the person's own row; a missing column, row or answer is 'never chosen'", [
+    await RB.storedReviewChoice(reader([{ send_review: true }])), await RB.storedReviewChoice(reader([{ send_review: false }])), await RB.storedReviewChoice(reader([{ send_review: null }])),
+    await RB.storedReviewChoice(reader([])), await RB.storedReviewChoice(reader(null)), await RB.storedReviewChoice(reader(new Error("column search_config.send_review does not exist"))), await RB.storedReviewChoice(reader([{ send_review: "true" }])),
+    [...new Set(asked)],
+  ], [true, false, undefined, undefined, undefined, undefined, undefined, ["search_config?id=eq.1&select=send_review"]]);
 }
 
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);

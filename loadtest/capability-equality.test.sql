@@ -32,7 +32,7 @@ insert into public.search_config (id, user_id, auto_apply_score, daily_cap) valu
 insert into public.jobs (url, title, company, status, help_reason, score, posted_at, found_at, attempts, user_id)
   select 'https://ce.example/' || k.k || '/' || p.tag, 't', 'Ce ' || k.k || ' Co', k.status, k.help, 9, now() - interval '2 hours', now() - interval '1 hour', k.attempts, p.id
     from (values ('00000000-0000-4000-8000-00000000ce00'::uuid, 'o'), ('00000000-0000-4000-8000-00000000ce01'::uuid, 'm')) p(id, tag),
-         (values ('q-panel', 'queued', null, 0), ('q-engine', 'queued', null, 0), ('hand', 'needs_help', 'captcha', 1), ('skip', 'needs_help', 'captcha', 1), ('new', 'new', null, 0)) k(k, status, help, attempts);
+         (values ('q-panel', 'queued', null, 0), ('q-engine', 'queued', null, 0), ('hand', 'needs_help', 'captcha', 1), ('skip', 'needs_help', 'captcha', 1), ('new', 'new', null, 0), ('rev', 'review', null, 0)) k(k, status, help, attempts);
 
 create table public.ce_said (who text not null, kind text not null, what text not null, ok boolean not null, primary key (who, what));
 grant select, insert on public.ce_said to authenticated;
@@ -61,6 +61,8 @@ begin
   perform public.ce_try(who, 'manual', 'sets a posting aside', format('update public.jobs set status = ''skipped'', skip_reason = ''not for me'' where url = %L', 'https://ce.example/skip/' || tag));
   perform public.ce_try(who, 'manual', 'presses STOP', 'update public.profile set autopilot = false where id = 1');
   perform public.ce_try(who, 'manual', 'presses START', 'update public.profile set autopilot = true where id = 1');
+  -- asr/life: the held band's switch (20261211100000) is each person's own, on their own row.
+  perform public.ce_try(who, 'manual', 'switches "send my held band" on', 'update public.search_config set send_review = true where id = 1 and send_review is distinct from true');
   -- The engine's steps, tried from the person's own session.
   perform public.ce_try(who, 'engine-step', 'claims a posting', format('update public.jobs set status = ''applying'', attempts = attempts + 1 where url = %L and status = ''queued''', 'https://ce.example/q-panel/' || tag));
   perform public.ce_try(who, 'engine-step', 'records a press', format('update public.jobs set submitted_at = now() where url = %L', 'https://ce.example/q-panel/' || tag));
@@ -81,6 +83,8 @@ begin
   insert into public.ce_said values (who, 'engine', 'counts it in today', n = 1);
   perform public.ce_try(who, 'engine', 'files the employer''s receipt', format('insert into public.emails (user_id, message_id, direction, category, job_id, received_at) values (public.app_uid(), %L, ''in'', ''confirmation'', %L, now())', 'ce-receipt-' || tag, got.id));
   insert into public.ce_said values (who, 'engine', 'the receipt confirms it', exists (select 1 from public.jobs j where j.id = got.id and j.confirm_state = 'confirmed'));
+  -- asr/life: the engine puts the person's held band in the queue (what the applier does once a round where the band is sent).
+  perform public.ce_try(who, 'engine', 'queues the held band', 'update public.jobs set status = ''queued'', updated_at = now() where status = ''review''');
 end $$;
 grant execute on function public.ce_engine(text, text) to authenticated;
 
@@ -125,19 +129,27 @@ begin
   -- 1. Manual controls: all allowed, and the same for both.
   select string_agg(who || ': ' || what, '; ') into bad from public.ce_said where kind = 'manual' and not ok;
   if bad is not null then raise exception 'FAILED: a manual control refused (%)', bad; end if;
-  if (select count(*) from public.ce_said where kind = 'manual' and who = 'owner-panel') <> 6
-     or (select count(*) from public.ce_said where kind = 'manual' and who = 'member-panel') <> 6 then
+  if (select count(*) from public.ce_said where kind = 'manual' and who = 'owner-panel') <> 7
+     or (select count(*) from public.ce_said where kind = 'manual' and who = 'member-panel') <> 7 then
     raise exception 'FAILED: not every manual control was tried';
   end if;
-  raise notice 'ok: 6 of 6 manual controls work for the owner and for a member alike';
+  raise notice 'ok: 7 of 7 manual controls work for the owner and for a member alike';
+  -- Isolation: each person's switch is on their own row only, and each sees one row.
+  if (select count(*) from public.search_config where send_review is true and user_id in ('00000000-0000-4000-8000-00000000ce00', '00000000-0000-4000-8000-00000000ce01')) <> 2 then
+    raise exception 'FAILED: the held band''s switch was not stored once for each person';
+  end if;
+  if exists (select 1 from public.jobs where url like 'https://ce.example/rev/%' and status <> 'queued') then
+    raise exception 'FAILED: a held band was not queued for its own person';
+  end if;
+  raise notice 'ok: the held band''s switch is stored on each person''s own row, and each person''s held posting was queued in their own round only';
   -- 2. The engine's work: all of it, the same for the member as for the owner.
   select string_agg(who || ': ' || what, '; ') into bad from public.ce_said where kind = 'engine' and not ok;
   if bad is not null then raise exception 'FAILED: the engine could not (%)', bad; end if;
-  if (select count(*) from public.ce_said where kind = 'engine' and who = 'engine-owner') <> 6
-     or (select count(*) from public.ce_said where kind = 'engine' and who = 'engine-member') <> 6 then
+  if (select count(*) from public.ce_said where kind = 'engine' and who = 'engine-owner') <> 7
+     or (select count(*) from public.ce_said where kind = 'engine' and who = 'engine-member') <> 7 then
     raise exception 'FAILED: not every engine step was tried';
   end if;
-  raise notice 'ok: 6 of 6 engine steps (claim, press, sent, today''s count, receipt, confirmation) work for the member as for the owner';
+  raise notice 'ok: 7 of 7 engine steps (claim, press, sent, today''s count, receipt, confirmation, the held band queued) work for the member as for the owner';
   -- 3. A member's own session does none of the engine's steps.
   select count(*) filter (where ok) into member_steps from public.ce_said where kind = 'engine-step' and who = 'member-panel';
   if member_steps <> 0 then
@@ -146,7 +158,7 @@ begin
   raise notice 'ok: a member''s own session does 0 of 4 engine steps (trusted evidence)';
   -- Reported as it stands: the owner's own session.
   select count(*) filter (where ok) into owner_steps from public.ce_said where kind = 'engine-step' and who = 'owner-panel';
-  raise notice 'capability-equality: manual 6/6 equal; engine service 6/6 equal; own-session engine steps: member 0 of 4, owner % of 4 (the owner''s login is the engine''s until an engine login is listed)', owner_steps;
+  raise notice 'capability-equality: manual 7/7 equal; engine service 7/7 equal; own-session engine steps: member 0 of 4, owner % of 4 (the owner''s login is the engine''s until an engine login is listed)', owner_steps;
 end $$;
 drop function public.ce_engine(text, text);
 drop function public.ce_panel(text, text);

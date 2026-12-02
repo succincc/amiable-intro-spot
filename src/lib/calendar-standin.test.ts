@@ -17,14 +17,14 @@ const hosts: string[] = [];
 const realFetch = globalThis.fetch;
 
 /** The few calls the calendar code makes on its client, answered from memory. */
-function fakeDb(row: any, profile: any) {
+function fakeDb(row: any, profile: any, prefs: any = null) {
   const q = (table: string) => {
     const api: any = {
       select: () => api,
       eq: () => api,
       limit: () => api,
       maybeSingle: async () => ({
-        data: table === "google_tokens" ? row : table === "profile" ? profile : null,
+        data: table === "google_tokens" ? row : table === "profile" ? profile : table === "scheduling_prefs" ? prefs : null,
         error: null,
       }),
       single: async () => ({ data: table === "google_tokens" ? row : profile, error: null }),
@@ -145,6 +145,30 @@ describe("calendar through the stand-in", () => {
     expect(stub.freebusy.every((f: any) => f.email === MAILBOX)).toBe(true);
     expect(hosts.length).toBeGreaterThan(0);
     expect(hosts.every((h) => h === "127.0.0.1")).toBe(true);
+  });
+
+  it("times are offered and named in the person's own zone (scheduling_prefs), not a profile column that does not exist", async () => {
+    const { timesToOffer } = await import("./calendar.server");
+    const now = new Date("2026-12-01T14:00:00Z");
+    const tok = await (
+      await realFetch(`${base}/token`, {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+        body: `grant_type=authorization_code&code=code-${MAILBOX}`,
+      })
+    ).json();
+    const row = { id: 1, email: MAILBOX, refresh_token: tok.refresh_token, access_token: tok.access_token, expires_at: new Date(Date.now() + 3_000_000).toISOString() };
+    // The profile as production has it: no timezone column at all.
+    const profile: any = { availability: "weekdays between 9am and 5pm" };
+    const pacific = await timesToOffer(fakeDb(row, profile, { timezone: "America/Los_Angeles" }), profile, now);
+    const eastern = await timesToOffer(fakeDb(row, profile, null), profile, now);
+    const badRow = await timesToOffer(fakeDb(row, profile, { timezone: "Not/AZone" }), profile, now);
+    expect(pacific).toMatch(/\((PST|PDT|Pacific[^)]*)\)$/);
+    expect(eastern).toMatch(/\((EST|EDT|Eastern[^)]*)\)$/);
+    // A row that cannot be relied on narrows nothing and moves no zone: Eastern, as before.
+    expect(badRow).toMatch(/\((EST|EDT|Eastern[^)]*)\)$/);
+    // The same hours of the day, three hours apart on the clock: the slots themselves moved, not only the label.
+    expect(pacific).not.toBe(String(eastern).replace(/\([^)]*\)$/, "").concat(String(pacific).match(/\([^)]*\)$/)?.[0] ?? ""));
   });
 
   it("a revoked grant: no calendar, no times named, nothing sent anywhere else", async () => {
