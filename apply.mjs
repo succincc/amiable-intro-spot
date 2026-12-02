@@ -107,7 +107,7 @@ import { isBlocked, BLOCKED_REASON } from "./blocked.mjs";
 import { sameAnswer, optionMeaning, placeOption, ageOption, answerIndex, groupWaiting, withRemembered, questionKey } from "./normalize.mjs";
 import { confirmedQualifications, qualificationLines } from "./candidate.mjs";
 import { GONE_RE, portalDown, PORTAL_DOWN_NOTE } from "./gone.mjs";
-import { refixedStop, markedOfferable, unprovenOffer, setOutAfterOffer, SET_OUT_MARK, RETRYABLE_PARKED, MARK as REFIX_MARK } from "./refixed.mjs";
+import { refixedStop, markedOfferable, unprovenOffer, setOutAfterOffer, SET_OUT_MARK, RETRYABLE_PARKED, MARK as REFIX_MARK, staleShares, STALE_A_ROUND } from "./refixed.mjs";
 import { screenSnapshot, challengeFrom, capabilityOffer, capMarked } from "./humangate.mjs";
 import { tidyWriting, unsupportedClaims, documentCheck, requirementReport } from "./quality.mjs";
 import { BOARDS, boardOf, boardOfPosting, carriedAddress, systemOf, handoffRecord, handoffNote, boardSignInWrite } from "./boardroute.mjs";
@@ -842,18 +842,27 @@ async function requeueStaleParked() {
     if (refiled) { console.log(`refiled ${refiled} posting(s) parked as an error after their Submit was pressed and the page left the form: sent and unconfirmed, not offered again`); used("posting refiled as sent-unconfirmed: submitted, then the page left the form", refiled); }
   }
 
-  let stale = ((await db(
-    `jobs?status=eq.needs_help&help_reason=in.(${RETRYABLE_PARKED.join(",")})` +
+// ren/exe: the stops that are this program's own (error, no form, a sign-in: stoprecovery.mjs "internal") are read
+  // first and have their own share of the round's 200, so a fix reaches them in the first round after it; before, one
+  // list by score put them behind several hundred postings stopped on a question (428 on 2 Dec), which only the
+  // person's answer moves. A question stop takes what is left of the 200. Nothing else about who may be offered changes.
+  const staleOf = (reasons, limit) => db(
+    `jobs?status=eq.needs_help&help_reason=in.(${reasons.join(",")})` +
       `&or=(last_error.is.null,last_error.not.like.*${encodeURIComponent("the same again after a retry")}*)` +
       // Nothing whose Submit was, or may have been, pressed: no send on
       // the record, no receipt state, no press written down
       // (submitgate.mjs mayOfferAgain reads the rest from the note).
       `&applied_at=is.null&confirm_state=is.null&confirmed_at=is.null${SUBMIT.column ? "&submitted_at=is.null" : ""}` +
-      `&updated_at=lt.${encodeURIComponent(since)}&select=id,help_reason,last_error,applied_at,confirm_state,confirmed_at${SUBMIT.column ? ",submitted_at" : ""}&order=score.desc.nullslast&limit=200`,
+      `&updated_at=lt.${encodeURIComponent(since)}&select=id,help_reason,last_error,applied_at,confirm_state,confirmed_at${SUBMIT.column ? ",submitted_at" : ""}&order=score.desc.nullslast&limit=${limit}`,
   ).catch((e) => {
     console.log(`Looking for parked jobs failed: ${String(e?.message ?? e).slice(0, 120)}`);
     return null;
-  })) ?? []).filter((r) => !sentPerhaps(r));
+  });
+  const [own, asked] = staleShares(RETRYABLE_PARKED);
+  const ownRows = (await staleOf(own, STALE_A_ROUND)) ?? [];
+  const askedRows = asked.length && ownRows.length < STALE_A_ROUND ? (await staleOf(asked, STALE_A_ROUND - ownRows.length)) ?? [] : [];
+  if (ownRows.length && askedRows.length + ownRows.length >= STALE_A_ROUND) console.log(`parked postings read for another try: ${ownRows.length} stopped by this program first, ${askedRows.length} stopped on a question after them`);
+  let stale = [...ownRows, ...askedRows].filter((r) => !sentPerhaps(r));
   const kept = stale.length;
   stale = stale.filter(mayOfferAgain);
   if (kept > stale.length) { console.log(`parked postings not offered again because their record says Submit was or may have been pressed: ${kept - stale.length}`); used("parked posting not offered again: Submit was or may have been pressed", kept - stale.length); }
@@ -9353,6 +9362,7 @@ export function resetEmployerHistory() {
   HISTORY_WAIT.clear();
   ROLES = undefined;
   ROLE_ROWS = [];
+  WORK = undefined; // the latest role too: another fixture's person has another work history
 }
 
 /** The employer's own site from the catalogue (never a hiring system's host), or null. */

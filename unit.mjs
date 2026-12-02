@@ -12207,5 +12207,19 @@ if (process.features?.typescript) {
   ], ["icims.com", "icims.com", "human-check provider", "analytics", "error telemetry", "another site", "no host", {}, true]);
 }
 
+// Renaissance (agent EXE): after a change to the applying code, the stops that are this program's own are read first
+// and whole within the round's 200; question stops take what is left. Who may be offered is unchanged.
+{
+  const R = await import("./refixed.mjs");
+  const fs = await import("node:fs");
+  const src = fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
+  check("requeue: this program's own stops have the first share of a round's retries; the press guards on the read are as before", [
+    R.staleShares(), R.staleShares(["incomplete"]), R.STALE_A_ROUND,
+    /const \[own, asked\] = staleShares\(RETRYABLE_PARKED\);\s*const ownRows = \(await staleOf\(own, STALE_A_ROUND\)\) \?\? \[\];\s*const askedRows = asked\.length && ownRows\.length < STALE_A_ROUND \? \(await staleOf\(asked, STALE_A_ROUND - ownRows\.length\)\)/.test(src),
+    /const staleOf = [\s\S]{0,700}applied_at=is\.null&confirm_state=is\.null&confirmed_at=is\.null\$\{SUBMIT\.column \? "&submitted_at=is\.null" : ""\}[\s\S]{0,300}updated_at=lt\./.test(src),
+    /let stale = \[\.\.\.ownRows, \.\.\.askedRows\]\.filter\(\(r\) => !sentPerhaps\(r\)\);\s*const kept = stale\.length;\s*stale = stale\.filter\(mayOfferAgain\);/.test(src),
+  ], [[["error", "no_form", "login"], ["incomplete"]], [[], ["incomplete"]], 200, true, true, true]);
+}
+
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

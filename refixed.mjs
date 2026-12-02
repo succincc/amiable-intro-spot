@@ -38,6 +38,16 @@ const CLOSURE = "2026-12-02T02:24:14Z";
 /** The end of Operation Renaissance (22:05 UTC, 2 Dec): its own fixes reach main at or after this. */
 const RENAISSANCE = "2026-12-02T22:05:00Z";
 
+/** How many parked postings one round puts back after a change to the applying code (apply.mjs requeueStaleParked). */
+export const STALE_A_ROUND = 200;
+/**
+ * The stops retried after a change, in the two shares a round reads them: [this program's own (error, no form, a
+ * sign-in), a question nothing on file answers]. The first is read first and whole; the second takes what is left. Pure.
+ */
+export function staleShares(reasons = RETRYABLE_PARKED) {
+  return [reasons.filter((r) => r !== "incomplete"), reasons.filter((r) => r === "incomplete")];
+}
+
 export const REFIXED = [
   {
     key: "sf-registration",
