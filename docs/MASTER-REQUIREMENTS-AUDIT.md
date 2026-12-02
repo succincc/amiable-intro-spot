@@ -1075,3 +1075,26 @@ still exists. That is a statement about the evidence, not about the code.
 | Uninvoked modules | yes | audit.yml, e2e.yml, storagebench.yml, unit | - | assesslane 21 of 21 isolated; archivebench run locally | n/a | unit (2 checks) |
 | Timed audit waits | yes | audit.yml | - | shell syntax only | n/a | wfcheck |
 | watch.yml length limit | yes | wfcheck.mjs | - | the failing file reproduced the failure on GitHub twice; the fix pushed clean twice | n/a | unit, wfcheck |
+
+## 12. Renaissance: production after deployment (2 Dec 2026, main `b58088e`)
+
+- **Gate hotfix in effect.** After `048d197`, `quick`, `tailor`, `health`, `tick` and `answers` ran green on
+  main (22:06 UTC) and `checks` passed on the hotfix. The next hourly application round had not yet run when
+  this was written; its result is the first thing to read.
+- **Answers audit 46976333790 (read-only, 21:37 to 22:06 UTC).**
+  - 516 answer-blocked owner postings (428 on 2 Dec morning; rounds keep parking). 1,290 questions, 461 unique.
+  - By the layer at fault (items / postings): recognition 457 / 311; the person 561 / 373; read-back 155 / 115;
+    answer 54 / 44; fill 25 / 22; release 2 / 2.
+  - Prior employment no reader recognises: 53 distinct wordings on 150 postings. By the gate they fail: more
+    is asked after the question 64; a word outside how, when and in which capacity 44; the employer is not
+    named 29; outside what the complete-history statement covers 14.
+  - One-off: 73 distinct on 91 postings. Several conditions in one: 32 distinct on 44 postings.
+  - The 145 masked wordings are kept in `loadtest/heldout/production/wordings-2026-12-02.txt` (employer and
+    names masked by the audit) as the source for the production-derived benchmark.
+- **Resolve All (answers run at 22:06 UTC, writes).** 516 postings read; 1,290 questions, **26 settled; 1
+  posting released**; 324 items left for the person. **Unchanged in effect from before the release:** the
+  release fixed agreement and entry, not recognition, and the person's one-time answers are still open.
+- **Not yet read:** the holds audit (day-by-day history), a production round on the release.
+- **Largest remaining levers, by postings:** the person's answers (373); recognition of wordings (311, of
+  which prior employment 150); read-back stops (115: required fields named empty at the gate, to be traced
+  per control).
