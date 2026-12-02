@@ -62,7 +62,7 @@ import { pathToFileURL } from "node:url";
 import { ROOT, HERE, SECRET, DB, REST, PORTAL, TMP, sh, psql, psqlIn, sleep, stack, services, round, roundEnv, check, stopAll, stopRound, gone, portalGet, processTable, descendants } from "./stack.mjs";
 import { seal, open, sealKeys, isSealed } from "../../sealed.mjs";
 import { peopleSql, recordOf, KINDS as PERSON_KINDS } from "./realpeople.mjs";
-import { QUESTIONS as REAL_QUESTIONS } from "./realform.mjs";
+import { QUESTIONS as REAL_QUESTIONS, realCompany } from "./realform.mjs";
 import { FACT_ITEM } from "../../factgate.mjs";
 
 const ALL = ["ai-quota", "signin-refused", "session-expired", "start-stop", "key-rotation", "backup-restore", "fair-share", "sustained", "stop-at-submit", "cap-at-submit", "uncertain-after-submit", "killed-mid-submit", "signal-at-submit", "held-fact", "resolve-all", "released-unfilled", "fresh-person", "refixed-offer"];
@@ -1417,7 +1417,7 @@ SCENARIOS["fresh-person"] = async (n) => {
   // A question is named by its own words on the form, or, where it waits on a default fact held for the person's
   // confirmation, by that fact's own question (factgate.mjs FACT_ITEM: what the review asks, and what confirming releases).
   const FACT_OF = { authorized: ["work_authorized"], sponsor: ["needs_sponsorship"], age: ["over_18"], relocate: ["willing_to_relocate"], both: ["over_18", "work_authorized"] };
-  const namedIn = (x) => Object.entries(REAL_QUESTIONS(`Synthetic Employer ${x.posting}`)).filter(([k, words]) => (notes[x.posting] ?? "").includes(words.toLowerCase()) || (FACT_OF[k] ?? []).some((f) => (notes[x.posting] ?? "").includes(FACT_ITEM[f].toLowerCase()))).map(([k]) => k).sort();
+  const namedIn = (x) => Object.entries(REAL_QUESTIONS(realCompany(x.posting))).filter(([k, words]) => (notes[x.posting] ?? "").includes(words.toLowerCase()) || (FACT_OF[k] ?? []).some((f) => (notes[x.posting] ?? "").includes(FACT_ITEM[f].toLowerCase()))).map(([k]) => k).sort();
   const by = (kind) => rows.filter((x) => kindOf(x.person - 1) === kind);
   const measured = {};
   for (const kind of PERSON_KINDS) {

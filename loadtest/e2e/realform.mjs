@@ -7,6 +7,13 @@
 // Shared by the mock employers (portal.mjs) and the applier's fixture applications (selftest.mjs), so the form
 // certified end to end is the form worked on locally. Pure: the page's own script is the only code that runs.
 
+/**
+ * The employer of posting `n` on the realistic form. Not "Synthetic Employer": every seeded person is named
+ * "Person N Synthetic", and an employer whose name shares a word with the resume is rightly left to the person
+ * (answerpath.mjs deducePrior: it may name them), which parked every confirmed person on prior employment (e2e 46946432847).
+ */
+export const realCompany = (n) => `Northfield Supply ${n}`;
+
 /** The questions, by the name each is recorded under. `company` is the posting's employer. */
 export const QUESTIONS = (company) => ({
   authorized: "Are you legally authorized to work in the United States?",
@@ -38,7 +45,7 @@ const yesNo = (id, label) => `  <p class="field"><label for="${id}">${label} *</
  * The form's page. `action` is where the browser posts it (multipart, as an employer's form does); `hold` > 0
  * keeps Submit disabled that many ms after the page opens; `banner` is drawn above the form (an error, a check).
  */
-export function realForm({ n = "", role = "Store Associate", company = `Synthetic Employer ${n}`, action = `/submit/${n}`, hold = 0, banner = "", about = "Retail experience preferred." } = {}) {
+export function realForm({ n = "", role = "Store Associate", company = realCompany(n), action = `/submit/${n}`, hold = 0, banner = "", about = "Retail experience preferred." } = {}) {
   const Q = QUESTIONS(company);
   return `<!doctype html><html><head><meta charset="utf-8"><title>${role} ${n}</title></head><body>
 <h1>${role}</h1><p>${company} is hiring a ${role} in Remote. ${about}</p>
