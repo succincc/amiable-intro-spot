@@ -30,8 +30,11 @@
  * the fact as confirmed, any value; an estimate), and postings filed as a
  * program error over the form's own required questions (another pathway).
  *
- * Counts and hashes only in this (public) log: never a question, an answer,
- * an employer or a name. Writes nothing.
+ * Counts and hashes only in the report lines: never an answer, an employer
+ * or a name. After them, for three classes only (prior employment no reader
+ * recognises, one-off, several conditions in one), the distinct wordings an
+ * employer's form asks, masked (maskWording): the employer reads "[the
+ * employer]", and names, emails, numbers and links are struck. Writes nothing.
  */
 import "./quiet.mjs";
 import { aliasFor } from "./quiet.mjs";
@@ -116,6 +119,72 @@ export function priorWhy(question, company, ctx) {
   return "other (work history names a related company, or a name too short)";
 }
 
+/** Words a capital letter does not make a name of: a form's own vocabulary. */
+const PLAIN_CAPS = /^(I|Yes|No|N\/A|US|U\.S\.|USA|United|States|America|American|English|Spanish|French|If|Please|Have|Has|Had|Are|Is|Do|Does|Did|Were|Was|Will|Would|Can|Could|What|When|Where|Which|Who|Why|How|The|A|An|And|Or|Not|Select|Choose|Check|List|Describe|Explain|Provide|Enter|Indicate|Company|Employer|Organization|Affiliate|Affiliates|Subsidiary|Subsidiaries|Group|Family|Brands|Inc|LLC|Ltd|Corp|Corporation|Co|Human|Resources|HR|January|February|March|April|May|June|July|August|September|October|November|December|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday|Employee|Contractor|Intern|Consultant|Temporary|Former|Current|Previous|Previously|Ever|Date|Dates|Location|Position|Title|Manager|Supervisor|Department|Reason|Leaving|Name|ID|Number|Rehire|Eligible|Visa|Sponsorship|Federal|State|Government|EEO|ADA|ITAR|EAR|COVID|SSN)$/;
+
+/**
+ * A question's wording as it may be printed in a public log, for the audit
+ * that reads the wordings no reader recognises. The employer, however the
+ * posting names it, reads "[the employer]"; an email, a phone number, a web
+ * address and any run of three or more digits are struck; the person's own
+ * names and any other capitalised name inside a sentence read "[name]".
+ * What is left is the employer's question as a form asks it of everyone.
+ * `names`: the person's own (first, last, preferred), struck wherever they appear.
+ */
+export function maskWording(question, company = "", names = []) {
+  let t = String(question ?? "").normalize("NFKC").replace(/\s+/g, " ").trim();
+  t = t.replace(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g, "[email]").replace(/\bhttps?:\/\/\S+|\bwww\.\S+/gi, "[link]");
+  t = t.replace(/\(?\+?\d[\d\s().-]{7,}\d/g, "[number]").replace(/\d{3,}/g, "[number]");
+  const esc = (x) => String(x).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const firmWords = String(company ?? "").replace(/[^A-Za-z0-9&' -]+/g, " ").replace(/\b(inc|llc|ltd|corp|corporation|company|co|group|holdings|the)\b\.?/gi, " ").replace(/\s+/g, " ").trim();
+  const firms = new Set();
+  if (firmWords.length >= 3) firms.add(firmWords);
+  const fw = firmWords.split(" ");
+  for (let n = fw.length - 1; n >= 2; n--) firms.add(fw.slice(0, n).join(" "));
+  const first = fw[0] ?? "";
+  if (first.length >= 4 && !PLAIN_CAPS.test(first)) firms.add(first);
+  for (const f of [...firms].sort((a, b) => b.length - a.length)) t = t.replace(new RegExp(`\\b${esc(f).replace(/ /g, "[\\s,.'&-]*")}(?:'s|s)?(?:[\\s,]*(?:inc|llc|ltd|corp|corporation|co|company|group|holdings)\\b\\.?)*`, "gi"), "[the employer]");
+  for (const n of names) { const w = String(n ?? "").trim(); if (w.length >= 3) t = t.replace(new RegExp(`\\b${esc(w)}\\b`, "gi"), "[name]"); }
+  // A capitalised word inside a sentence that is not a form's own vocabulary: a name of someone or somewhere.
+  // A label written In Title Case says nothing by its capitals, so it is lowered whole instead.
+  const words = t.split(" ");
+  const caps = words.filter((w) => /^[A-Z][a-z]/.test(w)).length;
+  if (words.length >= 4 && caps / words.length > 0.6) t = words.map((w) => (w.startsWith("[") ? w : w.toLowerCase())).join(" ");
+  else {
+    t = words.map((w, i) => {
+      if (w.startsWith("[")) return w;
+      const bare = w.replace(/^[("'“]+|[)"'”,.;:?!]+$/g, "").replace(/'s$/, "");
+      const start = i === 0 || /[.?!:]$/.test(words[i - 1]);
+      if (!/^[A-Z][A-Za-z'-]+$/.test(bare) || PLAIN_CAPS.test(bare)) return w;
+      if (start && /^[A-Z][a-z'-]+$/.test(bare)) return w;
+      return w.replace(bare, "[name]");
+    }).join(" ");
+  }
+  t = t.replace(/(\[name\][\s,&]*)+\[name\]/g, "[name]").replace(/(\[the employer\][\s,]*)+\[the employer\]/g, "[the employer]");
+  t = t.toLowerCase().replace(/\b(this|our) (company|organization|organisation|firm|business)\b/g, "[the employer]");
+  return t.replace(/\s+/g, " ").trim().slice(0, 220);
+}
+
+/** The classes whose distinct wordings the audit prints, with how many lines each may take. */
+export const WORDING_CLASSES = [
+  ["prior employment, no reader recognises the wording", (i) => i.cls.startsWith("personal: prior employment") && i.why === "the deduction does not read this phrasing", 150],
+  ["one-off", (i) => i.cls === "one-off", 60],
+  ["several conditions in one", (i) => i.cls.includes("several conditions in one"), 60],
+];
+
+/** One line per distinct masked wording with its posting count, most postings first; then how many were not shown. */
+export function wordingLines(items) {
+  const L = [];
+  for (const [name, is, max] of WORDING_CLASSES) {
+    const m = new Map();
+    for (const it of items) { if (!is(it) || !it.wording) continue; (m.get(it.wording) ?? m.set(it.wording, new Set()).get(it.wording)).add(it.jobId); }
+    const rows = [...m.entries()].sort((a, b) => b[1].size - a[1].size || (a[0] < b[0] ? -1 : 1));
+    L.push(`backlog wordings: ${name}: distinct ${rows.length}, shown ${Math.min(rows.length, max)}, postings ${new Set(rows.flatMap(([, s]) => [...s])).size}`);
+    for (const [w, s] of rows.slice(0, max)) L.push(`backlog wording [${name}] on ${s.size}: ${w}`);
+  }
+  return L;
+}
+
 const bump = (o, k, n = 1) => { o[k] = (o[k] ?? 0) + n; };
 const list = (o, max = 40) => Object.entries(o).sort((a, b) => b[1] - a[1]).slice(0, max).map(([k, n]) => `${k} ${n}`).join("; ") || "none";
 /** A question's public id: a keyed hash of its key, never its words. */
@@ -140,6 +209,8 @@ function ownAnswers(rec) {
 export function classifyItems(plans, rec) {
   const own = ownAnswers(rec);
   const ctx = rec?.ctx ?? {};
+  const own_ = ctx.profile ?? {};
+  const names = [own_.first_name, own_.last_name, own_.preferred_name, ...String(own_.full_name ?? "").split(/\s+/)].filter(Boolean);
   const out = [];
   for (const { job, plan } of plans) {
     const company = String(job?.company ?? "");
@@ -162,7 +233,7 @@ export function classifyItems(plans, rec) {
         else if (String(i.ask ?? "").startsWith("standing:") || i.ask === "availability:profile") { cls = "standing, not authorized"; why = String(i.ask); }
         else { cls = "one-off"; why = i.kind ?? leftKind(q, company, false); }
       }
-      out.push({ jobId: job.id, cls, why, key, ask: i.ask ?? null, options: (i.options ?? []).length, source: i.source, refused: Boolean(i.refused) });
+      out.push({ jobId: job.id, cls, why, key, wording: i.source === "person" ? maskWording(q, company, names) : null, ask: i.ask ?? null, options: (i.options ?? []).length, source: i.source, refused: Boolean(i.refused) });
     }
   }
   return out;
@@ -269,6 +340,8 @@ async function main() {
   }
   const r = reportLines(plans, rec, { noStops, counterfactual });
   for (const l of r.lines) console.log(l.slice(0, 1800));
+  // The wordings themselves (an employer's question, as its form asks everyone), masked: the audit reads these to extend the readers.
+  for (const l of wordingLines(r.items)) console.log(l);
   if (failed) console.log(`backlog: postings that could not be read ${failed}`);
   // Another pathway: postings filed as a program error over the form's own required questions (stuck.mjs).
   const errs = (await allRows(db, "jobs?status=eq.needs_help&help_reason=eq.error&select=id,last_error,submitted_at,confirm_state&order=id.asc", 20000).catch(() => [])) ?? [];
