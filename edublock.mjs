@@ -88,7 +88,7 @@ export function blockKindInPage(n) {
   const i = all.indexOf(n);
   if (i < 0) return null;
   const EDU = /school|universit|college|institution|degree|field.?of.?study|discipline|\bmajor\b|educat/;
-  const JOB = /job.?title|position.?title|\btitle\b|company|employer/;
+  const JOB = /job.?title|position|\btitle\b|company|employer|organi[sz]ation/;
   let kind = null;
   for (let j = i - 1; j >= 0 && i - j <= 14; j--) {
     const t = said(all[j]);

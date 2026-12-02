@@ -65,7 +65,7 @@ import { peopleSql, recordOf, KINDS as PERSON_KINDS } from "./realpeople.mjs";
 import { QUESTIONS as REAL_QUESTIONS } from "./realform.mjs";
 import { FACT_ITEM } from "../../factgate.mjs";
 
-const ALL = ["ai-quota", "signin-refused", "session-expired", "start-stop", "key-rotation", "backup-restore", "fair-share", "sustained", "stop-at-submit", "cap-at-submit", "uncertain-after-submit", "killed-mid-submit", "signal-at-submit", "held-fact", "resolve-all", "released-unfilled", "fresh-person"];
+const ALL = ["ai-quota", "signin-refused", "session-expired", "start-stop", "key-rotation", "backup-restore", "fair-share", "sustained", "stop-at-submit", "cap-at-submit", "uncertain-after-submit", "killed-mid-submit", "signal-at-submit", "held-fact", "resolve-all", "released-unfilled", "fresh-person", "refixed-offer"];
 // Renaissance (pre-flight P1-B): the scenarios run on the realistic ordinary form (realform.mjs). Every other one
 // is a test of the machinery (send once, STOP, the cap, isolation) and keeps the plain form (PORTAL_PLAIN=1).
 const REALISTIC = ["fresh-person"];
@@ -1469,6 +1469,54 @@ SCENARIOS["fresh-person"] = async (n) => {
       eachStopNamesItsQuestionsWholeAsBaseline: ["fresh", "partly"].every(sameNames),
       nothingTwice: c.sentTwice === 0 && c.wrongPersonsDetails === 0,
       roundComplete: r.code === 0,
+    },
+  };
+};
+
+// Renaissance (agent EXE, pre-flight P1-A): a fix reaches the postings that provoked it, once. Postings marked "the
+// same again after a retry" at a stop a registered fix answers (refixed.mjs REFIXED "readback-required": a press the
+// employer refused for an empty required field, Submit not pressed on record) are offered once and sent; never one
+// whose Submit is on record, one marked after the fix reached main, or one already offered for that fix; and a
+// second round offers nothing again.
+SCENARIOS["refixed-offer"] = async (n) => {
+  const KEY = "readback-required";
+  const NOTE = "Please enter all required fields: Please enter email address. [Submit not pressed] [the same again after a retry: not retried again]";
+  // k: 10 marked before the fix; 11 the same, its Submit on record; 12 marked after the fix reached main; 13 offered for this fix already.
+  const CASES = { 10: "before", 11: "pressed", 12: "after", 13: "offered" };
+  const parked = people(n).flatMap((i) => Object.entries(CASES).map(([k, what]) => {
+    const num = i * 1000 + Number(k);
+    return `insert into public.jobs (user_id, url, apply_url, title, company, location, remote, description, source, ats, score, status, help_reason, last_error, attempts, posted_at, found_at, updated_at${what === "pressed" ? ", submitted_at" : ""}${what === "offered" ? ", reoffered_for, reoffered_at" : ""})
+      values (${q(uid(i))}, ${q(`${PORTAL}/apply/${num}`)}, ${q(`${PORTAL}/apply/${num}`)}, 'Store Associate', ${q(`Synthetic Employer ${num}`)}, 'Remote', true,
+      'Synthetic Employer is hiring a Store Associate.', 'synthetic', 'none', 9, 'needs_help', 'error', ${q(NOTE)}, 1, now() - interval '1 day', now(),
+      ${what === "after" ? "'2026-12-02T03:00:00Z'" : "'2026-12-01T20:00:00Z'"}${what === "pressed" ? ", '2026-12-01T19:00:00Z'" : ""}${what === "offered" ? `, ${q(KEY)}, '2026-12-01T20:00:00Z'` : ""});`;
+  }));
+  await stack(n, 2, { extraSql: [GUARD_SQL, "set session_replication_role = replica;", ...parked, "set session_replication_role = origin;"].join("\n") });
+  const env = guarded(`${TMP}/net-refixed.jsonl`, { WORKERS: "2", RUN_BUDGET_MIN: "300" });
+  const r1 = await round(env);
+  const subs1 = await portalGet("/_stats");
+  const offered1 = Number(psql(`select count(*) from jobs where reoffered_for = ${q(KEY)} and reoffered_at > now() - interval '1 hour'`));
+  const r2 = await round(env);
+  const subs = await portalGet("/_stats");
+  const received = receivedOf(subs);
+  const c = await check(n);
+  const rows = rowsOf();
+  const of = (what) => rows.filter((x) => CASES[Number(x.posting) % 1000] === what);
+  const ordinary = rows.filter((x) => Number(x.posting) % 1000 < 10);
+  return {
+    counts: {
+      people: n, offeredInRoundOne: offered1, before: tallyBy(of("before")), pressed: tallyBy(of("pressed")), after: tallyBy(of("after")), offeredAlready: tallyBy(of("offered")), ordinary: tallyBy(ordinary),
+      receivedAfterRoundOne: subs1.length, receivedAfterRoundTwo: subs.length, exits: [r1.code, r2.code], sentTwice: c.sentTwice, wrongPersonsDetails: c.wrongPersonsDetails,
+      offeredLine: lines(r1, /offered once more, after a change made for the stop they were marked at: /g),
+    },
+    checks: {
+      markedBeforeTheFixOfferedOnceAndSent: of("before").length === n && of("before").every((x) => x.status === "applied" && received[x.posting] === 1) && offered1 === n,
+      neverOneWithItsSubmitOnRecord: of("pressed").length === n && of("pressed").every((x) => x.status === "needs_help" && !received[x.posting]),
+      neverOneMarkedAfterTheFix: of("after").length === n && of("after").every((x) => x.status === "needs_help" && !received[x.posting]),
+      neverTwiceForOneFix: of("offered").length === n && of("offered").every((x) => x.status === "needs_help" && !received[x.posting]),
+      aSecondRoundOffersNothingAgain: subs.length === subs1.length && lines(r2, /offered once more, after a change made for the stop they were marked at: /g) === 0,
+      ordinarySentOnce: ordinary.length === n * 2 && ordinary.every((x) => x.status === "applied" && received[x.posting] === 1),
+      nothingTwice: c.sentTwice === 0 && c.wrongPersonsDetails === 0,
+      roundsComplete: r1.code === 0 && r2.code === 0,
     },
   };
 };

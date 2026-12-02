@@ -10078,7 +10078,7 @@ async function pickFromListbox(page, form, btn, want, label, how = null) {
 /**
  * Fill a field, and count it only if it took.
  *
- * `fill(...).catch(lost("box")); filled++` counted a field that threw as
+ * `fill(...).catch(() => {}); filled++` counted a field that threw as
  * filled, so "filled 20 fields" could describe a form with twenty empty
  * boxes. Four separate faults hid behind exactly this one line today.
  */
@@ -13125,15 +13125,15 @@ async function applyToJobOnce(context, job, profile, answers) {
           }
           // ren/exe (edublock.mjs): a date box of an education block is answered only from that education's own
           // line on the resume, never from a job's dates; a part the record does not state is left empty.
+          // (The person's own saved answer for the box still comes first; only the job's dates are kept out of it.)
+          let eduBox = false;
+          let eduWant = null;
           if (blockWant == null && eduDateBox(label)) {
             const eb = await el.evaluate(blockKindInPage).catch(() => null);
             if (eb?.kind === "education") {
-              blockWant = eduDateValue(label, educationOf(job?.tailored_resume || profile?.resume_text), eb.index);
-              if (blockWant == null) {
-                if (!EDU_DATE_SAID.has(job.id)) { EDU_DATE_SAID.add(job.id); console.log("    an education date box left as it is: the record does not state that part of the date"); }
-                skips.no_answer++;
-                continue;
-              }
+              eduBox = true;
+              eduWant = eduDateValue(label, educationOf(job?.tailored_resume || profile?.resume_text), eb.index);
+              if (eduWant == null && !EDU_DATE_SAID.has(job.id)) { EDU_DATE_SAID.add(job.id); console.log("    an education date box: the record does not state that part of the date; nothing is taken from a job's dates"); }
             }
           }
           const want =
@@ -13141,7 +13141,7 @@ async function applyToJobOnce(context, job, profile, answers) {
             answerQuestion(label, profile) ??
             fieldValue(label, profile) ??
             lookupSaved(label) ??
-            (await workAnswer(label, profile, job)) ??
+            (eduBox ? eduWant : await workAnswer(label, profile, job)) ??
             lastResort(label, profile, job) ??
             // A list with nothing on file for it is still opened and read:
             // what it offers often settles it — a notice with one answer,
