@@ -39,6 +39,7 @@ import fs from "node:fs";
 import { laneWindow, fastSince } from "./fastlane.mjs";
 import { FRESH_DAYS } from "./fresh.mjs";
 import { trialScope } from "./agent.mjs";
+import { isSeen } from "./ruleheld.mjs";
 
 export const NAMED = ["workday", "greenhouse", "oracle", "successfactors", "ashby", "lever", "linkedin", "indeed", "ziprecruiter"];
 
@@ -96,6 +97,33 @@ export function passedOver(row, { holdSystems = new Set(), ownSiteHold = false, 
   if (ownSiteHold && trialScope(row) === "own") return true;
   if (holdSystems.has(String(row?.ats ?? "").toLowerCase())) return true;
   return false;
+}
+
+/**
+ * ren/exe: the employers the claim rests this round (apply.mjs: three human checks seen on opened postings in three
+ * days, ruleheld.mjs isSeen, and nothing sent to the employer in a day), as lower-cased names. Counted a little
+ * narrower than the claim counts them, so the answer stays a superset of what the claim could take: only checks that
+ * will still be inside the three days `margin` from now (the lane starts later than this peek), and an employer with
+ * any send in the day is never resting. Pure.
+ */
+export function restingEmployers(checkRows, sentRows, { now = Date.now(), margin = 45 * 60_000, seen = isSeen } = {}) {
+  const from = now - 3 * 86_400_000 + margin;
+  const n = new Map();
+  for (const r of checkRows ?? []) {
+    const k = String(r?.company ?? "").toLowerCase().trim();
+    if (!k || !seen(r)) continue;
+    const at = Date.parse(r?.updated_at ?? "");
+    if (!Number.isFinite(at) || at < from) continue;
+    n.set(k, (n.get(k) ?? 0) + 1);
+  }
+  const sent = new Set((sentRows ?? []).map((r) => String(r?.company ?? "").toLowerCase().trim()));
+  return new Set([...n].filter(([k, c]) => c >= 3 && !sent.has(k)).map(([k]) => k));
+}
+
+/** Whether the claim passes this row over for its employer's rest (never a posting offered again for a fix: the claim takes those). Pure. */
+export function restingRow(row, resting) {
+  if (!resting || !resting.size || row?.reoffered_for) return false;
+  return resting.has(String(row?.company ?? row?.id ?? "").toLowerCase().trim());
 }
 
 /**
@@ -167,7 +195,31 @@ async function main() {
     }
     const holdSystems = new Set(String(process.env.HOLD_SYSTEMS ?? "").toLowerCase().split(",").map((x) => x.trim()).filter(Boolean));
     const v = verdict(rows, { holdSystems, ownSiteHold: process.env.OWN_SITE_HOLD === "1", shard: { i, n } }, LIMIT);
-    const open = Array.isArray(rows) ? rows.filter((r) => !passedOver(r, { holdSystems, ownSiteHold: process.env.OWN_SITE_HOLD === "1", shard: { i, n } })).length : 0;
+    const openRows = Array.isArray(rows) ? rows.filter((r) => !passedOver(r, { holdSystems, ownSiteHold: process.env.OWN_SITE_HOLD === "1", shard: { i, n } })) : [];
+    const open = openRows.length;
+    // ren/exe: every open row at an employer the claim rests this round (three human checks seen in three days, nothing
+    // sent to it in a day): the lane would start a browser, read the queue and try nothing ("employer resting after
+    // three human checks"). Asked only when the page was read whole; any read that fails, or a record without the
+    // offered-for-a-fix column, leaves the verdict as it was (the lane runs).
+    if (v === "work" && rows.length < LIMIT) {
+      try {
+        const since = new Date(Date.now() - 3 * 86_400_000).toISOString().slice(0, 19) + "Z";
+        const day = new Date(Date.now() - 86_400_000).toISOString().slice(0, 19) + "Z";
+        const offered = await get(`jobs?id=in.(${openRows.map((r) => r.id).join(",")})&reoffered_for=not.is.null&select=id`);
+        const checks = await get(`jobs?help_reason=eq.captcha&updated_at=gte.%22${since}%22&select=company,help_reason,last_error,updated_at&limit=1000`);
+        const sent = await get(`jobs?or=(applied_at.gte.%22${day}%22,and(help_reason.eq.unconfirmed,updated_at.gte.%22${day}%22))&select=company&limit=2000`);
+        if (checks.length < 1000 && sent.length < 2000) {
+          const again = new Set(offered.map((r) => r.id));
+          const resting = restingEmployers(checks, sent);
+          const left = openRows.filter((r) => again.has(r.id) || !restingRow(r, resting)).length;
+          if (left === 0) {
+            console.log(`peek: nothing claimable for this person (${open} queued in this lane, each at an employer resting after three human checks seen in three days)`);
+            write("none");
+            return;
+          }
+        }
+      } catch { /* not read: the lane runs */ }
+    }
     console.log(`peek: ${v === "work" ? `${open} claimable` : v === "none" ? "nothing claimable" : "unsure"} for this person (${Array.isArray(rows) ? rows.length : 0} queued in this lane read)`);
     write(v);
   } catch (e) {

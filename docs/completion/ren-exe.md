@@ -43,6 +43,16 @@ Status words as above. "tested (isolated)" means local selftest and unit; e2e ru
 | 4 | Give-ups Greenhouse/Paylocity (2), Greenhouse no-form (2) and "only N fields" (1), Oracle no-submit (2), SuccessFactors registration (2) | fix what a fixture reproduces | **open: not reproduced** | no page shape on record for any of the nine; the fill-path counts (item 3) and the step marker now name the cause on the next visit. Continuation below |
 | 5 | Question capture end to end | no place cuts a question silently | built, tested (unit) | table below; unit `capture: ...` |
 
+### Added at the coordinator's request (19:08 UTC)
+
+| Item | Status | Evidence |
+|---|---|---|
+| Merge `ren/rel` (INT's one answer engine) into `ren/exe` | done (29cd288) | unit 1342; selftests `realistic form` 4/4, `profile controls`, `readback: a released` pass on the merged code |
+| Family prior wording not entered | fixed at the root before the request (`labeltail.mjs`): the label, not the control | e2e 46941023907, 46946432847: resolve-all, resolve-all-release PASS |
+| `requeueStaleParked`: this program's own stops first | built, tested (unit, source-shape) | `refixed.mjs staleShares/STALE_A_ROUND`; `apply.mjs`: error/no_form/login read first within the round's 200, question stops take the rest; press guards unchanged. Not measured in production |
+| `peek.mjs`: end a lane whose every queued posting is at a resting employer | built, tested (unit) | `restingEmployers`, `restingRow`: narrower than the claim's own count (45 min margin; any send in the day; never a posting offered for a fix); a failed read leaves the lane running. Not measured in production: expect "nothing claimable ... each at an employer resting" in the peek step |
+| e2e `refixed-offer` (P1-A regression) | built; e2e pending | marked before the fix: offered once and sent; pressed, marked later, offered already: never; a second round offers nothing |
+
 ### Found by the realistic form (each a production-relevant defect, fixed at the shared root)
 
 1. **A question read with its control's machine names after it** ("...affiliates? prior prior": `readLabel` appends

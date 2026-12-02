@@ -11819,7 +11819,7 @@ if (process.features?.typescript) {
   pc.forgetPhase({ id: "u1" });
   n = (src.match(/const account = await bounded\(ensureAccount\(page, profile, job\), SIGNIN_MS, signInLateOn\(page\)\);/g) ?? []).length;
   check("phasecap: every sign-in the applier starts is bounded; the budget's give-up names where it was",
-    [n, (src.match(/const account = await ensureAccount\(/g) ?? []).length, /which usually means a widget that never settles\.\$\{lastPhase\(job\)\}`/.test(src)],
+    [n, (src.match(/const account = await ensureAccount\(/g) ?? []).length, /which usually means a widget that never settles\.\$\{lastPhase\(job\)\}\$\{fillNote\(fillCountsOf\(job\)\)\}`/.test(src)],
     [3, 0, true]);
 }
 // closure REL (legalguard.mjs; ANS parity probe cl/ans c6582f2): prior employment and the legally significant facts are
@@ -12160,6 +12160,15 @@ if (process.features?.typescript) {
     return { a, b, counts: F.fillCounts(), said: F.fillSummary() };
   });
   forgetPhase(job);
+  // Read from outside the posting's own run while it is in hand (a give-up), and gone once it ends.
+  let release;
+  const held = F.fillScope({ id: "unit-fill-2" }, async () => { await Promise.reject(new Error("Timeout 5000ms exceeded")).catch(F.lost("list")); await new Promise((r) => { release = r; }); });
+  await new Promise((r) => setTimeout(r, 5));
+  const whileInHand = F.fillNote(F.fillCountsOf({ id: "unit-fill-2" }));
+  release(); await held;
+  check("fillerrors: a posting given up on names what the page did not take, from outside its run; nothing is kept once it ends", [
+    whileInHand, F.fillCountsOf({ id: "unit-fill-2" }), F.fillNote(null), F.fillNote({ total: 0, counts: {} }),
+  ], [" Before that the page did not take 1 action(s), most often: before the form | list | timeout (1).", null, "", ""]);
   const outside = await Promise.reject(new Error("x")).catch(F.lost("box", 7));
   const src = fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
   const thrownAway = src.match(/\.(fill|type|pressSequentially|selectOption|check|uncheck|setInputFiles|goto|reload)\((?:[^()\n]|\([^()\n]*\))*\)\s*\.catch\(\(\) => (\{\}|null)\)/g) ?? [];
@@ -12474,6 +12483,39 @@ if (process.features?.typescript) {
     [WF.checkWorkflow("a.yml", wf(`${long}echo \${{ github.ref }}`), y).some((e) => /^limits: .* carries an expression/.test(e)), WF.checkWorkflow("a.yml", wf(long), y), WF.checkWorkflow("a.yml", wf("echo ${{ github.ref }}"), y),
       /\$\{\{/.test(look.split("\n").filter((l) => !/^\s*#/.test(l)).join("\n")), look.split("\n").map((l) => l.replace(/^ {10}/, "")).join("\n").length < WF.MAX_EXPRESSION_CHARS, look.length > 5000],
     [true, [], [], false, true, true]);
+}
+
+// Renaissance (agent EXE): after a change to the applying code, the stops that are this program's own are read first
+// and whole within the round's 200; question stops take what is left. Who may be offered is unchanged.
+{
+  const R = await import("./refixed.mjs");
+  const fs = await import("node:fs");
+  const src = fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
+  check("requeue: this program's own stops have the first share of a round's retries; the press guards on the read are as before", [
+    R.staleShares(), R.staleShares(["incomplete"]), R.STALE_A_ROUND,
+    /const \[own, asked\] = staleShares\(RETRYABLE_PARKED\);\s*const ownRows = \(await staleOf\(own, STALE_A_ROUND\)\) \?\? \[\];\s*const askedRows = asked\.length && ownRows\.length < STALE_A_ROUND \? \(await staleOf\(asked, STALE_A_ROUND - ownRows\.length\)\)/.test(src),
+    /const staleOf = [\s\S]{0,700}applied_at=is\.null&confirm_state=is\.null&confirmed_at=is\.null\$\{SUBMIT\.column \? "&submitted_at=is\.null" : ""\}[\s\S]{0,300}updated_at=lt\./.test(src),
+    /let stale = \[\.\.\.ownRows, \.\.\.askedRows\]\.filter\(\(r\) => !sentPerhaps\(r\)\);\s*const kept = stale\.length;\s*stale = stale\.filter\(mayOfferAgain\);/.test(src),
+  ], [[["error", "no_form", "login"], ["incomplete"]], [[], ["incomplete"]], 200, true, true, true]);
+}
+
+// Renaissance (agent EXE, at the coordinator's request): a lane whose every queued posting is at an employer the claim
+// rests this round ends at the peek, before a browser is installed; the peek rests no employer the claim would not.
+{
+  process.env.RULEHELD_IMPORT_ONLY = "1";
+  const P = await import("./peek.mjs");
+  const now = Date.parse("2026-12-02T18:00:00Z");
+  const seen = (r) => r.seen === true;
+  const chk = (company, hoursAgo, more = {}) => ({ company, seen: true, updated_at: new Date(now - hoursAgo * 3_600_000).toISOString(), ...more });
+  const three = [chk("Acme Co", 2), chk("acme co ", 20), chk("ACME CO", 40)];
+  const rest = (checks, sent = []) => [...P.restingEmployers(checks, sent, { now, seen })];
+  check("peek: an employer rests only on three checks seen on opened postings that will still count when the lane starts, and never with a send in the day", [
+    rest(three), rest(three.slice(0, 2)), rest([...three.slice(0, 2), chk("Acme Co", 5, { seen: false })]),
+    // the third check leaves the three days within the margin: the claim may no longer rest it, so the peek does not
+    rest([...three.slice(0, 2), chk("Acme Co", 71.5)]), rest([...three.slice(0, 2), chk("Acme Co", 71)]),
+    rest(three, [{ company: "Acme Co" }]), rest(three, [{ company: "Other" }]), rest([...three, chk("", 1), chk(null, 1), { company: "Acme Co", seen: true, updated_at: "bad" }]),
+    P.restingRow({ company: "ACME Co" }, new Set(["acme co"])), P.restingRow({ company: "ACME Co", reoffered_for: "icims-door" }, new Set(["acme co"])), P.restingRow({ company: "Other" }, new Set(["acme co"])), P.restingRow({ company: "Acme Co" }, new Set()),
+  ], [["acme co"], [], [], [], ["acme co"], [], ["acme co"], ["acme co"], true, false, false, false]);
 }
 
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);

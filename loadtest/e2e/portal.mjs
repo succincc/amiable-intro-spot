@@ -54,7 +54,7 @@
 // can check who applied where, that nobody's details reached another's
 // application, and that nothing went twice.
 import http from "node:http";
-import { realForm, readSubmission } from "./realform.mjs";
+import { realForm, readSubmission, realCompany } from "./realform.mjs";
 
 const PORT = Number(process.env.PORTAL_PORT || 4010);
 const submissions = [];
@@ -176,7 +176,7 @@ http
       const timed = ["hold", "slow", "flaky", "code", "drug", "weekend", "sponsor", "prior", "prioralias", "priorstrict"].some((k) => url.searchParams.has(k));
       opened.push({ posting: n, kind: url.search, at: Date.now() });
       // The ordinary posting: the realistic form, unless this test is of the machinery (PORTAL_PLAIN=1, or ?plain).
-      if (!timed && !extra && !PLAIN && !url.searchParams.has("plain")) return res.writeHead(200, { "content-type": "text/html" }).end(realForm({ n, role: roleOf(n), company: TITLES[n]?.company ?? `Synthetic Employer ${n}`, action: `/submit/${n}?real`, about: TITLES[n] ? "Relevant experience preferred." : "Retail experience preferred." }));
+      if (!timed && !extra && !PLAIN && !url.searchParams.has("plain")) return res.writeHead(200, { "content-type": "text/html" }).end(realForm({ n, role: roleOf(n), company: TITLES[n]?.company ?? realCompany(n), action: `/submit/${n}?real`, about: TITLES[n] ? "Relevant experience preferred." : "Retail experience preferred." }));
       return res.writeHead(200, { "content-type": "text/html" }).end(timed ? form(n, "", url.search) : form(n, extra));
     }
     const chunks = [];
@@ -200,7 +200,7 @@ http
     const hasResume = /filename="[^"]+"/.test(raw);
     if (real && (real.missing.length || !hasResume)) {
       incomplete.push({ posting: n, missing: [...real.missing, ...(hasResume ? [] : ["resume"])], at: Date.now() });
-      return res.writeHead(200, { "content-type": "text/html" }).end(realForm({ n, role: roleOf(n), company: TITLES[n]?.company ?? `Synthetic Employer ${n}`, action: `/submit/${n}?real`, banner: `<p class="error" role="alert">Please complete the required fields.</p>` }));
+      return res.writeHead(200, { "content-type": "text/html" }).end(realForm({ n, role: roleOf(n), company: TITLES[n]?.company ?? realCompany(n), action: `/submit/${n}?real`, banner: `<p class="error" role="alert">Please complete the required fields.</p>` }));
     }
     submissions.push({ posting: n, email: field("email"), first: field("first_name"), last: field("last_name"), phone: field("phone"), consent: field("consent"), resumeName: (raw.match(/filename="([^"]+)"/) ?? [])[1] ?? null, authorized: field("authorized"), drug: field("drug"), weekend: field("weekend"), sponsor: field("sponsor"), prior: field("prior"), resume: hasResume, ...(real ? { real } : {}), at: Date.now() });
     const thanks = () => { if (!res.destroyed) res.writeHead(200, { "content-type": "text/html" }).end(`<!doctype html><html><body><h1>Thank you for applying!</h1><p>We have received your application for ${roleOf(n)}. Our team will review it and be in touch.</p></body></html>`); };

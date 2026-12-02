@@ -44,5 +44,7 @@ export function personSql(i, kind) {
 
 /** SQL for people 0..n-1, each the kind `kindOf(i)` names. */
 export function peopleSql(n, kindOf = () => "confirmed") {
-  return ["set session_replication_role = replica;", ...Array.from({ length: n }, (_, i) => personSql(i, kindOf(i))), "set session_replication_role = origin;"].join("\n");
+  // The ordinary postings' employer as the realistic form names it (realform.mjs realCompany): the posting's record and its page agree.
+  const employers = "update public.jobs set company = 'Northfield Supply ' || substring(url from 'apply/([0-9]+)$') where url ~ 'apply/[0-9]+$';";
+  return ["set session_replication_role = replica;", ...Array.from({ length: n }, (_, i) => personSql(i, kindOf(i))), employers, "set session_replication_role = origin;"].join("\n");
 }
