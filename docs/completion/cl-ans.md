@@ -8,7 +8,7 @@ Status words: **isolated** = local unit + held-out runners (+ CI on this branch 
 | 1 | The 27 unresolved held-out cases, one by one | Each classified (a) person's fact / (b) intelligence failure / (c) withheld by design; every (b) fixed at the root | **done, isolated** | Table below. `ZB_DETAIL=1 node loadtest/heldout/zeroblockers.mjs` prints each case |
 | 1a | Written answers where role rows carry no lines | In-house prose from the person's own resume lines for that employer and title; nothing invented | **built, isolated** | `prose.mjs personOf` (root cause: experience rows without `details` hid the resume's bullets, so every written question went to the person). Unit "prose: role rows without lines …" |
 | 1b | "Citizen of any country other than X", "dual citizenship" | From the `other_citizenship` statement, only where X is the citizenship on file | **built, isolated** | `formintel.mjs citizenshipOtherAsked`; pass and applier share `formIntelAnswer` (parity probe: same). Unit "formintel: other citizenship …" |
-| 1c | Prior employment: the 15 recognized wordings answered, the pass/applier mismatch on group wordings closed | Applier reads the statement's time as the pass does; "No" only under the confirmed statement in the group wording; e2e `prior` released and sent "No", `prioralias` never | **built, isolated; e2e pending** | Root cause of e2e 46764767219: `apply.mjs` read `review_marks` without `at`, so `deducePrior` in the applier never answered a group wording ("or its affiliates", strict ones too: parity probe case 2) that the pass released. Hunk in apply.mjs (one query, feature-detected, clearly marked `cl/ans`); `answerpath.mjs deducePrior` reads `priorEmployment`; `priorfamily.mjs` + "held a position". e2e check `priorReleasedAndSentNoOnlyUnderTheStatement` |
+| 1c | Prior employment: the 15 recognized wordings, and the pass/applier mismatch on group wordings | The applier fills what the pass releases | **partly; withheld kept** | Found: `apply.mjs` read `review_marks` without `at`, so the applier's `deducePrior` could never answer a group wording ("or its affiliates") that the pass settles (parity probe case 2, a strict wording the pass releases today). Fixed with a one-query hunk (feature-detected, marked `cl/ans`). Tried switching `deducePrior` to every recognized wording: e2e 46774755476 FAILED (3 released, 0 sent, 1 pressed with the box empty, synthetic): reverted (fbba635). The e2e now carries `priorstrict` to show whether the applier fills the strict group wording the pass already releases |
 | 2 | The 12 written questions filed `help_reason=error` brought INTO the pass | Read, answered by the in-house writer, released under every guard; never a pressed/held/sent one; once only | **built, isolated** | `refusedback.mjs` + `resolveall.mjs readRecord / mayRelease / resolvePass`. Guard: help_reason=error, applied_at, confirm_state, confirmed_at, send_hold, submitted_at null, `reoffered_for` ≠ `refused-written` (needs the column). Analyzer line reports how many are read in and settled |
 | 3 | Previous-employer addresses | From employer_addresses / confirmed rows only | **unchanged, isolated** (fin/aud): resolves under `ZB_FIELD_RELEASE=1`; never the home address | unit "…employerAddresses…" (fieldRelease true); one-time checklist item 6 for the rest |
 | 4 | Sponsorship / citizenship / work authorization polarity | ENG set 18/18; new wordings held out | **isolated** | heldout-aud fails [] ; zeroblockers: 10 new legal wordings, 0 wrong |
@@ -20,7 +20,7 @@ Status words: **isolated** = local unit + held-out runners (+ CI on this branch 
 
 | Case(s) | Class | Now |
 |---|---|---|
-| prior 1, 3, 5 (new wordings: "held a position", "former associate", "contracted by … subsidiaries") | were (c) withheld by design; the withholding's cause found and fixed (row 1c) | **resolved 3/3 correct** |
+| prior 1, 3, 5 (new wordings: "held a position", "former associate", "contracted by … subsidiaries") | (c) withheld by design; the switch was tried and failed e2e (row 1c) | left |
 | prior 7, 8, 9, 10, 11 (banners, temp worker at a name the resume holds, acquisitions, supplier, "if so list dates") | (a) the person's | left (correct) |
 | workauth Canada; export ITAR | (a) | left (correct) |
 | criminal, clearance, termination, felony "certify" box | (a) | left (correct) |
@@ -31,16 +31,17 @@ Status words: **isolated** = local unit + held-out runners (+ CI on this branch 
 | experience: training new employees | (a) a semantic judgement the deterministic engine does not certify (resume: "trained 6 new cashiers") | left |
 | experience: commercial driver's licence | (a) resume silent, licences_complete not said | left |
 
-Of the original 27: 3 resolved (prior wordings, after the root cause was fixed), 6 withheld by `ZB_FIELD_RELEASE` (profile fields), 18 correctly the person's. The (b) failures found on new production wordings (written questions with role rows lacking lines; other citizenship; "held a position") are fixed above.
+Of the original 27: 9 withheld by design (3 prior wordings, 6 profile fields under `ZB_FIELD_RELEASE`), 18 correctly the person's; no (b) among them. The (b) failures found on new production wordings (written questions with role rows lacking lines; other citizenship; "held a position") are fixed above.
 
 ## Before / after (held-out, isolated; `node loadtest/heldout/zeroblockers.mjs`)
 
 | Set | Cases | Resolved | Correct | Wrong (legal) | Left although the record holds it |
 |---|---|---|---|---|---|
 | fin/aud baseline (99332f4) | 37 | 10 | 10 | 0 (0) | 9 |
-| cl/ans, original 37 | 37 | 13 | 13 | 0 (0) | 6 (profile fields, `ZB_FIELD_RELEASE` off) |
-| cl/ans, extended 53 | 53 | 21 | 21 | 0 (0) | 6 (same) |
-| cl/ans, extended 53, `ZB_FIELD_RELEASE=1` | 53 | 27 | 27 | 0 (0) | 0 |
+| cl/ans, original 37 | 37 | 10 | 10 | 0 (0) | 9 (3 prior wordings, 6 profile fields: withheld) |
+| cl/ans, extended 53 | 53 | 18 | 18 | 0 (0) | 9 (same) |
+| cl/ans, extended 53, `ZB_FIELD_RELEASE=1` | 53 | 24 | 24 | 0 (0) | 3 (prior wordings) |
+| cl/ans, extended 53, new cases only (16) | 16 | 8 | 8 | 0 (0) | 0 (3 written grounded, 1 other-citizenship, 4 sponsorship/workauth; 8 correctly the person's) |
 
 ENG held-out (heldout-aud.mjs): fails [] (18/18). heldout.mjs: 200/200. proseb.mjs: unchanged against fin/int's prose.mjs (invented claims 0).
 Parity (loadtest/heldout/parity.mjs): 43/48 same; 5 page-level (see row 5).
