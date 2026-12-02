@@ -923,3 +923,69 @@ Release candidate `d7adbe9`, isolated and synthetic. Nothing here is proven in p
   - iCIMS rehearsal;
   - the counter's time zone.
 - **Not proven in production:** everything in sections 10.1 to 10.5, until it is merged, published and measured.
+
+### 10.9 Production evidence after deployment (main 40da407, 2 Dec 2026, read-only unless stated)
+
+**Security audits** (`secaudit.yml` runs 46806562160, 46806603716, 46806685807, 46806770812):
+
+- **Portal password.**
+  - Members' portal accounts holding the owner's panel password: 0 (one approved member, 0 accounts).
+  - The owner's own accounts holding it: 17 of 162 (9 before the window, 8 inside). These are the owner's own; the risk is reuse at 17 employer portals.
+  - Rotation is due: change the panel password, end other sessions, update `APPLYPILOT_PASSWORD`, then change or reset those 17.
+- **Outreach.**
+  - 20 notes recorded as sent, all to the employer's own site for the sender's own application.
+  - 14 are authorized by today's rules. 6 were sent for applications never submitted: an accuracy defect, not an exposure. Today's rules refuse them.
+  - Attachments were not stored, so they cannot be checked.
+  - No third-party recipient, so no rotation is needed for outreach.
+- **Provenance** (signs, not proof; nothing changed).
+  - Member: 7 receipts, 0 signs.
+  - Owner: 226 receipts. 17 are older than their application, 11 are confirmed without a receipt, and 24 are marked sent with no press record, likely by hand or from before press marking existed. These are for the owner to review.
+- **Booking.** No request is in state "requested", so this run proves nothing. Lovable's live regression after #22 is the evidence.
+
+**Answer backlog** (`audit.yml only=answers` run 46807497146):
+
+- 428 answer-blocked owner postings. That was 377 at the start of Zero Blockers; new rounds have parked more since. The member has 0.
+- 996 questions, 389 unique, 280 unique underlying facts.
+- Next pass releases 1; 416 stay blocked, and 11 are misfiled.
+
+| Class | Postings |
+|---|---|
+| Prior employment at this employer | 229 |
+| Our faulty parsing | 124 |
+| One-off | 72 |
+| Several conditions in one question | 42 |
+| Sponsorship | 60 |
+| On record, not taken | 16 |
+| A relative at the employer | 16 |
+| Previous employer's address | 11 |
+| Citizenship | 10 |
+| Standing, not authorized | 9 |
+| Work authorization | 7 |
+| Restrictive | 7 |
+| Age | 6 |
+| Self-ID | 5 |
+| Conflict | 4 |
+| Withheld profile fields | 3 |
+
+- **Why the prior-employment postings stay blocked:**
+  - 250 wait on the complete-history statement, which is not confirmed.
+  - 137 use a wording the deduction does not read (withheld until the applier fills it; e2e).
+- **Why the parsing postings stay blocked:** 117 have a wording cut short, with no whole wording on record (our defect).
+- **Estimated effect of the person's confirmations:**
+  - the complete-history statement alone frees 47;
+  - sponsorship 10;
+  - all five facts together 60.
+
+**Resolve All** (repository_dispatch resolve, run 46809686346, writes):
+
+- 428 postings read. 996 questions, of which 23 were settled.
+- **1 posting released** (1 of 1 releasable).
+- 281 items left for the person.
+
+**Production outcome to measure next:** whether the released posting is attempted and sent in the next rounds, and how the gate and blank-screen fixes change the Workday and Greenhouse stop classes. This is not yet measured.
+
+### 10.10 The three largest remaining blockers, by postings
+
+1. **Prior employment: 229 postings.** It needs the person's complete-history statement (owner action, about 47 postings alone), plus the applier filling the family wordings before they may be released (137).
+2. **Our parsing: 124 postings.** Stored notes cut question wordings short, so the pass cannot match them. Continuation: record each required item's whole label (cl/rel noted the older check names items from a cut-down label), then requeue those postings once, so the next visit stores the whole wording.
+3. **Sponsorship: 60 postings.** This is the person's own answer, given once.
