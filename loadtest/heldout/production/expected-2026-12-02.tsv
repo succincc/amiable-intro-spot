@@ -37,7 +37,7 @@
 33	P	prior employment: agency
 34	P	prior employment: agency
 35	S:No	prior employment
-36	S:No	prior employment
+36	C	prior employment, masked beyond judging: the name is the employer's own or another organisation's
 37	C	prior employment
 38	P	prior employment: legacy
 39	C	prior employment, masked beyond judging: the name is the employer's own or another organisation's
