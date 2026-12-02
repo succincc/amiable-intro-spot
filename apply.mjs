@@ -39,9 +39,8 @@ import { discoveryOf, howHeardWant, sourcePrefsFor, cleanLabel, notApplicationFi
 import { isSeen, ruleEvidenceOffers } from "./ruleheld.mjs";
 import { signInRested, heldByRest, notTriedHere } from "./signinrest.mjs";
 import { blockDateBox, blockDateValue, roleForBlock, rolesFor } from "./workblock.mjs";
-import { workAvailability, availabilityAnswer, availabilityPicks, asksAvailability, boxDecision } from "./availprofile.mjs";
+import { workAvailability, availabilityPicks, asksAvailability, boxDecision } from "./availprofile.mjs";
 import { stopItems as stopNoteItems } from "./stopnote.mjs";
-import { commutableAnswer } from "./commutable.mjs";
 import { wholeRefused } from "./wording.mjs";
 import { wholeItem, missingNote, refusedNote } from "./stopwords.mjs";
 import { allRows } from "./pages.mjs";
@@ -60,7 +59,7 @@ import { runAgent, fallbackFits, stackAnswersAll, agentOn, chainOf, allowedUrl, 
 import { laneKey, perAtsTally, requestParts } from "./lanecount.mjs";
 import { holdToFixtures, fenceFor, fenceLine } from "./testfence.mjs";
 import { protectContext, beforePress, outboundState, heldPress, bannerMayPress, bannerFacts, pageChain, outboundOutcome, outboundCounts, outboundForget, outboundLines, vendorHost } from "./outbound.mjs";
-import { chooseByMeaning, fitAnswer, pickKey, topicOf, NEVER_MODEL, sponsorshipNowOrLater, memoryIndex, aboutEmployer, savedForEmployer } from "./options.mjs";
+import { chooseByMeaning, fitAnswer, pickKey, topicOf, NEVER_MODEL, memoryIndex, aboutEmployer, savedForEmployer } from "./options.mjs";
 import { knowledgeAnswer, knowledgeBlocks, chooseKnown, buildKnowledge, knowledgeSummary, intelKind } from "./knowledge.mjs";
 import { intelOn, makeLedger, noteWithAsks, stopBeforeSubmit, notUsedNow, tallyOf } from "./intel.mjs";
 import { selfIdPrefs, maskSelfId, declines as declinesToSay } from "./selfid.mjs";
@@ -83,7 +82,7 @@ import { laneTiers, laneWindow, fastSince } from "./fastlane.mjs";
 import { schoolNameOnly, schoolOption } from "./school.mjs";
 import { fromProfile } from "./fromprofile.mjs";
 import { ageFrom, ageThreshold, ageAnswer } from "./eligibility.mjs";
-import { aboutUS, compoundAnswer, isCompound, sponsorshipAnswer, postingCountry, PERSONAL_FACT, WORK_AUTH, SPONSOR, GENERAL_YEARS, personOnly, machineAssumed } from "./screening.mjs";
+import { aboutUS, compoundAnswer, isCompound, sponsorshipAnswer, postingCountry, PERSONAL_FACT, WORK_AUTH, GENERAL_YEARS, personOnly, machineAssumed } from "./screening.mjs";
 import { resetRecently, ukgRecovery, ukgRecoveryOffNote } from "./recovery.mjs";
 import { readShape, safeShape, isAdpHost, ADP_SIGNIN_NOTE, SECURITY_QUESTION_RE, SECURITY_QUESTIONS_NOTE } from "./pageshape.mjs";
 import { drawnOptions } from "./drawnpick.mjs";
@@ -110,11 +109,10 @@ import { screenSnapshot, challengeFrom, capabilityOffer, capMarked } from "./hum
 import { tidyWriting, unsupportedClaims, documentCheck, requirementReport } from "./quality.mjs";
 import { BOARDS, boardOf, boardOfPosting, carriedAddress, systemOf, handoffRecord, handoffNote, boardSignInWrite } from "./boardroute.mjs";
 import { heldFacts, asVerified, statementsFrom, statementAnswer, statementFor, noteWithFacts, factOfQuestion, PERSON_TOPIC, FACT_ITEM } from "./factgate.mjs";
-import { deduce, deducePrior, statementsWithTimes, writtenSound } from "./answerpath.mjs";
+import { deducePrior, statementsWithTimes, writtenSound } from "./answerpath.mjs";
 import { answerableBack } from "./answerback.mjs";
-import { applierAnswer, unchosenDecline } from "./resolveall.mjs";
+import { applierAnswer } from "./resolveall.mjs";
 import { noteIntent, verifyForm, verifySummary } from "./formverify.mjs"; // closure REL: the form read back before every press
-import { priorFamilyAnswer } from "./priorapply.mjs"; // closure REL: prior employment in the family wordings
 import { screenShape, isEmptyShape, giveScreenTime, EMPTY_SCREEN_NOTE } from "./blankscreen.mjs"; // closure REL: a screen drawn late
 import { stepReached, lastPhase, forgetPhase, bounded, SIGNIN_MS, signInLateOn } from "./phasecap.mjs";
 import { protectedAsk, fallbackMay } from "./legalguard.mjs"; // closure REL: no default answers a legally significant question // closure REL: no phase holds the whole budget
@@ -1316,27 +1314,20 @@ function answerQuestion(label, p) {
   {
     const known = knowledgeFirst(label, p);
     if (known !== null) return known;
-    // The posting's minimum qualifications, pay, voluntary self-identification
-    // (intel.mjs): where the record leaves one open, no rule below answers it.
-    // fc-int2: voluntary self-identification nobody chose is declined in the form's own words (owner decision
-    // granted 1 Dec; resolveall.mjs unchosenDecline), as the Resolve All pass does; anything else the record left open waits.
-    if (intelWaits(label, p)) return unchosenDecline(label, p?.selfid ?? SELF.prefs);
-    // fc/answers: a standing answer the person authorized once
-    // (resolveall.mjs applierAnswer), as the Resolve All pass that
-    // released the posting read it.
-    { const s = applierAnswer(label, p, p?.selfid ?? SELF.prefs, ROLE_ROWS); if (s) return s; }
-    // closure REL (priorapply.mjs): prior employment in a wording only priorfamily.mjs reads, settled by the strict
-    // reader's own rule (deducePrior); entered, then read back at the gate (formverify.mjs). Else the person's.
-    { const f = priorFamilyAnswer(label, { ...p, statements: { ...HOLD.more.said, ...(p?.statements ?? {}) } }, ROLE_ROWS, HOLD.more.at?.resume_complete ?? null); if (f) return f.answer; }
+    // One engine (Operation Renaissance, handover 9.3): the call the Resolve All pass makes (resolveall.mjs
+    // resolveQuestion, through applierAnswer) with this round's context: the answers on file, the person's statements
+    // and when each was confirmed, the roles, the posting. A posting the pass released is filled as the pass read it.
+    // Voluntary self-identification nobody chose comes back as the category's own words of declining.
+    // Asked BEFORE the intel guard: that guard returned first until 2 Dec, so a question the intel layer left open
+    // never got the profile's own reading (a name, where the person lives) that the pass had settled it by.
+    { const s = applierAnswer(label, p, p?.selfid ?? SELF.prefs, ROLE_ROWS, { answers: KNOW.answers, search: KNOW.search, said: HOLD.more.said, at: HOLD.more.at, posting: p ? POSTING.get(p) ?? null : null }); if (s) return s; }
+    // The posting's minimum qualifications, pay, voluntary self-identification (intel.mjs): where the record and the
+    // engine leave one open, no rule below answers it. A guard: it only ever withholds.
+    if (intelWaits(label, p)) return null;
   }
-  // Two questions in one ("Are you 18 or older and able to lift 50 lbs?"):
-  // each condition weighed on its own, and never answered from the one the
-  // record happens to hold (screening.mjs). Yes only where the record says
-  // yes to every part; otherwise the person answers it as written.
-  {
-    const two = compoundAnswer(label, p);
-    if (two.compound) return two.answer;
-  }
+  // Two questions in one ("Are you 18 or older and able to lift 50 lbs?"): the engine weighs each condition on its
+  // own (above; resolveall.mjs). One it left open is the person's as written: a guard, no rule below answers it.
+  if (compoundAnswer(label, p).compound) return null;
   // What the profile itself settles — citizenship in each shape it is asked
   // in, the owner's links. The answers page was already answered this way;
   // a live form was not, and one stopped on "which, if any, of these
@@ -1345,39 +1336,14 @@ function answerQuestion(label, p) {
     const settled = fromProfile(label, p);
     if (settled) return settled;
   }
-  // The work authorisation on file is for the United States: a question
-  // about Canada or the UK is never answered from it (screening.mjs).
+  // Work authorization, a student status, sponsorship, a visa or a permit: the engine's alone (above: the person's
+  // confirmed facts, U.S. questions only, each with its polarity; answerpath.mjs planAnswer, legaltopic.mjs
+  // workAuthFromFacts). What it left open is the person's to say: a guard, so no rule below answers one.
   if (has(label, "authorized to work", "legally authorized", "work authorization",
                  "legal authorization", "authorization to work", "authorised to work",
-                 "eligible to work", "right to work") || WORK_AUTH.test(questionKey(label))) {
-    if (!aboutUS(label, p)) return null;
-    // "Authorized to work in the US without sponsorship?" is two facts: a
-    // Yes only where the person is authorized and needs nobody's
-    // sponsorship; authorized and needing it is a No (options.mjs).
-    if (SPONSOR.test(questionKey(label))) {
-      const auth = /^(y|true)/i.test(String(p.work_authorized ?? "").trim()) ? "Yes" : /^(n|false)/i.test(String(p.work_authorized ?? "").trim()) ? "No" : null;
-      const free = sponsorshipNowOrLater(label, p);
-      return auth === "No" ? "No" : auth === "Yes" && free ? free : null;
-    }
-    return p.work_authorized;
-  }
-  // "Are you currently in F-1 status or J-1 status to attend a university in
-  // the US?" A person's immigration status is theirs to say, citizen or not:
-  // it is never inferred from the citizenship on file (the owner's decision
-  // 4b, 1 Dec 2026; 28 Nov a Workday form waited on it, which is right).
-  if (STUDENT_STATUS.test(String(label))) {
-    // Never inferred from a citizenship (the owner's decision 4b, 1 Dec 2026): theirs to say.
+                 "eligible to work", "right to work", "sponsorship", "visa", "h-1b", "h1b", "work permit")
+      || WORK_AUTH.test(questionKey(label)) || STUDENT_STATUS.test(String(label))) {
     return null;
-  }
-  if (has(label, "sponsorship", "visa", "h-1b", "h1b", "work permit")) {
-    // The person's own answer only, never inferred from the citizenship on
-    // file (the owner's decision 4b, 1 Dec 2026). About the United States
-    // only: "a UK visa" or "to work in Canada" is never answered from it,
-    // and "can you work here without sponsorship" is the same answer turned
-    // round (screening.mjs).
-    // "Do you currently require sponsorship?" is not answered Yes from a
-    // Yes that may be about later (options.mjs sponsorshipNowOrLater).
-    return sponsorshipNowOrLater(label, p);
   }
   // "Are you 18 or over?" has as many wordings as there are forms. Where the
   // panel holds no answer, a resume that shows a finished college degree
@@ -1408,26 +1374,11 @@ function answerQuestion(label, p) {
     const lives = livesInListedState(label, p);
     if (lives) return lives;
   }
-  // "Please indicate the best way to reach you": by email, which is where
-  // this whole system reads and answers.
-  if (/best (way|method) to (reach|contact) you|preferred (method|way|means) of contact|how (should|may|can) we (reach|contact) you/i.test(String(label))) return "Email";
   // Sharing a personal social profile with an employer is nobody's default.
   if (/willing to share your (facebook|twitter|instagram|tiktok|x|social)/i.test(String(label))) return "No";
-  if (has(label, "background check", "drug screen", "drug test")) return p.can_background_check;
-  // fc-thru2: days, shifts, hours, overtime, travel, full/part-time from the person's confirmed availability (availprofile.mjs).
-  { const av = availabilityAnswer(label, workAvailability(p)); if (av) return av; }
-  // "Do you reside within a commutable distance to one of the locations?": the posting measured inside the person's own radius (commutable.mjs).
-  { const c = commutableAnswer(label, p ? POSTING.get(p) : null, KNOW.search?.radius_miles); if (c) return c; }
-  // Commuting is the premise of this whole system — it only ever offers jobs
-  // inside the radius the user set — so yes is their own stated position.
-  if (has(label, "commute", "commuting")) return "Yes";
-  // A blank preference blocks the whole application, so answer it the way
-  // the search itself is set up — this system only ever offers jobs inside
-  // the radius the user chose, so not relocating is already their position.
-  // Recorded as a question either way, so it can be changed in the panel.
-  // From the fact on file only: a relocation preference nobody confirmed is
-  // held for the person (factgate.mjs), and nothing is assumed in its place.
-  if (has(label, "relocate", "relocation", "relocating", "relocated")) return p.willing_to_relocate ?? null;
+  // A background check or a drug screen, commuting, relocating: the engine's (the person's confirmed facts and
+  // standing answers; plainrules.mjs). What it left open is theirs to say: a guard.
+  if (has(label, "background check", "drug screen", "drug test", "commute", "commuting", "relocate", "relocation", "relocating", "relocated")) return null;
   if (has(label, "veteran", "protected veteran", "veterans", "military service")) {
     return p.veteran_status;
   }
@@ -1484,51 +1435,11 @@ function answerQuestion(label, p) {
                  "hispanic", "latino", "heritage")) {
     return p.race_ethnicity;
   }
-  // "Are you a United States citizen?" from the citizenship in the profile.
-  if (p.citizenship && /\b(u\.?s\.?a?\.?|united states)\s+citizen\b|\bcitizen of the (u\.?s\.?a?\.?|united states)\b/i.test(String(label))) {
-    if (!aboutUS(label, p)) return null;
-    return /^united states/i.test(String(p.citizenship)) ? "Yes" : "No";
-  }
   // "Do you meet all of the basic qualifications for this role as specified
   // in the job description?" Applying is that assertion, and nothing reaches
   // this point that the scoring did not already judge a fit for the resume.
   if (/\bmeet (all (of )?)?the (basic|minimum|required) qualifications\b|\bmeet (all (of )?)?(the )?(basic|minimum) (qualifications|requirements)\b/i.test(String(label))) {
     return "Yes";
-  }
-  // "Were you referred by a current Carvana employee?" is yes or no. It was
-  // being read as "how did you hear about us" and offered "Company website"
-  // against Yes / No. Nobody referred an application found by a search.
-  if (/\b(were|was|are|have) you (been )?referred\b|referred by (a|an) (current|existing)|encouraged? or refer(red)? you|refer(red)? you to apply/i.test(String(label))) {
-    return "No";
-  }
-  // "If applicable, please provide the name of the person you are referred
-  // by / related to": a box for a name, marked required whether or not it
-  // applies. This program answers "were you referred" and "do you have
-  // relatives here" with no; the name that goes with a no is "N/A". Two
-  // Workday applications stopped on the box with everything else filled.
-  // Only where the box is about a referral alone: whether a relative works
-  // there is the person's to say (no rule answers it), so a box that also
-  // asks for a relative's name is theirs too.
-  if (/^\s*if (applicable|any|so|yes)\b[^.?]{0,90}\bname of the (person|employee|individual|team member)\b/i.test(String(label)) &&
-      !/\b(relative|related|family|household)\b/i.test(String(label))) {
-    return "N/A";
-  }
-  // The statements one answer of the person's settles for every wording
-  // (factgate.mjs): never terminated, bound by no restrictive agreement,
-  // never debarred, a resume listing every employer. Answered only from
-  // what the person said in the review; until then such a question waits
-  // for them.
-  {
-    const st = statementAnswer(label, p);
-    if (st) return st;
-  }
-  // The answer path's deductions (answerpath.mjs): prior employment "Yes"
-  // where the person's own work history names this employer, "No" only from
-  // their resume_complete; a relative here, a citizenship of the countries
-  // listed, from their one-time statements. Otherwise on, as before.
-  {
-    const d = deduce(label, { ...p, statements: { ...HOLD.more.said, ...(p?.statements ?? {}) } }, ROLE_ROWS, HOLD.more.at);
-    if (d) { used("answered by the answer path's deduction"); return d.answer; }
   }
   // Asked a dozen ways, each naming the employer: "have you ever worked for
   // Airbnb", "have you ever been employed full-time at Block or its
@@ -1551,28 +1462,14 @@ function answerQuestion(label, p) {
     return null;
   }
 
-  // Policies and attestations: a box that must be acknowledged before an
-  // application can be submitted at all. Reading one and agreeing to it is
-  // what applying through this portal means.
-  if (has(label, "privacy policy", "privacy notice", "candidate privacy", "terms of use",
-                 "attestation", "acknowledge", "i acknowledge", "i agree", "i certify",
-                 "i confirm", "have read", "read and understood", "code of conduct")
-      // fin/run: Pinpoint's "application[process_information]" box (the processing of the application's information),
-      // read as its words: within applying only as formintel.mjs termsAuthorized classes the words beside it.
+  // Policies, attestations, the processing of the application's information, interview recording: the engine's
+  // (above; formintel.mjs termsAuthorized: within applying, or on the person's standing authorization; never
+  // silently). One it left open waits on the person: a guard.
+  if (has(label, "privacy policy", "privacy notice", "candidate privacy", "terms of use", "attestation", "acknowledge", "i acknowledge", "i agree", "i certify",
+                 "i confirm", "have read", "read and understood", "code of conduct", "transcription", "record the interview", "recording", "ai notetaker",
+                 "interview process", "how we interview")
       || /\bprocess(ing)? (of )?(my |personal |the )?(application )?(information|data)\b|\bdata processing\b/i.test(String(label))) {
-    // fc-int2 (owner, 1 Dec): accepted only where the person authorized terms of this kind once
-    // (formintel.mjs termsAuthorized: a candidate privacy notice, a site's terms of use, the accuracy
-    // of the application); never silently. Otherwise the posting waits on that one standing question.
-    return termsOk(p, label) ? "Yes" : null;
-  }
-
-  // Recording and transcription during interviews. Declining it here means
-  // the application cannot be submitted; it is consent to their process, not
-  // to anything about the candidate.
-  if (has(label, "transcription", "record the interview", "recording", "ai notetaker",
-                 "interview process", "how we interview")) {
-    // fc-int2 (owner, 1 Dec: never silent acceptance): only on the person's standing authorization (interview_recording).
-    return termsOk(p, label) ? "Yes" : null;
+    return null;
   }
   // The resume says whether they graduated; the degree reader already knows.
   if (has(label, "did you graduate", "graduated", "degree completed", "complete your degree")) {
@@ -1619,14 +1516,6 @@ function answerQuestion(label, p) {
                  "travel requirement")) {
     return null;
   }
-  // Where the work is: the search kept postings within the person's own
-  // radius. How many days a week, or a hybrid schedule, is the person's
-  // to say (a schedule: screening.mjs PERSONAL_FACT).
-  if (has(label, "on-site", "onsite", "in the office", "work from the office") &&
-      !has(label, "five days a week", "5 days a week", "hybrid schedule", "days per week", "days a week")) {
-    return "Yes";
-  }
-
   // Relatives or household members at the employer, a conflict of
   // interest, "any factors we should consider", and "to the best of your
   // knowledge, are you...": each answered "No" for everybody until 29 Nov.
@@ -1636,17 +1525,6 @@ function answerQuestion(label, p) {
                  "any factors", "anything else we should", "any other information",
                  "to the best of your knowledge", "best of my knowledge", "are you aware of")) {
     return null;
-  }
-
-  // Consent, which comes in two kinds and deserves opposite answers.
-  // Being assessed is the point of applying; being marketed to is not.
-  if (has(label, "use of ai", "ai tools", "ai matching", "automated assessment",
-                 "process my personal information", "processing of my personal")) {
-    return "Yes";
-  }
-  if (has(label, "additional email", "marketing communications", "newsletter",
-                 "talent community", "promotional")) {
-    return "No";
   }
 
   // Regulatory screening, which a pharmaceutical employer asks a dozen ways.
@@ -1672,10 +1550,6 @@ function answerQuestion(label, p) {
     return /\b(m\.? ?d\.?|physician|doctor of medicine)\b/i.test(String(p.resume_text ?? ""))
       ? "Yes"
       : null;
-  }
-  // The answer on file, or nothing: a background check is never assumed passable.
-  if (has(label, "background check", "reference check", "drug screening")) {
-    return p.can_background_check ?? null;
   }
   return null;
 }
@@ -7148,7 +7022,9 @@ function answerFromWidgetId(id, p) {
   if (/postalcode|postcode|\bzip\b/.test(k)) return p.postal_code || null;
   if (/addressline1|address1|\bstreet\b/.test(k)) return p.address || null;
   if (/\bcity\b|municipality/.test(k)) return p.city || null;
-  if (/\bcountry\b/.test(k)) return p.country || "United States of America";
+  // The country the profile holds, or nothing: a country nobody gave is never typed (Operation Renaissance; until
+  // 2 Dec this typed "United States of America" for a profile with none). The box then waits on the person's own.
+  if (/\bcountry\b/.test(k)) return p.country || null;
   return null;
 }
 

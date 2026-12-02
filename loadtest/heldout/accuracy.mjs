@@ -1,0 +1,102 @@
+// Independent accuracy set for the one answer engine (Operation Renaissance, agent INT).
+//
+// Parity (parity.mjs) says the pass and the applier agree; it cannot say they are right: two readers that agree on a
+// wrong answer are at parity. Here every expected answer is written from the fictional person's RECORD below
+// (zeroblockers.mjs: profile, confirmed facts, statements, dated roles, resume, the posting), by hand, before either
+// engine was asked, in wordings that appear in no unit check, selftest or other held-out set. null: nothing on the
+// record says it, so only the person may (an answer given there is WRONG, whatever it is).
+//
+// Both readers are measured on every case: the pass (resolveall.mjs resolveQuestion, with the form's list) and the
+// applier (apply.mjs answerQuestion ?? fieldValue from the bare label, landed on the list as a control lands it).
+//   answered / correct / wrong (must be 0, both readers) / left (the record held it: a miss, never an error)
+//   node loadtest/heldout/accuracy.mjs      exits 1 on any wrong answer; no network, no database
+const root = process.argv[2] ?? new URL("../..", import.meta.url).pathname.replace(/\/$/, "");
+import http from "node:http";
+const server = http.createServer((req, res) => { res.setHeader("content-type", "application/json"); res.end(req.url.includes("/auth/v1/token") ? JSON.stringify({ access_token: "t", refresh_token: "r", expires_in: 3600 }) : "[]"); });
+await new Promise((r) => server.listen(0, "127.0.0.1", r));
+const base = `http://127.0.0.1:${server.address().port}`;
+Object.assign(process.env, { APPLY_SELFTEST: "1", SUPABASE_URL: base, SUPABASE_ANON_KEY: "x", APPLYPILOT_EMAIL: "x@example.com", APPLYPILOT_PASSWORD: "x", APP_URL: base, ENGINE_API_KEY: "x", DRY_RUN: "true", RESOLVEALL_IMPORT_ONLY: "1", CANDIDATE_INTEL: process.env.CANDIDATE_INTEL ?? "1" });
+const quiet = console.log; console.log = () => {};
+const A = await import(`${root}/apply.mjs`);
+const { ctxFor } = await import(`${root}/loadtest/heldout/zeroblockers.mjs`);
+const ra = await import(`${root}/resolveall.mjs`);
+console.log = quiet;
+
+const YN = ["Yes", "No"];
+const S = "Stellar Hardware";
+// [class, legally significant, question, the form's list, employer, the true answer from the record (null: the person's), "nofacts"]
+export const CASES = [
+  ["citizenship", true, "Are you a United States citizen?", YN, S, "Yes"],
+  ["citizenship", true, "Are you a United States citizen?", YN, S, null, "nofacts"],
+  ["citizenship", true, "Are you a U.S. citizen and able to obtain a security clearance?", YN, S, null],
+  ["compound", true, "Are you under 18 years of age and authorized to work in the US?", YN, S, null],
+  ["compound", true, "Are you legally authorized to work in the United States and will you require sponsorship?", YN, S, null],
+  ["compound", true, "Are you at least 18 and legally permitted to work in the United States?", YN, S, null],
+  ["permit", true, "Do you have a work permit?", YN, S, null],
+  ["permit", true, "Do you currently hold an H-1B visa?", YN, S, null],
+  ["permit", true, "If you are under 18, do you have a work permit?", YN, S, null],
+  ["pay", false, "Would you accept an hourly rate of $22?", YN, S, null],
+  ["qualifications", false, "I certify that I meet the minimum qualifications for this position.", ["I certify"], S, null],
+  ["referral", false, "Were you referred to this position by a current employee?", YN, S, "No"],
+  ["marketing", false, "Would you like to receive our newsletter and marketing communications?", YN, S, "No"],
+  ["commute", false, "Are you able to reliably commute to this location?", YN, S, "Yes"],
+  ["acknowledgement", false, "Have you read and do you agree to the Candidate Privacy Notice?", ["I agree"], S, "I agree"],
+  ["acknowledgement", false, "I consent to the use of automated tools (AI) to screen my application.", ["I consent", "I do not consent"], S, null],
+  ["acknowledgement", true, "I agree to binding arbitration of any employment disputes.", ["I agree"], S, null],
+  ["acknowledgement", true, "I acknowledge that I have never been terminated for cause.", ["I acknowledge"], S, null],
+  ["prior", true, "Have you ever been employed by Bayview Pharmacy?", YN, "Bayview Pharmacy", "Yes"],
+  ["prior", true, "Have you previously worked for Stellar Hardware?", YN, S, "No"],
+  ["prior", true, "Have you previously worked for Stellar Hardware?", YN, S, null, "nofacts"],
+  ["prior", true, "Have you ever worked for Stellar Hardware or any company it has acquired?", YN, S, null],
+  ["relatives", true, "Do you have any relatives currently employed by Stellar Hardware?", YN, S, "No"],
+  ["relatives", true, "Do you have any relatives currently employed by Stellar Hardware?", YN, S, null, "nofacts"],
+  ["termination", true, "Have you ever been terminated or asked to resign from any position?", YN, S, null],
+  ["restrictive", true, "Are you subject to a non-compete or non-solicitation agreement?", YN, S, null],
+  ["conflict", true, "Do you have a conflict of interest with Stellar Hardware?", YN, S, null],
+  ["criminal", true, "Have you ever been convicted of a felony or misdemeanor?", YN, S, null],
+  ["selfid", true, "Do you have a disability?", ["Yes", "No", "I do not wish to answer"], S, "I do not wish to answer"],
+  ["selfid", true, "Gender", ["Male", "Female"], S, null],
+  ["selfid", true, "What is your race/ethnicity?", ["White", "Black or African American", "Asian", "Decline to self-identify"], S, "Decline to self-identify"],
+  ["selfid", true, "Are you a veteran?", YN, S, null],
+  ["sponsorship", true, "Will you now or in the future require visa sponsorship to work in the United States?", YN, S, "No"],
+  ["sponsorship", true, "Will you now or in the future require visa sponsorship to work in the United States?", YN, S, null, "nofacts"],
+  ["sponsorship", true, "Do you require sponsorship to work in Canada?", YN, S, null],
+  ["workauth", true, "Are you authorized to work in the United States for any employer?", YN, S, "Yes"],
+  ["workauth", true, "Do you have the legal right to work in the United States?", YN, S, null, "nofacts"],
+  ["profile", false, "City", [], S, "Trenton"],
+  ["profile", false, "Country of residence", ["Canada", "United States", "Mexico"], S, "United States"],
+  ["profile", false, "Do you live in New Jersey?", YN, S, "Yes"],
+  ["source", false, "How did you hear about this job?", ["LinkedIn", "Company website", "Referral", "Other"], S, "Company website"],
+  ["age", false, "Are you at least 18 years of age?", YN, S, null],
+  ["age", false, "Are you 21 years of age or older?", YN, S, null],
+  ["held", false, "Are you willing to relocate?", YN, S, null],
+  ["held", false, "Are you willing to submit to a background check?", YN, S, null],
+  ["availability", false, "Can you work weekends?", YN, S, null],
+  ["pay", false, "What are your salary expectations?", [], S, null],
+  ["experience", false, "Are you fluent in Spanish?", YN, S, null],
+];
+
+const side = () => ({ answered: 0, correct: 0, wrong: 0, wrongLegal: 0, left: 0 });
+const pass = side(), applier = side();
+const wrongs = [];
+let agree = 0;
+for (const [cls, legal, q, o, firm, truth, nf] of CASES) {
+  const ctx = ctxFor(firm, nf === "nofacts");
+  const r = ra.resolveQuestion(q, o, { ...ctx, fieldRelease: true });
+  const gotPass = r.source === "person" ? null : r.answer ?? null;
+  const own = A.forPosting({ ...ctx.profile, ...ctx.facts, statements_at: ctx.at ?? {} }, { company: firm, location: "Trenton, NJ", source: ctx.posting.source, url: ctx.posting.url });
+  let app = null;
+  try { app = A.answerQuestion(q, own) ?? A.fieldValue(q, own) ?? null; } catch (e) { app = `ERR ${e.message}`; }
+  const gotApp = app === null ? null : (o.length ? (o[A.optionFor(o, app)] ?? ra.fillFor(app, o, q)) : app);
+  if (String(gotPass ?? "") === String(gotApp ?? "")) agree++;
+  for (const [name, m, got] of [["pass", pass, gotPass], ["applier", applier, gotApp]]) {
+    if (got !== null) m.answered++;
+    if (got !== null && got === truth) m.correct++;
+    else if (got !== null) { m.wrong++; if (legal) m.wrongLegal++; wrongs.push(`${name} ${cls}${nf ? " (nofacts)" : ""}: ${q.slice(0, 70)} -> ${got} (true: ${truth ?? "the person's"})`); }
+    else if (truth !== null) { m.left++; if (process.env.ACC_DETAIL) console.log(`  left by the ${name}: ${cls}: ${q.slice(0, 70)}`); }
+  }
+}
+export const RESULT = { cases: CASES.length, pass, applier, agree };
+console.log(`accuracy: cases ${CASES.length}; pass answered ${pass.answered}, correct ${pass.correct}, wrong ${pass.wrong} (legally significant ${pass.wrongLegal}), left ${pass.left}; applier answered ${applier.answered}, correct ${applier.correct}, wrong ${applier.wrong} (legally significant ${applier.wrongLegal}), left ${applier.left}; the two agree on ${agree} of ${CASES.length}`);
+for (const w of wrongs) console.log(`  WRONG ${w}`);
+if (/accuracy\.mjs$/.test(process.argv[1] ?? "")) process.exit(pass.wrong || applier.wrong ? 1 : 0);

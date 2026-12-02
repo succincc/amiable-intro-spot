@@ -741,7 +741,7 @@ export function planAnswer(question, options = [], ctx = {}) {
     if (r?.route === "deterministic" && r.pick && lines.includes(r.pick)) return { source: "derived", answer: r.pick, ask: null, modelCalls: 0, why: `the applier's option rules: ${String(r.rule ?? "").slice(0, 80)}` };
   }
   // 4: written from the resume and the posting.
-  if (!PERSON_ONLY.test(ask) && writtenQuestion(question) && !lines.length) {
+  if (ctx.written !== false && !PERSON_ONLY.test(ask) && writtenQuestion(question) && !lines.length) {
     const composed = composeAnswer({ question, job: ctx.posting ?? { company, title: "" }, resume: p.resume_text ?? "", profile: p, maxLength: null });
     const text = composed && writtenSound(composed, { resume: p.resume_text ?? "", job: ctx.posting ?? { company } }) ? composed : null;
     if (text || ctx.model) return { source: "generated", answer: text ?? null, ask: null, modelCalls: ctx.model ? 1 : 0, why: text ? "written from the resume and the posting" : "written by a free model" };
