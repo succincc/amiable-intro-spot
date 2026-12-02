@@ -74,6 +74,17 @@ export const CASES = [
   ["availability", false, "Can you work weekends?", YN, S, null],
   ["pay", false, "What are your salary expectations?", [], S, null],
   ["experience", false, "Are you fluent in Spanish?", YN, S, null],
+  // Held-out for recordanswer.mjs (its dev wordings are in unit.mjs; none of these appear there).
+  ["record", false, "Do you currently reside in Pennsylvania?", YN, S, "No"],
+  ["record", false, "Are you a resident of New Jersey?", YN, S, "Yes"],
+  ["record", false, "Do you live in Washington?", YN, S, null],
+  ["record", false, "Present employer", [], S, "Lakeside Grocers"],
+  ["record", false, "What was your most recent position held?", [], S, "Shift Supervisor"],
+  ["record", false, "How long were you employed at Ridgeline Logistics?", [], S, "7 months"],
+  ["record", false, "How many years did you work for Bayview Pharmacy?", [], S, "3"],
+  ["record", false, "How long did you work at Northgate Tools?", [], S, null],
+  ["record", false, "Have you completed your high school education or equivalent?", YN, S, "Yes"],
+  ["record", false, "Nickname", [], S, null],
 ];
 
 const side = () => ({ answered: 0, correct: 0, wrong: 0, wrongLegal: 0, left: 0 });
@@ -84,7 +95,7 @@ for (const [cls, legal, q, o, firm, truth, nf] of CASES) {
   const ctx = ctxFor(firm, nf === "nofacts");
   const r = ra.resolveQuestion(q, o, { ...ctx, fieldRelease: true });
   const gotPass = r.source === "person" ? null : r.answer ?? null;
-  const own = A.forPosting({ ...ctx.profile, ...ctx.facts, statements_at: ctx.at ?? {} }, { company: firm, location: "Trenton, NJ", source: ctx.posting.source, url: ctx.posting.url });
+  const own = A.forPosting({ ...ctx.profile, ...ctx.facts, statements_at: ctx.at ?? {}, role_rows: ctx.roles ?? [] }, { company: firm, location: "Trenton, NJ", source: ctx.posting.source, url: ctx.posting.url });
   let app = null;
   try { app = A.answerQuestion(q, own) ?? A.fieldValue(q, own) ?? null; } catch (e) { app = `ERR ${e.message}`; }
   const gotApp = app === null ? null : (o.length ? (o[A.optionFor(o, app)] ?? ra.fillFor(app, o, q)) : app);

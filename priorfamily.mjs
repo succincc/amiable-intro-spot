@@ -57,7 +57,24 @@ function keyOf(text, company) {
 }
 
 export function priorFamily(question, company = "") {
-  if (!String(company ?? "").trim()) return null;
+  const r = readFamily(question, company);
+  return r.ok ? r.read : null;
+}
+
+/**
+ * Why a wording is not read as plain prior employment at this employer, for the audit that extends this reader
+ * (backlogclass.mjs prints the unread wordings masked): the first gate it fails and, for the vocabulary gate, the
+ * words outside it. Null where it IS read. Never printed in a public log with the words (they are the form's own);
+ * the gate's name alone may be. Pure.
+ */
+export function priorFamilyWhy(question, company = "") {
+  const r = readFamily(question, company);
+  return r.ok ? null : { gate: r.gate, words: r.words ?? [] };
+}
+
+function readFamily(question, company = "") {
+  const no = (gate, words = []) => ({ ok: false, gate, words });
+  if (!String(company ?? "").trim()) return no("no employer on the posting");
   let raw = String(question ?? "").replace(/\s+/g, " ").trim();
   // "Please select yes if you have been employed by X" asks "Have you been employed by X?"
   raw = raw.replace(/^please (?:select|answer|check|choose|indicate|mark) ["'“]?yes["'”]? if you (have|are|were)\b/i, (_, v) => `${v[0].toUpperCase()}${v.slice(1)} you`).replace(/\.\s*$/, "?");
@@ -67,27 +84,27 @@ export function priorFamily(question, company = "") {
   // Anything after the question: only instructions, sentence by sentence.
   if (after) {
     const parts = after.split(/(?<=[.!?])\s+/).map((x) => questionKey(x, company)).filter(Boolean);
-    if (!parts.every((x) => AFTER_OK.test(x))) return null;
+    if (!parts.every((x) => AFTER_OK.test(x))) return no("more is asked after the question");
   }
   let k = keyOf(first, company);
   // Cut short ("... or any of"): only the start, never read as whole.
-  if (/\b(or|and|of|any|its|their|our|the|by|for|at|with|including|as|a|an|to|either|in|such)$/.test(k) || /…|\[…\]|\.\.\.$/.test(first)) return null;
-  if (!/^(have|has|had|are|were|was|is|do|did) you\b/.test(k)) return null;
-  if (UNCOVERED.test(k)) return null;
+  if (/\b(or|and|of|any|its|their|our|the|by|for|at|with|including|as|a|an|to|either|in|such)$/.test(k) || /…|\[…\]|\.\.\.$/.test(first)) return no("cut short");
+  if (!/^(have|has|had|are|were|was|is|do|did) you\b/.test(k)) return no("not asked of the person as a yes or no");
+  if (UNCOVERED.test(k)) return no("what the complete-history statement does not cover", k.match(UNCOVERED)?.slice(0, 1) ?? []);
   let group = false;
   for (const re of GROUP) {
     const next = k.replace(re, " ").replace(/\s+/g, " ").trim();
     if (next !== k) { group = true; k = next; }
   }
   // The employer, once or twice ("previously employed by X ... an X employee"), and nothing else but how and when.
-  if (!/\bthis employer\b/.test(k)) return null;
+  if (!/\bthis employer\b/.test(k)) return no("the employer is not named");
   const rest = k.replace(/\bthis employer\b/g, " ").replace(/\s+/g, " ").trim().split(" ").filter(Boolean);
-  if (!rest.every((w) => VOCAB.has(w))) return null;
-  if (!WORKING.test(k)) return null;
+  if (!rest.every((w) => VOCAB.has(w))) return no("a word outside how, when and in which capacity", [...new Set(rest.filter((w) => !VOCAB.has(w)))]);
+  if (!WORKING.test(k)) return no("no word of working there");
   // Only now ("are you currently employed by X"): the strict reader's; a work history's end dates say it.
   const ever = /\b(ever|previously|previous|former|before|past|prior|been)\b/.test(k) || /^(have|had|were|was|did) you\b/.test(k);
-  if (!ever) return null;
+  if (!ever) return no("asks only about now");
   // Only some capacities ("not as a contractor", "excluding interns"): a Yes is then the person's; a No is not affected.
   const variant = /\b(not|excluding|except)\b/.test(k) ? "capacity" : "any";
-  return { names: [String(company).trim()], group, variant, key: k, ...(after ? { followUp: true } : {}) };
+  return { ok: true, read: { names: [String(company).trim()], group, variant, key: k, ...(after ? { followUp: true } : {}) } };
 }
