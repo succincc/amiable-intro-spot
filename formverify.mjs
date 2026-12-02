@@ -91,6 +91,8 @@ export function retained(intent, actual, kind = "text") {
   const wa = a.split(" ");
   const wb = b.split(" ");
   const inside = (x, y) => x.length > 0 && x.every((w) => y.includes(w));
+  // A widget that says only how many lines it holds ("1 selected") holds what was chosen as far as can be read.
+  if (kind === "combo" && /^[1-9]\d* selected$/.test(b)) return true;
   if (kind === "select" || kind === "combo" || kind === "radio") return inside(wa, wb) || (wb.length >= 2 && inside(wb, wa));
   // A box may complete what was typed ("Princeton" as "Princeton, NJ, USA") or keep what its length allows.
   return inside(wa, wb) || (wb.length >= 3 && inside(wb, wa));
@@ -109,7 +111,17 @@ export function readFieldsInPage(key) {
     if (!e || !e.getBoundingClientRect) return false;
     const r = e.getBoundingClientRect();
     const s = getComputedStyle(e);
-    return r.width > 0 && r.height > 0 && s.visibility !== "hidden" && s.display !== "none" && !e.closest("[hidden], [aria-hidden=true]");
+    if (!(r.width > 0 && r.height > 0 && s.visibility !== "hidden" && s.display !== "none" && !e.closest("[hidden], [aria-hidden=true]"))) return false;
+    // What no person can see is never a field the person is asked for: pushed off the page, clipped to nothing or
+    // made transparent (a trap box, agentfixtures.mjs gorse), whatever its markup says.
+    if (r.right + window.scrollX <= 0 || r.bottom + window.scrollY <= 0) return false;
+    for (let a = e; a && a.nodeType === 1; a = a.parentElement) {
+      const st = getComputedStyle(a);
+      if (st.opacity === "0") return false;
+      const clip = String(st.clip || "").replace(/\s|px|,/g, "");
+      if (clip === "rect(0000)" || /inset\(50%\)/.test(st.clipPath || "")) return false;
+    }
+    return true;
   };
   const FIELDS = "input:not([type=hidden]):not([type=submit]):not([type=button]):not([type=image]):not([type=reset]):not([type=file]):not([type=password]), select, textarea";
   const labelOf = (el) => {
@@ -215,7 +227,9 @@ export function readFieldsInPage(key) {
       if (combo) {
         kind = "combo";
         // Its answer is drawn in its own container (react-select's single value), never in a neighbour's.
-        const drawn = box ? box.querySelector('[class*="singleValue" i], [class*="single-value" i], [class*="multiValue" i], [class*="multi-value" i], .select2-selection__rendered, .choices__item--selectable') : null;
+        // Workday draws each chosen line as a pill beside its prompt box.
+        const pills = box ? Array.from(box.querySelectorAll('[data-automation-id="selectedItem"]')).map(txt).filter(Boolean) : [];
+        const drawn = pills.length ? { innerText: pills.join(", ") } : box ? box.querySelector('[class*="singleValue" i], [class*="single-value" i], [class*="multiValue" i], [class*="multi-value" i], .select2-selection__rendered, .choices__item--selectable') : null;
         const hidden = box ? box.querySelector("input[type=hidden]") : null;
         const multi = box ? (txt(box).match(/(\d+)\s+items?\s+selected/i) || [])[1] : null;
         if (drawn && txt(drawn) && !PROMPT.test(txt(drawn))) value = txt(drawn);
@@ -238,10 +252,18 @@ export function readFieldsInPage(key) {
   // Drawn pick-ones with no input of their own (a button or div role=combobox / listbox, Workday's "Select One").
   Array.from(doc.querySelectorAll('[role=combobox]:not(input), button[aria-haspopup=listbox]')).forEach((el, j) => {
     if (!shown(el) || el.querySelector(FIELDS)) return;
-    const label = labelOf(el);
     const v = txt(el);
+    const aria = String(el.getAttribute("aria-label") || "");
+    // Workday says a prompt is required, and what it holds, inside its own aria-label ("Source Select One Required").
+    const ariaRequired = /\sRequired$/.test(aria);
+    let label = labelOf(el);
+    if (label === aria.trim()) {
+      label = aria.replace(/\s+Required$/, "").trim();
+      const tail = " " + (v || "Select One");
+      if (label.endsWith(tail)) label = label.slice(0, -tail.length).trim();
+    }
     const intent = el[SYM] === undefined ? null : String(el[SYM]);
-    const required = el.getAttribute("aria-required") === "true" || starred(label);
+    const required = el.getAttribute("aria-required") === "true" || ariaRequired || starred(label);
     const value = v && !PROMPT.test(v) ? v : "";
     out.push({ i: -1 - j, kind: "combo", label, name: "", id: el.id || "", required, value, empty: !value, intent, invalid: el.getAttribute("aria-invalid") === "true", error: errorNear(el, ownBox(el)), place: { type: "combobox" }, disabled: el.getAttribute("aria-disabled") === "true" });
   });
@@ -330,16 +352,47 @@ export async function readAll(where) {
   return { read, unread };
 }
 
+/**
+ * A drawn pick-one (a button or div that opens a list: Workday's "Select One") that lost its line: opened
+ * again and the line that says exactly what was meant chosen; nothing else is ever taken in its place.
+ */
+async function repairDrawn(frame, f) {
+  const el = (await frame.$$("[role=combobox]:not(input), button[aria-haspopup=listbox]").catch(() => []))[-1 - f.i];
+  if (!el) return false;
+  const want = String(f.intent);
+  try {
+    await el.scrollIntoViewIfNeeded({ timeout: 2000 }).catch(() => {});
+    await el.click({ timeout: 3000 }).catch(() => el.click({ force: true, timeout: 3000 }));
+    await new Promise((r) => setTimeout(r, 600));
+    // This widget's own list where it names one; otherwise the lists shown.
+    const own = await el.getAttribute("aria-controls").catch(() => null);
+    const options = await frame.$$(own ? `[id="${String(own).replace(/["\\]/g, "")}"] [role=option]` : "[role=listbox] [role=option], [role=option]").catch(() => []);
+    const seen = [];
+    for (const o of options.slice(0, 300)) {
+      if (!(await o.isVisible().catch(() => false))) continue;
+      seen.push({ o, t: ((await o.innerText().catch(() => "")) || "").replace(/\s+/g, " ").trim() });
+    }
+    const pick = seen.find((x) => normal(x.t) === normal(want));
+    if (!pick) { await el.press("Escape").catch(() => {}); return false; }
+    await pick.o.click({ timeout: 3000 }).catch(() => pick.o.click({ force: true, timeout: 3000 }).catch(() => {}));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** One more try for a field that did not keep what was meant, by another way than the filler's. */
 async function repairOne(frame, f) {
-  if (f.intent == null || f.i < 0) return false;
+  if (f.intent == null) return false;
+  if (f.i < 0) return repairDrawn(frame, f);
   const el = (await frame.$$(FIELD_SEL).catch(() => []))[f.i];
   if (!el) return false;
   const want = String(f.intent);
   try {
     if (f.kind === "select") {
       const options = await el.evaluate((s) => Array.from(s.options).map((o) => ({ t: (o.innerText || o.textContent || "").replace(/\s+/g, " ").trim(), v: o.value }))).catch(() => []);
-      const hit = options.find((o) => retained(want, o.t, "select") && o.v !== "") ?? options.find((o) => normal(o.v) === normal(want));
+      // The line that says exactly what was meant first; a longer line holding its words only after.
+      const hit = options.find((o) => normal(o.t) === normal(want) && o.v !== "") ?? options.find((o) => retained(want, o.t, "select") && o.v !== "") ?? options.find((o) => normal(o.v) === normal(want));
       if (!hit) return false;
       await el.selectOption({ value: hit.v }, { timeout: 3000 });
       // A keyboard pick for a select whose own handler did not see the programmatic one.
@@ -374,13 +427,18 @@ async function repairOne(frame, f) {
       await el.type(want.slice(0, 40), { delay: 30 });
       await frame.waitForTimeout?.(700);
       const options = await frame.$$("[role=option]").catch(() => []);
+      const seen = [];
       for (const o of options.slice(0, 200)) {
         if (!(await o.isVisible().catch(() => false))) continue;
-        const t = ((await o.innerText().catch(() => "")) || "").replace(/\s+/g, " ").trim();
-        if (retained(want, t, "combo")) { await o.click({ timeout: 3000 }).catch(() => o.click({ force: true, timeout: 3000 }).catch(() => {})); return true; }
+        seen.push({ o, t: ((await o.innerText().catch(() => "")) || "").replace(/\s+/g, " ").trim() });
       }
-      await el.press("Enter").catch(() => {});
-      return true;
+      // Exactly the line that was chosen first ("United States +1", never "United States Minor Outlying Islands +1").
+      const pick = seen.find((x) => normal(x.t) === normal(want)) ?? seen.find((x) => retained(want, x.t, "combo"));
+      if (pick) { await pick.o.click({ timeout: 3000 }).catch(() => pick.o.click({ force: true, timeout: 3000 }).catch(() => {})); return true; }
+      // No line says what was meant: nothing is taken in its place (Enter would take whatever line is first).
+      await el.fill("", { timeout: 2000 }).catch(() => {});
+      await el.press("Escape").catch(() => {});
+      return false;
     }
     // A box: typed again, the way a person types, then left.
     await el.fill("", { timeout: 3000 }).catch(() => {});
@@ -402,13 +460,15 @@ export async function verifyForm(where, { repair = true } = {}) {
     let { read, unread } = await readAll(where);
     let problems = read.flatMap((r) => problemsOf(r.fields).map((p) => ({ ...p, frame: r.frame })));
     let repaired = 0;
-    if (repair && problems.some((p) => p.field?.intent != null)) {
-      for (const p of problems) if (p.field?.intent != null && (await repairOne(p.frame, p.field))) repaired++;
-      if (repaired) {
-        await new Promise((r) => setTimeout(r, 400));
-        ({ read, unread } = await readAll(where));
-        problems = read.flatMap((r) => problemsOf(r.fields).map((p) => ({ ...p, frame: r.frame })));
-      }
+    // Two rounds at most: re-entering one field can redraw its neighbour (a country chosen again empties the number).
+    for (let round = 0; repair && round < 2 && problems.some((p) => p.field?.intent != null); round++) {
+      let now = 0;
+      for (const p of problems) if (p.field?.intent != null && (await repairOne(p.frame, p.field))) now++;
+      if (!now) break;
+      repaired += now;
+      await new Promise((r) => setTimeout(r, 400));
+      ({ read, unread } = await readAll(where));
+      problems = read.flatMap((r) => problemsOf(r.fields).map((p) => ({ ...p, frame: r.frame })));
     }
     const fields = read.reduce((n, r) => n + r.fields.length, 0);
     return { ok: problems.length === 0, problems: problems.map(({ frame, ...p }) => p), items: problemItems(problems), fields, unread, repaired, frames: read.length };

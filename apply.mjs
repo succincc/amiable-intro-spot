@@ -4206,6 +4206,7 @@ async function oracleChoose(page, form, box, typed, wantRe, what) {
   console.log(`    oracle ${what}: ${list.length} row(s) made of ${JSON.stringify(made)}; ${hit ? `taken ${how}` : how}; now ${JSON.stringify(after)}`);
   // A box the page replaced when it redrew the section cannot be read any
   // more; the press was made, and the form will say if it did not count.
+  if (hit && chosen(after)) await noteIntent(box, hit.text); // closure REL: read back before the press
   return chosen(after) || (!!hit && after === null);
 }
 
@@ -10019,7 +10020,9 @@ async function pickFromListbox(page, form, btn, want, label, how = null) {
   // Checked where it can be: the line chosen for what it means is the line
   // the form now shows.
   if (how?.byMeaning && norm(now).startsWith(norm(texts[idx]).slice(0, 40))) used("answer from the meaning of the list's lines, shown by the form as chosen");
-  return !/^select one$/i.test(now);
+  const took = !/^select one$/i.test(now);
+  if (took) await noteIntent(btn, texts[idx]); // closure REL: the line chosen, read back from the button before the press
+  return took;
 }
 
 /**
@@ -13952,6 +13955,7 @@ async function applyToJobOnce(context, job, profile, answers) {
                 }
                 await page.waitForTimeout(1000);
                 chosen = await chosenCount();
+                if (chosen) clickedText = String(inner.text ?? ""); // closure REL: what was chosen, for the read-back
               }
 
               // Still nothing on a source question: say what the open prompt is
@@ -13997,6 +14001,7 @@ async function applyToJobOnce(context, job, profile, answers) {
               // the…" — the opposite, on a question about the owner. Where a
               // question of that kind holds anything but the answer given, it
               // is emptied, and the application is not sent until it is right.
+              const wrongBefore = wrongHeld.length; // closure REL: a line emptied here is never noted as meant
               if (after && has(label, "race", "ethnic", "gender", "veteran", "disab", "hispanic", "latino") && !/veteran[^?]{0,40}\b(agency|organi[sz]ation|representative|program)\b/i.test(label)) {
                 const flat = (t) => String(t).toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
                 const a = flat(after);
@@ -14016,6 +14021,8 @@ async function applyToJobOnce(context, job, profile, answers) {
                   console.log(`    that is not the answer on file; the box was ${after ? "not emptied" : "emptied"} and the application will wait`);
                 }
               }
+              // closure REL (formverify.mjs): the line chosen from the list, read back from the widget before the press.
+              if (clickedText && (chosen || after) && wrongHeld.length === wrongBefore) await noteIntent(node, clickedText);
               filled++;
               continue;
             }

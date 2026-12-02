@@ -374,6 +374,13 @@ const pick = (c) => {
   // The number box is drawn again for the new country, empty.
   document.getElementById("phone").value = "";
 };
+// The country list lets go of its line once, the first time the number box is entered after it was chosen (a re-render).
+let dropped = false;
+document.getElementById("phone").addEventListener("focus", () => {
+  if (dropped || !document.getElementById("country_value").value) return;
+  dropped = true;
+  document.getElementById("country_value").value = ""; ph.className = "select__placeholder"; ph.textContent = "Select...";
+});
 // The number box is drawn once more a moment after it is first typed into, empty (a redraw).
 let redrawn = false;
 document.getElementById("phone").addEventListener("input", () => { if (!redrawn) { redrawn = true; setTimeout(() => { document.getElementById("phone").value = ""; }, 150); } });
@@ -384,6 +391,53 @@ document.getElementById("gp").addEventListener("submit", (e) => {
   e.preventDefault();
   const v = (n) => document.getElementById(n).value;
   fetch("/ghphone/got", { method: "POST", body: JSON.stringify({ first: v("first_name"), email: v("email"), country: v("country_value"), phone: v("phone") }) })
+    .then(() => { document.body.innerHTML = "<h2>Thank you for applying!</h2><p>Your application has been received.</p>"; });
+});
+</script></body></html>`;
+// closure REL: a drawn pick-one (a button that opens a list, as Workday draws "Select One") that lets go of its line
+// once, a moment after it is chosen (a re-render). Read back, it is chosen again from its own list, the line that
+// says exactly what was meant; the employer receives it once with the answer. On fin/int the required check never
+// looked at a drawn prompt, so the form went with it on "Select One".
+const PROMPT_FORM = `<!doctype html><html><head><meta charset="utf-8"><title>Apply - Warehouse Associate</title></head><body>
+<h1>Warehouse Associate</h1><p>Fixture Freight is hiring a Warehouse Associate in Princeton, NJ.</p>
+<form id="pf" novalidate>
+  <div class="field"><label for="first_name">First Name<abbr title="required">*</abbr></label><input id="first_name" aria-required="true"></div>
+  <div class="field"><label for="last_name">Last Name<abbr title="required">*</abbr></label><input id="last_name" aria-required="true"></div>
+  <div class="field"><label for="email">Email<abbr title="required">*</abbr></label><input id="email" type="email" aria-required="true"></div>
+  <div class="field"><label for="phone">Phone<abbr title="required">*</abbr></label><input id="phone" type="tel" aria-required="true"></div>
+  <div class="field"><label for="resume">Resume</label><input id="resume" type="file"></div>
+  <div class="field" data-automation-id="formField-age"><label id="label-age" for="in-age">Are you at least 18 years of age?<abbr title="required">*</abbr></label>
+    <button id="in-age" type="button" aria-haspopup="listbox" data-automation-id="age" aria-label="Are you at least 18 years of age? Select One Required">Select One</button></div>
+  <div style="height:2400px"></div>
+  <p><button type="submit">Submit application</button></p>
+</form>
+<script>
+const b = document.getElementById("in-age");
+let let_go = false;
+// The prompt lets go of its line once, when the page is first scrolled after it was chosen (a re-render on scroll).
+let picked = false;
+window.addEventListener("scroll", () => { if (picked && !let_go) { let_go = true; b.textContent = "Select One"; b.setAttribute("aria-label", "Are you at least 18 years of age? Select One Required"); } });
+const close = () => { document.querySelectorAll("[role=listbox]").forEach((l) => l.remove()); b.setAttribute("aria-expanded", "false"); };
+b.addEventListener("click", (e) => {
+  e.stopPropagation(); close();
+  const list = document.createElement("div"); list.id = "list-age"; list.setAttribute("role", "listbox");
+  for (const o of ["Yes", "No"]) {
+    const li = document.createElement("div"); li.setAttribute("role", "option");
+    li.innerHTML = '<div data-automation-id="promptOption" data-automation-label="' + o + '">' + o + "</div>";
+    li.addEventListener("click", (ev) => {
+      ev.stopPropagation(); b.textContent = o; b.setAttribute("aria-label", "Are you at least 18 years of age? " + o + " Required"); close();
+      picked = true;
+    });
+    list.appendChild(li);
+  }
+  b.setAttribute("aria-controls", "list-age"); b.setAttribute("aria-expanded", "true"); b.insertAdjacentElement("afterend", list);
+});
+document.addEventListener("click", close);
+document.getElementById("pf").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const v = (n) => document.getElementById(n).value;
+  const age = b.textContent.trim();
+  fetch("/prompt/got", { method: "POST", body: JSON.stringify({ first: v("first_name"), email: v("email"), age }) })
     .then(() => { document.body.innerHTML = "<h2>Thank you for applying!</h2><p>Your application has been received.</p>"; });
 });
 </script></body></html>`;
@@ -1097,6 +1151,7 @@ let leverChoiceGot = null;
 let tableGot = null;
 let releasedGot = null; // closure REL
 let ghPhoneGot = null; // closure REL
+let promptGot = null; // closure REL
 let hiddenStepsGot = null;
 const cas = { pressed: 0, got: [] };
 let hiddenStepsEarly = 0;
@@ -1234,10 +1289,10 @@ const server = http.createServer((req, res) => {
     req.on("end", () => { try { hiddenStepsGot = JSON.parse(body); } catch { hiddenStepsGot = {}; } res.writeHead(200, { "Content-Type": "application/json" }); res.end("{}"); });
     return;
   }
-  if (url.pathname === "/released/got" || url.pathname === "/ghphone/got") { // closure REL
+  if (url.pathname === "/released/got" || url.pathname === "/ghphone/got" || url.pathname === "/prompt/got") { // closure REL
     let body = "";
     req.on("data", (d) => (body += d));
-    req.on("end", () => { let got = {}; try { got = JSON.parse(body); } catch { got = {}; } if (url.pathname === "/released/got") releasedGot = got; else ghPhoneGot = got; res.writeHead(200, { "Content-Type": "application/json" }); res.end("{}"); });
+    req.on("end", () => { let got = {}; try { got = JSON.parse(body); } catch { got = {}; } if (url.pathname === "/released/got") releasedGot = got; else if (url.pathname === "/prompt/got") promptGot = got; else ghPhoneGot = got; res.writeHead(200, { "Content-Type": "application/json" }); res.end("{}"); });
     return;
   }
   if (url.pathname === "/tableform/got") {
@@ -1385,6 +1440,7 @@ const server = http.createServer((req, res) => {
   if (url.pathname === "/tableform/job") return send("text/html", TABLE_FORM);
   if (url.pathname === "/released/job") return send("text/html", RELEASED_FORM); // closure REL
   if (url.pathname === "/ghphone/job") return send("text/html", GH_PHONE_FORM); // closure REL
+  if (url.pathname === "/prompt/job") return send("text/html", PROMPT_FORM); // closure REL
   if (url.pathname === "/hiddensteps/job") return send("text/html", HIDDEN_STEPS_FORM);
   if (url.pathname === "/cas/v2/job") return send("text/html", casPage("v2"));
   if (url.pathname === "/cas/hcaptcha/job") return send("text/html", casPage("hcaptcha"));
@@ -1996,6 +2052,16 @@ const cases = [
       : !ghPhoneGot ? "the application never reached the employer's form handler"
       : !/^United States \+1$/.test(String(ghPhoneGot.country)) ? `the country holds ${JSON.stringify(ghPhoneGot.country)}`
       : String(ghPhoneGot.phone ?? "").replace(/\D/g, "").slice(-10) !== "7325550100" ? `the phone holds ${JSON.stringify(ghPhoneGot.phone)}`
+      : null,
+  },
+  {
+    name: "readback: a drawn Select One prompt that lets go of its line when the page scrolls after it is chosen is chosen again (the filler's second round, else the read-back) and read back as kept; sent once with the answer, never on Select One",
+    job: { id: "selftest-readback-prompt", url: `${base}/prompt/job`, apply_url: `${base}/prompt/job`, title: "Warehouse Associate", company: "Fixture Freight", ats: null, location: "Princeton, NJ", description: "Requirements: warehouse work." },
+    before: () => { promptGot = null; },
+    expect: (o) =>
+      promptGot && promptGot.age !== "Yes" ? `the form was sent with the prompt on ${JSON.stringify(promptGot.age)} (${o.status})`
+      : o.status !== "applied" ? `it ended as ${o.status}/${o.help_reason}: ${String(o.note ?? "").slice(0, 200)}`
+      : !promptGot ? "the application never reached the employer's form handler"
       : null,
   },
   {
