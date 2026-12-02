@@ -70,3 +70,36 @@ on Node 22 only), tsc, eslint, wfcheck clean. Baseline on `3332970`: 1,365.
 - `verify.yml` on the clock, and its branch sign-in (rows O10, O12): after Lovable publishes.
 - The code review skill was not run (it reviews the session's primary directory, not this worktree): the diff was
   read by hand, file by file.
+
+## Top priority from the coordinator (23:27 UTC): the deep scan of `0949b97`, six findings
+
+Effective state tested: the production structure with every migration to #25, as a real member session (session
+user `authenticator`, role `authenticated`, the member's id in the token); and through PostgREST itself on port
+3831 for five of the tries (the person's "done" 200; `resumed_at`, a score and a mail insert each 42501; a manual
+set-aside 204). Full table: `docs/MASTER-REQUIREMENTS-AUDIT.md` 13.10.
+
+| # | Finding | Verdict | Fix | Test |
+|---|---|---|---|---|
+| 1 | member-controlled `jobs.score` queues | partly genuine (6 of 6 tries accepted before) | migration #27 `jobs_score_trusted_guard`, `route_scored_job` for a trusted writer only; the panel's scorer on the server for an active person | `loadtest/scan-closure.test.sql`; vitest `activeperson` |
+| 2 | self-reported assessment completion resumes | genuine, and wider (11 of 12 tries on the assessment's record accepted before; with the permissions written first, the executor could then be set to the agent) | `markAssessment` moves nothing; `resumeReported` on the engine's own evidence; #27 `assessments_trusted_guard` | scan-closure; vitest `assess-deadlines` (13 tests), `assessments.e2e` (database API, in e2e.yml) |
+| 3 | fabricated confirmations through `emails` (retained) | stale: #24 refuses each, in its own words | #27 says it as restrictive policies too | scan-closure "evidence" 3 of 3 |
+| 4 | routing through `jobs` (retained) | stale for sent state (#24); the rest is finding 1 | finding 1's fix; no column REVOKE (the engine shares the API role) | scan-closure "evidence" 5 of 5 |
+| 5 | `callingStatus` and revoked members | genuine, narrow (a token not yet expired) | `activeperson.server.ts serverClientFor` | vitest `activeperson` (5 tests) |
+| 6 | `saveCallingKeys` and revoked members | genuine, narrow | the same (and `clearCallingKeys`) | the same |
+
+- Migration: `supabase/migrations/20261211110000_scan_closure.sql` (#27; after #25; needs #24). Applied twice on the
+  effective structure: clean. Before it the adversarial test fails with 17 fabrications accepted; after it 21 of 21
+  refused, 8 of 8 retained tries refused, 12 of 12 legitimate steps kept. `sec-isolation`, `trusted-evidence`
+  (made to hold in both states: a member's own score is now refused, not routed), `capability-equality`,
+  `person-day`, `booking-steps`, `fastlane`, `fitrank`, `sentby`, `adaptive` pass with it. `comms` fails the same
+  with and without it (it wants `20261201150000`, never applied here).
+- `loadtest.yml`: a new last step builds the structure without #27, requires the test to FAIL there, then requires
+  it to pass with #27.
+- Lovable: `docs/LOVABLE-DEPLOY-ASSURANCE.md`, "Scan closure": publish first, then #27, the verification query
+  (expect `2, 3, true, 4`; `0, 0` today), rollback, and the re-scan request. A re-scan is needed.
+- Residuals, said plainly: the owner's own panel session is a trusted writer until the engine login is provisioned;
+  a person can still send their own unsent application back to the queue by hand, including one that waited on an
+  assessment (their decision about the application; the Submit guards are in front); mail that really arrives in
+  the person's Gmail is read as mail.
+- Main was merged into the branch (`cd998b2`: gate-env, Lovable's commits); `unit.mjs` kept both sets of blocks.
+
