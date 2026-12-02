@@ -12,7 +12,7 @@
  *   duration       "How many years did you work at X?", "How long have you worked for your current employer?":
  *                  whole years (and months) over that role's own dates; X must be an employer on the record
  *   education      "Highest level of education": the profile's level, in the list's own line; "Do you have a high
- *                  school diploma or GED?": Yes where the record shows one or a college degree; never a No
+ *                  school diploma or GED?": Yes where the record names one or a college degree in words (never letters: "MS Office" is no master's); never a No
  *
  * From the record only: an empty field, a role without dates, two roles running to now, a list without the line,
  * or a question that asks anything more, is null and stays the person's. Never pay (the record's own reading,
@@ -111,7 +111,7 @@ export function recordAnswer(question, lines = [], p = {}, roles = [], now = new
   if (/^(what is (your|the) )?highest (level|degree) of education( completed| attained| achieved| you have completed)?$|^highest (education|degree)( level)?( completed| attained)?$|^education level$/.test(k)) return fit(text(p.education_level), "the education level on the person's profile");
   if (/^(do you have|have you (earned|obtained|received|completed)) (a |your )?high school (diploma|degree|education)( or (a )?(ged|equivalent|equivalency|ged equivalent|general education(al)? (development|diploma)))?$/.test(k) && (!L.length || yn)) {
     const rec = `${text(p.education_level)}\n${text(p.resume_text)}`;
-    if (/\b(high school diploma|h\.?s\.? diploma|ged|general educational? development|associate'?s?( degree| of)|bachelor'?s?( degree| of)|master'?s?( degree| of)|b\.?[as]\.? |m\.?[as]\.? |mba|ph\.?d)\b/i.test(rec)) return fit("Yes", "the education on the person's record");
+    if (/\b(high school diploma|h\.?s\.? diploma|ged|general educational? development|associate'?s?( degree| of)|bachelor'?s?( degree| of)|master'?s?( degree| of))\b/i.test(rec)) return fit("Yes", "the education on the person's record");
   }
   return null;
 }

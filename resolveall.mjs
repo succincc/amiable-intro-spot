@@ -66,6 +66,7 @@ import { plainAnswer } from "./plainrules.mjs";
 import { intelKind } from "./knowledge.mjs";
 import { fieldAnswer, workHistoryAddressAsked, historyAddressesReady } from "./fieldanswer.mjs";
 import { recordAnswer } from "./recordanswer.mjs";
+import { withoutMachineTail } from "./labeltail.mjs";
 import { addressFor, rolesFrom, loadStored } from "./employerhistory.mjs";
 import { refusedIntoPass, REFUSED_KEY } from "./refusedback.mjs";
 import { cleanLabel, notApplicationField, howHeardAnswer, discoveryOf, ageThreshold, ageAnswer, hoursAsked, hoursAnswer, citizenshipBare, citizenshipGroupAsked, citizenshipOtherAsked, citizenshipAnswer, licenceLettersAsked, licenceLettersAnswer, priorPhraseQuestion, termsAuthorized, gpaAsked, gpaAnswer, middleNameAnswer, timeZoneAnswer, contactMethodAnswer } from "./formintel.mjs";
@@ -436,6 +437,23 @@ export function formIntelAnswer(question, lines = [], { profile = {}, posting = 
   return null;
 }
 
+/**
+ * Whether a question's key joins a second condition to its first ("... and are you at least 18", "... with reliable
+ * transportation"): something after "and", "with", "plus" or "as well as" that says more than how the first is meant
+ * ("18 and older", "with or without sponsorship", "now and in the future", "authorized and eligible"). Pure.
+ */
+export function secondCondition(k) {
+  const t = ` ${String(k ?? "")} `
+    .replace(/\b(\d{2}) (years? )?(of age )?(and|or) (older|over|above|up)\b/g, "$1 or older")
+    .replace(/\bwith or without\b[^?]*$/g, " ")
+    .replace(/\bnow (and|or) (in the future|later)\b|\b(now|currently) and (in the|going) (future|forward)\b/g, " ")
+    .replace(/\b(authorized|eligible|permitted|entitled|able) and (authorized|eligible|permitted|entitled|able)\b/g, "$1")
+    .replace(/\bterms and conditions\b|\band or\b|\bus and (its|us) territories\b|\band without (any )?(restrictions?|limitations?|sponsorship)\b/g, " ");
+  const segs = t.split(/\b(?:and|with|plus|as well as)\b/).map((x) => x.trim()).filter(Boolean);
+  const content = (x) => x.split(" ").filter((w) => w.length >= 2 && !/^(the|this|that|your|you|are|do|is|for|any|all|its|our|their|an|to|of|in|on)$/.test(w)).length;
+  return segs.length >= 2 && segs.slice(1).some((x) => content(x) >= 2) ? segs.filter((x) => content(x) >= 2) : null;
+}
+
 /** The one line of a list that acknowledges ("I agree", "I acknowledge", a Yes): the list's own, or null where none or two do. Pure. */
 export function ackLine(lines = [], question = "") {
   const fit = fitAnswer("Yes", lines, question);
@@ -562,6 +580,9 @@ export function contractOf(r, question0, options = [], ctx0 = {}) {
 
 function resolveLayers(question0, options = [], ctx0 = {}) {
   // fc-int2: the question as a person reads it (formintel.mjs): machine names off; "previous employment with X" as the question it is.
+  // ren/exe's labeltail.mjs, once at the engine's entry so every reader benefits: the control's own machine names
+  // after the question ("...affiliates? prior prior") are not part of what is asked.
+  question0 = withoutMachineTail(question0);
   const question = priorPhraseQuestion(cleanLabel(question0) || question0) ?? (cleanLabel(question0) || String(question0 ?? ""));
   const ctx = { ...ctx0, intel: ctx0.intel ?? intelOn(), profile: { ...(ctx0.profile ?? {}), selfid: ctx0.profile?.selfid ?? ctx0.selfid ?? {} } };
   const p = ctx.profile;
@@ -589,6 +610,15 @@ function resolveLayers(question0, options = [], ctx0 = {}) {
   // their own answer to these words stands; otherwise it is theirs to say.
   if (permitHeldAsked(question, company) && r.source !== "person" && !/own answer|already answered/i.test(String(r.why ?? ""))) {
     return { source: "person", answer: null, ask: `q:${questionKey(question, company)}`, modelCalls: 0, why: "whether the person holds a permit or a visa: theirs to say, never read off the sponsorship fact", verified: false, cls: "unknown", category: "needs the person", ms: Date.now() - t0 };
+  }
+  // A profile fact answers only the question it is about: joined to a second condition the splitter does not read as
+  // one ("Do you live in New Jersey and are you at least 18?", "over 18 with reliable transportation"), the fact alone
+  // said Yes to both. The person's, unless every condition is weighed (the compound step below, where it splits).
+  if (r.source === "verified" && /profile fact/i.test(String(r.why ?? "")) && !isCompound(question)
+    // (Two names of the one fact are one condition: "a background check and drug screen".)
+    && (secondCondition(questionKey(question, company)) ?? []).some((x) => { const f = factOfQuestion(question); return !f || (factOfQuestion(x) !== f && factOfQuestion(`are you willing to ${x}`) !== f); })) {
+    r = { source: "person", answer: null, ask: `q:${questionKey(question, company)}`, modelCalls: 0, why: "a fact on file, joined to a second condition it does not speak to" };
+    base = r.ask;
   }
   // fc-int2: what the record and the posting settle that the answer path did not (formintel.mjs; owner decisions of 1 Dec).
   const fi = formIntelAnswer(question, lines, { profile: p, posting: ctx.posting ?? null, company });
