@@ -47,6 +47,7 @@ import { mayName } from "./employerfamily.mjs";
 import { allRows } from "./pages.mjs";
 import { legalTopic } from "./legaltopic.mjs";
 import { fieldAnswer } from "./fieldanswer.mjs";
+import { priorFamilyWhy } from "./priorfamily.mjs";
 
 export const SETTLED = {
   "already answered": "settled now: on record",
@@ -257,7 +258,9 @@ export function classifyItems(plans, rec) {
         else if (String(i.ask ?? "").startsWith("standing:") || i.ask === "availability:profile") { cls = "standing, not authorized"; why = String(i.ask); }
         else { cls = "one-off"; why = i.kind ?? leftKind(q, company, false); }
       }
-      out.push({ jobId: job.id, cls, why, layer: layerOf(cls, why), key, wording: i.source === "person" ? maskWording(q, company, names) : null, ask: i.ask ?? null, options: (i.options ?? []).length, source: i.source, refused: Boolean(i.refused) });
+      // For prior employment no reader recognises: the gate of the family reader it fails (priorfamily.mjs), by name only.
+      const gate = cls.startsWith("personal: prior employment") && why === "the deduction does not read this phrasing" ? priorFamilyWhy(q, company)?.gate ?? "read by the family reader, not by the deduction" : null;
+      out.push({ jobId: job.id, cls, why, gate, layer: layerOf(cls, why), key, wording: i.source === "person" ? maskWording(q, company, names) : null, ask: i.ask ?? null, options: (i.options ?? []).length, source: i.source, refused: Boolean(i.refused) });
     }
   }
   return out;
@@ -295,6 +298,9 @@ export function reportLines(plans, rec, extra = {}) {
   const layerPostings = {};
   for (const it of left) { bump(layers, it.layer ?? "person"); (layerPostings[it.layer ?? "person"] ??= new Set()).add(it.jobId); }
   L.push(`backlog layers (items left open, by the layer at fault): ${["recognition", "answer", "fill", "read-back", "release", "person"].map((k) => `${k} ${layers[k] ?? 0} on ${layerPostings[k]?.size ?? 0} postings`).join("; ")}`);
+  const gates = {};
+  for (const it of left) if (it.gate) bump(gates, it.gate);
+  L.push(`backlog prior employment no reader recognises, by the gate it fails (priorfamily.mjs): ${list(gates)}`);
   const whyBy = {};
   for (const it of left) if (it.why) bump(whyBy, `${it.cls} / ${it.why}`);
   L.push(`backlog reasons: ${list(whyBy, 60)}`);
