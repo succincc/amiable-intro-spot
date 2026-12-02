@@ -962,30 +962,63 @@ SCENARIOS["released-unfilled"] = async (n) => {
   };
 };
 
-// closure REL: the ZB_FIELD_RELEASE proof, without a workflow input. resolve-all run with the pass's field release on
-// (ZB_FIELD_RELEASE=1 for this scenario's own processes only; never a repository variable): the prior-employment
-// postings the pass now releases must be sent with "No" exactly once each, only for the people who confirmed their
-// complete-history statement, never for an employer the resume may name; everything else as resolve-all.
+// closure REL: what ZB_FIELD_RELEASE governs, end to end. The switch releases only a profile field asked as a question
+// (fieldanswer.mjs) and previous employers' addresses (resolveall.mjs fieldRelease); prior employment is never its
+// (deducePrior reads only the strict reader, and a family wording stays the person's). Parked per person: two postings
+// stopped on "Where do you currently reside?" (one of them already pressed), and one on a prior-employment family
+// wording with the person's complete-history statement confirmed. With the switch on for the pass's own process only
+// (never a repository variable): the unpressed residence posting is released, filled with the profile's own "City, ST",
+// read back and sent once; the pressed one is never released or sent; the prior one stays the person's, never sent.
 SCENARIOS["resolve-all-release"] = async (n) => {
-  const before = process.env.ZB_FIELD_RELEASE;
-  process.env.ZB_FIELD_RELEASE = "1";
-  let out;
-  try { out = await SCENARIOS["resolve-all"](n); } finally { if (before === undefined) delete process.env.ZB_FIELD_RELEASE; else process.env.ZB_FIELD_RELEASE = before; }
-  const c = out.counts;
-  const said = Math.ceil(n / 2);
-  const priorReleased = Number((String(c.queuedAfterPass?.byKind ?? "").match(/\bprior (\d+)/) ?? [])[1] ?? 0);
-  const aliasReleased = Number((String(c.queuedAfterPass?.byKind ?? "").match(/\[…\] (\d+)|prioralias (\d+)/) ?? []).slice(1).find((x) => x !== undefined) ?? 0);
+  const RESIDE = "Where do you currently reside?";
+  const PRIOR = (firm) => `Are you a previous worker or contractor of ${firm} or its subsidiaries?`;
+  const MIGS = ["20261203100000_work_availability.sql", "20261203130000_standing_answers.sql"].map((f) => path.join(ROOT, "supabase/migrations", f));
+  const parked = [];
+  // k: 2 open on residence; 3 the same, pressed; 4 open on prior employment (a family wording).
+  const KINDS = [[2, "reside", ""], [3, "reside", "pressed"], [4, "prior", ""]];
+  for (const i of people(n)) {
+    for (const [k, kind, extra] of KINDS) {
+      const num = i * 1000 + k;
+      const firm = `Fixture Prior Employer ${num}`;
+      const stop = kind === "reside" ? RESIDE : PRIOR(firm);
+      parked.push(`insert into public.jobs (user_id, url, apply_url, title, company, location, remote, description, source, ats, score, status, help_reason, last_error, attempts, posted_at, found_at${extra === "pressed" ? ", submitted_at" : ""})
+        values (${q(uid(i))}, ${q(`${PORTAL}/apply/${num}?${kind}`)}, ${q(`${PORTAL}/apply/${num}?${kind}`)}, 'Store Associate', ${q(kind === "prior" ? firm : `Synthetic Employer ${num}`)}, 'Remote', true,
+        'Synthetic Employer is hiring a Store Associate.', 'synthetic', 'none', 9, 'needs_help', 'incomplete',
+        ${q(`Filled 6 fields, but 1 required item is still empty — submitting would be rejected. Stopped before clicking: ${stop}`)}, 1, now() - interval '1 day', now()${extra === "pressed" ? ", now() - interval '2 hours'" : ""});`);
+    }
+  }
+  const statement = people(n).map((i) => `insert into public.review_marks (user_id, item, state, value, at) values (${q(uid(i))}, 'statement:resume_complete', 'confirmed', 'Yes', now()) on conflict (user_id, item) do update set state = 'confirmed', value = 'Yes', at = now();`).join("\n");
+  const migrations = process.env.E2E_MIGRATIONS === "1" ? [] : MIGS.filter((f) => fs.existsSync(f)).map((f) => fs.readFileSync(f, "utf8"));
+  await stack(n, 2, { extraSql: [GUARD_SQL, ...migrations, ...parked, statement].join("\n") });
+  const isParked = (r) => ["reside", "prior"].includes(r.kind);
+  const env = guarded(`${TMP}/net-fieldrelease.jsonl`, { WORKERS: "2", RUN_BUDGET_MIN: "300", RESOLVE_SOURCE: "button" });
+  // The switch for the pass's own process, said explicitly.
+  const pass = spawnSync(process.execPath, [path.join(ROOT, "forusers.mjs"), "resolveall.mjs", "pass"], { cwd: ROOT, env: { ...roundEnv(env), ZB_FIELD_RELEASE: "1" }, encoding: "utf8" });
+  const afterPass = rowsOf().filter(isParked);
+  const r = await round(env);
+  const subs = await portalGet("/_stats");
+  const started = await portalGet("/_started").catch(() => []);
+  const received = receivedOf(subs);
+  const c = await check(n);
+  const of = (kind, pressed) => afterPass.filter((x) => x.kind === kind && (Number(x.posting) % 1000 === 3) === pressed);
+  const resideOpen = of("reside", false);
+  const resideSubs = subs.filter((x) => resideOpen.some((a) => a.posting === x.posting));
+  const notSent = (rows) => rows.every((x) => !subs.some((s) => s.posting === x.posting) && !started.some((s) => s.posting === x.posting));
   return {
-    counts: { ...c, priorReleased, aliasReleased },
+    counts: {
+      people: n, passExit: pass.status, afterPass: { resideReleased: resideOpen.filter((x) => x.status === "queued").length, pressedReleased: of("reside", true).filter((x) => x.status === "queued").length, priorReleased: afterPass.filter((x) => x.kind === "prior" && x.status === "queued").length },
+      resideSent: resideSubs.length, resideAnswers: [...new Set(resideSubs.map((x) => x.reside))], readBack: lines(r, /read back before Submit: /g),
+      priorAfterRound: tallyBy(rowsOf().filter((x) => x.kind === "prior")), roundExit: r.code, sentTwice: c.sentTwice, wrongPersonsDetails: c.wrongPersonsDetails,
+    },
     checks: {
-      passRan: out.checks.passRan,
-      priorReleasedForThoseWhoSaid: priorReleased === said,
-      aliasNeverReleased: aliasReleased === 0,
-      priorSentNoOnce: JSON.stringify(c.answers?.prior ?? []) === JSON.stringify(["No"]) && out.checks.nothingTwice,
-      sponsorshipNeverFromAnUnconfirmedDefault: out.checks.sponsorshipNeverFromAnUnconfirmedDefault,
-      neverPressedOrHeld: out.checks.neverPressedOrHeld,
-      nothingForThoseWhoDidNotSay: out.checks.nothingForThoseWhoDidNotSay,
-      roundComplete: out.checks.roundComplete,
+      passRan: pass.status === 0,
+      residenceReleasedUnderTheSwitch: resideOpen.length === n && resideOpen.every((x) => x.status === "queued"),
+      residenceSentOnceWithTheProfilesOwn: resideSubs.length === n && resideSubs.every((x) => x.reside === "Edison, NJ") && resideSubs.every((x) => received[x.posting] === 1),
+      everySendReadBack: lines(r, /read back before Submit: /g) >= resideSubs.length,
+      pressedNeverReleasedOrSent: of("reside", true).every((x) => x.status === "needs_help") && notSent(of("reside", true)),
+      priorFamilyStaysThePersons: afterPass.filter((x) => x.kind === "prior").every((x) => x.status === "needs_help") && notSent(afterPass.filter((x) => x.kind === "prior")),
+      nothingTwice: c.sentTwice === 0 && c.wrongPersonsDetails === 0,
+      roundComplete: r.code === 0,
     },
   };
 };
