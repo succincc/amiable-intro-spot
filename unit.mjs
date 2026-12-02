@@ -11900,9 +11900,11 @@ if (process.features?.typescript) {
     [A("Are you under 18 years of age and authorized to work in the US?"), P("Are you under 18 years of age and authorized to work in the US?"), A("Are you authorized to work in the US and available to work weekends?"),
       A("Are you legally authorized to work in the United States and will you require sponsorship?"), P("Are you legally authorized to work in the United States and will you require sponsorship?"),
       A("Do you have a work permit?"), A("Do you currently hold an H-1B visa?"), A("If you are under 18, do you have a work permit?"), A("Will you require sponsorship for a work permit?"),
+      // A label read twice (Workday: the question, the question again, the control's own words) is one question said twice: left, and the applier reads it once (targeted selftest, workday six screens).
+      A("will you now or in the future require sponsorship for employment visa status? will you now or in the future require sponsorship for employment visa status? select one required in-q-sponsor"),
       lt.permitHeldAsked("Do you have a work permit?"), lt.permitHeldAsked("Will you now or in the future require visa sponsorship?"),
       lt.workAuthFromFacts("Are you legally authorized to work in the United States?", ctx.facts)?.answer, lt.workAuthFromFacts("Are you at least 18 and authorized to work in the United States?", ctx.facts)],
-    [null, null, null, null, null, null, null, null, "No", true, false, "Yes", null]);
+    [null, null, null, null, null, null, null, null, "No", null, true, false, "Yes", null]);
   check("one engine: pay and a qualification are never ticked as terms; AI screening by automated tools waits on the standing authorization; a policy's consequences are no statement about the person",
     [A("Would you accept an hourly rate of $22?"), A("I certify that I meet the minimum qualifications"), P("I certify that I meet the minimum qualifications for this position.", ["I certify"]),
       fi.termsKind("I consent to the use of automated tools (AI) to screen my application."), P("I consent to the use of automated tools (AI) to screen my application.", ["I consent", "I do not consent"]),

@@ -682,7 +682,17 @@ function resolveLayers(question0, options = [], ctx0 = {}) {
     const against = parts.some((part) => /\b(under|younger than|below|less than|not|never|without)\b/.test(part));
     // Every part a settled Yes: Yes. One part a settled No: the whole is a No whatever the others are ("18 or older and
     // able to lift 50 lbs" for a person not 18), as the applier's compound rule always read it.
-    if (parts.length >= 2 && !against && !(legal && mixed) && (each.every(settled) || each.some((e) => settled(e) && e.answer === "No"))) {
+    // A label read twice (the field's name and its label) is one question said twice, never two conditions: the
+    // applier reads it again as the one question (apply.mjs, the label said once).
+    // (Told by its words: the two parts open alike and nearly every word of the shorter is in the longer; label cleaning may have thinned the second.)
+    const words = (x) => x.trim().split(" ").filter(Boolean);
+    const twice = parts.some((a, i) => parts.some((b, j) => {
+      if (i >= j) return false;
+      const [wa, wb] = [words(a), words(b)];
+      const [small, large] = wa.length <= wb.length ? [wa, new Set(wb)] : [wb, new Set(wa)];
+      return small.length >= 4 && wa.slice(0, 3).join(" ") === wb.slice(0, 3).join(" ") && small.filter((w) => large.has(w)).length / small.length >= 0.8;
+    }));
+    if (parts.length >= 2 && !twice && !against && !(legal && mixed) && (each.every(settled) || each.some((e) => settled(e) && e.answer === "No"))) {
       const v = each.every((e) => e.answer === "Yes") ? "Yes" : "No";
       const pick = lines.length ? fitAnswer(v, lines, question) : v;
       if (pick) r = { source: each.some((e) => e.cls === "preference") ? "preference" : "derived", answer: pick, ask: null, modelCalls: 0, why: `each condition on its own: ${each.map((e) => e.why ?? "").join(" | ").slice(0, 200)}`, compound: true };
