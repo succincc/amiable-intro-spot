@@ -114,3 +114,42 @@ names, and whether it was present in the scan of `6c993ac`." The last deep scan 
 
 `docs/completion/cl-sec.md` holds no interface prompt: its two Lovable prompts are the migration prompts of steps 2
 and 3. The one interface prompt on record is the Review page's (step 6).
+
+## Scan closure (3 Dec 2026): after the deep scan of `0949b97`, with #23, #24 and #25 applied
+
+Lovable has published the Review interface (live marker `2026-12-02-0e36a008d465`) and applied #23, #24 and #25:
+steps 1 to 4 and 6 above are done. This is the next step, in this order. Do not apply
+`20261201150000_urgent_notices_live`.
+
+**Step A. Publish first.** Publish main once `asr/life` is on it. The panel's scorer, its mail sync and the three
+calling functions now work on the server for an active person only (`src/lib/activeperson.server.ts`), and "I did
+it" on an assessment no longer moves the application (`src/lib/assessagent.server.ts`). If the migration went
+first, a member's "Run scoring" button would be refused until the publish; nothing else would break.
+
+**Step B. Migration #27.** Prompt:
+
+> Apply the database migration in `supabase/migrations/20261211110000_scan_closure.sql` exactly as written. It adds the
+> functions `jobs_score_trusted_guard` and `assessments_trusted_guard`, the BEFORE triggers `trg_zz_jobs_score_trusted`
+> on `public.jobs` and `trg_zz_assessments_trusted` on `public.assessments`, three restrictive insert policies named
+> `trusted_insert` on `public.emails`, `public.application_evidence` and `public.assessments`, and replaces
+> `route_scored_job` with one added condition. No table, column or row changes; nothing is granted to anon. It requires
+> migration 20261209100000 (already applied). Do not apply `20261201150000_urgent_notices_live`. Do not change any
+> other file. Then publish.
+
+Verify (read only): "Run, not as a migration: `select (select count(*) from pg_trigger where tgname in ('trg_zz_jobs_score_trusted', 'trg_zz_assessments_trusted') and not tgisinternal) as guards, (select count(*) from pg_policy where polname = 'trusted_insert' and not polpermissive and polrelid in ('public.emails'::regclass, 'public.application_evidence'::regclass, 'public.assessments'::regclass)) as policies, (select position('ap_trusted_writer' in prosrc) > 0 from pg_proc where proname = 'route_scored_job' and pronamespace = 'public'::regnamespace) as route_trusted, (select count(*) from pg_trigger where tgname in ('trg_zz_emails_trusted', 'trg_zz_jobs_trusted', 'trg_zz_evidence_trusted', 'trg_zz_booking_trusted') and not tgisinternal) as earlier_guards;`" expect `2, 3, true, 4`.
+
+Rollback: "Run once: `drop trigger if exists trg_zz_jobs_score_trusted on public.jobs; drop trigger if exists trg_zz_assessments_trusted on public.assessments; drop policy if exists trusted_insert on public.emails; drop policy if exists trusted_insert on public.application_evidence; drop policy if exists trusted_insert on public.assessments;`" (`route_scored_job` may stay: it only routes less). The engine works with or without #27.
+
+**Step C. Migration #26** (step 5 above), any time; independent.
+
+**Step D. Scan again.** "Run the deep security scan on the exact published release with migrations #23 to #27
+applied, and for each of the six findings of the scan of `0949b97` say whether it is still reported. Read the
+BEFORE triggers on `public.jobs`, `public.emails`, `public.application_evidence`, `public.assessments` and
+`public.booking_requests` (all named `trg_zz_*`) and the function `public.ap_trusted_writer()` together with the row
+level security policies: a member's own API session passes the policy `own_rows` and is then refused by those
+triggers." A re-scan is needed: two of the six findings were already closed when the scan ran, and a scanner that
+reads policies alone will report them until it reads the triggers.
+
+Interface: one sentence changes. On the assessment card, after "I did it", show the function's own `said` text (it
+now reads "Marked done. The application that was waiting on it goes back in the queue once the employer's page or
+their mail shows the assessment complete."). If the card already shows `said`, nothing is needed.

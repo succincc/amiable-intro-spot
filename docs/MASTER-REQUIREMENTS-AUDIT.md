@@ -1416,3 +1416,36 @@ result: `sec-isolation` 23 ok, `engine-identity` 36 ok (run after `sec-isolation
 | 4 | `secaudit.yml` | `check=booking` | migration #22 live | two refused writes on one booking request (needs one in state requested; otherwise "too few to tell") | 1 min |
 | 5 | `verify.yml` | none | "live build equals main" after Lovable publishes; the scorecard, effectiveness and cohorts figures | reads only | about 15 min |
 | 6 | `apply.yml` (the next timed round, not a dispatch) | - | after `asr/life` is on main: read "resume read back (pdfjs): passes; sent: chosen" (L13) and the clock's "no run on record; the clock's note" after 3 Dec 21:16 UTC (L12) | none beyond the round's own | - |
+
+### 13.10 After Lovable's deployment and the deep scan of `0949b97` (3 Dec 2026, about 23:30 to 00:30 UTC)
+
+On the coordinator's word, not read by this operation: Lovable published the Review interface (live marker
+`2026-12-02-0e36a008d465`) and applied #23, #24 and #25, in that order. So, in 13.2 and 13.3: FA2 is applied
+to #25 (#26 and #27 wait); O6, W21, BT5 and L17 are deployed; concerns 1 and 2 of 13.7 are closed as far as the
+database goes (the engine login is still the owner's to provision). FA1 still needs `verify.yml` (request 5).
+
+The scan of `0949b97` reported six findings. Each was tried on the effective state: the production structure with
+every migration to #25, as a real member session through the API (session user `authenticator`, role
+`authenticated`, the member's id in the token): `loadtest/scan-closure.test.sql`.
+
+| # | Finding | Verdict | Evidence on main + #23 to #25 | Fix (branch `asr/life`) | Test |
+|---|---|---|---|---|---|
+| 1 | Critical: a member-controlled `jobs.score` queues an application | **partly genuine** | accepted: a member's own session set a score on a posting waiting on its score and `route_scored_job` queued it; also set a rank, added a posting already scored, and took a score off (6 of 6 tries accepted). #24 had closed only the posting set aside for its place. It crossed no other person, no cap and no Submit guard, and a person may queue their own posting by hand; what was wrong is that a score of the person's own making ordered the claim, opened the fast lane and stood on record as the scorer's | #27: `score`, `score_reason`, `scored_at`, `fit_rank` are a trusted writer's only (`jobs_score_trusted_guard`); `route_scored_job` routes only for one. The panel's "score now" runs on the server for the active person (`engine.functions.ts`, `activeperson.server.ts`) | scan-closure: 6 refused; the engine's score still queues, the server's still holds for a yes; the person still adds, queues and sets aside by hand |
+| 2 | Critical: a self-reported assessment completion resumes an application | **genuine** | `markAssessment` (on the person's own session) moved the application from waiting on its assessment to queued on the person's word. And wider than reported: a member's own session could write any column of an assessment: the employer's permissions, the permission evidence, "the provider's page shows it complete", who completed it, that the application was resumed, the link (11 of 12 tries accepted; setting the executor to the agent was already refused by the table's own check) | `markAssessment` marks the person's step only; `resumeReported` (the scheduled agent, the server's client) resumes on the provider's own page or mail in the invitation's own conversation, never one pressed or held; #27 `assessments_trusted_guard`: a member's own session records no assessment and changes only its own word on one ("done" by the person, or not needed) | scan-closure: 12 refused, the person's "done" and "not needed" kept, the application did not move; vitest `assess-deadlines` (2 tests: the word moves nothing; evidence resumes 2 of 6, never the pressed, the held, the person's own reply or a reminder) |
+| 3 | Critical (retained): fabricated confirmations through `public.emails` | **stale**: closed by #24 | refused, in the database's own words: insert "42501: mail is recorded from the mailbox only"; refile "42501: a message's content and filing come from the mailbox and the engine only"; evidence insert "42501: submission evidence is recorded by the engine only". The scanner read the policy (`own_rows`, for all) and not the BEFORE triggers | #27 says it as row level security too: restrictive `trusted_insert` on `emails` and `application_evidence` (insert by a trusted writer only). Updates stay with the triggers: a policy cannot compare a row's columns before and after | scan-closure "evidence" (3 of 3); `trusted-evidence.test.sql` unchanged in what it refuses |
+| 4 | Critical (retained): routing manipulated through `public.jobs` | **stale** for what was sent or is being sent (closed by #24); the remainder is finding 1 | refused: sent put back in the queue, a confirmation set by hand, the press cleared ("42501: when and how an application was sent is the engine's record"); marked sent by hand, the claim taken by hand ("42501: only the engine sends, and only mail moves an outcome"). Kept on purpose: the person queues, sets aside and adds their own unsent postings | finding 1's fix. Column-level REVOKE was not used: the engine signs in through the same API role as a member, so a column taken from that role is taken from the engine; identity (`ap_trusted_writer()`), not role, tells them apart | scan-closure "evidence" (5 of 5) |
+| 5 | Warning: `callingStatus` may disclose calling details to revoked members | **genuine**, narrow | the function read `call_keys` with the server's key after checking only that somebody is signed in; row level security (active member) was stepped around. A revoked login is held at sign-in, so the window is a token not yet expired (an hour at most) | `activeperson.server.ts serverClientFor`: the server's client only after the database says, as the signed-in person, that they are active; else "This account is not active." | vitest `activeperson` (5 tests, one scanning every server function file); scan-closure: a revoked member reads and saves no calling settings through the API (row level security) |
+| 6 | Warning: `saveCallingKeys` may let revoked members change calling settings | **genuine**, narrow | as 5, for the write (and `clearCallingKeys`, not reported) | as 5; mail sync and the scorer go through the same helper | as 5 |
+
+Every table these functions touch already requires an active member in its row level security (all person tables
+were read: none lacks it). No other server function scoped the server's client to the signed-in person by hand;
+a test now refuses one that would.
+
+Can it lower sending? Two ways, both stated: (a) an application waiting on an assessment is no longer queued again
+the moment the person says "done": it waits for the provider's page or the employer's mail, or the person sends it
+back from the application ("try again"); (b) between applying #27 and publishing the panel, a member's "Run
+scoring" button is refused (the engine's own scoring in `measure.yml` is untouched): publish first. REFIXED: none
+applies (nothing parked is unparked).
+
+A re-scan is needed after publish and #27 (`docs/LOVABLE-DEPLOY-ASSURANCE.md`, "Scan closure", step D).
+
