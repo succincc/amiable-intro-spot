@@ -9357,6 +9357,9 @@ export function resetEmployerHistory() {
   HISTORY_WAIT.clear();
   ROLES = undefined;
   ROLE_ROWS = [];
+  // The most recent job is read once per run (workHistory): the next case is another person, so it is read afresh too
+  // (ren/int: a case that reached workHistory left its employer and title for the next case's work-history boxes).
+  WORK = undefined;
 }
 
 /** The employer's own site from the catalogue (never a hiring system's host), or null. */
