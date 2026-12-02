@@ -1,0 +1,33 @@
+{
+ "_": "fresh-person (loadtest/e2e/scenarios.mjs): what one person of each kind sends and parks on the realistic ordinary form. Sent falling below this, or a question joining or leaving a stop, fails the scenario unless this file changes in the same commit, with the reason in the commit message.",
+ "postingsPerPerson": 2,
+ "perPerson": {
+  "confirmed": {
+   "sent": 2
+  },
+  "fresh": {
+   "sent": 0,
+   "parked": "incomplete",
+   "names": [
+    "authorized",
+    "sponsor",
+    "prior",
+    "age",
+    "relatives",
+    "relocate",
+    "both"
+   ]
+  },
+  "partly": {
+   "sent": 0,
+   "parked": "incomplete",
+   "names": [
+    "prior",
+    "age",
+    "relatives",
+    "relocate",
+    "both"
+   ]
+  }
+ }
+}

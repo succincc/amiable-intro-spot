@@ -25,6 +25,7 @@ import fs from "node:fs";
 import os from "node:os";
 import nodePath from "node:path";
 import { workdayPage } from "./selftest-workday.mjs";
+import { realForm, readSubmission, QUESTIONS as REAL_QUESTIONS } from "./loadtest/e2e/realform.mjs";
 import { pickShard, parseShard, linkedKeys } from "./shards.mjs";
 import { ashbyPage, ASHBY_PATH, RECAPTCHA_ANCHOR, RECAPTCHA_BFRAME } from "./selftest-ashby.mjs";
 import { servePinpoint, PINPOINT_PATH, SEEN as PINPOINT_SEEN, resetSeen as resetPinpointSeen } from "./selftest-pinpoint.mjs";
@@ -1207,6 +1208,7 @@ let leverGot = null;
 let leverChoiceGot = null;
 let tableGot = null;
 let releasedGot = null; // closure REL
+const REAL = { got: [], company: "Northfield Supply" }; // Renaissance: the realistic ordinary form (loadtest/e2e/realform.mjs)
 let ghPhoneGot = null; // closure REL
 let promptGot = null; // closure REL
 let ghCustomPressed = 0; // closure REL
@@ -1342,6 +1344,12 @@ const server = http.createServer((req, res) => {
     return;
   }
   if (url.pathname === "/hiddensteps/early") { hiddenStepsEarly++; req.resume(); res.writeHead(200, { "Content-Type": "application/json" }); res.end("{}"); return; }
+  if (url.pathname === "/real/submit" && req.method === "POST") {
+    const chunks = [];
+    req.on("data", (d) => chunks.push(d));
+    req.on("end", () => { REAL.got.push(readSubmission(Buffer.concat(chunks).toString("latin1"))); res.writeHead(200, { "Content-Type": "text/html" }); res.end("<!doctype html><html><body><h1>Thank you for applying!</h1><p>We have received your application for Stock Associate. Our team will review it and be in touch.</p></body></html>"); });
+    return;
+  }
   if (url.pathname === "/hiddensteps/got") {
     let body = "";
     req.on("data", (d) => (body += d));
@@ -1503,6 +1511,8 @@ const server = http.createServer((req, res) => {
   if (url.pathname === "/lever/example/apply") return send("text/html", LEVER_FORM);
   if (url.pathname === "/lever/choice/apply") return send("text/html", LEVER_CHOICE_FORM);
   if (url.pathname === "/tableform/job") return send("text/html", TABLE_FORM);
+  // Renaissance (pre-flight P1-B): the end-to-end test's ordinary form, as production forms are; its post kept as the employer would.
+  if (url.pathname === "/real/job") return send("text/html", realForm({ n: 7, role: "Stock Associate", company: REAL.company, action: "/real/submit", about: "Stocking and inventory." }));
   if (url.pathname === "/released/job") return send("text/html", RELEASED_FORM); // closure REL
   if (url.pathname === "/ghphone/job") return send("text/html", GH_PHONE_FORM); // closure REL
   if (url.pathname === "/prompt/job") return send("text/html", PROMPT_FORM); // closure REL
@@ -1595,7 +1605,7 @@ Object.assign(process.env, {
 delete process.env.GEMINI_API_KEY; // the model-free writer has to manage alone
 
 const { chromium } = await import("playwright");
-const { applyToJob, sentPerhaps, answerQuestion, fieldValue, lastResort, forPosting, intelSwitch, parkedOnAsks, resetEmployerHistory, setDryRunForTests } = await import("./apply.mjs");
+const { applyToJob, sentPerhaps, answerQuestion, fieldValue, lastResort, forPosting, intelSwitch, parkedOnAsks, resetEmployerHistory, setDryRunForTests, reviewForTests } = await import("./apply.mjs");
 const { PAY_FLOOR_QUESTION } = await import("./pay.mjs");
 const { selfIdPrefs, maskSelfId, SELFID_ITEM } = await import("./selfid.mjs");
 const { noteWithAsks } = await import("./intel.mjs");
@@ -1828,6 +1838,20 @@ const QUALS_JOB = (id, description, more = {}) => ({ id, url: `${base}/quals/job
 const qualsUnread = QUALS_JOB("selftest-quals-unread", "Come and receive stock with us. Great team.");
 const QUALS_MET = "About the job\nReceive and count stock.\n\nMinimum Qualifications:\n- Bachelor's degree\n- 3+ years of experience\n\nPreferred Qualifications:\n- Forklift certification\n";
 
+// Renaissance (pre-flight P1-B): the realistic ordinary form (loadtest/e2e/realform.mjs) for three people: one who
+// confirmed every fact and statement, one fresh from sign-up (no review marks: every default fact held), one in between.
+const REAL_JOB = (id) => ({ id: `selftest-real-${id}`, url: `${base}/real/job`, apply_url: `${base}/real/job`, title: "Stock Associate", company: REAL.company, ats: null, location: "Princeton, NJ", description: "Requirements: stocking and inventory." });
+const REAL_ROW = { ...profile, willing_to_relocate: "No", education_level: "Bachelor's", years_experience: 6 };
+const mark = (item, value) => ({ item, state: "confirmed", value, at: new Date().toISOString() });
+const REAL_MARKS = {
+  confirmed: [mark("fact:work_authorized", "Yes"), mark("fact:needs_sponsorship", "No"), mark("fact:over_18", "Yes"), mark("fact:willing_to_relocate", "No"), mark("fact:can_background_check", "Yes"), mark("statement:resume_complete", "Yes"), mark("statement:relatives", "No")],
+  partly: [mark("fact:work_authorized", "Yes"), mark("fact:needs_sponsorship", "No"), mark("fact:over_18", "Yes")],
+  fresh: [],
+};
+const REAL_ROLE = { company: "Fixture Goods LLC", title: "Owner", location: "Princeton, NJ", start_date: "2019", end_date: "2025", details: "Managed vendor relationships, scheduling and inventory." };
+const realBefore = () => { REAL.got = []; resetEmployerHistory(); histReset([REAL_ROLE], []); };
+const realAfter = () => { reviewForTests(REAL_ROW, null); resetEmployerHistory(); histReset(); };
+const REAL_Q = REAL_QUESTIONS(REAL.company);
 const cases = [
   {
     name: "iframe form: disabled submit, emailed security code, confirmation inside the frame",
@@ -2145,6 +2169,60 @@ const cases = [
       : o.status !== "needs_help" || o.help_reason !== "incomplete" ? `it ended as ${o.status}/${o.help_reason}: ${String(o.note ?? "").slice(0, 160)}`
       : !/cell culture/i.test(String(o.note)) || !/instruments have you calibrated/i.test(String(o.note)) ? `the note does not name both questions: ${String(o.note ?? "").slice(0, 240)}`
       : null,
+  },
+  {
+    name: "realistic form: a person who confirmed every fact and statement; two pages, profile fields, work history, education, a react-select and a native list, the six production questions, a conditional and a compound one; sent once, every answer the record's",
+    job: REAL_JOB("confirmed"),
+    profile: () => reviewForTests(REAL_ROW, REAL_MARKS.confirmed),
+    before: realBefore, after: realAfter,
+    expect: (o) => {
+      const g = REAL.got[0];
+      return o.status !== "applied" ? `it ended as ${o.status}/${o.help_reason}: ${String(o.note ?? "").slice(0, 400)}`
+        : REAL.got.length !== 1 ? `the employer received ${REAL.got.length} submission(s)`
+        : g.missing.length ? `sent with required fields empty: ${g.missing.join(", ")}`
+        : g.first_name !== "Sam" || g.last_name !== "Fixture" || g.email !== "sam.fixture@example.com" || String(g.phone).replace(/\D/g, "").slice(-10) !== "7325550100" ? `contact fields hold ${JSON.stringify([g.first_name, g.last_name, g.email, g.phone])}`
+        : g.middle_name ? `a middle name nobody gave was typed: ${JSON.stringify(g.middle_name)}`
+        : g.street !== "1 Main St" || g.city !== "Princeton" || g.state !== "New Jersey" || g.postal_code !== "08540" || g.country !== "United States" ? `the address holds ${JSON.stringify([g.street, g.city, g.state, g.postal_code, g.country])}`
+        : g.employer !== "Fixture Goods LLC" || g.job_title !== "Owner" ? `work history holds ${JSON.stringify([g.employer, g.job_title])}`
+        : g.start_month ? `a start month the record does not hold was chosen: ${JSON.stringify(g.start_month)}`
+        : g.start_year && g.start_year !== "2019" ? `the start year holds ${JSON.stringify(g.start_year)}`
+        : g.current_job ? "a job that ended in 2025 was ticked as current"
+        : !/rutgers/i.test(String(g.school)) || g.degree !== "Bachelor's Degree" ? `education holds ${JSON.stringify([g.school, g.degree])}`
+        : g.graduation_year && g.graduation_year !== "2018" ? `the graduation year holds ${JSON.stringify(g.graduation_year)}`
+        : g.authorized !== "Yes" || g.sponsor !== "No" || g.prior !== "No" || g.age !== "Yes" || g.relatives !== "No" || g.relocate !== "No" || g.both !== "Yes" ? `the questions hold ${JSON.stringify({ authorized: g.authorized, sponsor: g.sponsor, prior: g.prior, age: g.age, relatives: g.relatives, relocate: g.relocate, both: g.both })}`
+        : g.visa_status ? "the conditional question, never shown, was answered"
+        : g.consent !== "on" ? "the privacy notice was not agreed to"
+        : null;
+    },
+  },
+  {
+    name: "realistic form: a person fresh from sign-up, no fact or statement confirmed; nothing guessed, Submit never pressed, the stop names each held question whole",
+    job: REAL_JOB("fresh"),
+    profile: () => reviewForTests(REAL_ROW, REAL_MARKS.fresh),
+    before: realBefore, after: realAfter,
+    expect: (o) => {
+      const note = String(o.note ?? "");
+      const named = [REAL_Q.authorized, REAL_Q.sponsor, REAL_Q.prior, REAL_Q.age, REAL_Q.relatives, REAL_Q.relocate, REAL_Q.both].filter((q) => !note.toLowerCase().includes(q.toLowerCase().replace(/\?$/, "")));
+      return REAL.got.length ? `the employer received a submission (${o.status}): ${JSON.stringify({ authorized: REAL.got[0].authorized, sponsor: REAL.got[0].sponsor, prior: REAL.got[0].prior, age: REAL.got[0].age, relatives: REAL.got[0].relatives, relocate: REAL.got[0].relocate, both: REAL.got[0].both })}`
+        : o.status !== "needs_help" || o.help_reason !== "incomplete" ? `it ended as ${o.status}/${o.help_reason}: ${note.slice(0, 300)}`
+        : named.length ? `the note does not name whole: ${named.join(" | ")} :: ${note.slice(0, 900)}`
+        : null;
+    },
+  },
+  {
+    name: "realistic form: a person who confirmed work authorization, sponsorship and age only; the rest is theirs to say: not sent, the stop names prior employment, relatives and relocation and not the confirmed ones",
+    job: REAL_JOB("partly"),
+    profile: () => reviewForTests(REAL_ROW, REAL_MARKS.partly),
+    before: realBefore, after: realAfter,
+    expect: (o) => {
+      const note = String(o.note ?? "").toLowerCase();
+      const has = (q) => note.includes(q.toLowerCase().replace(/\?$/, ""));
+      return REAL.got.length ? `the employer received a submission (${o.status})`
+        : o.status !== "needs_help" || o.help_reason !== "incomplete" ? `it ended as ${o.status}/${o.help_reason}: ${note.slice(0, 300)}`
+        : ![REAL_Q.prior, REAL_Q.relatives, REAL_Q.relocate].every(has) ? `the note does not name the three open questions: ${note.slice(0, 900)}`
+        : [REAL_Q.authorized, REAL_Q.sponsor, REAL_Q.age, REAL_Q.both].some((q) => note.includes(`: ${q.toLowerCase()}`) || note.includes(`; ${q.toLowerCase()}`)) ? `the note names a confirmed question as open: ${note.slice(0, 900)}`
+        : null;
+    },
   },
   {
     name: "hidden steps: a form of three steps drawn at once, its Submit in the hidden last one, is gone through Next by Next; the hidden Submit is never pressed early",
@@ -3134,7 +3212,7 @@ for (const c of chosen) {
   let outcome;
   try {
     outcome = await Promise.race([
-      applyToJob(context, withSource(c.job), { ...profile, ...(c.profile ?? {}) }, []),
+      applyToJob(context, withSource(c.job), { ...profile, ...((typeof c.profile === "function" ? c.profile() : c.profile) ?? {}) }, []),
       new Promise((_, no) => setTimeout(() => no(new Error("took longer than 4 minutes")), 240_000)),
     ]);
   } catch (e) {

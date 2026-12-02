@@ -723,7 +723,7 @@ export function sameStopAgain(job, outcome) {
 export { sentPerhaps };
 const SENT_PERHAPS_MARK = "[Submit was pressed and the page then left the form: filed as sent and unconfirmed, never sent again]";
 // The files whose change is a reason to offer a parked posting again.
-const APPLYING_CODE = ["apply.mjs", "humancheck.mjs", "resumeread.mjs", "sealed.mjs", "answers.mjs", "normalize.mjs", "tailor.mjs", "ats.mjs", "quality.mjs", "candidate.mjs", "fromprofile.mjs", "untrusted.mjs", "geo.mjs", "gone.mjs", "samejob.mjs", "school.mjs", "coverletter.mjs", "boardroute.mjs", "pageshape.mjs", "recovery.mjs", "refixed.mjs", "submitgate.mjs", "formkit.mjs", "agent.mjs", "answerpath.mjs", "answerback.mjs", "wording.mjs", "outbound.mjs", "leftafter.mjs", "signupwall.mjs", "syshandoff.mjs", "signinstep.mjs", "prose.mjs", "formverify.mjs", "priorapply.mjs", "blankscreen.mjs", "phasecap.mjs", "legalguard.mjs"];
+const APPLYING_CODE = ["apply.mjs", "humancheck.mjs", "resumeread.mjs", "sealed.mjs", "answers.mjs", "normalize.mjs", "tailor.mjs", "ats.mjs", "quality.mjs", "candidate.mjs", "fromprofile.mjs", "untrusted.mjs", "geo.mjs", "gone.mjs", "samejob.mjs", "school.mjs", "coverletter.mjs", "boardroute.mjs", "pageshape.mjs", "recovery.mjs", "refixed.mjs", "submitgate.mjs", "formkit.mjs", "agent.mjs", "answerpath.mjs", "answerback.mjs", "wording.mjs", "outbound.mjs", "leftafter.mjs", "signupwall.mjs", "syshandoff.mjs", "signinstep.mjs", "prose.mjs", "formverify.mjs", "priorapply.mjs", "blankscreen.mjs", "phasecap.mjs", "legalguard.mjs", "labeltail.mjs"];
 
 /**
  * What shape each location field is in — never what it says.
@@ -9436,6 +9436,27 @@ const HISTORY = { rows: undefined, roles: [], enriched: new Set() };
 const HISTORY_WAIT = new Map();
 // Jobs whose work-history block shape has been logged (once each).
 const HISTORY_SHAPES = new Set();
+
+/**
+ * For the fixture applications (selftest.mjs) only: the review's record set as main() sets it from review_marks
+ * (the facts held for confirmation, the statements and when each was said), so a fresh, a partly confirmed and a
+ * fully confirmed person are each applied for as a round would. Returns the profile the applier answers from.
+ * `marks` null puts everything back as a run with no review record has it.
+ */
+export function reviewForTests(profileRow, marks) {
+  if (process.env.APPLY_SELFTEST !== "1") return profileRow;
+  if (marks === null) { Object.assign(HOLD, { marksRead: false, held: [], statements: {}, full: null, masked: null, more: { said: {}, at: {} }, marks: [] }); return profileRow; }
+  HOLD.marksRead = true;
+  HOLD.held = heldFacts(profileRow, marks);
+  if (INTEL) HOLD.held = HOLD.held.filter((f) => f !== "veteran_status");
+  HOLD.more = statementsWithTimes(marks);
+  HOLD.statements = { ...HOLD.more.said, ...statementsFrom(marks) };
+  HOLD.marks = marks;
+  const p = { ...asVerified(profileRow, HOLD.held), statements: HOLD.statements };
+  HOLD.full = { ...profileRow, statements: HOLD.statements };
+  HOLD.masked = p;
+  return p;
+}
 
 /** For the self-test: the next case reads the person's roles and stored addresses afresh. */
 export function resetEmployerHistory() {

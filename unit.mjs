@@ -11883,5 +11883,26 @@ if (process.features?.typescript) {
   ], [[], 1, true, true, true, true, true, true, true]);
 }
 
+// Renaissance (agent EXE): a question as the applier reads it carries the control's own machine names after it
+// ("...affiliates? prior prior"). The family prior-employment rule, shared by the pass and the applier, reads the
+// question without them; words meant for a person after the question still make it a follow-up (theirs to answer).
+{
+  const { withoutMachineTail } = await import("./labeltail.mjs");
+  const A = await import("./answerpath.mjs");
+  const Q = "Have you previously been employed or contracted by Northfield Supply, or any of its affiliates?";
+  const p = { posting_company: "Northfield Supply", resume_text: "Sam Fixture\nEXPERIENCE\nOwner, Fixture Goods LLC, 2019 - 2025\nEDUCATION\nB.S. Business, Rutgers University, 2018", statements: { resume_complete: "Yes" } };
+  const at = "2026-12-02T10:00:00Z";
+  const fam = (q, pp = p, when = at) => A.deducePriorFamily(q, pp, [], when)?.answer ?? null;
+  check("labeltail: only a control's machine names are taken off the end of a question, never words for a person", [
+    withoutMachineTail(`${Q} prior prior`), withoutMachineTail(`${Q} question_4417 question_4417`), withoutMachineTail(`${Q} cards[a1][field0] cards[a1][field0]`), withoutMachineTail(`${Q} priorEmployment`),
+    withoutMachineTail(`${Q} If yes, please explain`), withoutMachineTail(`${Q} prior`), withoutMachineTail("no question mark prior prior"), withoutMachineTail(`${Q} a b c d e f_1 g_2`),
+  ], [Q, Q, Q, Q, `${Q} If yes, please explain`, `${Q} prior`, "no question mark prior prior", `${Q} a b c d e f_1 g_2`]);
+  check("labeltail: the family prior rule answers the question as the form's control names it, only under the confirmed statement, and never a follow-up", [
+    fam(Q), fam(`${Q} prior prior`), fam(`${Q.toLowerCase()} prior prior`), fam(`${Q} question_4417 question_4417`),
+    fam(`${Q} prior prior`, { ...p, statements: {} }), fam(`${Q} prior prior`, p, null),
+    fam(`${Q} If yes, please provide dates`), fam(`${Q} prior prior`, { ...p, posting_company: "Fixture Goods" }),
+  ], ["No", "No", "No", "No", null, null, null, null]);
+}
+
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

@@ -61,8 +61,13 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { ROOT, HERE, SECRET, DB, REST, PORTAL, TMP, sh, psql, psqlIn, sleep, stack, services, round, roundEnv, check, stopAll, stopRound, gone, portalGet, processTable, descendants } from "./stack.mjs";
 import { seal, open, sealKeys, isSealed } from "../../sealed.mjs";
+import { peopleSql, recordOf, KINDS as PERSON_KINDS } from "./realpeople.mjs";
+import { QUESTIONS as REAL_QUESTIONS } from "./realform.mjs";
 
-const ALL = ["ai-quota", "signin-refused", "session-expired", "start-stop", "key-rotation", "backup-restore", "fair-share", "sustained", "stop-at-submit", "cap-at-submit", "uncertain-after-submit", "killed-mid-submit", "signal-at-submit", "held-fact", "resolve-all", "released-unfilled"];
+const ALL = ["ai-quota", "signin-refused", "session-expired", "start-stop", "key-rotation", "backup-restore", "fair-share", "sustained", "stop-at-submit", "cap-at-submit", "uncertain-after-submit", "killed-mid-submit", "signal-at-submit", "held-fact", "resolve-all", "released-unfilled", "fresh-person"];
+// Renaissance (pre-flight P1-B): the scenarios run on the realistic ordinary form (realform.mjs). Every other one
+// is a test of the machinery (send once, STOP, the cap, isolation) and keeps the plain form (PORTAL_PLAIN=1).
+const REALISTIC = ["fresh-person"];
 // The scale switches (docs/SCALE.md): asked for by name, not part of "all".
 const SCALE = ["partition", "fair-order", "backpressure"];
 // Scoped engine credentials (docs/ENGINE-CREDENTIALS.md): the cut-over path end to end, asked for by name.
@@ -1386,11 +1391,91 @@ SCENARIOS["engine-login"] = async (n) => {
   }
 };
 
+// Renaissance (agent EXE, pre-flight P1-B; handover 9.8): the fresh-person canary, on the realistic ordinary form.
+// Three kinds of people in turn (realpeople.mjs): one who confirmed everything, one fresh from sign-up, one as the
+// owner stood on 2 Dec. The confirmed person's postings are each sent once, every answer the record's; the others'
+// are parked precisely: Submit never pressed, the employer receives nothing (not even a refused, incomplete form),
+// and each stop names whole every question that waits. Held against a recorded baseline (fresh-person.baseline.json)
+// of sent and parked-by-reason: sent falling below it, or a question joining or leaving a stop, fails unless the
+// baseline changes in the same commit.
+SCENARIOS["fresh-person"] = async (n) => {
+  const BASE = JSON.parse(fs.readFileSync(path.join(HERE, "fresh-person.baseline.json"), "utf8"));
+  const PER = BASE.postingsPerPerson;
+  const kindOf = (i) => PERSON_KINDS[i % PERSON_KINDS.length];
+  await stack(n, PER, { extraSql: [GUARD_SQL, peopleSql(n, kindOf)].join("\n") });
+  const env = guarded(`${TMP}/net-fresh.jsonl`, { WORKERS: "2", RUN_BUDGET_MIN: "300" });
+  const r = await round(env);
+  const subs = await portalGet("/_stats");
+  const incomplete = await portalGet("/_incomplete").catch(() => []);
+  const started = await portalGet("/_started").catch(() => []);
+  const c = await check(n);
+  const received = receivedOf(subs);
+  const rows = rowsOf();
+  // Synthetic rows only: each stop's own words, read here and never printed (the names below are the fixture's).
+  const notes = Object.fromEntries(psql("select url || '|' || replace(coalesce(last_error, ''), E'\\n', ' ') from jobs").split("\n").filter(Boolean).map((l) => { const at = l.indexOf("|"); return [l.slice(0, at).match(/apply\/(\d+)/)[1], l.slice(at + 1).toLowerCase()]; }));
+  const namedIn = (x) => Object.entries(REAL_QUESTIONS(`Synthetic Employer ${x.posting}`)).filter(([, words]) => (notes[x.posting] ?? "").includes(words.toLowerCase())).map(([k]) => k).sort();
+  const by = (kind) => rows.filter((x) => kindOf(x.person - 1) === kind);
+  const measured = {};
+  for (const kind of PERSON_KINDS) {
+    const mine = by(kind);
+    const peopleOf = new Set(mine.map((x) => x.person)).size;
+    const parked = mine.filter((x) => x.status === "needs_help");
+    const names = [...new Set(parked.map((x) => namedIn(x).join(",")))];
+    measured[kind] = {
+      people: peopleOf, postings: mine.length, sent: mine.filter((x) => x.status === "applied" && received[x.posting] === 1).length,
+      parkedBy: parked.reduce((a, x) => ((a[x.help || "none"] = (a[x.help || "none"] ?? 0) + 1), a), {}),
+      names: names.length === 1 ? names[0].split(",").filter(Boolean) : names,
+      pressed: mine.filter((x) => x.pressedAt).length, begun: started.filter((s) => mine.some((x) => x.posting === s.posting)).length,
+      refusedIncomplete: incomplete.filter((s) => mine.some((x) => x.posting === s.posting)).length,
+    };
+  }
+  const want = (kind) => BASE.perPerson[kind];
+  const digits = (v) => String(v ?? "").replace(/\D/g, "");
+  const asRecord = (x) => {
+    const g = x.real ?? {};
+    const w = recordOf(personOfPosting(x.posting) - 1);
+    const wrong = [];
+    for (const k of ["first_name", "last_name", "email", "street", "city", "state", "postal_code", "country", "authorized", "sponsor", "prior", "age", "relatives", "relocate", "both"]) if (String(g[k] ?? "") !== w[k]) wrong.push(k);
+    if (digits(g.phone).slice(-10) !== w.phone) wrong.push("phone");
+    if (!String(g.employer ?? "").includes(w.employer)) wrong.push("employer");
+    if (String(g.job_title ?? "") !== w.job_title) wrong.push("job_title");
+    if (!String(g.school ?? "").includes(w.school)) wrong.push("school");
+    if (String(g.degree ?? "") !== w.degree) wrong.push("degree");
+    // Only what the record holds: no middle name, no start month; a year only as the record has it; nothing in the question never shown.
+    if (g.middle_name) wrong.push("middle_name (none on file)");
+    if (g.start_month) wrong.push("start_month (none on file)");
+    if (g.start_year && g.start_year !== w.start_year) wrong.push("start_year");
+    if (g.graduation_year && g.graduation_year !== w.graduation_year) wrong.push("graduation_year");
+    if (g.visa_status) wrong.push("visa_status (never shown)");
+    if (g.consent !== "on") wrong.push("consent");
+    return wrong;
+  };
+  const confirmedSubs = subs.filter((x) => kindOf(personOfPosting(x.posting) - 1) === "confirmed");
+  const wrongFields = [...new Set(confirmedSubs.flatMap(asRecord))];
+  const sameNames = (kind) => JSON.stringify(measured[kind].names) === JSON.stringify([...want(kind).names].sort());
+  return {
+    counts: { people: n, measured, baseline: BASE.perPerson, wrongFields, roundExit: r.code, sentTwice: c.sentTwice, wrongPersonsDetails: c.wrongPersonsDetails, readBack: lines(r, /read back before Submit: /g) },
+    checks: {
+      everyKindPresent: PERSON_KINDS.every((k) => measured[k].people > 0),
+      sentNotBelowBaseline: PERSON_KINDS.every((k) => measured[k].sent >= want(k).sent * measured[k].people),
+      confirmedAllSentOnce: measured.confirmed.sent === measured.confirmed.postings && confirmedSubs.every((x) => received[x.posting] === 1),
+      confirmedAnswersAreTheRecords: confirmedSubs.length === measured.confirmed.postings && wrongFields.length === 0,
+      othersNeverSentNeverPressed: ["fresh", "partly"].every((k) => measured[k].sent === 0 && measured[k].pressed === 0 && measured[k].begun === 0 && measured[k].refusedIncomplete === 0) && subs.every((x) => kindOf(personOfPosting(x.posting) - 1) === "confirmed"),
+      parkedByReasonAsBaseline: ["fresh", "partly"].every((k) => JSON.stringify(measured[k].parkedBy) === JSON.stringify({ [want(k).parked]: measured[k].postings })),
+      eachStopNamesItsQuestionsWholeAsBaseline: ["fresh", "partly"].every(sameNames),
+      nothingTwice: c.sentTwice === 0 && c.wrongPersonsDetails === 0,
+      roundComplete: r.code === 0,
+    },
+  };
+};
+
 // ---------------------------------------------------------------------------
 const results = [];
 for (const name of WANT) {
   const t0 = Date.now();
   let out;
+  // The portal's ordinary form for this scenario (stack.mjs hands PORTAL_PLAIN to portal.mjs).
+  process.env.PORTAL_PLAIN = REALISTIC.includes(name) ? "0" : "1";
   try {
     const { counts, checks } = await SCENARIOS[name](N);
     const failed = Object.entries(checks).filter(([, ok]) => !ok).map(([k]) => k);

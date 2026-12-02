@@ -1,6 +1,16 @@
 // Mock employers for the end-to-end test: every posting is a page on this
 // local server, never a real employer. Kinds, by the posting's address:
-//   /apply/<n>          an ordinary application form, confirmed on submit
+//   /apply/<n>          the ordinary application form, as production forms are
+//                       (realform.mjs, pre-flight P1-B): two pages, profile
+//                       fields, work history, education, a react-select and a
+//                       native list, sponsorship, work authorization, prior
+//                       employment, age, relatives, relocation, a conditional
+//                       and a compound question; confirmed on submit, refused
+//                       (and kept under /_incomplete) with a required field empty
+//   /apply/<n>?plain    the plain form the machinery tests were written on (name,
+//                       email, phone, resume, work authorization, consent); also
+//                       every ordinary posting when PORTAL_PLAIN=1, for a test
+//                       whose purpose is the machinery and not the form
 //   /apply/<n>?captcha  the same form behind a visible human check
 //   /apply/<n>?broken   a page with no way to submit
 //   /apply/<n>?signin   the form behind the employer's own sign-in: an
@@ -44,6 +54,7 @@
 // can check who applied where, that nobody's details reached another's
 // application, and that nothing went twice.
 import http from "node:http";
+import { realForm, readSubmission } from "./realform.mjs";
 
 const PORT = Number(process.env.PORTAL_PORT || 4010);
 const submissions = [];
@@ -59,6 +70,9 @@ const USES = Number(process.env.PORTAL_SESSION_USES || 0);
 const HOLD_MS = Number(process.env.PORTAL_HOLD_MS || 8000);
 const SLOW_MS = Number(process.env.PORTAL_SLOW_MS || 60000);
 const opened = [];
+const incomplete = [];
+/** The plain form for every ordinary posting (a machinery test), or the realistic one (the default). */
+const PLAIN = process.env.PORTAL_PLAIN === "1";
 const started = [];
 const sessionOf = (req) => {
   const sid = (String(req.headers.cookie ?? "").match(/(?:^|;\s*)portal_sid=([^;]+)/) ?? [])[1];
@@ -109,6 +123,7 @@ http
     if (url.pathname === "/_stats") return res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(submissions));
     if (url.pathname === "/_refused") return res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(refused));
     if (url.pathname === "/_started") return res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(started));
+    if (url.pathname === "/_incomplete") return res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(incomplete));
     if (url.pathname === "/_opened") return res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(opened));
     if (url.pathname === "/_signins") return res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ signins, staleCookies, expiredSubmits }));
     // A fixture assessment (/assess/<n>): two questions and a Submit; every submission kept (/_assess).
@@ -160,6 +175,8 @@ http
       const extra = url.searchParams.has("captcha") ? `<div class="g-recaptcha" data-sitekey="test"></div><iframe title="reCAPTCHA" src="about:blank" style="width:300px;height:80px"></iframe>` : "";
       const timed = ["hold", "slow", "flaky", "code", "drug", "weekend", "sponsor", "prior", "prioralias", "priorstrict"].some((k) => url.searchParams.has(k));
       opened.push({ posting: n, kind: url.search, at: Date.now() });
+      // The ordinary posting: the realistic form, unless this test is of the machinery (PORTAL_PLAIN=1, or ?plain).
+      if (!timed && !extra && !PLAIN && !url.searchParams.has("plain")) return res.writeHead(200, { "content-type": "text/html" }).end(realForm({ n, role: roleOf(n), company: TITLES[n]?.company ?? `Synthetic Employer ${n}`, action: `/submit/${n}?real`, about: TITLES[n] ? "Relevant experience preferred." : "Retail experience preferred." }));
       return res.writeHead(200, { "content-type": "text/html" }).end(timed ? form(n, "", url.search) : form(n, extra));
     }
     const chunks = [];
@@ -178,7 +195,14 @@ http
     }
     const raw = Buffer.concat(chunks).toString("latin1");
     const field = (name) => (raw.match(new RegExp(`name="${name}"\\r\\n\\r\\n([^\\r]*)`)) ?? [])[1] ?? null;
-    submissions.push({ posting: n, email: field("email"), first: field("first_name"), last: field("last_name"), phone: field("phone"), consent: field("consent"), resumeName: (raw.match(/filename="([^"]+)"/) ?? [])[1] ?? null, authorized: field("authorized"), drug: field("drug"), weekend: field("weekend"), sponsor: field("sponsor"), prior: field("prior"), resume: /filename="[^"]+"/.test(raw), at: Date.now() });
+    // The realistic form: an employer's form refuses a submission with a required field empty (kept apart, never an application).
+    const real = url.searchParams.has("real") ? readSubmission(raw) : null;
+    const hasResume = /filename="[^"]+"/.test(raw);
+    if (real && (real.missing.length || !hasResume)) {
+      incomplete.push({ posting: n, missing: [...real.missing, ...(hasResume ? [] : ["resume"])], at: Date.now() });
+      return res.writeHead(200, { "content-type": "text/html" }).end(realForm({ n, role: roleOf(n), company: TITLES[n]?.company ?? `Synthetic Employer ${n}`, action: `/submit/${n}?real`, banner: `<p class="error" role="alert">Please complete the required fields.</p>` }));
+    }
+    submissions.push({ posting: n, email: field("email"), first: field("first_name"), last: field("last_name"), phone: field("phone"), consent: field("consent"), resumeName: (raw.match(/filename="([^"]+)"/) ?? [])[1] ?? null, authorized: field("authorized"), drug: field("drug"), weekend: field("weekend"), sponsor: field("sponsor"), prior: field("prior"), resume: hasResume, ...(real ? { real } : {}), at: Date.now() });
     const thanks = () => { if (!res.destroyed) res.writeHead(200, { "content-type": "text/html" }).end(`<!doctype html><html><body><h1>Thank you for applying!</h1><p>We have received your application for ${roleOf(n)}. Our team will review it and be in touch.</p></body></html>`); };
     // The employer has it; the confirmation comes late (or, the browser
     // gone, never).

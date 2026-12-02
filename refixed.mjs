@@ -325,6 +325,7 @@ export const FIXTURE_BACKLOG = {
   "workday sign-in step": { n: 3, refixed: ["workday-account-step"] },
   "ukg": { n: 2, none: "account recovery on a UKG board is the person's step (recovery_off): not a stop a retry changes" },
   "icims": { n: 2, refixed: ["icims-door", "door-email-step", "icims-frame-detached"] },
+  "realistic form": { n: 3, none: "the certification form (loadtest/e2e/realform.mjs); the one fix it brought (labeltail.mjs) changes what the answer pass settles, and the pass releases those postings (answerback.mjs), not a retry" },
   "workday late": { n: 1, refixed: ["workday-empty-screen", "workday-bare-step"] },
   "table form": { n: 1, none: CAPABILITY },
   "successfactors": { n: 1, refixed: ["sf-registration", "sf-walled"] },
@@ -369,6 +370,7 @@ export const MODULE_BACKLOG = {
   "priorapply.mjs": { none: "prior-employment answers: released by the answer path (answerback.mjs) under the person's confirmed statement" },
   "blankscreen.mjs": { refixed: ["workday-empty-screen", "workday-bare-step"] },
   "phasecap.mjs": { refixed: ["signin-time-limit"] },
+  "labeltail.mjs": { none: "a question read without the control's machine names after it: the postings it helps are stopped on a question and released by the answer pass (answerback.mjs), never by a retry" },
   "legalguard.mjs": { none: "the guard only withholds a guessed answer: a posting it stops waits for the person's own answer and is released by the answer path; no stop becomes passable by a retry" },
 };
 
