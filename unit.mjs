@@ -12020,14 +12020,24 @@ if (process.features?.typescript) {
   // holds both readers to no wrong answer.
   const { spawnSync } = await import("node:child_process");
   const run = (f) => spawnSync(process.execPath, [new URL(f, import.meta.url).pathname], { encoding: "utf8", env: { ...process.env, CANDIDATE_INTEL: "1" } });
-  const par = run("./loadtest/heldout/parity.mjs");
-  const pm = String(par.stdout).match(/pass and applier: same (\d+) of (\d+); different (\d+)/);
-  const acc = run("./loadtest/heldout/accuracy.mjs");
-  const am = String(acc.stdout).match(/pass answered (\d+), correct (\d+), wrong (\d+) \(legally significant (\d+)\), left (\d+); applier answered (\d+), correct (\d+), wrong (\d+) \(legally significant (\d+)\), left (\d+); the two agree on (\d+) of (\d+)/);
-  check("parity (required): the applier's own question chain gives the pass's answer on every held-out case, neither declining what the other answers",
-    [par.status, pm ? [Number(pm[1]) === Number(pm[2]), Number(pm[2]) >= 48, Number(pm[3])] : null], [0, [true, true, 0]]);
-  check("accuracy set (independent of both readers): no wrong answer from the pass or the applier, none legally significant, and the two agree on every case",
-    [acc.status, am ? [Number(am[3]), Number(am[4]), Number(am[8]), Number(am[9]), Number(am[11]) === Number(am[12]), Number(am[1]) >= 15, Number(am[6]) >= 15] : null], [0, [0, 0, 0, 0, true, true, true]]);
+  // The two probes load the applier itself, which needs the browser library. A production round's gate and lanes run
+  // these checks before that library is installed (apply.yml), so there the probes are not run, and say so; checks.yml
+  // installs it first and requires them (UNIT_REQUIRE_PROBES=1 there fails the run if they were skipped).
+  let browserLibrary = true;
+  try { await import("playwright"); } catch { browserLibrary = false; }
+  if (!browserLibrary) {
+    console.log("unit: 2 applier probes (parity, accuracy) not run here: the browser library is not installed yet (they run in checks.yml)");
+    check("applier probes: skipped only where they are not required", [process.env.UNIT_REQUIRE_PROBES === "1"], [false]);
+  } else {
+    const par = run("./loadtest/heldout/parity.mjs");
+    const pm = String(par.stdout).match(/pass and applier: same (\d+) of (\d+); different (\d+)/);
+    const acc = run("./loadtest/heldout/accuracy.mjs");
+    const am = String(acc.stdout).match(/pass answered (\d+), correct (\d+), wrong (\d+) \(legally significant (\d+)\), left (\d+); applier answered (\d+), correct (\d+), wrong (\d+) \(legally significant (\d+)\), left (\d+); the two agree on (\d+) of (\d+)/);
+    check("parity (required): the applier's own question chain gives the pass's answer on every held-out case, neither declining what the other answers",
+      [par.status, pm ? [Number(pm[1]) === Number(pm[2]), Number(pm[2]) >= 48, Number(pm[3])] : null], [0, [true, true, 0]]);
+    check("accuracy set (independent of both readers): no wrong answer from the pass or the applier, none legally significant, and the two agree on every case",
+      [acc.status, am ? [Number(am[3]), Number(am[4]), Number(am[8]), Number(am[9]), Number(am[11]) === Number(am[12]), Number(am[1]) >= 15, Number(am[6]) >= 15] : null], [0, [0, 0, 0, 0, true, true, true]]);
+  }
 }
 
 // Renaissance (agent EXE, pre-flight P1-A): the fixes of 1 and 2 Dec are in the retry registry, each offered once to
