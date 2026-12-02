@@ -1061,7 +1061,10 @@ SCENARIOS["cap-at-submit"] = async (n) => {
   const of0 = (posting) => personOfPosting(posting) === p0 + 1;
   for (let i = 0; i < 3000 && !done; i++) {
     const subs = await portalGet("/_stats").catch(() => []);
-    const open = (await portalGet("/_opened").catch(() => [])).filter((o) => /hold/.test(o.kind) && of0(o.posting) && !subs.some((s) => s.posting === o.posting));
+    // closure REL: a form opened within the last 5 s of its 10 s hold, so its worker is still waiting on the disabled
+    // button when the cap moves (a form opened earlier may already be past the gate: e2e 46774482817 lowered the cap
+    // while one was being pressed, and nothing was left at the button to hold; every safety check passed).
+    const open = (await portalGet("/_opened").catch(() => [])).filter((o) => /hold/.test(o.kind) && of0(o.posting) && !subs.some((s) => s.posting === o.posting) && Date.now() - o.at < 5000);
     if (subs.some((s) => of0(s.posting)) && open.length) break;
     await sleep(200);
   }
