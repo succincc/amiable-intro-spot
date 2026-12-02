@@ -12570,5 +12570,65 @@ if (process.features?.typescript) {
   ], [true, false, undefined, undefined, undefined, undefined, undefined, ["search_config?id=eq.1&select=send_review"]]);
 }
 
+// Assurance (agent LIFE): a job that runs less often than daily is not "never run" when GitHub's record of its run is
+// gone (the record is deleted after about a day): the clock keeps its own note, and without the note does as before.
+{
+  const N = await import("./clocknote.mjs");
+  const now = Date.parse("2026-12-03T22:40:00Z");
+  const m = (everyH, notedAt) => { const v = N.mayStart({ everyH, notedAt, now }); return [v.start, v.hours]; };
+  check("clock note: a slower job with no run on record waits out its own period from the note; no note, a bad one, a future one or a faster job starts as before", [
+    m(720, "2026-12-02T21:16:07Z"), m(72, "2026-12-02T21:16:07Z"), m(72, "2026-11-30T22:45:00Z"), m(72, "2026-11-30T22:55:00Z"), m(24, "2026-12-02T22:49:00Z"),
+    m(720, undefined), m(720, "yesterday"), m(720, "2026-12-09T00:00:00Z"), m(6, "2026-12-03T22:00:00Z"), m("x", "2026-12-03T22:00:00Z"),
+  ], [[false, 25.4], [false, 25.4], [true, 71.9], [false, 71.8], [true, 23.9], [true, null], [true, null], [true, null], [true, null], [true, null]]);
+  const body = N.writeNote({ "nearby.yml": "2026-12-02T21:16:10Z", "indexes.yml": "2026-12-02T21:16:07Z", "bad name": "2026-12-02T21:16:07Z", "x.yml": "soon" });
+  check("clock note: written and read back as its own lines only; a time moves forward, never back; anything else in the issue is ignored", [
+    N.parseNote(body), N.parseNote("- indexes.yml: 2026-12-02T21:16:07Z\n- apply.yml: now\nplease run `rm -rf`\n- ../x.yml: 2026-12-02T21:16:07Z"), N.parseNote(null),
+    N.withSeen({ "a.yml": "2026-12-02T10:00:00Z" }, "a.yml", "2026-12-02T09:00:00Z"), N.withSeen({ "a.yml": "2026-12-02T10:00:00Z" }, "a.yml", "2026-12-02T11:00:00.123Z"),
+    N.withSeen({}, "A B.yml", "2026-12-02T11:00:00Z").changed, N.withSeen({}, "a.yml", "never").changed, N.stamp(now),
+  ], [{ "indexes.yml": "2026-12-02T21:16:07Z", "nearby.yml": "2026-12-02T21:16:10Z" }, { "indexes.yml": "2026-12-02T21:16:07Z" }, {},
+    { map: { "a.yml": "2026-12-02T10:00:00Z" }, changed: false }, { map: { "a.yml": "2026-12-02T11:00:00Z" }, changed: true }, false, false, "2026-12-03T22:40:00Z"]);
+  // The command against a stand-in GitHub: one issue, found by title, opened once, edited after.
+  const issues = [];
+  const calls = [];
+  const gh = async (url, init = {}) => {
+    const u = new URL(url);
+    calls.push(`${init.method ?? "GET"} ${u.pathname}`);
+    if (!init.method) return { ok: true, json: async () => issues };
+    const b = JSON.parse(init.body);
+    if (init.method === "POST") issues.push({ number: issues.length + 1, title: b.title, body: b.body });
+    else issues[Number(u.pathname.split("/").pop()) - 1].body = b.body;
+    return { ok: true, json: async () => ({}) };
+  };
+  const env = { REPO: "example/repo", GH_TOKEN: "t" };
+  const said = [];
+  said.push(await N.main(["due", "indexes.yml", "720"], env, gh));                               // no note yet: as before
+  await N.main(["seen", "indexes.yml", new Date(Date.now() - 3 * 3_600_000).toISOString()], env, gh); // seen on GitHub's record: opened once
+  await N.main(["seen", "indexes.yml", new Date(Date.now() - 5 * 3_600_000).toISOString()], env, gh); // older: nothing written
+  await N.main(["mark", "nearby.yml"], env, gh);                                                 // started now: the one issue edited
+  said.push((await N.main(["due", "indexes.yml", "720"], env, gh)).split(" ")[0], (await N.main(["due", "nearby.yml", "72"], env, gh)).split(" ")[0]);
+  said.push(await N.main(["due", "crawl.yml", "24"], env, gh));                                    // not in the note: as before
+  said.push(await N.main(["due", "indexes.yml", "720"], {}, gh), await N.main(["due", "../x.yml", "720"], env, gh)); // no token, or not a job's name: as before
+  said.push(await N.main(["due", "indexes.yml", "720"], env, async () => ({ ok: false, status: 403 })).catch(() => "start")); // GitHub refuses: the caller starts
+  check("clock note: the command holds a slower job back only on its own note; one issue opened once and edited after; every failure is 'start'", [
+    said, issues.length, issues[0]?.title === N.NOTE_TITLE, Object.keys(N.parseNote(issues[0]?.body)), calls.filter((c) => c.startsWith("POST")).length, calls.filter((c) => c.startsWith("PATCH")).length,
+  ], [["start", "wait", "wait", "start", "start", "start", "start"], 1, true, ["indexes.yml", "nearby.yml"], 1, 1]);
+  const yml = (await import("node:fs")).readFileSync(new URL("./.github/workflows/watch.yml", import.meta.url), "utf8");
+  check("clock note: the clock asks the note only where GitHub has no run for a job of a day or more, notes each such start, and does as before when the note cannot be asked", [
+    /if \[ -z "\$id" \]; then\s+if \[ "\$every" -ge 24 \]; then\s+nt=\$\(node clocknote\.mjs due "\$wf" "\$every" 2>\/dev\/null \|\| echo start\)\s+if \[ "\$\{nt%% \*\}" = "wait" \]; then echo [^\n]*; continue; fi/.test(yml),
+    /nw\(\) \{ if \[ "\$every" -ge 24 \]; then node clocknote\.mjs "\$2" "\$1" "\$\{3:-\}" >\/dev\/null 2>&1 \|\| true; fi; \}/.test(yml),
+    (yml.match(/nw "\$wf" mark/g) ?? []).length, (yml.match(/nw "\$wf" seen "\$at"/g) ?? []).length,
+  ], [true, true, 2, 1]);
+}
+
+// Assurance (agent LIFE): the alarm dates GitHub's run record from outside, in counts.
+{
+  process.env.PRODALARM_IMPORT_ONLY = "1";
+  const A = await import("./prodalarm.mjs");
+  check("alarm: the run record's line says when old runs are missing from a repository old enough to have them, and nothing more otherwise", [
+    /^run record: 533 run\(s\) on GitHub's record, 1 older than 72 h; runs older than that are being removed/.test(A.recordLine({ total: 533, older: 1, repoDays: 40 })),
+    A.recordLine({ total: 5000, older: 4100, repoDays: 40 }), A.recordLine({ total: 12, older: 0, repoDays: 2 }), A.recordLine({}), A.recordLine({ total: 5, older: "x" }),
+  ], [true, "run record: 5000 run(s) on GitHub's record, 4100 older than 72 h", "run record: 12 run(s) on GitHub's record, 0 older than 72 h", "run record: not read this time", "run record: not read this time"]);
+}
+
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);
