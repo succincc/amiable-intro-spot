@@ -116,7 +116,8 @@ import { applierAnswer, unchosenDecline } from "./resolveall.mjs";
 import { noteIntent, verifyForm, verifySummary } from "./formverify.mjs"; // closure REL: the form read back before every press
 import { priorFamilyAnswer } from "./priorapply.mjs"; // closure REL: prior employment in the family wordings
 import { screenShape, isEmptyShape, giveScreenTime, EMPTY_SCREEN_NOTE } from "./blankscreen.mjs"; // closure REL: a screen drawn late
-import { stepReached, lastPhase, forgetPhase, bounded, SIGNIN_MS, signInLate } from "./phasecap.mjs"; // closure REL: no phase holds the whole budget
+import { stepReached, lastPhase, forgetPhase, bounded, SIGNIN_MS, signInLate } from "./phasecap.mjs";
+import { protectedAsk, fallbackMay } from "./legalguard.mjs"; // closure REL: no default answers a legally significant question // closure REL: no phase holds the whole budget
 import { verdictOf, rpcMissing, fallbackVerdict, heldOutcome, settleAfterPress, leftInHand, finalWords, FIELD_REFUSAL, gateSummary, PRESSING, NOT_PRESSED, mayOfferAgain, mayRetryMail, sentPerhaps, foundAlreadyApplied, FOUND_APPLIED } from "./submitgate.mjs";
 
 const SUPABASE_URL = process.env.SUPABASE_URL;
@@ -722,7 +723,7 @@ export function sameStopAgain(job, outcome) {
 export { sentPerhaps };
 const SENT_PERHAPS_MARK = "[Submit was pressed and the page then left the form: filed as sent and unconfirmed, never sent again]";
 // The files whose change is a reason to offer a parked posting again.
-const APPLYING_CODE = ["apply.mjs", "humancheck.mjs", "resumeread.mjs", "sealed.mjs", "answers.mjs", "normalize.mjs", "tailor.mjs", "ats.mjs", "quality.mjs", "candidate.mjs", "fromprofile.mjs", "untrusted.mjs", "geo.mjs", "gone.mjs", "samejob.mjs", "school.mjs", "coverletter.mjs", "boardroute.mjs", "pageshape.mjs", "recovery.mjs", "refixed.mjs", "submitgate.mjs", "formkit.mjs", "agent.mjs", "answerpath.mjs", "answerback.mjs", "wording.mjs", "outbound.mjs", "leftafter.mjs", "signupwall.mjs", "syshandoff.mjs", "signinstep.mjs", "prose.mjs", "formverify.mjs", "priorapply.mjs", "blankscreen.mjs", "phasecap.mjs"];
+const APPLYING_CODE = ["apply.mjs", "humancheck.mjs", "resumeread.mjs", "sealed.mjs", "answers.mjs", "normalize.mjs", "tailor.mjs", "ats.mjs", "quality.mjs", "candidate.mjs", "fromprofile.mjs", "untrusted.mjs", "geo.mjs", "gone.mjs", "samejob.mjs", "school.mjs", "coverletter.mjs", "boardroute.mjs", "pageshape.mjs", "recovery.mjs", "refixed.mjs", "submitgate.mjs", "formkit.mjs", "agent.mjs", "answerpath.mjs", "answerback.mjs", "wording.mjs", "outbound.mjs", "leftafter.mjs", "signupwall.mjs", "syshandoff.mjs", "signinstep.mjs", "prose.mjs", "formverify.mjs", "priorapply.mjs", "blankscreen.mjs", "phasecap.mjs", "legalguard.mjs"];
 
 /**
  * What shape each location field is in — never what it says.
@@ -7831,6 +7832,9 @@ function defaultYesNo(label, p) {
   // The record speaks against a weaker answer here (knowledge.mjs): a licence
   // the resume shows expired, two conditions in one it cannot settle.
   if (knowledgeBlocks(label, knowCtx(p))) return null;
+  // closure REL (legalguard.mjs): prior employment and the legally significant facts are never a default's: a resume
+  // word search said "Yes" to "Have you ever worked for <employer>?" (ANS parity probe, cl/ans c6582f2).
+  if (!fallbackMay(label, p?.posting_company ?? "")) return null;
   const l = String(label ?? "").toLowerCase().replace(/\s+/g, " ");
   const resume = String(p?.resume_text ?? "").toLowerCase();
   // Two notices are worded as statements and still want a Yes or a No.
@@ -8143,6 +8147,17 @@ function lastResort(label, p, job) {
   // says United States answers it; nothing else on file does.
   if (/\bu\.?s\.? citizen or national\b|lawfully admitted for permanent residence|\bare you a u\.?s\.? person\b/i.test(l)) {
     return /^united states\b/i.test(String(p?.citizenship ?? "").trim()) ? "Yes" : null;
+  }
+  // closure REL (legalguard.mjs): below here only defaults, resume word searches and the posting's own words; none of
+  // them ever answers prior employment or a legally significant fact. Prior employment: the strict reader's own rule
+  // over the person's work history and their complete-history statement (deducePrior), or the person.
+  {
+    const ask = protectedAsk(l, job?.company ?? p?.posting_company ?? "");
+    if (ask === "prior") {
+      const pp = { ...p, posting_company: p?.posting_company ?? job?.company ?? "", statements: { ...HOLD.more.said, ...(p?.statements ?? {}) } };
+      return deducePrior(l, pp, ROLE_ROWS, HOLD.more.at?.resume_complete ?? null)?.answer ?? null;
+    }
+    if (ask) return null;
   }
   // "Please select the country or countries you anticipate working in":
   // the posting's own country, which every posting kept is in.
@@ -13826,7 +13841,7 @@ async function applyToJobOnce(context, job, profile, answers) {
                   const aboutSource = /hear about|learn about|find (out )?about|source|referr/i.test(label);
                   const inner = aboutSource
                     ? chooseSource(sub, want, label)
-                    : (changed ? bestOption(sub, want, label) ?? sub[0] : bestOption(sub, want, label)) ?? null;
+                    : (changed ? bestOption(sub, want, label) ?? (fallbackMay(label, job?.company ?? "") ? sub[0] : null) : bestOption(sub, want, label)) ?? null; // closure REL (legalguard.mjs)
                   if (inner) {
                     console.log(
                       `    "${label.slice(0, 28)}" ${changed ? "opened a second list" : "still shows its list"} ` +
@@ -13894,7 +13909,9 @@ async function applyToJobOnce(context, job, profile, answers) {
                 !settled &&
                 !drawnUnmatched &&
                 (chosen === 0 || (chosen === null && stillTyped)) &&
-                !/hear about|learn about|find (out )?about|source|referr/i.test(label)
+                !/hear about|learn about|find (out )?about|source|referr/i.test(label) &&
+                // closure REL (legalguard.mjs): never the first line for prior employment or a legally significant fact.
+                fallbackMay(label, job?.company ?? "")
               ) {
                 // Clicked first. ArrowDown on an empty box that does not have
                 // focus opens nothing, which is why the last attempt cleared
@@ -13949,7 +13966,7 @@ async function applyToJobOnce(context, job, profile, answers) {
                 if (!sub.length) break;
                 const inner = /hear about|learn about|find (out )?about|source|referr/i.test(label)
                   ? chooseSource(sub, want, label)
-                  : bestOption(sub, want, label) ?? sub[0];
+                  : bestOption(sub, want, label) ?? (fallbackMay(label, job?.company ?? "") ? sub[0] : null); // closure REL (legalguard.mjs)
                 if (!inner) break;
                 console.log(
                   `    "${label.slice(0, 28)}" second list ` +
@@ -14544,7 +14561,10 @@ async function applyToJobOnce(context, job, profile, answers) {
         // more often than it is the end (production 46763564700: Workday's Apply Manually step, one heading and
         // nothing else, given 4.5 s): it is given its time, then loaded again once.
         const shape = await screenShape(form);
-        if (isEmptyShape(shape) && !BLANK_GIVEN.has(job.id)) {
+        // Workday's account step drawn without its account widget (production: "current step 1 of 6 Create
+        // Account/Sign In", no box, only the header's buttons; filed "Never reached an application form") is the same.
+        const bareAccountStep = !!shape && shape.boxes === 0 && /create account|sign in/i.test(String(seen?.step ?? ""));
+        if ((isEmptyShape(shape) || bareAccountStep) && !BLANK_GIVEN.has(job.id)) {
           BLANK_GIVEN.add(job.id);
           const given = await giveScreenTime(page, form);
           console.log(`    step ${step + 1}: the screen held nothing to press or type into; ${given.drawn ? `drawn after ${given.reloaded ? "a reload" : "waiting"}` : "still empty after waiting and a reload"}`);

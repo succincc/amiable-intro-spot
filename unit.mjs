@@ -11603,7 +11603,7 @@ if (process.features?.typescript) {
     [true, false, false, false]);
   const src = fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
   check("blankscreen: the step loop gives an empty screen its time and a reload once; the stop after it is the empty screen's own note",
-    [/const shape = await screenShape\(form\);\s*if \(isEmptyShape\(shape\) && !BLANK_GIVEN\.has\(job\.id\)\) \{\s*BLANK_GIVEN\.add\(job\.id\);\s*const given = await giveScreenTime\(page, form\);/.test(src),
+    [/const shape = await screenShape\(form\);[\s\S]{0,400}const bareAccountStep = !!shape && shape\.boxes === 0 && \/create account\|sign in\/i\.test\(String\(seen\?\.step \?\? ""\)\);\s*if \(\(isEmptyShape\(shape\) \|\| bareAccountStep\) && !BLANK_GIVEN\.has\(job\.id\)\) \{\s*BLANK_GIVEN\.add\(job\.id\);\s*const given = await giveScreenTime\(page, form\);/.test(src),
       /if \(filled === 0 && BLANK_GIVEN\.has\(job\.id\) && isEmptyShape\(await screenShape\(form\)\)\) \{[\s\S]{0,160}note: `\$\{EMPTY_SCREEN_NOTE\}\$\{offeredNote\}`/.test(src),
       /No submit button found/.test(b.EMPTY_SCREEN_NOTE)],
     [true, true, false]);
@@ -11619,6 +11619,28 @@ if (process.features?.typescript) {
   check("phasecap: every sign-in the applier starts is bounded; the budget's give-up names where it was",
     [n, (src.match(/const account = await ensureAccount\(/g) ?? []).length, /which usually means a widget that never settles\.\$\{lastPhase\(job\)\}`/.test(src)],
     [3, 0, true]);
+}
+// closure REL (legalguard.mjs; ANS parity probe cl/ans c6582f2): prior employment and the legally significant facts are
+// never answered by a default, a resume word search or the first line a list offers.
+{
+  const g = await import("./legalguard.mjs");
+  const fs = await import("node:fs");
+  const asks = ["Have you ever worked for Fixture Labs?", "Have you previously been employed by Fixture Labs?", "Are you currently a Fixture Labs employee?", "Are you a former Fixture Labs employee?",
+    "Will you now or in the future require sponsorship?", "Are you a U.S. citizen?", "Have you ever been convicted of a felony?", "Do you hold an active security clearance?", "Have you ever been terminated from a job?",
+    "Are you bound by a non-compete agreement?", "Do you have a conflict of interest?", "Are you a protected veteran?", "Are you legally authorized to work in the United States?"];
+  const free = ["Have you worked with Excel?", "Do you have experience working with SQL?", "Are you able to lift 50 lbs?", "Do you understand the pay rate for this role?", "Are you currently employed?", "Are you interested in this role?"];
+  check("legalguard: every legally significant question and every wording of prior employment is protected; ordinary ones are not",
+    [asks.map((q) => g.protectedAsk(q, "Fixture Labs") !== null), free.map((q) => g.protectedAsk(q, "Fixture Labs"))],
+    [asks.map(() => true), free.map(() => null)]);
+  const src = fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
+  const lr = src.slice(src.indexOf("function lastResort(label, p, job) {"), src.indexOf("function lastResort(label, p, job) {") + 4000);
+  check("legalguard: defaultYesNo refuses a protected question before any rule; lastResort answers prior employment only by deducePrior and nothing else protected; no first line of a list for one",
+    [/if \(knowledgeBlocks\(label, knowCtx\(p\)\)\) return null;\n[^\n]*\n[^\n]*\n  if \(!fallbackMay\(label, p\?\.posting_company \?\? ""\)\) return null;/.test(src),
+      /const ask = protectedAsk\(l, job\?\.company \?\? p\?\.posting_company \?\? ""\);\s*if \(ask === "prior"\) \{[\s\S]{0,240}return deducePrior\(l, pp, ROLE_ROWS, HOLD\.more\.at\?\.resume_complete \?\? null\)\?\.answer \?\? null;\s*\}\s*if \(ask\) return null;/.test(lr),
+      src.indexOf("const ask = protectedAsk(l,") > src.indexOf("function lastResort(label, p, job) {") && src.indexOf("const ask = protectedAsk(l,") < src.indexOf("const assumed = defaultYesNo(l, p);"),
+      (src.match(/\?\? sub\[0\]/g) ?? []).length, (src.match(/fallbackMay\(label, job\?\.company \?\? ""\) \? sub\[0\] : null/g) ?? []).length,
+      /!\/hear about\|learn about\|find \(out \)\?about\|source\|referr\/i\.test\(label\) &&\n[^\n]*\n\s*fallbackMay\(label, job\?\.company \?\? ""\)/.test(src)],
+    [true, true, true, 0, 2, true]);
 }
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

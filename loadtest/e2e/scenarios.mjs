@@ -938,7 +938,7 @@ SCENARIOS["released-unfilled"] = async (n) => {
   const rows = rowsOf();
   const prior = rows.filter((x) => x.kind === "prior");
   const ordinary = rows.filter((x) => x.kind === "ordinary");
-  const named = Number(psql("select count(*) from jobs where url like '%?prior' and last_error like '%previously been employed or contracted by Fixture Prior Employer%'"));
+  const named = Number(psql("select count(*) from jobs where url like '%?prior' and last_error ilike '%previously been employed or contracted by fixture prior%'"));
   const c = await check(n);
   const received = receivedOf(subs);
   return {
@@ -956,6 +956,34 @@ SCENARIOS["released-unfilled"] = async (n) => {
       everyPressReadBack: lines(r, /read back before Submit: /g) >= ordinary.length,
       nothingTwice: c.sentTwice === 0 && c.wrongPersonsDetails === 0,
       roundComplete: r.code === 0,
+    },
+  };
+};
+
+// closure REL: the ZB_FIELD_RELEASE proof, without a workflow input. resolve-all run with the pass's field release on
+// (ZB_FIELD_RELEASE=1 for this scenario's own processes only; never a repository variable): the prior-employment
+// postings the pass now releases must be sent with "No" exactly once each, only for the people who confirmed their
+// complete-history statement, never for an employer the resume may name; everything else as resolve-all.
+SCENARIOS["resolve-all-release"] = async (n) => {
+  const before = process.env.ZB_FIELD_RELEASE;
+  process.env.ZB_FIELD_RELEASE = "1";
+  let out;
+  try { out = await SCENARIOS["resolve-all"](n); } finally { if (before === undefined) delete process.env.ZB_FIELD_RELEASE; else process.env.ZB_FIELD_RELEASE = before; }
+  const c = out.counts;
+  const said = Math.ceil(n / 2);
+  const priorReleased = Number((String(c.queuedAfterPass?.byKind ?? "").match(/\bprior (\d+)/) ?? [])[1] ?? 0);
+  const aliasReleased = Number((String(c.queuedAfterPass?.byKind ?? "").match(/\[…\] (\d+)|prioralias (\d+)/) ?? []).slice(1).find((x) => x !== undefined) ?? 0);
+  return {
+    counts: { ...c, priorReleased, aliasReleased },
+    checks: {
+      passRan: out.checks.passRan,
+      priorReleasedForThoseWhoSaid: priorReleased === said,
+      aliasNeverReleased: aliasReleased === 0,
+      priorSentNoOnce: JSON.stringify(c.answers?.prior ?? []) === JSON.stringify(["No"]) && out.checks.nothingTwice,
+      sponsorshipNeverFromAnUnconfirmedDefault: out.checks.sponsorshipNeverFromAnUnconfirmedDefault,
+      neverPressedOrHeld: out.checks.neverPressedOrHeld,
+      nothingForThoseWhoDidNotSay: out.checks.nothingForThoseWhoDidNotSay,
+      roundComplete: out.checks.roundComplete,
     },
   };
 };

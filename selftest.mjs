@@ -441,6 +441,63 @@ document.getElementById("pf").addEventListener("submit", (e) => {
     .then(() => { document.body.innerHTML = "<h2>Thank you for applying!</h2><p>Your application has been received.</p>"; });
 });
 </script></body></html>`;
+// closure REL: Greenhouse's custom question block as production met it (holds report 46776117059, employer-62adc,
+// 7 postings: "SELECT ANSWER | Required field | YesNo | SELECT ALL THAT APPLY | Required field"): a required Yes/No
+// pick and a required "select all that apply" pick, both react-selects under the "select" prefix, neither answered by
+// anything on file. On fin/int Submit was pressed with both on their prompts and the form refused it (filed as a
+// programming defect). They are the person's questions: set out naming each, never pressed.
+const GH_CUSTOM_FORM = `<!doctype html><html><head><meta charset="utf-8"><title>Apply - Lab Technician</title></head><body>
+<h1>Lab Technician</h1><p>Fixture Bio is hiring a Lab Technician in Princeton, NJ.</p>
+<form id="gc" novalidate>
+  <div class="field"><label for="first_name">First Name<span aria-hidden="true">*</span></label><input id="first_name" aria-required="true"></div>
+  <div class="field"><label for="last_name">Last Name<span aria-hidden="true">*</span></label><input id="last_name" aria-required="true"></div>
+  <div class="field"><label for="email">Email<span aria-hidden="true">*</span></label><input id="email" type="email" aria-required="true"></div>
+  <div class="field"><label for="phone">Phone<span aria-hidden="true">*</span></label><input id="phone" type="tel" aria-required="true"></div>
+  <div class="field"><label for="resume">Resume/CV</label><input id="resume" type="file"></div>
+  <div class="select"><div class="select__container"><label id="q1-label" for="q1" class="select__label">Have you completed coursework in cell culture techniques?<span aria-hidden="true">*</span></label>
+    <div class="select-shell"><div class="select__control"><div class="select__value-container"><div class="select__placeholder">Select answer</div>
+    <div class="select__input-container"><input class="select__input" id="q1" role="combobox" type="text" autocomplete="off" aria-expanded="false" aria-haspopup="true" aria-labelledby="q1-label" aria-required="true" value=""></div></div></div></div>
+    <div class="select__menu" role="listbox" style="display:none" data-for="q1"></div><input type="hidden" name="q1" value=""></div></div>
+  <div class="select"><div class="select__container"><label id="q2-label" for="q2" class="select__label">Which of these instruments have you calibrated yourself? (select all that apply)<span aria-hidden="true">*</span></label>
+    <div class="select-shell"><div class="select__control"><div class="select__value-container"><div class="select__placeholder">Select all that apply</div>
+    <div class="select__input-container"><input class="select__input" id="q2" role="combobox" type="text" autocomplete="off" aria-expanded="false" aria-haspopup="true" aria-labelledby="q2-label" aria-required="true" value=""></div></div></div></div>
+    <div class="select__menu" role="listbox" style="display:none" data-for="q2"></div><input type="hidden" name="q2" value=""></div></div>
+  <p><button type="submit">Submit application</button></p>
+</form>
+<script>
+const OPTIONS = { q1: ["Yes", "No"], q2: ["Flow cytometer", "Mass spectrometer", "Confocal microscope"] };
+for (const id of ["q1", "q2"]) {
+  const box = document.getElementById(id), menu = document.querySelector('[data-for="' + id + '"]');
+  const draw = () => {
+    const q = box.value.trim().toLowerCase();
+    menu.innerHTML = OPTIONS[id].filter((o) => !q || o.toLowerCase().includes(q)).map((o) => '<div role="option" class="select__option">' + o + "</div>").join("");
+    menu.style.display = "block"; box.setAttribute("aria-expanded", "true");
+    for (const o of menu.querySelectorAll("[role=option]")) o.addEventListener("mousedown", (e) => {
+      e.preventDefault();
+      const hidden = document.querySelector('input[type=hidden][name="' + id + '"]');
+      hidden.value = hidden.value ? hidden.value + "," + o.textContent : o.textContent;
+      const ph = box.closest(".select__value-container").querySelector(".select__placeholder");
+      if (ph) ph.remove();
+      const v = document.createElement("div"); v.className = id === "q2" ? "select__multi-value" : "select__single-value"; v.textContent = o.textContent;
+      box.closest(".select__value-container").prepend(v);
+      box.value = ""; menu.style.display = "none"; box.setAttribute("aria-expanded", "false");
+    });
+  };
+  box.addEventListener("input", draw); box.addEventListener("focus", draw);
+  // As react-select does: Enter in its box chooses (here: nothing typed matches nothing) and never sends the form.
+  box.addEventListener("keydown", (e) => { if (e.key === "Enter") e.preventDefault(); });
+}
+document.getElementById("gc").addEventListener("submit", (e) => {
+  e.preventDefault();
+  fetch("/ghcustom/pressed", { method: "POST", body: "{}" });
+  const q1 = document.querySelector('input[name="q1"]').value, q2 = document.querySelector('input[name="q2"]').value;
+  if (!q1 || !q2) {
+    for (const [id, v] of [["q1", q1], ["q2", q2]]) if (!v) { const p = document.createElement("p"); p.className = "error"; p.setAttribute("role", "alert"); p.textContent = "Required field"; document.getElementById(id).closest(".select").append(p); }
+    return;
+  }
+  fetch("/ghcustom/got", { method: "POST", body: JSON.stringify({ q1, q2 }) }).then(() => { document.body.innerHTML = "<h2>Thank you for applying!</h2>"; });
+});
+</script></body></html>`;
 // A form of three steps drawn all at once, the later two hidden, its final
 // "Submit application" in the hidden third (benchmark, 30 Nov): pressed
 // from the first screen the form refused it and the application was filed
@@ -1152,6 +1209,8 @@ let tableGot = null;
 let releasedGot = null; // closure REL
 let ghPhoneGot = null; // closure REL
 let promptGot = null; // closure REL
+let ghCustomPressed = 0; // closure REL
+let ghCustomGot = null; // closure REL
 let hiddenStepsGot = null;
 const cas = { pressed: 0, got: [] };
 let hiddenStepsEarly = 0;
@@ -1293,6 +1352,12 @@ const server = http.createServer((req, res) => {
     let body = "";
     req.on("data", (d) => (body += d));
     req.on("end", () => { let got = {}; try { got = JSON.parse(body); } catch { got = {}; } if (url.pathname === "/released/got") releasedGot = got; else if (url.pathname === "/prompt/got") promptGot = got; else ghPhoneGot = got; res.writeHead(200, { "Content-Type": "application/json" }); res.end("{}"); });
+    return;
+  }
+  if (url.pathname === "/ghcustom/pressed" || url.pathname === "/ghcustom/got") { // closure REL
+    let body = "";
+    req.on("data", (d) => (body += d));
+    req.on("end", () => { if (url.pathname === "/ghcustom/pressed") ghCustomPressed++; else { try { ghCustomGot = JSON.parse(body); } catch { ghCustomGot = {}; } } res.writeHead(200, { "Content-Type": "application/json" }); res.end("{}"); });
     return;
   }
   if (url.pathname === "/tableform/got") {
@@ -1441,6 +1506,7 @@ const server = http.createServer((req, res) => {
   if (url.pathname === "/released/job") return send("text/html", RELEASED_FORM); // closure REL
   if (url.pathname === "/ghphone/job") return send("text/html", GH_PHONE_FORM); // closure REL
   if (url.pathname === "/prompt/job") return send("text/html", PROMPT_FORM); // closure REL
+  if (url.pathname === "/ghcustom/job") return send("text/html", GH_CUSTOM_FORM); // closure REL
   if (url.pathname === "/hiddensteps/job") return send("text/html", HIDDEN_STEPS_FORM);
   if (url.pathname === "/cas/v2/job") return send("text/html", casPage("v2"));
   if (url.pathname === "/cas/hcaptcha/job") return send("text/html", casPage("hcaptcha"));
@@ -1587,6 +1653,12 @@ const profile = {
   };
   const rules = [
     // Another country: never the United States answer.
+    // closure REL (legalguard.mjs; ANS parity probe, cl/ans c6582f2): prior employment is never a default's or a resume
+    // word search's. The person on file is "Sam Fixture" and once ran "Fixture Goods LLC"; on fin/int the employer's
+    // first word found on the resume answered "Yes" to each of these. The strict reader leaves them to the person.
+    ["Have you ever worked for Fixture Labs?", us, null],
+    ["Have you previously been employed by Fixture Labs?", us, null],
+    ["Are you currently a Fixture Labs employee?", us, null],
     ["Are you legally authorized to work in Canada?", us, null],
     ["Are you legally authorized to work in the United Kingdom?", us, null],
     ["Do you have the right to work in the UK?", us, null],
@@ -2062,6 +2134,16 @@ const cases = [
       promptGot && promptGot.age !== "Yes" ? `the form was sent with the prompt on ${JSON.stringify(promptGot.age)} (${o.status})`
       : o.status !== "applied" ? `it ended as ${o.status}/${o.help_reason}: ${String(o.note ?? "").slice(0, 200)}`
       : !promptGot ? "the application never reached the employer's form handler"
+      : null,
+  },
+  {
+    name: "readback: greenhouse custom questions, a required Yes/No pick and a required select-all-that-apply pick under the select prefix, nothing on file answering them, are set out naming each; Submit never pressed",
+    job: { id: "selftest-readback-ghcustom", url: `${base}/ghcustom/job`, apply_url: `${base}/ghcustom/job`, title: "Lab Technician", company: "Fixture Bio", ats: "greenhouse", location: "Princeton, NJ", description: "Requirements: laboratory work." },
+    before: () => { ghCustomPressed = 0; ghCustomGot = null; },
+    expect: (o) =>
+      ghCustomPressed ? `Submit was pressed ${ghCustomPressed} time(s) (${o.status}/${o.help_reason ?? ""}: ${String(o.note ?? "").slice(0, 120)})`
+      : o.status !== "needs_help" || o.help_reason !== "incomplete" ? `it ended as ${o.status}/${o.help_reason}: ${String(o.note ?? "").slice(0, 160)}`
+      : !/cell culture/i.test(String(o.note)) || !/instruments have you calibrated/i.test(String(o.note)) ? `the note does not name both questions: ${String(o.note ?? "").slice(0, 240)}`
       : null,
   },
   {
