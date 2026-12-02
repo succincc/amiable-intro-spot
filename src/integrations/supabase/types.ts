@@ -1423,6 +1423,25 @@ export type Database = {
         }
         Relationships: []
       }
+      engine_identity: {
+        Row: {
+          created_at: string
+          login_id: string
+          note: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          login_id: string
+          note?: string | null
+        }
+        Update: {
+          created_at?: string
+          login_id?: string
+          note?: string | null
+        }
+        Relationships: []
+      }
       experience: {
         Row: {
           company: string
@@ -3286,6 +3305,14 @@ export type Database = {
         Args: { max_rows?: number; step: string }
         Returns: Json
       }
+      engine_members: {
+        Args: { p_limit?: number; p_offset?: number }
+        Returns: {
+          email: string
+          user_id: string
+        }[]
+      }
+      engine_owner: { Args: Record<PropertyKey, never>; Returns: string }
       ensure_workspace: { Args: Record<PropertyKey, never>; Returns: string }
       find_answer: {
         Args: { q: string }
@@ -3307,6 +3334,7 @@ export type Database = {
       is_active_member: { Args: Record<PropertyKey, never>; Returns: boolean }
       is_app_owner: { Args: Record<PropertyKey, never>; Returns: boolean }
       is_board_host: { Args: { h: string }; Returns: boolean }
+      is_engine: { Args: Record<PropertyKey, never>; Returns: boolean }
       mail_reconcile: {
         Args: {
           p_job?: string
