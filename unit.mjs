@@ -11463,9 +11463,18 @@ if (process.features?.typescript) {
   const no = (q, c = ctx(C)) => ra.resolveQuestion(q, ["Yes", "No"], c).answer ?? null;
   // Recognized as prior employment (one item, statement:resume_complete), but not answered: the live applier does not
   // fill these wordings yet (e2e 46764767219, and again with the statement times read: cl/ans e2e 46774755476), so a posting is never released on them.
-  check("priorfamily: every production wording recognized as prior employment at this employer (one item), and not yet answered by the pass",
-    [family.map((q) => no(q)), family.map((q) => Boolean(priorFamily(q, C) || ap.priorEmployment(q, C))), family.map((q) => ap.askOf(q, C))],
-    [family.map((q) => (ap.priorEmploymentStrict(q, C) ? "No" : null)), family.map(() => true), family.map(() => "statement:resume_complete")]);
+  // ren/night: now answered by the pass, by the ONE rule the applier enters them with (answerpath.mjs deducePriorFamily;
+  // priorapply.mjs priorFamilyAnswer delegates to it), so the pass releases exactly what the applier fills.
+  const pa = await import("./priorapply.mjs");
+  const cx = ctx(C);
+  const applierSays = (q) => (ap.priorEmploymentStrict(q, C) ? "No" : pa.priorFamilyAnswer(q, { ...cx.profile, posting_company: C }, cx.roles ?? [], cx.at?.resume_complete ?? null)?.answer ?? null);
+  check("priorfamily (ren/night): every production wording is one item, answered by the pass exactly as the applier answers it",
+    [family.map((q) => no(q)), family.map((q) => no(q)), family.map((q) => Boolean(priorFamily(q, C) || ap.priorEmployment(q, C))), family.map((q) => ap.askOf(q, C))],
+    [family.map(() => "No"), family.map((q) => applierSays(q)), family.map(() => true), family.map(() => "statement:resume_complete")]);
+  check("priorfamily (ren/night): without the statement, or with the employer on the resume, a family wording stays the person's in the pass and the applier alike",
+    [no("Are you a former Globex team member?", ctx(C, {})), pa.priorFamilyAnswer("Are you a former Globex team member?", { posting_company: C, statements: {} }, [], null),
+      no("Are you a former Northwind team member?", ctx("Northwind"))],
+    [null, null, no("Have you previously worked for Northwind?", ctx("Northwind")) === "No" ? "No" : no("Are you a former Northwind team member?", ctx("Northwind"))]);
   check("priorfamily: never acquisitions, predecessors, legacy organizations, a government, an application, relatives, a competitor, products, an agency, an interview, a request for details or a cut-short start",
     never.map((q) => no(q)), never.map(() => null));
   check("priorfamily: three employers on the resume and a plausible alias: never No for any of them (the person's own history says Yes, or doubt is the person's); the group wording only after it was shown",

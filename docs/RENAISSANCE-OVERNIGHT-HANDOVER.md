@@ -146,3 +146,123 @@ The 167 historical requirements stay in `docs/MASTER-REQUIREMENTS-AUDIT.md`; not
 2. Read the `checks.yml` result on `ren/night`; run e2e `resolve-all,held-fact,released-unfilled` on it; merge
    when green; run `audit.yml only=holds` and read section 8 (the day sending fell), then `only=answers`.
 3. Then steps 4 and 5 as one change (the single answer function), certified with parity and e2e.
+
+## 9. Final preparation before reset (2 Dec, second stage)
+
+### 9.1 Overnight CI
+`checks.yml` 46835980022 on `558a6f5`: **success** (all jobs). The truncation fix is ready for e2e
+`resolve-all,held-fact,released-unfilled` (with migrations), then merge.
+
+### 9.2 Every candidate-answer implementation (the conflict map)
+
+| # | Where | What it answers | Used by |
+|---|---|---|---|
+| 1 | `resolveall.mjs resolveQuestion` (line 436) | the full order: record, confirmed answers, facts, calculation, standing, prose | the pass only |
+| 2 | `answerpath.mjs planAnswer` (606), `deduce` (489), `deducePrior` (385) | statements and prior employment | the pass; the applier calls `deducePrior` directly at `apply.mjs` 8160 and 11717 |
+| 3 | `resolveall.mjs applierAnswer` (1039) | a SUBSET of 1: standing, `formIntelAnswer`, `fieldAnswer`, four special readings | the applier |
+| 4 | `apply.mjs answerQuestion` (1306) | `knowledgeFirst`, `intelWaits`, then 3, then `priorFamilyAnswer`, then its own older rules | the applier |
+| 5 | `apply.mjs fieldValue` (1699) | profile fields by label | the applier |
+| 6 | `apply.mjs lastResort` (8137), `defaultYesNo` (7833) | defaults; now behind `legalguard.mjs` | the applier |
+| 7 | `apply.mjs answerFromWidgetId` (7144) | by widget id; types "United States of America" when the profile has no country | the applier |
+| 8 | `standing.mjs standingAnswer`, `formintel.mjs`, `fieldanswer.mjs`, `legaltopic.mjs`, `priorapply.mjs` | parts called by 1, 3, 4 | both |
+| 9 | Adapters (icims, oracle, paylocity, smartrecruiters, successfactors, ukg, adp) | none answer a question themselves (checked by ANS) | n/a |
+
+The conflict is 1 against 3+4+5+6: the pass decides with the whole of 1, the applier fills with a subset
+and its own older rules. `parity.mjs` measures it: 42 of 48 after tonight (41 before). The six that differ:
+two prior wordings where the probe cannot set the statement time, two acknowledgements (wording of the
+tick), two self-identification decline lines.
+
+### 9.3 Final architecture (one engine)
+
+- **One function, `resolveall.mjs resolveQuestion`, answers. `applierAnswer` becomes a thin call to it**
+  with the applier's context (`profile`, `roles`, `answers` on file, `selfid`, `at`), returning the answer
+  for every source except `person`; `generated` prose stays the applier's existing prose path.
+- `apply.mjs answerQuestion` calls it first. `knowledgeFirst` and `intelWaits` stay as guards in front (they
+  only ever withhold). Its older rules after the call are deleted one family at a time, each deletion
+  gated by parity staying equal and the selftest staying green.
+- `fieldValue` keeps only the mapping from a profile field to a control; `lastResort` and
+  `defaultYesNo` keep only what `legalguard.mjs` permits; `answerFromWidgetId`'s country default goes
+  (it types a country the profile does not hold).
+- **Release rule:** the pass releases a posting only on answers obtained through the same call. Parity
+  48 of 48 becomes a required unit check.
+
+### 9.4 The 137 prior-employment questions: corrected finding
+
+The analyzer's "the deduction does not read this phrasing: 137" means **no reader recognises the wording
+at all** (`backlogclass.mjs priorWhy`: `priorEmployment()` returns null), not that the applier fails to
+fill it. The separate family wordings sit inside the 250 "statement not confirmed". So:
+
+1. **Family wordings (built tonight, see 9.7):** the pass and the applier now use one rule.
+2. **The 137 unread wordings:** print them. Add to `backlogclass.mjs` one line per distinct unread prior
+   wording, with the employer replaced by "[the employer]" (`normalize.mjs questionKey` already does
+   this) and its posting count; then extend `priorfamily.mjs` for each that is a plain prior-employment
+   question, with a held-out case each. Without the wordings this cannot be finished; it is one audit run.
+3. Both depend on the owner's complete-history statement; until then every one stays the person's.
+
+### 9.5 Why profile information does not reach forms (items 16 + 39 "on record, not taken")
+
+- **Proven:** the pass withholds profile-field releases (`ZB_FIELD_RELEASE` off) because e2e 46796594850
+  showed a residence question released and not entered (5 of 5 held by the gate).
+- **First thing to check (hypothesis, from reading `answerQuestion`):** `intelWaits(label, p)` returns
+  before `applierAnswer` is reached (`apply.mjs` ~1322), so a question the intel layer marks as waiting
+  never gets `fieldAnswer`'s reading. Log `knowledgeFirst`, `intelWaits` and `applierAnswer` for the
+  label inside scenario `resolve-all-release`; the round's own output is not in the job log today, so
+  print it there.
+- **Known separately:** stop split (b) "a profile field the record holds, left empty: 39" is the
+  control's operation (state, country, degree, date parts, names): `fieldValue` has the value; the
+  widget is not operated. Needs one fixture per control (fin-run.md "Form-parsing stops").
+
+### 9.6 Redundant, disabled or disconnected intelligence
+
+| Item | State | Action |
+|---|---|---|
+| `ZB_FIELD_RELEASE` | off | remove after 9.5 passes e2e |
+| `apply.mjs` older answer rules after `applierAnswer` | duplicate of the pass, drift source | delete by family under parity (9.3) |
+| `answerFromWidgetId` country default | types a value not on the profile | remove |
+| `backlogclass.mjs priorWhy` text "the applier does not answer yet" | stale after 9.7 | reword |
+| e2e check `priorNeverReleasedOnAWordingTheApplierDoesNotRead` (`scenarios.mjs` ~894) | asserts the old behaviour | flip to "released and sent No once" for kind `prior`; keep `prioralias` withheld |
+| `SEAL_UNSEAL_KEY`, `OUTREACH_SEND_KEY` | unset on purpose | keep unset |
+| Held jobs in watch.yml `held_for_db_load` (discover, crawl, indexes, nearby) | off since the database load | supply; restore one at a time after throughput returns |
+| Engine login (#23) | inert until provisioned | section 5 step 7 |
+
+### 9.7 Implemented in this stage (branch `ren/night`, not merged)
+
+- `answerpath.mjs`: `deducePriorFamily` and `plainPrior` (moved from `priorapply.mjs`); `deduce` now
+  settles family wordings by that one rule. `priorapply.mjs priorFamilyAnswer` delegates to it.
+  "No" only under the confirmed complete-history statement, never when the resume may name the employer,
+  never a "Yes" where the wording asks capacity or dates; acquisitions, predecessors and the other
+  "never" wordings stay the person's (existing unit check, unchanged, passes).
+- Tests: unit 1313 of 1313 (one expectation changed on purpose: the 15 production family wordings are now
+  answered by the pass, and asserted equal to the applier's answer; one new block). Held-out
+  `zeroblockers.mjs`: resolved 21 of 53 (18 before), **wrong 0, legally significant 0**. Parity 42 of 48
+  (41 before). eslint clean.
+- **Not run:** CI and e2e for this commit. e2e `resolve-all` will fail on
+  `priorNeverReleasedOnAWordingTheApplierDoesNotRead` until that check is flipped (9.6); do that first.
+
+### 9.8 Permanent regression tests that would have caught 29 Nov
+
+1. **Throughput canary (e2e scenario `fresh-person`).** A synthetic person with a full profile and NO
+   review marks, 10 ordinary postings whose forms ask the six commonest questions in production
+   (sponsorship, work authorization, prior employment, age, relatives, relocation). Assert the sent
+   count and the parked-by-reason counts against a recorded baseline; fail when sent falls by more than
+   a set share without the baseline being changed in the same commit. On 29 Nov this goes from 10 sent
+   to 0 and names the six questions.
+2. **Same scenario after the eight confirmations:** all 10 sent once. Proves the recovery path.
+3. **Parity as a unit check** at 48 of 48 (9.3).
+4. **Production alarm (health step, counts only):** sent in the last 24 h under a share of the 7-day
+   daily mean while postings were tried, and the top stop reason; the owner is told once. The 1 Dec fall
+   would have been reported the same day.
+5. **Daily history kept** (`holdreport.mjs` section 8) so the next fall is dated without logs.
+
+### 9.9 Implementation sequence for Operation Renaissance (start here; no investigation needed)
+
+1. Owner: Review page, eight confirmations (true values only), sponsorship and relatives.
+2. `ren/night`: flip the e2e check (9.6), dispatch checks + e2e `resolve-all,held-fact,released-unfilled`;
+   merge when green. Run `audit.yml only=holds` (section 8) and `only=answers`; dispatch `resolve`.
+3. Print the unread prior wordings (9.4 step 2); extend `priorfamily.mjs`; held-out cases; merge.
+4. One engine (9.3): `applierAnswer` calls `resolveQuestion`; parity 48 of 48 as a unit check; delete the
+   applier's duplicate rules by family.
+5. Profile fields (9.5): the `intelWaits` order, then fixtures per control; `resolve-all-release` green;
+   remove `ZB_FIELD_RELEASE`.
+6. Regression tests 9.8 items 1, 2 and 4.
+7. Section 5 steps 6 to 9 (remaining defects, security rollout, owner settings, accuracy items).

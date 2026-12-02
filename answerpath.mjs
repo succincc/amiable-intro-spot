@@ -489,7 +489,34 @@ export function moreStatementAnswer(question, p = {}) {
 export function deduce(question, p = {}, roles = [], at = {}) {
   const prior = deducePrior(question, p, roles, at?.resume_complete ?? null);
   if (prior) return prior;
+  // ren/night: the family wordings, by the one rule the applier fills them with (deducePriorFamily; priorapply.mjs
+  // delegates here), so the pass releases exactly what the applier enters.
+  const family = deducePriorFamily(question, p, roles, at?.resume_complete ?? null);
+  if (family) return family;
   return moreStatementAnswer(question, p);
+}
+
+/** The plain strict wording a family wording is settled as: the group one where it names the employer's wider family. Pure. */
+export function plainPrior(fam) {
+  return fam?.group ? "Have you ever been employed by this employer or any of its companies?" : "Have you ever been employed by this employer?";
+}
+
+/**
+ * ren/night: prior employment asked in a wording only priorfamily.mjs reads, settled by the strict reader's own
+ * rule (deducePrior): "No" only under the confirmed complete-history statement (the group wording where the
+ * question names affiliates) and where the resume does not name the employer; a "Yes" never where the wording
+ * asks in what capacity or for dates. The ONE rule for the pass (deduce) and the applier (priorapply.mjs). Pure.
+ */
+export function deducePriorFamily(question, p = {}, roles = [], statementAt = null) {
+  const company = String(p?.posting_company ?? "").trim();
+  if (!company) return null;
+  if (priorEmploymentStrict(question, company)) return null;
+  const fam = priorFamily(question, company);
+  if (!fam) return null;
+  const r = deducePrior(plainPrior(fam), p, roles, statementAt);
+  if (!r?.answer) return null;
+  if (r.answer === "Yes" && (fam.variant === "capacity" || fam.followUp)) return null;
+  return { ...r, why: `${r.why} (read as: ${plainPrior(fam)})` };
 }
 
 /** The person's statements and when each was said, from review_marks (factgate.mjs statementsFrom, with MORE_STATEMENTS). */
