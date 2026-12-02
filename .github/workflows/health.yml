@@ -13,6 +13,8 @@ permissions:
   # fc-resilience: to read the earlier runs' latency records (dbhealth.mjs trend).
   actions: read
   checks: read
+  # The production alarm's one issue (prodalarm.mjs): opened, commented on a change, closed.
+  issues: write
 
 # fc-resilience (docs/RESILIENCE.md): a run from a branch that may touch
 # production waits its turn in one group shared by every such run (dev-prod),
@@ -22,10 +24,15 @@ concurrency:
   group: ${{ github.ref == 'refs/heads/main' && 'health' || 'dev-prod' }}
   cancel-in-progress: false
 
+# The database guard's thresholds for the alarm's own reads (forusers.mjs), one
+# repository variable (docs/RESILIENCE.md, "Thresholds"); unset: the defaults.
+env:
+  AP_DB_LIMITS: ${{ vars.AP_DB_LIMITS }}
+
 jobs:
   probe:
     runs-on: ubuntu-latest
-    timeout-minutes: 6
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -56,3 +63,42 @@ jobs:
           REPO: ${{ github.repository }}
           AP_DB_SLOW_PROBE_MS: ${{ vars.AP_DB_SLOW_PROBE_MS }}
         run: node dbhealth.mjs trend 12
+      # The production alarm (prodalarm.mjs; Renaissance, handover 9.8): counts
+      # only. Sent in the last 24 h against the daily mean of the seven days
+      # before while postings were tried, the top stop reason, every lane
+      # empty while postings are queued, and a clock job not run within twice
+      # its period. One issue, written to once a change. The day's counts are
+      # kept in each person's summary row, so the history outlives the logs.
+      # About once an hour (a look in the first half of an hour), on main
+      # only, and only while the database answered above; it never fails the
+      # probe (the breaker reads this run's record, not this step).
+      - name: Production alarm, the hour's turn
+        id: alarmturn
+        if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
+        run: |
+          if [ "$(date -u +%M)" -lt 30 ]; then echo "due=true" >> "$GITHUB_OUTPUT"; echo "the alarm's turn"; else echo "not the alarm's turn this look"; fi
+      - name: Production alarm, each person's counts (counts only; the day's line kept)
+        if: ${{ !cancelled() && steps.alarmturn.outputs.due == 'true' }}
+        continue-on-error: true
+        timeout-minutes: 3
+        env:
+          SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co
+          SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
+          APPLYPILOT_EMAIL: ${{ github.ref == 'refs/heads/main' && secrets.APPLYPILOT_EMAIL || '' }}
+          APPLYPILOT_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.APPLYPILOT_PASSWORD || '' }}
+          ENGINE_EMAIL: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_EMAIL || '' }}
+          ENGINE_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_PASSWORD || '' }}
+          APPLY: "true"
+          ALARM_FILE: ${{ runner.temp }}/alarm.ndjson
+          AP_DB_MAX_REQUESTS: "40"
+        run: node forusers.mjs prodalarm.mjs || echo "the alarm's counts were not read this time"
+      - name: Production alarm, the signs and the one issue
+        if: ${{ !cancelled() && steps.alarmturn.outputs.due == 'true' }}
+        continue-on-error: true
+        timeout-minutes: 2
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          ALARM_FILE: ${{ runner.temp }}/alarm.ndjson
+          ALARM_TELL: "true"
+        run: node prodalarm.mjs --tell || echo "the alarm's signs were not judged this time"

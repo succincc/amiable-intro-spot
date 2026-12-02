@@ -9700,7 +9700,7 @@ if (process.features?.typescript) {
     ["none", false, false, true]);
   process.env.CATSUMMARY_IMPORT_ONLY = "1";
   const cs = await import("./catsummary.mjs");
-  check("ops: the Companies numbers' save keeps the watchdog, maintenance and daily parts", cs.KEPT_PARTS, ["watchdog", "maintenance", "daily"]);
+  check("ops: the Companies numbers' save keeps the watchdog, maintenance and daily parts, and the alarm's day-by-day history (ren/sys)", cs.KEPT_PARTS, ["watchdog", "maintenance", "daily", "days"]);
 }
 {
   // fc/ops: the maintenance registry and the day's report (maintreg.mjs): cron schedules read and counted (commented-out
@@ -11852,6 +11852,78 @@ if (process.features?.typescript) {
     CJ.overdue([{ wf: "a.yml", everyH: 1, hour: null }, { wf: "b.yml", everyH: 6, hour: null }, { wf: "h.yml", everyH: 0, hour: null }, { wf: "s.yml", everyH: 20, hour: 12 }, { wf: "x.yml", everyH: 6, hour: null }, { wf: "n.yml", everyH: 4, hour: null }],
       { "a.yml": ago(3), "b.yml": ago(11), "h.yml": ago(2), "s.yml": ago(30), "x.yml": ago(100) }, now, ["x.yml"]),
     { late: [{ wf: "a.yml", hours: 3, period: 1 }, { wf: "h.yml", hours: 2, period: 25 / 60 }], never: ["n.yml"] });
+}
+
+{
+  // ren/sys (handover 9.8 items 4 and 5): the production alarm's four signs from counts, told once a change, and the
+  // day's line kept beside the other parts of the summary row (catsummary.mjs keeps it when it saves).
+  process.env.PRODALARM_IMPORT_ONLY = "1";
+  const A = await import("./prodalarm.mjs");
+  const CS = await import("./catsummary.mjs");
+  const now = Date.parse("2026-12-02T18:00:00Z");
+  const ago = (h) => new Date(now - h * 3_600_000).toISOString();
+  const lane = (tried, sent, stops = {}, rehearsal = false) => ({ tried, sent, stops, rehearsal });
+  const rounds = [
+    { started_at: ago(1), status: "done", lanes: { workday: lane(0, 0), oracle: lane(0, 0) } },
+    { started_at: ago(2), status: "done", lanes: { workday: lane(0, 0) } },
+    { started_at: ago(3), status: "done", lanes: { workday: lane(0, 0) } },
+    { started_at: ago(5), status: "done", lanes: { workday: lane(20, 1, { "the person's to answer": 15, "this program's to fix": 4 }), dry: lane(9, 0, { x: 9 }, true) } },
+    { started_at: ago(30), status: "done", lanes: { workday: lane(50, 30) } },
+  ];
+  const f = A.roundFigures(rounds, now);
+  check("alarm: a person's rounds: tried and stops of the last 24 h (rehearsals left out), the newest three finished rounds all empty is starved; one lane that tried is not",
+    [f.rounds24, f.tried24, f.stops, f.starved, A.roundFigures([{ ...rounds[0], lanes: { workday: lane(1, 0) } }, rounds[1], rounds[2]], now).starved, A.roundFigures(rounds.slice(0, 2), now).starved, A.topStop(f.stops)],
+    [4, 20, { "the person's to answer": 15, "this program's to fix": 4 }, true, false, false, { word: "the person's to answer", n: 15 }]);
+  const fell = { autopilot: true, sent24: 2, sent7: 210, tried24: 40, queued: 300, rounds24: 20, starved: false, stops: { "the person's to answer": 38 } };
+  const s29 = A.signsOf([fell, { autopilot: false, sent24: 0, sent7: 0, tried24: 0, queued: 9, rounds24: 0, starved: true, stops: {} }]);
+  check("alarm: 29 Nov as it was (2 sent against 30 a day, 40 tried) raises low-sending and names the top stop; a person with autopilot off raises nothing",
+    [s29.signs, s29.totals.mean7, s29.top, /2 sent in the last 24 h against a daily mean of 30 .* with 40 tried; the top stop: the person's to answer \(38\)/.test(s29.lines[0])],
+    [["low-sending"], 30, { word: "the person's to answer", n: 38 }, true]);
+  check("alarm: too few to tell raises nothing (a mean under two a day; under five tried); a healthy day raises nothing; starved, no rounds and a late job each raise their own sign",
+    [A.signsOf([{ ...fell, sent7: 7, sent24: 0 }]).signs, A.signsOf([{ ...fell, tried24: 3 }]).signs, A.signsOf([{ ...fell, sent24: 28 }]).signs,
+      A.signsOf([{ ...fell, sent24: 28, starved: true }]).signs, A.signsOf([{ ...fell, sent24: 28, starved: true, queued: 0 }]).signs, A.signsOf([{ ...fell, sent24: 28, rounds24: 0, tried24: 0 }]).signs,
+      A.signsOf([{ ...fell, sent24: 28 }], { late: [{ wf: "apply.yml", hours: 5, period: 1 }], never: [] }).signs, A.signsOf([], { late: [], never: [] }).signs],
+    [[], [], [], ["starved"], [], ["no-rounds"], ["late-job"], []]);
+  const t = A.titleFor(["starved", "low-sending"]);
+  check("alarm: the owner is told once a change: opened at the first sign, nothing while the same signs stand (in any order), one comment when the set changes, closed when it clears, nothing when there was nothing",
+    [A.issuePlan(null, ["low-sending"]).act, A.issuePlan({ number: 1, title: t }, ["low-sending", "starved"]).act, A.issuePlan({ number: 1, title: t }, ["starved"]).act, A.issuePlan({ number: 1, title: t }, []).act, A.issuePlan(null, []).act],
+    ["open", "none", "change", "close", "none"]);
+  const kept = A.mergeDays({ "2026-12-01": { sent: 2, tried: 40 }, "2026-07-01": { sent: 9 }, junk: 1 }, { "2026-12-01": { sent: 1, top: "x" }, "2026-12-02": { sent: 0, tried: 12 } }, now);
+  check("alarm: the kept history: a day's sent count never goes down, days past the window and anything that is not a day dropped, in order; the summary row's other steps keep it",
+    [kept, A.sentDays([{ applied_at: "2026-11-30T23:59:00Z" }, { applied_at: "2026-12-01T00:00:00Z" }, { applied_at: "2026-12-01T05:00:00Z" }, { applied_at: "bad" }]), CS.KEPT_PARTS.includes("days"), A.stopWord("the person's to answer"), A.stopWord("Acme <b>")],
+    [{ "2026-12-01": { sent: 2, tried: 40, top: "x" }, "2026-12-02": { sent: 0, tried: 12 } }, { "2026-11-30": { sent: 1 }, "2026-12-01": { sent: 2 } }, true, "the person's to answer", "another reason"]);
+  const hy = (await import("node:fs")).readFileSync(new URL("./.github/workflows/health.yml", import.meta.url), "utf8");
+  check("alarm: health.yml runs it on main only, about once an hour, never failing the probe, telling only from main, with the summary step and the issue step after the breaker's record",
+    [(hy.match(/steps\.alarmturn\.outputs\.due == 'true'/g) ?? []).length, /id: alarmturn\n\s+if: \$\{\{ !cancelled\(\) && github\.ref == 'refs\/heads\/main' \}\}/.test(hy), (hy.match(/continue-on-error: true/g) ?? []).length >= 3,
+      hy.indexOf("node dbhealth.mjs record") < hy.indexOf("node forusers.mjs prodalarm.mjs"), /issues: write/.test(hy)],
+    [2, true, true, true, true]);
+}
+
+{
+  // ren/sys (pre-flight P2-B): cleanup.yml deletes nothing without the typed confirmation and never a run of the
+  // last 14 days. Its own shell lines, run with a stand-in gh: what is asked for deletion in each case.
+  const { spawnSync } = await import("node:child_process");
+  const fsK = await import("node:fs");
+  const osK = await import("node:os");
+  const y = fsK.readFileSync(new URL("./.github/workflows/cleanup.yml", import.meta.url), "utf8");
+  const sh = y.slice(y.indexOf("          set -uo pipefail")).split("\n").map((l) => l.replace(/^ {10}/, "")).join("\n");
+  const dir = fsK.mkdtempSync(`${osK.tmpdir()}/cleanup-`);
+  const day = (n) => new Date(Date.now() - n * 86_400_000).toISOString().replace(/\.\d+Z$/, "Z");
+  // The stand-in answers the listing with runs 1 (40 days old), 2 (15 days), 3 (13 days), 4 (today), whatever was asked, and records each deletion.
+  fsK.writeFileSync(`${dir}/gh`, `#!/bin/bash\nif [ "$2" = "-X" ]; then echo "$4" >> "${dir}/deleted"; exit 0; fi\njqe=""; while [ $# -gt 0 ]; do if [ "$1" = "--jq" ]; then jqe="$2"; fi; shift; done\necho '{"workflow_runs":[{"id":1,"created_at":"${day(40)}"},{"id":2,"created_at":"${day(15)}"},{"id":3,"created_at":"${day(13)}"},{"id":4,"created_at":"${day(0)}"}]}' | jq -r "$jqe"\n`, { mode: 0o755 });
+  const run = (confirm, keep) => {
+    fsK.rmSync(`${dir}/deleted`, { force: true });
+    const r = spawnSync("bash", ["-c", sh], { encoding: "utf8", env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, REPO: "o/r", RUN_ID: "99", CONFIRM: confirm, KEEP_DAYS: keep } });
+    let gone = [];
+    try { gone = fsK.readFileSync(`${dir}/deleted`, "utf8").trim().split("\n").map((l) => l.split("/").pop()); } catch { /* nothing was deleted */ }
+    return [r.status, gone];
+  };
+  const OK = "delete runs older than the days kept";
+  check("cleanup: nothing without the typed confirmation (empty, 'yes', nearly right); with it only runs older than 14 days; a smaller or unreadable number of days is 14; a larger one is kept",
+    [run("", "14"), run("yes", "0"), run("Delete runs older than the days kept", "14"), run(OK, "14"), run(OK, "0"), run(OK, "x"), run(OK, "30"),
+      /workflow_dispatch:\n\s+inputs:\n\s+confirm:/.test(y), /schedule:/.test(y)],
+    [[0, []], [0, []], [0, []], [0, ["1", "2"]], [0, ["1", "2"]], [0, ["1", "2"]], [0, ["1"]], true, false]);
+  fsK.rmSync(dir, { recursive: true, force: true });
 }
 
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
