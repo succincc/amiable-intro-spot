@@ -32,8 +32,9 @@ const REFERRER_NAME = /^\s*if (applicable|any|so|yes)\b[^.?]{0,90}\bname of the 
 const MARKETING = /\b(additional emails?|marketing communications?|newsletters?|talent (community|network)|promotional)\b/i;
 const ON_SITE = /\b(on-?site|in the office|work from the office)\b/i;
 const SCHEDULE = /\b(five days a week|5 days a week|hybrid schedule|days per week|days a week)\b/i;
-/** A question or a box put to the person, not a line of a letter or a notice read as a label. */
-const ASKED = /^(are|is|do|does|did|can|could|will|would|were|was|have|has|if|i |please (confirm|indicate|select)|yes[,:]? i\b)/;
+/** A line of a letter or a notice read as a label ("Thanks for joining our talent community!"): never a question put to the person. */
+const LETTER = /^(thanks|thank you|your |you |we |hi |hello|dear |sorry|congratulations|unfortunately|note |filled |it has |stopped )/;
+const asked = (k) => !LETTER.test(k) && k.split(" ").length <= 30;
 
 export function plainAnswer(question, p = {}, company = "") {
   const q = String(question ?? "").trim();
@@ -41,7 +42,7 @@ export function plainAnswer(question, p = {}, company = "") {
   const k = questionKey(q, company);
   // Several conditions in one are weighed one at a time by the engine's compound step, never settled by one of them.
   if (isCompound(q) || /\b(clearance|convicted|felony|sponsor\w*|authori[sz]ed to work)\b/.test(k)) return null;
-  if (p?.citizenship && US_CITIZEN.test(q) && ASKED.test(k) && !/\b(not|other than|dual|another|which|what|list|explain|if (not|no))\b/.test(k)) {
+  if (p?.citizenship && US_CITIZEN.test(q) && asked(k) && !/\b(not|other than|dual|another|which|what|list|explain|if (not|no))\b/.test(k)) {
     if (!aboutUS(q, p)) return null;
     const us = /^united states/i.test(String(p.citizenship).trim());
     if (!us && OR_OTHER_STATUS.test(q)) return null;
@@ -49,9 +50,9 @@ export function plainAnswer(question, p = {}, company = "") {
   }
   if (!fallbackMay(q, company)) return null;
   if (REFERRER_NAME.test(q) && !/\b(relative|related|family|household)\b/i.test(q)) return { source: "derived", answer: "N/A", why: "nobody referred an application found by search: the name that goes with it" };
-  if (REFERRED.test(q) && ASKED.test(k) && !/\b(relative|related|family|household|who|whom|name)\b/i.test(q)) return { source: "derived", answer: "No", why: "nobody referred an application found by search" };
-  if (MARKETING.test(q) && ASKED.test(k) && !/\b(application|apply|privacy|terms)\b/i.test(q)) return { source: "derived", answer: "No", why: "marketing, a newsletter or a talent community: never (owner rule 7)" };
-  if (/\b(commute|commuting)\b/i.test(q) && ASKED.test(k) && !/\b(how (far|long|many)|miles|minutes|hours|distance|describe|explain|relocat\w*)\b/i.test(q)) return { source: "derived", answer: "Yes", why: "the search only offers postings inside the radius the person set" };
-  if (ON_SITE.test(q) && ASKED.test(k) && !SCHEDULE.test(q) && !/\b(how many|interview|describe|explain|relocat\w*|travel)\b/i.test(q)) return { source: "derived", answer: "Yes", why: "working at the posting's own place, inside the radius the person set" };
+  if (REFERRED.test(q) && asked(k) && !/\b(relative|related|family|household|who|whom|name)\b/i.test(q)) return { source: "derived", answer: "No", why: "nobody referred an application found by search" };
+  if (MARKETING.test(q) && asked(k) && !/\b(application|apply|privacy|terms)\b/i.test(q)) return { source: "derived", answer: "No", why: "marketing, a newsletter or a talent community: never (owner rule 7)" };
+  if (/\b(commute|commuting)\b/i.test(q) && asked(k) && !/\b(how (far|long|many)|miles|minutes|hours|distance|describe|explain|relocat\w*)\b/i.test(q)) return { source: "derived", answer: "Yes", why: "the search only offers postings inside the radius the person set" };
+  if (ON_SITE.test(q) && asked(k) && !SCHEDULE.test(q) && !/\b(how many|interview|describe|explain|relocat\w*|travel)\b/i.test(q)) return { source: "derived", answer: "Yes", why: "working at the posting's own place, inside the radius the person set" };
   return null;
 }

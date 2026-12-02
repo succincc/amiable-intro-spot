@@ -1438,7 +1438,10 @@ function answerQuestion(label, p) {
   // "Do you meet all of the basic qualifications for this role as specified
   // in the job description?" Applying is that assertion, and nothing reaches
   // this point that the scoring did not already judge a fit for the resume.
-  if (/\bmeet (all (of )?)?the (basic|minimum|required) qualifications\b|\bmeet (all (of )?)?(the )?(basic|minimum) (qualifications|requirements)\b/i.test(String(label))) {
+  // Reached only with the record's own reading switched off (CANDIDATE_INTEL=0): with it on, the question is the
+  // record's alone. Never for a box that asks the person to describe or explain (it typed "Yes" into one).
+  if (/\bmeet (all (of )?)?the (basic|minimum|required) qualifications\b|\bmeet (all (of )?)?(the )?(basic|minimum) (qualifications|requirements)\b/i.test(String(label))
+      && !/^\s*(please\s+)?(describe|explain|tell|list|outline|summari[sz]e|how|what|why|which)\b|\b(do not|don'?t|not) meet\b/i.test(String(label))) {
     return "Yes";
   }
   // Asked a dozen ways, each naming the employer: "have you ever worked for

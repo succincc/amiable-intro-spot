@@ -11916,6 +11916,16 @@ if (process.features?.typescript) {
       plainAnswer("Are you willing to work on-site?", p)?.answer, plainAnswer("Are you able to work on-site five days a week?", p), plainAnswer("Have you ever worked for Globex?", p, "Globex"),
       plainAnswer("Your onsite interview is confirmed for Monday at 9:30 AM at our downtown office.", p)],
     ["Yes", null, "No", null, null, "No", null, "N/A", "No", "Yes", null, "Yes", null, null, null]);
+  // A self-identification column's default is never read as a fact the person confirmed (targeted selftest, workday
+  // disclosures: "Veteran Status" came back as the column's "I am not a protected veteran" once the engine was asked first).
+  const intelWas = process.env.CANDIDATE_INTEL;
+  process.env.CANDIDATE_INTEL = "1";
+  const sid = { ...p, veteran_status: "I am not a protected veteran", gender: "Decline to self-identify", disability_status: "I do not wish to answer" };
+  const sidGot = [ra.applierAnswer("Veteran Status", sid, {}, roles, {}), ra.applierAnswer("Gender", sid, {}, roles, {}),
+    ra.applierAnswer("Veteran Status", sid, { veteran: { choice: "own", value: "I am a protected veteran" } }, roles, {}), ra.applierContext(sid, {}, roles, {}).profile.veteran_status];
+  if (intelWas === undefined) delete process.env.CANDIDATE_INTEL; else process.env.CANDIDATE_INTEL = intelWas;
+  check("one engine: self-identification from the person's standing choices only; a column's default is never a confirmed fact, and nobody's choice is the category's own words of declining",
+    sidGot, ["I do not wish to answer", "Decline to self-identify", "I am a protected veteran", null]);
   const c1 = ra.resolveQuestion("Do you NOT require sponsorship?", YN, ctx);
   const c2 = ra.resolveQuestion("Have you ever been convicted of a felony?", YN, ctx);
   const c3 = ra.resolveQuestion("Have you previously worked for Globex?", YN, { ...ctx, profile: { ...p, statements: { resume_complete: "Yes" } }, at: { resume_complete: "2026-12-01T00:00:00Z" } });

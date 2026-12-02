@@ -99,6 +99,11 @@ const NOT_ABOUT_THEM = /\b(may|will|could|shall|can) (result|lead) in\b[^.;]*|\b
  * that no acknowledgement, here or in the applier (formintel.mjs
  * termsAuthorized), ever says such a fact for them. Pure.
  */
+/** The legal topic of a label once what a policy says of consequences and of the employer's own duties is set aside; null where none is left. Pure. */
+export function legalTopicAboutThem(label, company = "") {
+  return legalTopic(String(label ?? "").replace(NOT_ABOUT_THEM, " "), company);
+}
+
 export function factAsked(label, company = "") {
   const raw = String(label ?? "").replace(NOT_ABOUT_THEM, " ");
   const t = legalTopic(raw, company);

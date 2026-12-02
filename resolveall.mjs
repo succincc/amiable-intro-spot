@@ -47,7 +47,7 @@ import { signInBody } from "./enginecreds.mjs";
 import "./quiet.mjs";
 import { planAnswer, planPosting, writtenQuestion, writtenSound, askOf, leftKind, stopsOf, statementsWithTimes, BACK_KEY, GROUP_WORDING_AT } from "./answerpath.mjs";
 import { standingAnswer, standingAsked, standingOf, STANDING } from "./standing.mjs";
-import { selfIdCategory, selfIdPrefs, SELFID } from "./selfid.mjs";
+import { selfIdCategory, selfIdPrefs, SELFID, maskSelfId } from "./selfid.mjs";
 import { asksAvailability, workAvailability } from "./availprofile.mjs";
 import { topicOf, fitAnswer, rangeOf } from "./options.mjs";
 import { isCompound, conditionsOf } from "./screening.mjs";
@@ -60,7 +60,7 @@ import { SENSITIVE_FACTS, confirmedFact, provenanceOf } from "./provenance.mjs";
 import { wordingRows } from "./wording.mjs";
 import { allRows } from "./pages.mjs";
 import { ageAnswer as eligibilityAge } from "./eligibility.mjs";
-import { legalTopic, workAuthFromFacts, factAsked, permitHeldAsked } from "./legaltopic.mjs";
+import { legalTopic, legalTopicAboutThem, workAuthFromFacts, factAsked, permitHeldAsked } from "./legaltopic.mjs";
 import { protectedAsk } from "./legalguard.mjs";
 import { plainAnswer } from "./plainrules.mjs";
 import { intelKind } from "./knowledge.mjs";
@@ -305,8 +305,8 @@ export function verifyAnswer(question, options = [], r = {}, ctx = {}) {
   const lt = legalTopic(question, company);
   if (lt && !PROTECTED.has(t)) {
     if (r.source === "generated" || (r.source === "preference" && lt !== "age")) return { ok: false, why: `a legally significant matter (${lt}) from a preference or prose` };
-    // What a policy says of consequences ("falsification may result in termination") is not a statement about the person (legaltopic.mjs factAsked).
-    if (/\b(terms|acknowledg\w*|within applying|authori[sz]ation to apply)\b/i.test(String(r.why ?? "")) && factAsked(question, company)) return { ok: false, why: `a legally significant matter (${lt}) read as an acknowledgement` };
+    // What a policy says of consequences ("falsification may result in termination") is not a statement about the person (legaltopic.mjs legalTopicAboutThem).
+    if (/\b(terms|acknowledg\w*|within applying|authori[sz]ation to apply)\b/i.test(String(r.why ?? "")) && legalTopicAboutThem(question, company)) return { ok: false, why: `a legally significant matter (${lt}) read as an acknowledgement` };
     const need = { workauth: ["work_authorized"], sponsorship: ["needs_sponsorship"], citizenship: ["citizenship"] }[lt] ?? [];
     if (ctx.facts && need.length && !/own answer/i.test(String(r.why ?? "")) && need.some((f) => !String(ctx.facts[f] ?? "").trim())) return { ok: false, why: "a work-rights or citizenship fact the person has not said" };
   }
@@ -410,7 +410,8 @@ export function formIntelAnswer(question, lines = [], { profile = {}, posting = 
   }
   // An acceptance box ("I agree to the terms", "acceptTermsAndAgreements", a bare "Privacy Policy"), never a question
   // about an agreement the person may be party to ("Are you bound by a non-compete agreement?": the answer path's).
-  const accepts = /^(process(ing)? (of )?(my |personal )?(information|data)|terms and agreements)$|\b(agree|accept|consent|acknowledge|certify|attest)\b|\bi have read\b|\bhave you read\b|\byou have read\b|\bread and (understood|understand|agree)\b|^(terms|privacy|terms and (conditions|agreements)|privacy (policy|notice|statement)|terms of (use|service)|candidate privacy (policy|notice))$/.test(k)
+  // (with every phrase the applier's own terms rule read until 2 Dec, so nothing it ticked is now left: the kind of terms still decides, termsAuthorized)
+  const accepts = /^(process(ing)? (of )?(my |personal )?(information|data)|terms and agreements)$|\b(privacy policy|privacy notice|candidate privacy|terms of use|attestation|i confirm|read and understood|code of conduct|data processing|transcription|record the interview|recording|ai notetaker|interview process|how we interview)\b|\bprocess(ing)? (of )?(my |personal |the )?(application )?(information|data)\b|\b(agree|accept|consent|acknowledge|certify|attest)\b|\bi have read\b|\bhave you read\b|\byou have read\b|\bread and (understood|understand|agree)\b|^(terms|privacy|terms and (conditions|agreements)|privacy (policy|notice|statement)|terms of (use|service)|candidate privacy (policy|notice))$/.test(k)
     && !/^(are|have|has|were|was|do|did|is|will|would) you\b.*\b(bound|signed|subject|party|entered|restricted)\b/.test(k)
     // A legally significant matter is never an acknowledgement, whatever word it uses ("lawfully accept employment").
     && !factAsked(question, company)
@@ -1195,7 +1196,10 @@ if (process.env.RESOLVEALL_IMPORT_ONLY !== "1" && /resolveall\.mjs$/.test(proces
  * and the posting waits). Null otherwise: the person's. Pure.
  */
 export function applierContext(p = {}, prefs = null, roles = [], more = {}) {
-  const profile = { ...(p ?? {}), statements: { ...(more?.said ?? {}), ...(p?.statements ?? {}) } };
+  // Self-identification is answered from the person's standing choices only (selfid.mjs maskSelfId, as the applier's
+  // own record reads it): a column's default ("I am not a protected veteran") is never a fact they confirmed.
+  const own = intelOn() ? maskSelfId(p ?? {}, prefs ?? p?.selfid ?? {}) : (p ?? {});
+  const profile = { ...own, statements: { ...(more?.said ?? {}), ...(p?.statements ?? {}) } };
   return {
     profile, roles: roles ?? [], answers: more?.answers ?? [], search: more?.search ?? null,
     selfid: prefs ?? p?.selfid ?? {}, at: { ...(more?.at ?? {}), ...(p?.statements_at ?? {}) },
