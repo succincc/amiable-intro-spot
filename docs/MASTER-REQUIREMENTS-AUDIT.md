@@ -1098,3 +1098,321 @@ still exists. That is a statement about the evidence, not about the code.
 - **Largest remaining levers, by postings:** the person's answers (373); recognition of wordings (311, of
   which prior employment 150); read-back stops (115: required fields named empty at the gate, to be traced
   per control).
+
+## 13. Assurance (2 Dec 2026, branch `asr/life`, read 22:35 to 23:20 UTC)
+
+Every row of section 2 (167 rows; section 11 counted the 164 it could class) and every item added since, in
+exactly one class. The classes, used exactly:
+
+- **proven in production**: seen in a production run that is still on GitHub's record; the run is named.
+- **deployed unproven**: on main and reached by a starter; no production run on record shows the behaviour itself.
+- **certified awaiting deployment**: passes its isolated certification and waits for Lovable (publish or a
+  migration) or for the merge of the branch named.
+- **requires the owner**: a decision, a setting, a secret or an answer only the owner or the person can give.
+- **externally blocked**: another party's rule or system, or the zero-cost rule.
+- **unfinished**: with the exact next step.
+
+How to read it. A row is "proven" only from a run read during this operation or named in section 11.2; where
+that was wiring only, it says so. Rows not touched by this operation keep section 2's finding and are classed
+from it: that is a statement about the evidence on record, not a fresh investigation of each. No production
+workflow was started for this section. Synthetic results are never called production.
+
+### 13.1 Counts
+
+| Class | Section 2 rows (167) | Added since (23) | All (190) |
+|---|---|---|---|
+| proven in production | 25 | 6 | 31 |
+| deployed unproven | 39 | 7 | 46 |
+| certified awaiting deployment | 8 | 7 | 15 |
+| requires the owner | 28 | 2 | 30 |
+| externally blocked | 13 | 0 | 13 |
+| unfinished, with its exact step | 54 | 1 | 55 |
+
+Of the 167: 25 proven is not "25 of 167 work". 39 more are on main and simply have no run on record that shows
+them, in a record that holds one day (row L1). The 54 unfinished are the true remainder of code work; 12 of them
+are another row's step ("as W2", "as S2", "as O13").
+
+### 13.2 Every row of section 2
+
+| Row | Requirement | Section 2 | Class now | Evidence, or the exact step |
+|---|---|---|---|---|
+| O1 | Apply unattended on employer sites for each approved person | PARTIAL | requires the owner | 0 sent on 2 Dec (round 46983934974 (2 Dec 22:20 UTC, main `3332970`): "0 of 300 sent today"); the largest hold is the person's one-time answers (373 postings: 3 facts, 4 statements, 2 consents). Recognition and read-back are W2 |
+| O2 | Never send the same application twice; never resend an uncer | PROVEN | proven in production | as section 11.2 (wiring; `submitgate.mjs`); round 46983934974 (2 Dec 22:20 UTC, main `3332970`): "submit gate: 0 pressed (each written down before the press)" |
+| O3 | STOP (autopilot off) honoured at once | PROVEN | proven in production | section 11.2; alarm run 46981440858: the second person "autopilot off; tried 0 in 0 round(s)" |
+| O4 | Daily cap per person | UNPROVEN | deployed unproven | no day has reached a cap since it became optional; isolated `capability-equality` engine step "is granted the press" |
+| O5 | Geography and preferences kept (radius, state, remote only,  | UNPROVEN | proven in production | round 46983934974 (2 Dec 22:20 UTC, main `3332970`): "queue within 28 mi" by system with 0 beyond; "skipped because" names the radius ("37 mi away (limit 25)") and "outside the United States": the person's rules are applied, not overridden |
+| O6 | Per-person isolation (RLS) | PARTIAL | certified awaiting deployment | migrations #23 and #24 (certified here twice in order: identical schema, functions, policies, triggers); then the engine login is the owner's to provision |
+| O7 | Never guess legal / sensitive answers; provenance kept | UNPROVEN | deployed unproven | safeguard on main (`c74cfc0`, `legalguard.mjs`); round 46983934974 (2 Dec 22:20 UTC, main `3332970`) shows facts held, not guessed ("default facts held for the person's confirmation: 3"); no sent form read back today |
+| O8 | SSN and DOB never typed | PARTIAL | unfinished | step: in `evidence.mjs`, strike a 9-digit SSN shape from free-text values before `application_evidence` is written; unit check with three shapes |
+| O9 | Never bypass CAPTCHA / human checks / login walls | PROVEN | proven in production | section 11.2; round 46983934974 (2 Dec 22:20 UTC, main `3332970`): "employers whose portal asked for a human check three times in three days, resting: 8" |
+| O10 | Submission verification and receipt matching | PARTIAL | unfinished | step: `verify.yml` has no timer and fails while the published panel differs from main; after Lovable publishes, add `verify.yml|24|-|9` to the clock's list (one line) and read its first run |
+| O11 | Zero mandatory cost; free AI only | PROVEN | proven in production | section 11.2; tailor 46981460775: "every free model is at its limit; nothing more is asked of them" |
+| O12 | Public logs carry counts only | PARTIAL | unfinished | step: `verify.yml` lines 69 to 88 pass `secrets.APPLYPILOT_EMAIL` to branch runs (read-only fence only); give them the `github.ref == 'refs/heads/main' && ... || ''` form `health.yml` uses, and move certification reads to the isolated stack |
+| O13 | Assisted mode (extension, "apply yourself") | PARTIAL | unfinished | step: A6 / H7 (the extension's resume after a cleared check is called by nothing): wire `loop()` or delete it; Lovable publishes the zip |
+| O14 | Up to 30 approved people | UNPROVEN | deployed unproven | isolated to 30 people (e2e 46955364373); production has 2 |
+| M1 | Assessment lane (permitted tests only) | DISABLED | deployed unproven | by hand only, by design (permission per test: `assessagent.server.ts` stance and evidence; vitest `assess-permitted.e2e`, `assessagent` pass here); `assess.yml` has no run on record |
+| M2 | Catalogue growth, saving off by default | INCORRECT | deployed unproven | the tracker's claim was wrong (saving is on by default); natcat restored to the clock after measured run 46947960724; what it saved was not read here |
+| M3 | Outcome analytics | UNPROVEN | deployed unproven | `outcomes.mjs` feeds `audit.yml` (daily), `effectiveness.mjs` and `cohorts.mjs` only in `verify.yml` (by hand): no production figure today |
+| M4 | Written answers checked for unsupported terms (B9) | UNPROVEN | deployed unproven | on main; tailor 46981460775 shows the same check on resumes ("unsupported unit(s)"); written answers not read today |
+| M5 | Speed: empty lanes stop early | UNPROVEN | proven in production | round 46983934974 (2 Dec 22:20 UTC, main `3332970`), lane oracle: "verdict: 0 sent of 0 tried - nothing was waiting in this lane" in a 564-line log |
+| M6 | More applicant systems (mx-systems) | PARTIAL | unfinished | step: A13 (owner), A14 (external), A15 (no applier: Dayforce, Paycom): agent EXE's continuation table |
+| S1 | Synthetic benchmark to 30 people | UNPROVEN | deployed unproven | synthetic only, by definition (e2e 46955364373) |
+| S2 | Mock candidate journey | DISCONNECTED | unfinished | step: the 7 mock-mail tests into `e2e.yml` through `loadtest/paneltests.mjs` (agent EXE owns the file) |
+| S3 | CMS source | EXT | externally blocked | the source's own terms |
+| S4 | Resume modes C (ChatGPT sign-in) and D (own key) | OWNER | requires the owner | the person's own sign-in or key |
+| R1 | In-house-first tailoring | UNPROVEN | proven in production | tailor 46981460775 (2 Dec 22:06): "tried 30 ... modelAsked 7, keptInHouse 6, inHouse 23": the in-house page first, the model asked only where it fails a check. What was attached at send is row L13 below (the tailored page was replaced by the person's own) |
+| R2 | DOCX | UNPROVEN | deployed unproven | on main; no DOCX upload read in a round today |
+| R3 | Exact resume version recorded per application | UNPROVEN | deployed unproven | on main; the record kept "own, none passed" for every application read today (row L13) |
+| R4 | Resume parser accuracy | UNPROVEN | deployed unproven | isolated benchmark only |
+| R5 | Resume A/B per person | MISSING | unfinished | step: not buildable on today's data (too few outcomes a person); when `cohorts.mjs` shows 30 outcomes an arm for one person, add the comparison there |
+| L1 | Employer monitor and root cause | DISABLED | proven in production | resolve restored to the clock after measured run 46955471179 (452 calls, 0 of 5xx, 28 careers systems found); clock 46981395354 lists it "not due" |
+| L2 | Universal reader for unknown forms | PARTIAL | requires the owner | the fall-back reader is a trial in the owner's round (`AGENT_TRIAL_PEOPLE`): the owner's decision to widen |
+| L3 | Scale switches | DISABLED | unfinished | step: G9 dynamic runaway bound (`scale.mjs`), then the switches |
+| L4 | Opportunity expansion (WS15 / C6) | MISSING | unfinished | step: not started (C6) |
+| AA1 | Answer intelligence: one-time answers reused | OWNER | requires the owner | the eight confirmations |
+| AA2 | Resolve All | UNPROVEN | proven in production | answers 46981508487 (2 Dec 22:06): 1,290 questions, 26 settled, 1 released (section 12). The clock's own start of it is wired and seen deferring ("answers.yml: waits, an application round is running", clock 46981395354); a clock-started pass is not yet on record |
+| AA3 | Old fallback audit in sent applications (slot b) | DISCONNECTED | deployed unproven | wired into the daily `audit.yml` (ren/sys); the timed audit now waits for a gap; no timed run on the release yet |
+| AA4 | Questions stored whole | UNPROVEN | deployed unproven | on main (three cut sites removed); no parked note read back today |
+| AA5 | Parked with no question (B6) | MISSING | unfinished | step: needs the production split of postings parked with no question (`audit.yml only=holds`), then a fixture per cause |
+| AA6 | New-user setup without the extension | UNPROVEN | deployed unproven | isolated `fresh-person` scenario; no new person in production |
+| N1 | NJ employer catalogue (target 1M records) | PARTIAL | externally blocked | a million records is not reachable without paid data (I18) |
+| N2 | NJ-first allocation | PROVEN | deployed unproven | natcat back on the clock (run 46947960724); its allocation lines were not read here |
+| N3 | Website merges | DISABLED | requires the owner | kept disabled by the owner's decision (11.3% false merges) |
+| N4 | SEC source | OWNER | requires the owner | I-list |
+| N5 | NJ employers with no website (C10) | MISSING | unfinished | step: open (C10): employers with no website need a second identity key in `catalogue.mjs` |
+| N6 | Newly verified boards read at once | UNPROVEN | deployed unproven | quick 46981449273 success; the hand-on of a newly verified board not read |
+| DB1 | One sign-in per round; fewer reads | PROVEN | proven in production | alarm run 46981440858: "0 sign-in(s), 0 refresh(es)" a child; 18 calls, p95 345 ms, 0 of 5xx |
+| DB2 | Batched rank writes | PROVEN | proven in production | section 11.2 (wiring); measure 46982141844 success |
+| DB3 | Heavy measure reads cut (G11) | MISSING | unfinished | step: each lane still reads the same rows (round 46983934974 (2 Dec 22:20 UTC, main `3332970`)); move the queue summary to `panel_summary` or one read a round (agent EXE) |
+| PR1 | Database breaker and budgets | PROVEN | proven in production | clock 46981395354: "breaker: closed: the database answers"; tailor 46981460775: "gate: tailor.yml may run" |
+| PR2 | Engine routes answer 503 when the database is down | UNPROVEN | deployed unproven | no outage since |
+| PR3 | Off-site copy of rows (G13) | MISSING | externally blocked | an off-site copy of rows needs storage outside the zero-cost rule |
+| PR4 | Held jobs restored | PARTIAL | proven in production | clock 46981395354: all 28 jobs listed, none held; `held_for_db_load` is empty on main; natcat 46947960724, resolve 46955471179, indexes 46972476511, nearby 46972484764, crawl 46931271716 ran |
+| PR5 | tick.ts resilience step (G7) | MISSING | unfinished | step: `tick.ts` (the coordinator's file): answer 503 with `Retry-After` when the breaker is open |
+| W1 | Reconcile all operations | PROVEN | proven in production | a document (this audit) |
+| W2 | Throughput recovery | PARTIAL | unfinished | step: recognition (311 postings; 150 prior employment) and read-back (115) per section 12: agents REC and EXE; production wordings in `loadtest/heldout/production/wordings-2026-12-02.txt` |
+| W3 | Absolute Autonomy completion | PARTIAL | deployed unproven | as AA3 |
+| W4 | Database efficiency | PROVEN | proven in production | as DB1 |
+| W5 | Production resilience | PARTIAL | externally blocked | as PR3 |
+| W6 | Elite resume intelligence | UNPROVEN | certified awaiting deployment | the tailored page never reached an employer from 30 Nov to 2 Dec (row L13); fixed on `asr/life`; outcome by resume version is measurable only after it |
+| W7 | Coverage and NJ dominance | PARTIAL | unfinished | step: low yield; read natcat and resolve logs for verified-per-read, then the cold sources (`natcold.yml`, by hand) |
+| W8 | Platform expansion: ADP, Paylocity, UKG, iCIMS | PARTIAL | unfinished | step: Paylocity and Pinpoint defects (agent EXE); UKG is the owner's (A13); iCIMS external |
+| W9 | Email intelligence; reconcile mail | INCORRECT | deployed unproven | `b1ce014` on main (settles in one `--apply`); needs one production read: `mail.yml audit=mailaudit`, then the reconcile read-back |
+| W10 | Recruiter visibility | DISABLED | requires the owner | opt-in only (owner decision); no sender while `OUTREACH_SEND_KEY` is unset |
+| W11 | Certification and release management | PARTIAL | unfinished | step: 7 of the 17 gated tests still outside certification (mock-mail): as S2 |
+| W12 | Production endurance | PROVEN | deployed unproven | `endurance.yml` has only GitHub's own Sunday timer and no run on record; step if wanted on the clock: one line `endurance.yml|168|-` |
+| W13 | Continuous improvement engine | MISSING | unfinished | step: `improve.mjs` runs only in `stuck.yml` (by hand) and saves nothing (`MAINT_SAVE` 0): put `stuck.yml|24|-` on the clock once the owner sets `MAINT_SAVE` |
+| W14 | Conversion intelligence | MISSING | unfinished | step: not started; depends on M3 figures |
+| W15 | Opportunity expansion | MISSING | unfinished | step: not started (C6) |
+| W16 | Maintenance registry | DISABLED | requires the owner | `MAINT_SAVE` is a repository variable, 0 |
+| W17 | Recruitment lifecycle | PARTIAL | requires the owner | receipts, statuses, scheduling records and assessments records run each look (clock 46981395354: "read 11, stored 10, drafted 1, sent 0, booked 0"); follow-ups and introductions send only with `OUTREACH_SEND_KEY`, booking only with the person's `book_from_links` |
+| W18 | Infrastructure portability | MISSING | unfinished | step: design only (`docs/PORTABILITY.md`) |
+| W19 | Release registry and Lovable prompts | PROVEN | proven in production | release 46974272708 (2 Dec 21:26, push, success) |
+| W20 | Backup and disaster recovery | PARTIAL | externally blocked | as PR3 |
+| W21 | Security and privacy review | PARTIAL | certified awaiting deployment | #23 and #24, then the deep scan of the published release; S5 is F1 (external) |
+| W22 | Owner dashboard metrics | PARTIAL | unfinished | step: G12 (Lovable UI over `panel_summary.body.days`, which the alarm now keeps) |
+| W23 | CI/CD reliability audit | PARTIAL | unfinished | step: G6: `actions/checkout@v4` and `setup-node@v4` are forced onto Node 24 with a warning in every run; move to the v5 actions in one commit, wfcheck first |
+| W24 | Queue watchdog | PARTIAL | unfinished | step: `trialpool.mjs trialScope` and `claimVerdict` disagree on own-site `ats` values: one shared function, unit check; saving is the owner's (`WATCHDOG_SAVE`) |
+| W25 | Integration certification process | PARTIAL | unfinished | step: as W11 |
+| W26 | New-user readiness | UNPROVEN | deployed unproven | isolated only |
+| W27 | Telemetry and daily reporting | PARTIAL | proven in production | alarm run 46981440858: "history: kept (11 day(s) in panel_summary.body.days)"; summary.yml daily. Limit: D12 |
+| FA1 | Live build equals main | PROVEN | certified awaiting deployment | main has moved past the published panel; Lovable publishes, then `verify.yml` (request 5) |
+| FA2 | All migrations applied | PROVEN | certified awaiting deployment | #23, #24, #25 and #26 on this branch's rollout document, certified in order twice; not applied |
+| FA3 | Applications flowing | REGRESSED | requires the owner | 0 sent on 2 Dec; alarm issue #1 "production alarm (low-sending)" opened 22:07 UTC by run 46981440858; as O1 |
+| FA4 | Mailbox reconcile `--apply` | INCORRECT | deployed unproven | as W9 |
+| FA5 | "40 skipped tests run in e2e.yml" | INCORRECT | unfinished | step: as W11 (10 of 17 wired by `b1ce014`) |
+| FA6 | Urgent notices (D5, H3) | OWNER | requires the owner | never apply `20261201150000` |
+| A1 | Sends resume after release B | PARTIAL | unfinished | step: as W2 |
+| A2 | Workday work history from the latest role | UNPROVEN | deployed unproven | on main; `edublock.mjs` certified; not read in a round |
+| A3 | Paylocity boxes not emptied | INCORRECT | unfinished | step: agent EXE (Paylocity) |
+| A4 | Breaker refusal does not crash a lane | PROVEN | proven in production | section 11.2 |
+| A5 | Human-check holds recovered | MISSING | unfinished | step: open: a hold after a human check is released only by the three-day rest (round 46983934974 (2 Dec 22:20 UTC, main `3332970`): 8 resting) |
+| A6 | Resume after a check is cleared | DISCONNECTED | unfinished | step: as O13 |
+| A7 | Oracle / iCIMS email step with an invisible check | EXT | externally blocked | the portal's own unseen check |
+| A8 | One employer, two spellings, two workers | PARTIAL | unfinished | step: across lanes open: `employerfamily.mjs` key into `lanes.mjs` partition |
+| A9 | Login loop, wrong repeats | UNPROVEN | deployed unproven | `signinretry.mjs` on main; no long round on record |
+| A10 | Distance measured | PARTIAL | unfinished | step: round 46983934974 (2 Dec 22:20 UTC, main `3332970`) still skips "workday / location not placed yet: 196" and 12 queued unmeasured: trace `placing.mjs` / `wdplaces.mjs` in `measure.yml` for those rows (`audit.yml only=holds`) |
+| A11 | Requeue loops | PARTIAL | unfinished | step: other loops open: read `requeueStaleParked` counts in three consecutive rounds |
+| A12 | Wait for an emailed code | DISCONNECTED | requires the owner | owner decision I1 |
+| A13 | UKG applications | OWNER | requires the owner | accounts decision |
+| A14 | ADP "account already exists" | EXT | externally blocked | ADP's own account rule |
+| A15 | Systems with no applier (Dayforce, Paycom, ...) | MISSING | unfinished | step: no applier; each needs a fixture first |
+| A16 | Ashby, BambooHR, JazzHR | DISABLED | requires the owner | `HOLD_SYSTEMS: ashby,bamboohr,jazzhr` (round 46983934974 (2 Dec 22:20 UTC, main `3332970`)): the owner's setting (I33) |
+| A17 | Own-site applications | DISABLED | requires the owner | deliberate hold (I34) |
+| A18 | ADP myjobs routes | UNPROVEN | deployed unproven | on main |
+| A20 | Ashby "unconfirmed" receipt link | MISSING | unfinished | step: open |
+| QA-D4 | Final button worded "Submit ›" goes through the gate | UNPROVEN | deployed unproven | on main |
+| QA-D5 | Confirmation words count as press evidence | PARTIAL | unfinished | step: add the two phrasings to `formverify.mjs` with fixtures |
+| AE | Retained submission evidence | PROVEN | proven in production | as recorded (the panel's evidence rows); not read again |
+| B1 | Owner's one-time answers | OWNER | requires the owner | as AA1 |
+| B2 | Misclassified question rows | UNPROVEN | deployed unproven | on main |
+| B3 | Form intelligence (aria, ambiguity) | PARTIAL | unfinished | step: agent EXE (dropdown) |
+| B5 | Repeated answer failures | UNPROVEN | deployed unproven | on main |
+| B7 | Answer save over the time limit | PROVEN | proven in production | section 11.2 |
+| B8 | Free AI allowance | EXT | externally blocked | the providers' free allowances |
+| C5 | Failed employers back off | UNPROVEN | deployed unproven | on main |
+| C7 | iCIMS search | EXT | externally blocked | iCIMS |
+| C9 | Settle without a browser | UNPROVEN | deployed unproven | on main |
+| C12 | OpenStreetMap nearby | UNPROVEN | deployed unproven | nearby 46972484764 success; its yield not read |
+| C13 | Web archive index | PROVEN | proven in production | crawl 46931271716 |
+| C15 | Job boards (LinkedIn, Indeed ...) | EXT | externally blocked | boards that take signed-in accounts only; never automated by rule |
+| C16 | Board copies per person at 30 people | MISSING | unfinished | step: open (I28) |
+| D1 | Status reading | INCORRECT | certified awaiting deployment | fixed on `asr/life`: a cancelled job alert, saved search or search agent is not a withdrawn position (3 of 5 wordings were read as one; `classify-alert-cancel.test.ts`, 8 of 8; 202 classifier tests pass). Panel code: needs Lovable's publish |
+| D3 | Mailbox catch-up cursor | UNPROVEN | proven in production | mail 46977018738 (2 Dec 21:41): "listed 6, already on file 5, read 1 ... cursor saved 0 time(s)" for each of 2 people: the cursor is kept. "11 h behind" there is the age of the newest message, reworded on this branch |
+| D6 | Strict emailed-code path | DISCONNECTED | unfinished | step: the strict emailed-code path is built and called by nothing (as A12): connect in `vcode.mjs` after I1 |
+| D7 | Follow-ups after silence | OWNER | requires the owner | sending needs `OUTREACH_SEND_KEY`; eligibility now needs a confirmed send (this branch) |
+| D8 | Introductions | OWNER | requires the owner | as W10 |
+| D10 | Rejection across two applications at one employer | MISSING | unfinished | step: open: `spreadReceipts` handles receipts, not rejections, across two applications at one employer |
+| D11 | Auto-reply and calling | DISABLED | requires the owner | the person's switches (clock 46981395354: "calls":"off") |
+| D12 | Daily report sources | MISSING | unfinished | step: open |
+| E4 | Quality / outcome analytics with intervals | UNPROVEN | deployed unproven | on main; no interval figure today |
+| F1 | Access requests verified by email | EXT | externally blocked | no mail path on Lovable Cloud; public sign-up off |
+| F2 | Engine key cannot unseal | UNPROVEN | deployed unproven | `SEAL_UNSEAL_KEY` unset; isolated test |
+| F7 | Branch runs fenced from production secrets | PARTIAL | unfinished | step: as O12 |
+| G3 | Claims at 30 workers | UNPROVEN | deployed unproven | isolated to 30; production has 2 |
+| G4 | phones.yml time limit | MISSING | certified awaiting deployment | on `asr/life`: the limit raised from 15 to 30 minutes; with two people the job ended at 12, 14 and 14 of its 15 minutes on 2 Dec (runs 46933491073, 46873049454, 46819415203) |
+| G8 | Watchdog summaries saved | DISABLED | requires the owner | `WATCHDOG_SAVE` 0 |
+| G12 | Owner dashboard | MISSING | unfinished | step: as W22 |
+| G14 | Portability | MISSING | unfinished | step: as W18 |
+| G15 | GitHub scheduler misses | EXT | externally blocked | GitHub's timer; the clock is the answer |
+| H1 | Panel rollout published | PROVEN | proven in production | as recorded (Lovable `5869497`); not verifiable from here |
+| H4 | Gmail connect after S2 | OWNER | requires the owner | the person connects Gmail |
+| H7 | Auto-resume in the extension | DISCONNECTED | unfinished | step: as O13 |
+| H8 | Journeys re-run on the published panel | MISSING | unfinished | step: run `loadtest/paneltests.mjs` against the published panel after Lovable publishes |
+| CM8 | Review the filled form before it is sent | PARTIAL | unfinished | step: Lovable UI over `application_evidence` before the press: not built |
+| CM11 | Person sees retained form answers | PROVEN | proven in production | as recorded |
+| CM13 | Interview scheduling replies | UNPROVEN | deployed unproven | drafts each look ("drafted 1"); offered times now in the person's own zone (this branch, awaiting publish); no interview on record |
+| CM15 | Recruiter outreach | OWNER | requires the owner | as W10 |
+| CM17 | Per-person analytics / resume A/B | MISSING | unfinished | step: as R5 |
+| CM22 | Mobile app or installable web app | PARTIAL | unfinished | step: Lovable: add a web manifest |
+| CM23 | Self-service export and deletion request | UNPROVEN | deployed unproven | on main |
+| CM24 | LinkedIn profile optimisation | MISSING | externally blocked | out of scope by rule (LinkedIn is never automated) |
+| E1 | Same cap rule for owner and members | UNPROVEN | deployed unproven | isolated: `capability-equality` 7 of 7 engine steps for a member as for the owner |
+| E2 | Middle (review) band sent for everyone or no one | INCORRECT | unfinished | built and tested on `asr/life`, not in effect: (1) the owner decides members get the switch; (2) agent EXE applies the one-condition hunk in `apply.mjs` (tracker); (3) Lovable applies #26 and adds the two radio buttons (prompt in `docs/LOVABLE-DEPLOY-ASSURANCE.md`) |
+| E3 | Owner not always first | DISABLED | requires the owner | fair order is a repository variable |
+| E4 | Universal reader for everyone | INCORRECT | requires the owner | as L2 |
+| E5 | Hand runs respect autopilot equally | PARTIAL | requires the owner | kept by design: a run by hand is the owner's own decision about the owner's own applications; a member's autopilot is always read |
+| P1 | Owner cannot read members' private rows | OWNER | requires the owner | engine login |
+| P2 | Archive not owner-readable | OWNER | requires the owner | I-list |
+| AC1 | Optional personal cap | UNPROVEN | deployed unproven | on main; the owner's stored cap is 300 and was not changed |
+| AC2 | Runaway circuit (600 presses an hour) | PARTIAL | unfinished | step: as L3 |
+| AC3 | Capacity adapts to load | DISABLED | requires the owner | a repository variable |
+| AC4 | Model pacing across lanes | PARTIAL | unfinished | step: `modelpace.mjs` across lanes: not built |
+| BT1 | Applications sent again | PARTIAL | unfinished | step: as W2 and W8 |
+| BT2 | Master requirements audit | UNPROVEN | proven in production | this document, through section 13 |
+| BT3 | The 17 never-run tests wired into e2e.yml | PARTIAL | unfinished | step: as S2 |
+| BT4 | Mailbox reconciliation read-back says DONE | INCORRECT | deployed unproven | as W9 |
+| BT5 | Security items | PARTIAL | certified awaiting deployment | #23, #24; the items of section 13.4 |
+
+### 13.3 Added since section 2 (the breaks of `docs/SYSTEM-MAP.md` and this operation)
+
+| Row | Item | Class | Evidence, or the exact step |
+|---|---|---|---|
+| L1 | B1 Run history deleted | requires the owner | three readings of the oldest run on record: 27.9 h old (18:35 UTC), 24.3 h (22:47), 24.0 h (23:13); 613, 533, 517 runs. The one survivor is the cleanup run of 25 Nov 21:58, from before the edge existed. `verify.yml`'s only run (1 Dec 20:55) is gone, so it is not "newest of each workflow kept". Consistent with a retention period of one day applying to runs made after it was set. This session's token is refused the settings (`actions/permissions/*`, hooks, keys, collaborators, audit log: 403 by the session's proxy). The owner reads Settings, Actions, General, "Artifact and log retention"; or the coordinator: `gh api repos/succincc/amiable-intro-spot/actions/permissions/artifact-and-log-retention` |
+| L2 | B2 A workflow GitHub could not read | proven in production | main never affected; `wfcheck.mjs` refuses one; 55 files, 0 with problems |
+| L3 | B3 Timed audit waits for a gap | deployed unproven | on main; no timed audit run since the release |
+| L4 | B4 A job's turn is main's runs only | deployed unproven | on main; branch runs of checks, e2e and loadtest ran all evening and no clock job was put off (clock 46981395354 lists each job's own age); not shown by a counter-case |
+| L5 | B5 Backup wake seen | proven in production | clock 46981395354: "backup clock: the panel woke the clock (its token works)"; tick runs 46981525030, 46985877943, 46989969480 |
+| L6 | B6 Provenance audit paged, with breakdown | deployed unproven | request 1 |
+| L7 | B7 Zero sent called "well" | proven in production | the alarm said it: run 46981440858 "SIGNS low-sending", issue #1 opened 22:07 UTC |
+| L8 | B8 "Nothing was waiting" beside a full queue | proven in production | true by rule, section 13.3; the alarm's "last 3 rounds all empty: no" |
+| L9 | B9 Assessment lane test wired | deployed unproven | isolated by nature (e2e 46955364373) |
+| L10 | B10 Interview times in the person's own zone | certified awaiting deployment | `asr/life`: `calendar.server.ts timesToOffer` and `redraft.server.ts` read `scheduling_prefs` (the profile has no timezone column); test in `calendar-standin.test.ts`; needs Lovable's publish |
+| L11 | B11 One login for everybody | requires the owner | `ENGINE_EMAIL` empty in run 46981440858; #23 then the owner's provisioning |
+| L12 | B12 (new) Slower jobs started again when their run leaves GitHub's record | certified awaiting deployment | `indexes.yml` (every 720 h) and `nearby.yml` (72 h) were "never run; started" at 21:15 UTC (clock 46972368176) and will be again each day while runs are deleted at a day. `asr/life`: the clock keeps its own note (`clocknote.mjs`, one issue's body); its own look script run with stand-ins: indexes "not due", nearby started and noted. First production sign after merge: the clock's line "no run on record; the clock's note" after 3 Dec 21:16 UTC |
+| L13 | B13 (new) The tailored resume never reached an employer | certified awaiting deployment | pdfjs 6 needs Node 22; the applier runs on Node 20, where every read-back threw ("Promise.withResolvers is not a function"), was counted as about ten problems with the resume, and the person's own resume went instead. Rounds 46945373165, 46958440993, 46966428578, 46983934974: 50 of 50 read-backs failed, 0 passed, 38 sent as "own". Since `05d5d38` (30 Nov). Reproduced on Node 20.20.2; fixed in `resumeverify.mjs` on `asr/life` (unit, Node 20 and 22). Proof after merge: a round's line "resume read back (pdfjs): passes; sent: chosen" |
+| L14 | Production alarm | proven in production | run 46981440858: 2 people counted, 28 of 28 clock jobs read, history kept, one issue opened |
+| L15 | Gate hotfix `048d197` | proven in production | round 46983934974: job "gate" success on `3332970`, ten lanes ran |
+| L16 | Resolve All on the clock | deployed unproven | the clock defers to a round as designed (46981395354); no clock-started pass on record yet |
+| L17 | #25 "today" is the person's own day | certified awaiting deployment | not applied; step 4 of `docs/LOVABLE-DEPLOY-ASSURANCE.md` |
+| L18 | Follow-up notes need a confirmed send | certified awaiting deployment | `asr/life`: `outreachgate.ts sendConfirmed` (press on record, receipt, or by hand), the route, `outreach.mjs`, `secaudit.mjs`; 6 vitest and 2 unit checks. Sending stays off. May lower sending of notes once sending is on: a note for an application marked applied with none of the three is refused; restored by the receipt arriving or the person's "I applied" |
+| L19 | A quiet mailbox is not "behind" | certified awaiting deployment | `asr/life`: `mailcatchup.mjs age`; mail 46977018738 printed "11 h behind" for a mailbox with nothing unread |
+| L20 | The alarm dates GitHub's run record | certified awaiting deployment | `asr/life`: `prodalarm.mjs recordLine`, one line an hour, not a sign |
+| L21 | Backup token expiry said before it expires | unfinished | step: in `tick.ts` (the coordinator's file), after the dispatch: `const exp = res.headers.get("github-authentication-token-expiration"); if (exp) out.token_days = Math.floor((Date.parse(exp) - Date.now()) / 86_400_000);` and, in a NEW step of `watch.yml` (the look's script is at 19,980 of its 20,000 characters), one issue "ApplyNow: the backup clock's token expires in N days" under 14. Today a refused token is said (B5); a token about to expire is not |
+| L22 | Mail classification accuracy in production | deployed unproven | request 2; isolated 71 of 75, status-moving 42 of 42 |
+| L23 | Cleanup guard | deployed unproven | on main; `cleanup.yml` not run since 25 Nov |
+
+### 13.4 Supply, by rule (round 46983934974, 2 Dec 22:20 UTC, main `3332970`; counts as the round printed them)
+
+The one person with autopilot on. Nothing here overrides a radius, a preference or a hold: it says where the
+postings are.
+
+| Where | Postings | Whose rule |
+|---|---|---|
+| Queued, to be tried | 334 (workday 106, smartrecruiters 102, greenhouse 101, own site 9, paylocity 7, eightfold 3, lever 2, jobvite 2, icims 1, adp 1); 320 measured within reach, 14 not yet measured; 317 of the 320 posted within 30 days | none: these are the supply |
+| Held for the person's yes (review band) | 7 | the person's bar |
+| Waiting on the person or a fix (`needs_help`) | 756 (workday 330, ashby 134, greenhouse 104, smartrecruiters 37, eightfold 22, jazzhr 18, adp 17, oracle 17, lever 12, bamboohr 10, pinpoint 10, own site 10, successfactors 9, paylocity 8, icims 6, others) | the person's unanswered one-time questions first (section 12: 373 postings), then recognition and read-back |
+| Set aside (`skipped`; the first 1,000 read) | location not placed yet 196; outside the United States 103; beyond the 25 mi radius 81 (and by distance: 37 mi 26, 34 mi 22, 299 mi 13, 302 mi 10); score below the review line 67; no usable location 17 | the person's radius and country; the engine's own for "not placed yet" (row A10) |
+| Never saved (discovery's filter) | title not relevant 852; posted more than 30 days ago 833; excluded title 288; remote while remote work is off 183; outside the US 139; wrong state 60; over 25 mi 59 | the person's titles, freshness, remote choice and place |
+| Resting | 8 employers (a human check three times in three days); 3 boards (signed-in accounts only); ADP 6 set out for the person's own sign-in; Ashby 2 handed over unopened | the access rules; `HOLD_SYSTEMS: ashby,bamboohr,jazzhr` (the owner's) |
+| Already applied to (same role, employer, place) | 292 | duplicate prevention |
+
+So a lane that says "nothing was waiting" (oracle, ashby, own site this round) is right for that lane: its
+postings are in the rows above, each under a rule. In the lanes that had postings the round tried them: lane
+workday@0of3 opened 13 and sent 0 (11 set out for the person: 7 "the portal refused to move past this screen",
+3 "no submit button found after filling 0 fields", 1 left for another site; 2 with no outcome line in the log); the round ended "0 of 300
+sent today". That is execution and answers (agents EXE and REC), not supply: 334 postings were there to try.
+The second person has autopilot off: 7,378 queued, none tried, by their own switch (alarm run 46981440858).
+
+### 13.5 Lifecycle, stage by stage (newest run on main)
+
+| Stage | Connected and scheduled? | Newest run on main | Finding |
+|---|---|---|---|
+| Continuous discovery | yes: 28 clock jobs, none held | clock 46981395354 (22:05); quick 46981449273; discover 46985839809; sweep 46953618291; indexes 46972476511; nearby 46972484764; crawl 46931271716; natcat 46947960724; resolve 46955471179 | L12: indexes and nearby would run daily, not every 30 and 3 days (fixed on `asr/life`) |
+| Resume tailoring | written: yes (hourly). Attached at send: **no** | tailor 46981460775 (tried 30, in-house 23, model asked 7) | **L13**: the tailored page was replaced by the person's own on every application since 30 Nov (fixed on `asr/life`) |
+| Submission confirmation, receipt matching | in every round (`submitgate`: "0 pressed (each written down before the press)"); `verify.yml` by hand only | round 46983934974 | provenance signs need request 1; O10 |
+| Mail ingestion | yes, each look and hourly | clock 46981395354 ("read 11, stored 10, people 2 of 2"); mail 46977018738 | "11 h behind" was a quiet mailbox (L19) |
+| Employer-response classification | yes, at ingestion | counts only in logs | request 2; D1 fixed on `asr/life` |
+| Authorized correspondence | drafts: yes ("drafted 1"); sending: off on purpose | outreach 46935026873 | L18: a note needs a confirmed send |
+| Interview scheduling | per person, off by default (`book_from_links`); guard: migration #22 | tick "booked 0"; `booklinks.yml` no run | L10 (zone); booking guard live check: request 4 |
+| Assessments | records each look; the lane by hand, permission per test | `assess.yml` no run | vitest `assess-permitted.e2e`, `assessagent`, `assessment` pass (43 tests with scheduling and correspondence gates) |
+| Recruiter intelligence | `employerintel.mjs` in `resolve.mjs` (on the clock) and `rootcause.mjs`; `employerhistory.mjs` in the applier and the pass; `employerprep.mjs` in `apply.yml`; visibility opt-in | resolve 46955471179 | connected; nothing to send without the key |
+| Offer tracking | classified at ingestion, `sync_job_from_email` moves the posting, `journey.server.ts` shows interview and offer to the person | none on record (0 offers) | connected; unproven for want of an offer |
+| Continuous improvement | `refixed.mjs` each round ("offered once more: 37", "Requeued 126", round 46983934974); `outcomes.mjs` in the daily audit; `effectiveness.mjs`, `cohorts.mjs` only in `verify.yml` (by hand); `improve.mjs` only in `stuck.yml` (by hand) | summary 46864378423 | W13: outcome feedback changes nothing automatically and saves nothing (`MAINT_SAVE` 0) |
+
+### 13.6 Owner-only branches (SYSTEM-MAP section 6), each settled
+
+| Branch | Kind | State |
+|---|---|---|
+| `SEND_REVIEW`: the owner's held band sent unasked, a member's held | a capability | built equal on `asr/life` (`reviewband.mjs`, migration #26, `capability-equality` 7 of 7 and 7 of 7), **not in effect**: row E2's three steps |
+| Autopilot always read for a member; for the owner only in a timed round | a safeguard, stricter for members | kept: a member cannot start a run by hand, so there is no member capability to equalize (row E5) |
+| The fall-back reader's trial; the UKG controlled test | trial scope | kept: both off in timed rounds; widening is the owner's (rows L2, A13) |
+| `setting.mjs`: the owner's own search | admin | kept: each person changes their own in the panel |
+| The shared catalogue built once, in the owner's round (`ONE_LIST`, `sysprobe.mjs`, `catsummary.mjs`, `review.mjs`, `crumbs.mjs`, `provisionreport.mjs`) | shared data and reports | kept by design: members read the same catalogue |
+| Every round signs in with the owner's login | a dependency | row L11: #23, then the owner provisions the engine login |
+
+### 13.7 Material security concerns, each with its state
+
+| # | Concern | State |
+|---|---|---|
+| 1 | No separate engine identity: every round runs on the owner's login | open; #23 on main, not applied; then the owner's provisioning (`cl-sec.md`, "Activation") |
+| 2 | A member's own session can fabricate confirmations and move queue state (deep scan C2, C3) | open in production until #24; certified here: `trusted-evidence` 24 checks, `sec-isolation` 23, `capability-equality` (a member's own session does 0 of 4 engine steps) |
+| 3 | The owner's own panel session does 3 of 4 engine steps | open until the engine login is listed and the owner's branch leaves `ap_trusted_writer` (a draft, not applied) |
+| 4 | The owner's panel password in 17 portal accounts | open; the owner's rotation (`cl-sec.md`) |
+| 5 | Email ownership unproven at an access request | externally blocked (no mail path on Lovable Cloud); held logins grant nothing until approval |
+| 6 | The last deep scan predates the release | open; step 7 of `docs/LOVABLE-DEPLOY-ASSURANCE.md` |
+| 7 | `verify.yml` gives a branch run the owner's read sign-in (rows O12, F7) | open; exact step in row O12 |
+| 8 | Follow-up notes for applications never sent (6 on record) | closed in code on `asr/life` (row L18); sending is off |
+| 9 | Run history deleted after a day: no audit trail older than that | open; the owner's (row L1) |
+| 10 | Public logs | counts only in every run read here; employers as employer-xxxxx |
+| 11 | `OUTREACH_SEND_KEY`, `SEAL_UNSEAL_KEY`; `20261201150000_urgent_notices_live` | unset; never applied; excluded from every build here |
+
+### 13.8 Migrations #23, #24, #25 (and #26) in order, twice
+
+On the production structure (local Postgres 16, template `cmp_tpl2`), every migration from 20261129110000 on
+(52 files, without 20261201150000), applied in file order, then all of them again: no error in either pass;
+columns, function bodies, policies and triggers hash the same after the second pass as after the first. On the
+result: `sec-isolation` 23 ok, `engine-identity` 36 ok (run after `sec-isolation`, as `loadtest.yml` runs it),
+`trusted-evidence` 24 ok, `person-day` 4 ok, `capability-equality` passes. On GitHub: loadtest 46990754116
+(`5f04abf`), success, including the documented rollout order twice.
+
+### 13.9 Production reads requested (the coordinator; main only; one at a time; none was started by this operation)
+
+| # | Workflow | Inputs | Why | Reads / writes | About |
+|---|---|---|---|---|---|
+| 1 | `secaudit.yml` | `check=provenance` | the paged read and the breakdown of the three signs (17 / 11 / 24 may be overstated) | reads `emails` and `jobs`, every page, each person; writes nothing | 2 to 4 min |
+| 2 | `mail.yml` | `audit=mailaudit` | the first production figure for classification | reads only | 5 min |
+| 3 | `secaudit.yml` | `check=outreach` | the six notes judged by the confirmed-send rule (after `asr/life` is on main; before it, by the status alone) | reads `outreach`, `jobs`, `companies`; writes nothing | 2 min |
+| 4 | `secaudit.yml` | `check=booking` | migration #22 live | two refused writes on one booking request (needs one in state requested; otherwise "too few to tell") | 1 min |
+| 5 | `verify.yml` | none | "live build equals main" after Lovable publishes; the scorecard, effectiveness and cohorts figures | reads only | about 15 min |
+| 6 | `apply.yml` (the next timed round, not a dispatch) | - | after `asr/life` is on main: read "resume read back (pdfjs): passes; sent: chosen" (L13) and the clock's "no run on record; the clock's note" after 3 Dec 21:16 UTC (L12) | none beyond the round's own | - |

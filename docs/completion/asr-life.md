@@ -1,0 +1,72 @@
+# asr/life tracker (Operation Assurance, 2 Dec 2026, 22:35 UTC on)
+
+Agent LIFE: the lifecycle end to end. Branch `asr/life` from main `3332970`. Continues `ren-sys.md` and
+`docs/SYSTEM-MAP.md`. Status words: built / tested (isolated) / on main / published / proven in production.
+**Nothing here is on main.** No production workflow was started; GitHub's record was read (REST, read-only).
+
+| # | Requirement | Acceptance | Status | Evidence |
+|---|---|---|---|---|
+| 1a | The 11 breaks of SYSTEM-MAP, each fixed or given its exact request | every break has a state and evidence | done | SYSTEM-MAP section 10; audit 13.3 rows L1 to L11 |
+| 1b | N2, W12, FA1, FA2 | classed with the run or the step | done | audit 13.2: N2 deployed unproven (natcat 46947960724 ran; allocation not read), W12 deployed unproven (no run; one line puts it on the clock), FA1 and FA2 await Lovable |
+| 1c | B10 `calendar.server.ts` line 200 | the zone from `scheduling_prefs`; a test | tested (isolated) | `timesToOffer` and `redraft.server.ts` use `personZone`; `calendar-standin.test.ts` (Pacific / Eastern / a bad row) |
+| 2a | Held jobs running; supply by rule | each with its newest run; supply never overriding a rule | done | clock 46981395354: 28 jobs, none held; audit 13.4 (334 queued and tried; the rest by rule) |
+| 2b | **B12 (new)** slower jobs restarted when their run leaves the record | a job of a day or more waits out its own period | tested (isolated: unit 4 checks; the clock's own look script with stand-in `gh`, `node`, `curl`) | `clocknote.mjs`, `watch.yml` (3 small hunks); before: "indexes.yml: never run -> never run; started" (clock 46972368176); after: "no run on record; the clock's note: 25.4 h ago -> not due" |
+| 2c | **B13 (new)** resume tailoring reaches the application | the read-back works on the applier's Node | tested (isolated, Node 20.20.2 and 22) | `resumeverify.mjs`; before on Node 20: reader error, 6 problems on a 5-line file (production: 50 of 50 failed, 38 "own", four rounds); after: 5 lines read. Unit: 3 checks, one reads a real file where pdfjs is installed (checks.yml, both Nodes) |
+| 2d | Mail ingestion and classification | fix what the code shows; request the audit | tested (isolated) | D1: a cancelled job alert was read as a withdrawn position (3 of 5 wordings): fixed, `classify-alert-cancel.test.ts` 8 of 8, 202 classifier tests pass. "N h behind" for a quiet mailbox: reworded, unit. Production figure: request 2 |
+| 2e | Follow-ups require a confirmed send | rule and test | tested (isolated) | `outreachgate.ts sendConfirmed`, route, `outreach.mjs`, `secaudit.mjs`; vitest 6, unit 2. Sending stays off |
+| 2f | Booking guard; assessments permission per test | verified | verified, unchanged | vitest: `assess-permitted.e2e`, `assessagent`, `assessment`, `scheduling-flow`, `schedprefs`, `correspondence-gates`: 43 pass |
+| 2g | Recruiter intelligence, offers, outcome feedback | what exists, who consumes it | traced | audit 13.5 |
+| 3 | Owner-only branches equal where a capability | `capability-equality.test.sql` extended | **built, not in effect** | `reviewband.mjs`, migration `20261211100000_send_review_band.sql`; test 7 of 7 manual, 7 of 7 engine (loadtest 46990754116). The applier's hunk is below; audit 13.6 for the others |
+| 4a | The alarm's first production issues | read | proven in production | run 46981440858: "SIGNS low-sending", issue #1 (22:07 UTC), history kept 11 and 2 days |
+| 4b | Missed-run detection | exists | on main | `late-job` (28 of 28 clock jobs read); plus B12 |
+| 4c | The run deletion: what GitHub's API shows | audited | narrowed, the owner's | audit row L1; `prodalarm.mjs recordLine` prints the record's size each hour |
+| 4d | Token expiry reporting | - | **unfinished** | audit row L21: two lines in `tick.ts` (the coordinator's file) and a new step in `watch.yml` |
+| 5 | #23/#24/#25 in order twice; one Lovable handover; concerns listed | done | tested (isolated) | audit 13.8, 13.7; `docs/LOVABLE-DEPLOY-ASSURANCE.md`; loadtest 46990754116 |
+| 6 | Audit section 13 | every row in exactly one class, with counts | written | 167 + 23 rows |
+
+## The applier's hunk for the held band (agent EXE's file; not applied here)
+
+`apply.mjs`, the one condition under "The owner's standing order" (line 17309 on `3332970`), and one import:
+
+```diff
++import { sendsReviewBand, storedReviewChoice } from "./reviewband.mjs";
+ ...
+-  if (process.env.SEND_REVIEW !== "false" && !DRY_RUN && LEADS_THE_ROUND && ownerRound()) {
++  if (!DRY_RUN && LEADS_THE_ROUND && sendsReviewBand({ stored: await storedReviewChoice(db), owner: ownerRound() }).send) {
+```
+
+Before it: the owner decides that members are offered the switch (recorded as the owner's decision in the final
+report). With the hunk and nobody having chosen, behaviour is exactly as today (unit check "review band"). Baseline:
+7 postings in the owner's review band (round 46983934974). REFIXED: none applies (it parks and unparks nothing).
+
+## Baselines and regression notes (each material change)
+
+| Change | Before | Tested on | REFIXED | Can it lower sending? |
+|---|---|---|---|---|
+| Resume read-back on Node 20 | 0 of 50 read-backs passed; 38 of 50 sent the person's own page | the real module on Node 20.20.2 with pdfjs 6.5.438 and a printed file | none: the check never holds an application | no: it changes which page is attached (the tailored one, when it passes) |
+| Clock note | indexes and nearby started at every loss of their record | the clock's own script, stand-ins | none | no: applying, measuring and the hourly readers are untouched (periods under a day never ask the note) |
+| Confirmed send for a note | 6 notes on record for applications never sent | vitest, unit | none | notes only, and sending is off: a note for an application with no press, no receipt and no "by hand" is refused; the receipt or the person's "I applied" restores it |
+| Calendar zone | every person's offered times named in Eastern | vitest with the calendar stand-in | none | no |
+| Cancelled job alert | 3 of 5 wordings closed an application | vitest; 202 classifier tests; the held-out floor (unit, 71 of 75) unchanged | none | no: fewer false rejections |
+| phones.yml limit | ended at 12, 14, 14 of 15 minutes | wfcheck | none | no |
+
+## CI on this branch
+
+| Run | Commit | Result |
+|---|---|---|
+| checks 46988261291 | `fe7f43f` | success (panel, fixtures, applier Node 20 and 22, window) |
+| loadtest 46988293709 | `fe7f43f` | failure, rightly: migration #26 was not in the documented rollout; added to `docs/LOVABLE-ACTIVATION.md` |
+| loadtest 46990754116 | `5f04abf` | success (rollout order twice, trusted-evidence, capability-equality 7 of 7) |
+| checks on the final commit | see the hand-back | |
+
+Local on the final commit: unit 1,378 of 1,378 (Node 22) and 1,358 of 1,358 (Node 20.20.2; 11 TypeScript blocks run
+on Node 22 only), tsc, eslint, wfcheck clean. Baseline on `3332970`: 1,365.
+
+## Not done, and how to continue
+
+- Token expiry (row L21): the two lines in `tick.ts`, then the new step in `watch.yml`.
+- The look's script in `watch.yml` is at 19,980 of 20,000 characters: the next change to it must move text out first.
+- `begin_submit` and `claim_next_job` still count the UTC day (ren-sys, unchanged).
+- `verify.yml` on the clock, and its branch sign-in (rows O10, O12): after Lovable publishes.
+- The code review skill was not run (it reviews the session's primary directory, not this worktree): the diff was
+  read by hand, file by file.
