@@ -24,10 +24,24 @@ end $$;
 create function pg_temp.fails(sql text) returns boolean language plpgsql as $$
 begin execute sql; return false; exception when others then return true; end $$;
 
+-- cl/sec (20261209100000): the engine records evidence as the owner acting for the person (x-act-as);
+-- the person's own session may not (checked below and in loadtest/trusted-evidence.test.sql).
+insert into auth.users (id, email) values ('00000000-0000-4000-8000-0000000000ee', 'trusted-owner@example.test') on conflict do nothing;
+insert into public.app_owner (user_id) select '00000000-0000-4000-8000-0000000000ee' where not exists (select 1 from public.app_owner);
+create function pg_temp.as_engine(who uuid) returns void language plpgsql as $$
+begin
+  perform set_config('request.jwt.claims', json_build_object('sub', (select user_id from public.app_owner limit 1), 'role', 'authenticated')::text, true);
+  perform set_config('request.jwt.claim.sub', (select user_id::text from public.app_owner limit 1), true);
+  perform set_config('request.headers', json_build_object('x-act-as', who)::text, true);
+  execute 'set local role authenticated';
+end $$;
+
 begin;
-select pg_temp.as_user('00000000-0000-4000-8000-0000000000f1');
+select pg_temp.as_engine('00000000-0000-4000-8000-0000000000f1');
 insert into public.application_evidence (job_id, stage, fields, field_count)
   values ('00000000-0000-4000-8000-00000000ff01', 'form', '[{"q":"Will you require sponsorship?","a":"No","t":"choice"}]', 1);
+reset role;
+select pg_temp.as_user('00000000-0000-4000-8000-0000000000f1');
 do $$
 begin
   if not pg_temp.fails($q$insert into public.application_evidence (job_id, fields) values ('00000000-0000-4000-8000-00000000ff02', '[]')$q$) then raise exception 'FAIL: evidence kept against another person''s posting'; end if;

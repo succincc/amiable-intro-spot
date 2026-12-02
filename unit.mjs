@@ -11582,5 +11582,24 @@ if (process.features?.typescript) {
       [{ ok: true, why: "", applied: true, theirs: true }, "the application was not sent", "no application of this person's is named", "a note for this application was already sent", "the address is not on a site known to be this employer's", "the address is not on the site it was found on"]);
   }
 }
+{
+  // cl/sec: secaudit.mjs provenance (deep scan C2/C3): signs of a confirmation or outcome not from the mailbox or the engine.
+  const SA = await import("./secaudit.mjs");
+  const jobs = [
+    { id: "j1", status: "applied", confirm_state: "confirmed", applied_at: "2026-11-30T10:00:00Z", submitted_at: "2026-11-30T10:00:00Z", apply_mode: null },
+    { id: "j2", status: "applied", confirm_state: "confirmed", applied_at: "2026-11-30T10:00:00Z", submitted_at: null, apply_mode: null },
+    { id: "j3", status: "interview", confirm_state: "pending", applied_at: "2026-11-20T10:00:00Z", submitted_at: "2026-11-20T10:00:00Z", apply_mode: null },
+    { id: "j4", status: "applied", confirm_state: "pending", applied_at: "2026-11-30T10:00:00Z", submitted_at: null, apply_mode: "by_hand" },
+  ];
+  const mail = [
+    { message_id: "18c2f0a1b2c3d4e5", from_addr: "Jobs <no-reply@employer.example>", received_at: "2026-11-30T10:05:00Z", category: "confirmation", direction: "in", job_id: "j1" },
+    { message_id: "fake-1", from_addr: "me@example.test", received_at: "2026-11-29T10:00:00Z", category: "confirmation", direction: "in", job_id: "j1" },
+    { message_id: "18c2f0a1b2c3d4e6", from_addr: "", received_at: null, category: "other", kind: "acknowledgement", direction: "in", job_id: "j4" },
+  ];
+  const c = SA.provenanceOf(mail, jobs, ["Me@Example.test"]);
+  check("secaudit provenance: receipts with signs counted (not Gmail's id, own sender, no sender, no time, older than the application); confirmed with no receipt; outcome with no mail; sent with no press",
+    [c.receipts, c.flaggedReceipts, c.notGmailId, c.ownSender, c.noSender, c.noTime, c.olderThanApplication, c.confirmedNoReceipt, c.outcomeNoMail, c.sentNoPress],
+    [3, 2, 1, 1, 1, 1, 1, 1, 1, 1]);
+}
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

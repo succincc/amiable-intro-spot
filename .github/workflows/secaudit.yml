@@ -4,6 +4,7 @@ name: secaudit
 #   portal    members' portal accounts holding the owner's panel password (hotfix 970c0e5), counts only;
 #             run it BEFORE the owner changes the panel password
 #   outreach  every follow-up note recorded as sent, judged again by today's rules, masked
+#   provenance confirmations and outcomes on record with signs of a source other than the mailbox or the engine
 #   booking   whether migration 20261208120000 (booking_transitions) is live, by two refused requests
 # Nothing is written; the log carries counts, person-xxxxx and employer-xxxxx only.
 
@@ -11,11 +12,11 @@ on:
   workflow_dispatch:
     inputs:
       check:
-        description: "portal, outreach or booking"
+        description: "portal, outreach, provenance or booking"
         required: true
         default: "booking"
         type: choice
-        options: [portal, outreach, booking]
+        options: [portal, outreach, provenance, booking]
 
 # A branch run waits in dev-prod and gets no production secret (the fence below).
 concurrency:

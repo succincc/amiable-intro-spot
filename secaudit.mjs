@@ -25,6 +25,18 @@
  *     the person's own address and links. The attachment was never stored:
  *     its check is reported as not checkable, never as passed.
  *
+ *   node secaudit.mjs provenance
+ *     Confirmations and outcomes on record whose source is not shown to be
+ *     the mailbox or the engine (deep scan C2/C3; before migration
+ *     20261209100000 a member's own session could write them). The database
+ *     never recorded who wrote a row, so these are the signs a row was not
+ *     the mailbox's: a message id not in Gmail's shape, no sender, the
+ *     person's own address as sender, no time, a receipt older than the
+ *     application it confirms; an application confirmed or moved to an
+ *     outcome with no mail on file saying so; one sent by the engine with no
+ *     record of the press. Counts per person-xxxxx only; nothing is changed
+ *     or deleted.
+ *
  *   node secaudit.mjs booking
  *     Whether migration 20261208120000_booking_transitions is live, without
  *     writing: (1) a change of a row's person, refused whatever is live (the
@@ -125,6 +137,49 @@ export function judgeNote(gate, note, { job, earlier, knownSites, ownAddresses, 
     alreadyForJob: Boolean(earlier),
   });
   return { ok: verdict.ok, why: verdict.ok ? "" : whyWords(verdict.why), applied: job?.status === "applied", theirs: Boolean(job) };
+}
+
+const RECEIPT = (m) => m.direction === "in" && m.job_id && (m.category === "confirmation" || m.kind === "acknowledgement");
+const OUTCOME_MAIL = { interview: ["interview", "offer"], offer: ["offer"], rejected: ["rejection"] };
+/** Gmail's own message ids: 16 (rarely more) hexadecimal characters. */
+export const GMAIL_ID = /^[0-9a-f]{16,24}$/i;
+
+/**
+ * One person's confirmations and outcomes, signs of an untrusted source counted. Pure.
+ * mail: their emails rows; jobs: their jobs rows; own: their own addresses (lower case).
+ */
+export function provenanceOf(mail, jobs, own = []) {
+  const out = { receipts: 0, notGmailId: 0, noSender: 0, ownSender: 0, noTime: 0, olderThanApplication: 0, confirmedNoReceipt: 0, outcomeNoMail: 0, sentNoPress: 0, flaggedReceipts: 0 };
+  const byJob = new Map(jobs.map((j) => [j.id, j]));
+  const mailOf = new Map();
+  for (const m of mail) if (m.job_id) (mailOf.get(m.job_id) ?? mailOf.set(m.job_id, []).get(m.job_id)).push(m);
+  const mine = new Set(own.map((a) => String(a ?? "").toLowerCase()).filter(Boolean));
+  for (const m of mail) {
+    if (!RECEIPT(m)) continue;
+    out.receipts++;
+    const from = String(m.from_addr ?? "").toLowerCase();
+    const addr = (from.match(/[a-z0-9._%+-]+@[a-z0-9.-]+/) ?? [""])[0];
+    const j = byJob.get(m.job_id);
+    const sentAt = Date.parse(j?.submitted_at ?? j?.applied_at ?? "");
+    const at = Date.parse(m.received_at ?? "");
+    const signs = [
+      !GMAIL_ID.test(String(m.message_id ?? "")) && "notGmailId",
+      !addr && "noSender",
+      addr && mine.has(addr) && "ownSender",
+      !Number.isFinite(at) && "noTime",
+      Number.isFinite(at) && Number.isFinite(sentAt) && at < sentAt - 10 * 60_000 && "olderThanApplication",
+    ].filter(Boolean);
+    for (const k of signs) out[k]++;
+    if (signs.length) out.flaggedReceipts++;
+  }
+  for (const j of jobs) {
+    const theirs = mailOf.get(j.id) ?? [];
+    if (j.confirm_state === "confirmed" && !theirs.some(RECEIPT)) out.confirmedNoReceipt++;
+    const want = OUTCOME_MAIL[j.status];
+    if (want && !theirs.some((m) => m.direction === "in" && want.includes(m.category))) out.outcomeNoMail++;
+    if (["applied", "interview", "offer", "rejected"].includes(j.status) && !j.apply_mode && !j.submitted_at && Date.parse(j.applied_at ?? "") >= Date.parse("2026-11-29T00:00:00Z")) out.sentNoPress++;
+  }
+  return out;
 }
 
 /** The booking probe's two answers read. Pure. */
@@ -244,6 +299,22 @@ async function main(what) {
     return;
   }
 
+  if (what === "provenance") {
+    const total = {};
+    for (const id of people) {
+      const mail = (await get("emails?select=message_id,from_addr,received_at,category,kind,direction,job_id&direction=eq.in&job_id=not.is.null&limit=20000", id)).rows;
+      const jobs = (await get("jobs?select=id,status,confirm_state,applied_at,submitted_at,apply_mode&or=(confirm_state.eq.confirmed,status.in.(applied,interview,offer,rejected))&limit=20000", id)).rows;
+      if (!Array.isArray(mail) || !Array.isArray(jobs)) { console.log(`  ${id === ownerId ? "owner" : personAlias(id)}: not read`); continue; }
+      const profile = (await get("profile?select=email&limit=1", id)).rows?.[0] ?? {};
+      const c = provenanceOf(mail, jobs, [profile.email]);
+      for (const [k, v] of Object.entries(c)) total[k] = (total[k] ?? 0) + v;
+      console.log(`  ${id === ownerId ? "owner" : personAlias(id)}: ${JSON.stringify(c)}`);
+    }
+    console.log(`provenance: ${JSON.stringify(total)}`);
+    console.log("provenance: signs, not proof: a receipt with a sign is for the owner to look at; nothing was changed or deleted");
+    return;
+  }
+
   if (what === "booking") {
     let step1 = null;
     let step2 = null;
@@ -267,7 +338,7 @@ async function main(what) {
     console.log(`booking: ${bookingVerdict(step1, step2)}`);
     return;
   }
-  console.error("secaudit: say portal, outreach or booking");
+  console.error("secaudit: say portal, outreach, provenance or booking");
   process.exit(2);
 }
 

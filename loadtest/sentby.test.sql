@@ -70,10 +70,18 @@ end $$;
 
 -- One whole application by the engine: claimed, the press asked for and
 -- granted, sent. Returns what stopped it ('sent', 'no claim', or the gate's word).
+-- cl/sec (20261209100000): the engine is the owner acting for the person (x-act-as), as in production.
+create or replace function pg_temp.as_engine(who uuid) returns void language plpgsql as $$
+begin
+  perform set_config('request.jwt.claim.sub', (select user_id::text from public.app_owner limit 1), true);
+  perform set_config('request.headers', json_build_object('x-act-as', who)::text, true);
+  execute 'set local role authenticated';
+end $$;
+
 create or replace function pg_temp.engine_sends(who uuid) returns text language plpgsql as $$
 declare got record; gate text;
 begin
-  perform pg_temp.as_person(who);
+  perform pg_temp.as_engine(who);
   select * into got from public.claim_next_job();
   if got.id is null then
     execute 'reset role';
@@ -150,8 +158,15 @@ begin
   -- 6. A by_hand posting is as held as any pressed one: never back in the
   --    queue by an update, never claimed, never pressed.
   perform pg_temp.as_person(o);
-  update public.jobs set status = 'queued', attempts = 0 where url = 'o/hand3';
-  update public.jobs set status = 'applying' where url = 'o/hand4';
+  -- cl/sec (20261209100000): refused outright now, not only left where it was.
+  begin
+    update public.jobs set status = 'queued', attempts = 0 where url = 'o/hand3';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    update public.jobs set status = 'applying' where url = 'o/hand4';
+  exception when insufficient_privilege then null;
+  end;
   execute 'reset role';
   if (select count(*) from public.jobs where url in ('o/hand3', 'o/hand4') and status = 'applied' and apply_mode = 'by_hand') <> 2 then
     raise exception 'FAIL: a posting the person applied to was put back in the queue or in hand';

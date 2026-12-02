@@ -360,7 +360,13 @@ export const gmailSync = createServerFn({ method: "POST" })
       // only changes where the messages come from.
       // ingestMessages already reports ok; spreading it after another one
       // silently overwrote it.
-      const stats = await ingestMessages(await mine(context), messages);
+      // cl/sec (20261209100000): mail is recorded by the server, never on the person's own
+      // session, so a person's session cannot record (or refile) mail that moves an
+      // application. The messages were just read from this person's own Gmail, and the
+      // rows are scoped to this person (forUser), as the cron and the callback do.
+      const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+      const { forUser } = await import("@/lib/scope.server");
+      const stats = await ingestMessages(forUser(supabaseAdmin, context.userId), messages);
       return {
         ...stats,
         message: `Read ${messages.length}, kept ${stats.stored}, matched ${stats.matched} to applications.`,

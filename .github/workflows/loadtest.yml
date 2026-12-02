@@ -415,6 +415,9 @@ jobs:
           psql -U postgres -d apn_seciso -v ON_ERROR_STOP=1 -qtA -f loadtest/advisories.test.sql
           # A booking moves one step at a time (deep scan lov_finding_77fdff5770e402a1): a person's own write cannot skip to booked.
           psql -U postgres -d apn_seciso -v ON_ERROR_STOP=1 -qtA -f loadtest/booking-steps.test.sql
+          # Trusted evidence (20261209100000, deep scan C2/C3): a member's own session through the API fabricates no
+          # confirmation, outcome, send record, evidence or booking step; the engine, the service role and the manual controls work.
+          psql -U postgres -d apn_seciso -v ON_ERROR_STOP=1 -qtA -f loadtest/trusted-evidence.test.sql
       # Lovable Cloud applied the first five of the overnight migrations and stopped at the sixth (2 Dec 2026).
       # This builds exactly that state, then applies the remaining ones in the order docs/LOVABLE-OVERDRIVE.md
       # gives Lovable (read from the document itself), each twice; no new table may reference the managed users

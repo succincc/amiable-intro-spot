@@ -92,6 +92,12 @@ do $$ begin
 end $$;
 
 -- 6. The reconciler: signed out, and without a workspace, refused.
+
+-- cl/sec (20261209100000): the engine calls this as the owner acting for the person (x-act-as), never on the
+-- person's own session, which may no longer file mail. An owner for that, where the database has none.
+insert into auth.users (id, email) values ('00000000-0000-4000-8000-0000000000ee', 'trusted-owner@example.test') on conflict do nothing;
+insert into public.app_owner (user_id) select '00000000-0000-4000-8000-0000000000ee' where not exists (select 1 from public.app_owner);
+
 begin;
 set local role anon;
 do $$ begin
@@ -123,7 +129,9 @@ insert into public.emails (user_id, message_id, direction, category, kind, job_i
   ('00000000-0000-4000-8000-0000000000e4', 'mo-m9', 'in', 'other', 'other', null, now() - interval '3 days', 'x');
 
 begin;
-set local request.jwt.claim.sub = '00000000-0000-4000-8000-0000000000e2';
+-- cl/sec: as the engine runs it, the owner acting for the person.
+select set_config('request.jwt.claim.sub', (select user_id::text from public.app_owner limit 1), true);
+select set_config('request.headers', '{"x-act-as":"00000000-0000-4000-8000-0000000000e2"}', true);
 set local role authenticated;
 do $$
 declare r jsonb;
