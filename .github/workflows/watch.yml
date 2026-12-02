@@ -335,7 +335,8 @@ jobs:
           # Every entry of the list carries one line here, in this shape, or
           # the build fails (unit.mjs, clockjobs.mjs):
           #   hold: <workflow.yml> | since <YYYY-MM-DD> | <why, and what lifts it>
-          held_for_db_load=" "
+          # hold: resolve.yml | since 2026-12-01 | database load; lifted after one measured run on main (apply=true, max=500): 0 answers of 5xx, no write lost
+          held_for_db_load=" resolve.yml "
           round_live=0
           for line in $jobs_list; do
             wf=$(echo "$line" | cut -d'|' -f1); every=$(echo "$line" | cut -d'|' -f2); give=$(echo "$line" | cut -d'|' -f3)
