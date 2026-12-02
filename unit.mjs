@@ -5086,7 +5086,8 @@ quiet.hideJob({ company: "ZQ" });
     /summary\.intel = \{ on: INTEL \};/.test(src),
     /const drop = INTEL && notUsedNow\(a, SELF\.prefs\);/.test(src),
     /if \(INTEL\) HOLD\.held = HOLD\.held\.filter\(\(f\) => f !== "veteran_status"\);/.test(src),
-    /if \(\/\\bmeet \(all \(of \)\?\)\?the \(basic\|minimum\|required\) qualifications[^\n]*\n    return "Yes";/.test(src),
+    // The legacy default (CANDIDATE_INTEL=0) stands, and never for a box that asks the person to describe, or a line that says they do not meet them.
+    /if \(\/\\bmeet \(all \(of \)\?\)\?the \(basic\|minimum\|required\) qualifications[^\n]*\n[^\n]*\(describe\|explain\|tell\|list\|outline[^\n]*\n    return "Yes";/.test(src),
     [wf("apply.yml"), wf("answers.yml")].map((t) => (t.match(/CANDIDATE_INTEL: \$\{\{ vars\.CANDIDATE_INTEL \|\| '1' \}\}/g) ?? []).length),
     /^\s*run: node forusers\.mjs intelcount\.mjs\s*$/m.test(wf("verify.yml")),
     // answers.yml: the questions step and (fc-int2) the hand-started question backlog cleaner each carry the switch.
