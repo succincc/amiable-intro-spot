@@ -14,6 +14,10 @@
  *   education      "Highest level of education": the profile's level, in the list's own line; "Do you have a high
  *                  school diploma or GED?": Yes where the record names one or a college degree in words (never letters: "MS Office" is no master's); never a No
  *
+ * An employer or a title comes back marked `block`: on a live form those boxes belong to the work-history section, which
+ * the applier types block by block from the person's roles (its own path); the engine settles the question for the
+ * pass and never hands the applier a value for the box.
+ *
  * From the record only: an empty field, a role without dates, two roles running to now, a list without the line,
  * or a question that asks anything more, is null and stays the person's. Never pay (the record's own reading,
  * intel.mjs), never a legally significant fact. { answer, why } or null. Pure.
@@ -87,8 +91,8 @@ export function recordAnswer(question, lines = [], p = {}, roles = [], now = new
     const last = /^(most recent|last|latest) (employer|company)( name)?$|^(name of )?(your )?most recent employer$/.test(k);
     const curT = /^(what is your )?(current|present) (job )?(title|position)$/.test(k);
     const lastT = /^(what (is|was) your )?(most recent|last|latest) (job )?(title|position)( held)?$/.test(k);
-    if (cur || curT) { const r = currentRole(roles); const v = r ? text(cur ? r.company : r.title) : ""; return v ? { answer: v, why: "the one role on the person's work history that runs to now" } : null; }
-    if (last || lastT) { const r = currentRole(roles) ?? latestRole(roles); const v = r ? text(last ? r.company : r.title) : ""; return v ? { answer: v, why: "the latest role on the person's work history" } : null; }
+    if (cur || curT) { const r = currentRole(roles); const v = r ? text(cur ? r.company : r.title) : ""; return v ? { answer: v, why: "the one role on the person's work history that runs to now", block: true } : null; }
+    if (last || lastT) { const r = currentRole(roles) ?? latestRole(roles); const v = r ? text(last ? r.company : r.title) : ""; return v ? { answer: v, why: "the latest role on the person's work history", block: true } : null; }
   }
   // How long at one employer on the record.
   {

@@ -652,7 +652,8 @@ function resolveLayers(question0, options = [], ctx0 = {}) {
     // reading answers (qualifications, pay, self-identification), never a legally significant fact.
     const f = fieldAnswer(question, lines, p, ctx.facts ?? {})
       ?? (!intelKind(question) && !protectedAsk(question, company) ? recordAnswer(question, lines, p, ctx.roles ?? [], ctx.now ? new Date(ctx.now) : new Date()) : null);
-    if (f) r = { source: "verified", answer: f.answer, ask: null, modelCalls: 0, why: f.why };
+    // (An employer or a title of the work history is typed by the applier's own section path: never from this call.)
+    if (f) r = { source: "verified", answer: f.answer, ask: null, modelCalls: 0, why: f.why, ...(f.block ? { typedByApplier: true } : {}) };
   }
   // A previous employer's address box: settled where the applier types every block from the person's stored rows.
   if (fieldRelease && (r.source === "person" || (r.source === "generated" && !r.answer)) && (workHistoryAddressAsked(question0) || workHistoryAddressAsked(question))) {

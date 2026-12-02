@@ -12008,9 +12008,10 @@ if (process.features?.typescript) {
   const ra = await import("./resolveall.mjs");
   const ctx = { profile: { ...p, posting_company: "Contoso Ltd" }, roles, answers: [], selfid: {}, at: {} };
   check("record answers: in the engine only under the field release (as the profile's own readings), for the pass and the applier alike, and never over prior employment or pay",
-    [ra.resolveQuestion("Current employer", [], { ...ctx, fieldRelease: true }).answer, ra.resolveQuestion("Current employer", [], { ...ctx, fieldRelease: false }).source, ra.applierAnswer("Current employer", ctx.profile, {}, roles, {}),
+    [ra.resolveQuestion("Current employer", [], { ...ctx, fieldRelease: true }).answer, ra.resolveQuestion("Current employer", [], { ...ctx, fieldRelease: false }).source, ra.applierAnswer("Current employer", ctx.profile, {}, roles, {}), ra.applierAnswer("What city do you live in?", ctx.profile, {}, roles, {}),
       ra.resolveQuestion("How long have you worked at Contoso Ltd?", [], { ...ctx, fieldRelease: true }).source, ra.resolveQuestion("What is your desired salary?", [], { ...ctx, fieldRelease: true }).source],
-    ["Northwind Traders", "person", "Northwind Traders", "person", "person"]);
+    // The applier gets no employer or title from this call: the work-history section types those from the person's roles (CI fixtures, the realistic form).
+    ["Northwind Traders", "person", null, "Trenton", "person", "person"]);
 }
 {
   // Operation Renaissance (INT): parity between the pass and the applier is REQUIRED (loadtest/heldout/parity.mjs: every

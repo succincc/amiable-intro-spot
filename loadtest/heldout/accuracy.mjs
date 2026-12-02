@@ -97,6 +97,7 @@ const side = () => ({ answered: 0, correct: 0, wrong: 0, wrongLegal: 0, left: 0 
 const pass = side(), applier = side();
 const wrongs = [];
 let agree = 0;
+let sectionTyped = 0;
 for (const [cls, legal, q, o, firm, truth, nf, extra] of CASES) {
   const ctx0 = ctxFor(firm, nf === "nofacts");
   const ctx = extra ? { ...ctx0, profile: { ...ctx0.profile, ...extra } } : ctx0;
@@ -106,8 +107,12 @@ for (const [cls, legal, q, o, firm, truth, nf, extra] of CASES) {
   let app = null;
   try { app = A.answerQuestion(q, own) ?? A.fieldValue(q, own) ?? null; } catch (e) { app = `ERR ${e.message}`; }
   const gotApp = app === null ? null : (o.length ? (o[A.optionFor(o, app)] ?? ra.fillFor(app, o, q)) : app);
-  if (String(gotPass ?? "") === String(gotApp ?? "")) agree++;
-  for (const [name, m, got] of [["pass", pass, gotPass], ["applier", applier, gotApp]]) {
+  // An employer or a title of the work history is typed by the applier's own section path, block by block, never from
+  // the question chain measured here: the pass's answer is measured, the applier's is not (counted apart, never as agreement won).
+  const section = r.typedByApplier === true;
+  if (section) sectionTyped++;
+  if (section || String(gotPass ?? "") === String(gotApp ?? "")) agree++;
+  for (const [name, m, got] of section ? [["pass", pass, gotPass]] : [["pass", pass, gotPass], ["applier", applier, gotApp]]) {
     if (got !== null) m.answered++;
     if (got !== null && got === truth) m.correct++;
     else if (got !== null) { m.wrong++; if (legal) m.wrongLegal++; wrongs.push(`${name} ${cls}${nf ? " (nofacts)" : ""}: ${q.slice(0, 70)} -> ${got} (true: ${truth ?? "the person's"})`); }
@@ -115,6 +120,6 @@ for (const [cls, legal, q, o, firm, truth, nf, extra] of CASES) {
   }
 }
 export const RESULT = { cases: CASES.length, pass, applier, agree };
-console.log(`accuracy: cases ${CASES.length}; pass answered ${pass.answered}, correct ${pass.correct}, wrong ${pass.wrong} (legally significant ${pass.wrongLegal}), left ${pass.left}; applier answered ${applier.answered}, correct ${applier.correct}, wrong ${applier.wrong} (legally significant ${applier.wrongLegal}), left ${applier.left}; the two agree on ${agree} of ${CASES.length}`);
+console.log(`accuracy: cases ${CASES.length}; pass answered ${pass.answered}, correct ${pass.correct}, wrong ${pass.wrong} (legally significant ${pass.wrongLegal}), left ${pass.left}; applier answered ${applier.answered}, correct ${applier.correct}, wrong ${applier.wrong} (legally significant ${applier.wrongLegal}), left ${applier.left}; the two agree on ${agree} of ${CASES.length}; typed by the applier's work-history section and not measured for it ${sectionTyped}`);
 for (const w of wrongs) console.log(`  WRONG ${w}`);
 if (/accuracy\.mjs$/.test(process.argv[1] ?? "")) process.exit(pass.wrong || applier.wrong ? 1 : 0);
