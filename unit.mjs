@@ -12221,5 +12221,24 @@ if (process.features?.typescript) {
   ], [[["error", "no_form", "login"], ["incomplete"]], [[], ["incomplete"]], 200, true, true, true]);
 }
 
+// Renaissance (agent EXE, at the coordinator's request): a lane whose every queued posting is at an employer the claim
+// rests this round ends at the peek, before a browser is installed; the peek rests no employer the claim would not.
+{
+  process.env.RULEHELD_IMPORT_ONLY = "1";
+  const P = await import("./peek.mjs");
+  const now = Date.parse("2026-12-02T18:00:00Z");
+  const seen = (r) => r.seen === true;
+  const chk = (company, hoursAgo, more = {}) => ({ company, seen: true, updated_at: new Date(now - hoursAgo * 3_600_000).toISOString(), ...more });
+  const three = [chk("Acme Co", 2), chk("acme co ", 20), chk("ACME CO", 40)];
+  const rest = (checks, sent = []) => [...P.restingEmployers(checks, sent, { now, seen })];
+  check("peek: an employer rests only on three checks seen on opened postings that will still count when the lane starts, and never with a send in the day", [
+    rest(three), rest(three.slice(0, 2)), rest([...three.slice(0, 2), chk("Acme Co", 5, { seen: false })]),
+    // the third check leaves the three days within the margin: the claim may no longer rest it, so the peek does not
+    rest([...three.slice(0, 2), chk("Acme Co", 71.5)]), rest([...three.slice(0, 2), chk("Acme Co", 71)]),
+    rest(three, [{ company: "Acme Co" }]), rest(three, [{ company: "Other" }]), rest([...three, chk("", 1), chk(null, 1), { company: "Acme Co", seen: true, updated_at: "bad" }]),
+    P.restingRow({ company: "ACME Co" }, new Set(["acme co"])), P.restingRow({ company: "ACME Co", reoffered_for: "icims-door" }, new Set(["acme co"])), P.restingRow({ company: "Other" }, new Set(["acme co"])), P.restingRow({ company: "Acme Co" }, new Set()),
+  ], [["acme co"], [], [], [], ["acme co"], [], ["acme co"], ["acme co"], true, false, false, false]);
+}
+
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);
