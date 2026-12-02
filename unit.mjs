@@ -12529,5 +12529,51 @@ if (process.features?.typescript) {
   ], [["acme co"], [], [], [], ["acme co"], [], ["acme co"], ["acme co"], true, false, false, false]);
 }
 
+// Assurance (agent EXE): certification runs what production runs (gateenv.mjs). A step of any workflow that runs a
+// root script where nothing is installed must be an environment checks.yml's gate-env job reproduces, and no module
+// such a script loads may import a package (rounds 46976072429 and 46976973388 stopped at the gate on exactly that).
+{
+  const G = await import("./gateenv.mjs");
+  const fs = await import("node:fs");
+  const s = G.survey();
+  check("gate-env: every step that runs a root script where nothing is installed is reproduced by checks.yml's gate-env job, and none of those scripts loads a package",
+    [s.uncovered.map((u) => `${u.file ?? ""} ${u.job ?? ""}: ${u.why}`), s.offenders.map((o) => `${o.module} imports ${o.imports} (from ${o.via})`), s.steps.length > 100, s.cover.nodes, s.cover.shared],
+    [[], [], true, ["20", "22"], ["parse", "unit"]]);
+  const wf = (node, steps) => `name: x\non:\n  workflow_dispatch:\njobs:\n  one:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/setup-node@v4\n        with:\n          node-version: "${node}"\n${steps}`;
+  const cover = { nodes: ["20", "22"], shared: ["parse", "unit"], bare: true, lists: true };
+  const why = (text, c = cover) => G.uncovered(G.bareSteps("new.yml", text), c).map((u) => u.why);
+  const bare = (text) => G.bareSteps("new.yml", text).map((x) => [x.node, x.scripts.join(","), x.shared.join(",")]);
+  check("gate-env: a future workflow cannot escape it (another Node, a shared check the job does not run, a job that installs something, a job that no longer lists)", [
+    why(wf("18", "      - name: Read\n        run: node peek.mjs\n")),
+    why(wf("20", "      - name: Unit checks\n        run: node unit.mjs\n"), { ...cover, shared: ["parse"] }),
+    why(wf("20", "      - name: Read\n        run: node peek.mjs\n")),
+    why("", { ...cover, bare: false }).length, why("", { ...cover, lists: false }).length,
+    // a script after the install is not bare; one before it is; a script handed to another script counts; a comment does not
+    bare(wf("20", "      - name: Before\n        run: node forusers.mjs holdaudit.mjs\n      - name: Install\n        run: |\n          npm install --no-audit playwright@1.63.0\n      - name: After\n        run: node apply.mjs\n")),
+    bare(wf("22", "      # node apply.mjs would run here\n      - name: Inline\n        run: node -e \"import('./quiet.mjs')\"\n")),
+    // the real file: the gate-env job is bare, lists, and runs the gate's two checks in the gate's order
+    (() => { const c = fs.readFileSync(new URL("./.github/workflows/checks.yml", import.meta.url), "utf8"); const j = G.workflowJobs(c).find((x) => x.name === G.GATE_JOB); const b = j.steps.map((x) => x.lines.join("\n")); return [G.gateCover(c).bare, G.gateCover(c).lists, b.findIndex((x) => x.includes(G.SHARED.parse)) < b.findIndex((x) => x.includes(G.SHARED.unit)), /UNIT_REQUIRE_PROBES/.test(b.join("\n"))]; })(),
+    (() => { const a = G.workflowJobs(fs.readFileSync(new URL("./.github/workflows/apply.yml", import.meta.url), "utf8")).find((x) => x.name === "gate"); const b = a.steps.map((x) => x.lines.join("\n")); const i = b.findIndex((x) => /npm install/.test(x)); return [a.node, b.findIndex((x) => x.includes(G.SHARED.parse)) < b.findIndex((x) => x.includes(G.SHARED.unit)), b.findIndex((x) => x.includes(G.SHARED.unit)) < i]; })(),
+  ], [["Node 18 is not in gate-env"], ['gate-env does not run "node unit.mjs"'], [], 1, 1, [["20", "forusers.mjs,holdaudit.mjs", ""]], [["22", "quiet.mjs", ""]], [true, true, true, false], ["20", true, true]]);
+  const files = {
+    // (single quotes inside: an older check above reads this file's own double-quoted imports)
+    "a.mjs": "import { b } from './b.mjs';\nimport fs from 'node:fs';\n",
+    "b.mjs": "export * from './c.mjs';\nexport const b = 1;\n",
+    "c.mjs": "// import x from 'left-pad';\nimport { chromium } from 'playwright';\n",
+    "lazy.mjs": 'export async function open() {\n  const { chromium } = await import("playwright");\n  return chromium;\n}\ntry { await import("playwright"); } catch { /* not here */ }\n',
+    "top.mjs": 'const pw = await import("playwright");\n',
+    "gone.mjs": "import './nowhere.mjs';\n",
+  };
+  const off = (f) => G.offenders([f], (x) => files[x] ?? null).map((o) => `${o.module}:${o.imports}`);
+  check("gate-env: a module loaded where nothing is installed may not import a package at top level, however far down the imports; one that asks inside a function or a try may",
+    [off("a.mjs"), off("lazy.mjs"), off("top.mjs"), off("gone.mjs"), G.offenders(["apply.mjs"]).map((o) => o.imports), G.offenders(["unit.mjs", "breaker.mjs", "peek.mjs"])],
+    [["c.mjs:playwright"], [], ["top.mjs:playwright"], ["nowhere.mjs:(missing file)"], ["playwright"], []]);
+  // Where the library IS installed the two applier probes can never be skipped: every checks.yml job that installs it and runs the unit checks requires them.
+  const cj = G.workflowJobs(fs.readFileSync(new URL("./.github/workflows/checks.yml", import.meta.url), "utf8"));
+  check("gate-env: the jobs that install the browser library require the applier probes (UNIT_REQUIRE_PROBES=1)",
+    cj.filter((j) => j.name !== G.GATE_JOB && j.steps.some((x) => x.lines.join("\n").includes(G.SHARED.unit))).map((j) => [j.name, j.steps.some((x) => /playwright@/.test(x.lines.join("\n"))), j.steps.some((x) => x.lines.join("\n").includes(G.SHARED.unit) && /UNIT_REQUIRE_PROBES: "1"/.test(x.lines.join("\n")))]),
+    [["applier", true, true], ["applier-node22", true, true]]);
+}
+
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

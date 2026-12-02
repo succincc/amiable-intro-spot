@@ -65,7 +65,11 @@ jobs:
           ln -sfn "$PW_DIR/node_modules" "$GITHUB_WORKSPACE/node_modules"
       - name: Every script parses
         run: for f in *.mjs; do node --check "$f"; done
+      # The library is installed here, so the two applier probes (parity,
+      # accuracy) must run: UNIT_REQUIRE_PROBES=1 fails the job if they were skipped.
       - name: Unit checks
+        env:
+          UNIT_REQUIRE_PROBES: "1"
         run: node unit.mjs
       # The quick reader against mock employers on this runner (nothing
       # leaves it): requests, "not modified" answers, at most two at once to
@@ -96,6 +100,55 @@ jobs:
         run: |
           set -o pipefail
           node agentbench.mjs 2>&1 | grep -E "^(held |WRONG|hostile|  refused|  WRONG|stand-in)" | cut -c1-600
+
+  # Certification runs what production runs (gateenv.mjs). A production round's
+  # gate (apply.yml job "gate") parses every script and runs the unit checks on
+  # Node 20 BEFORE the browser library is installed; on 2 Dec a release that
+  # was green here stopped two rounds there (46976072429, 46976973388),
+  # because every job above installs the library first. This job is that
+  # environment, step for step and in the gate's order, up to and including
+  # the unit checks: the same checkout depth, the same Node, the same
+  # top-level env, NOTHING installed. The gate's first step (the database
+  # breaker's gate) reads production and is not run here; its script is held
+  # to the static check below like every other.
+  #   node 20, depth 40   apply.yml gate
+  #   node 20, depth 1    successfactors.yml, tailor.yml (unit checks first, default checkout)
+  #   node 22, depth 1    the workflows that run root scripts on Node 22 with nothing installed
+  # Then gateenv.mjs: every step of every workflow that runs a root script
+  # where nothing is installed is listed, each must be an environment of this
+  # job, and no module such a script loads may import a package.
+  gate-env:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - node: "20"
+            depth: 40
+          - node: "20"
+            depth: 1
+          - node: "22"
+            depth: 1
+    env:
+      AP_DB_LIMITS: ${{ vars.AP_DB_LIMITS }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: ${{ matrix.depth }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - name: Nothing is installed here, as in the round's gate
+        run: |
+          test ! -e node_modules
+          node -e "import('playwright').then(() => { console.log('the browser library is installed: this is not the gate environment'); process.exit(1); }, () => console.log('no browser library, node ' + process.versions.node))"
+      - name: Every script parses
+        run: for f in *.mjs; do node --check "$f"; done
+      - name: Unit checks
+        run: node unit.mjs
+      - name: Every script a workflow runs where nothing is installed can start there
+        run: node gateenv.mjs
 
   # The same unit checks on Node 22, where Node strips TypeScript types: the
   # blocks that read the panel's own TypeScript (unit.mjs, guarded by
@@ -143,6 +196,7 @@ jobs:
       - name: Unit checks, every TypeScript block included
         env:
           UNIT_REQUIRE_TS: "1"
+          UNIT_REQUIRE_PROBES: "1"
         run: node unit.mjs
 
   # Every fixture application (selftest.mjs), in four parts at once on this
