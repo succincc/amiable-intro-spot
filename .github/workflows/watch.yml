@@ -322,11 +322,12 @@ jobs:
           # measured run on main (apply=true, max=500) answered with no 5xx
           # and no write lost; its own cron lines stay paused, the clock
           # starts it every six hours as listed above.
+          # natcat.yml seventh, on the same terms (apply=true, cold_in=true,
+          # max=400). The list is empty: nothing is held.
           # Every entry of the list carries one line here, in this shape, or
           # the build fails (unit.mjs, clockjobs.mjs):
           #   hold: <workflow.yml> | since <YYYY-MM-DD> | <why, and what lifts it>
-          # hold: natcat.yml | since 2026-12-01 | database load; lifted after one measured run on main (apply=true, cold_in=true, max=400): 0 answers of 5xx, no write lost
-          held_for_db_load=" natcat.yml "
+          held_for_db_load=" "
           round_live=0
           for line in $jobs_list; do
             wf=$(echo "$line" | cut -d'|' -f1); every=$(echo "$line" | cut -d'|' -f2); give=$(echo "$line" | cut -d'|' -f3)
