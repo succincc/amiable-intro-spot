@@ -12240,6 +12240,27 @@ if (process.features?.typescript) {
     /if \(door\.stop\) \{[\s\S]{0,700}outboundHosts\(job\)[\s\S]{0,400}return door\.stop;\s*\}/.test(src),
   ], ["icims.com", "icims.com", "human-check provider", "analytics", "error telemetry", "another site", "no host", {}, true]);
 }
+{
+  // Operation Renaissance (INT): a held personal fact is never inferred, a fact answers only the question it is about,
+  // and the control's machine names after a question are not part of it (ren/exe labeltail.mjs, at the engine's entry).
+  process.env.RESOLVEALL_IMPORT_ONLY = "1";
+  const ra = await import("./resolveall.mjs");
+  const src = (await import("node:fs")).readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
+  const degree = { resume_text: "PAT EXAMPLE\nEDUCATION\nBachelor of Science, State University, 2015", posting_company: "Globex" };
+  const A = (q, p) => ra.applierAnswer(q, p, {}, [], {});
+  const held = { ...degree, over_18: "Yes", can_background_check: "Yes", willing_to_relocate: "No", state: "PA", country: "United States", needs_sponsorship: "No", work_authorized: "Yes" };
+  check("held facts: age is never read off a degree on the resume, in the engine or in the applier's own rule; a fact joined to a second condition is the person's; two names of one fact are one condition",
+    [A("Are you at least 18 years of age?", degree), A("Are you at least 18 years of age?", { ...degree, over_18: "Yes" }), A("Are you willing to relocate?", degree), A("Can you pass a background check?", degree),
+      /const over = p\.over_18 \?\? ageSays\(p\) \?\? null;/.test(src), /\(bachelor\|associate\|master\)\('\?s\)\?\\b\|\\bB\\\.\?\[AS\]\\\.\?\\b\|\\bA\\\.\?\[AS\]\\\.\?\\b\/\.test\(String\(p\.resume_text/.test(src),
+      A("Do you live in New Jersey and are you at least 18?", held), A("Are you over 18 with reliable transportation?", held), A("Are you 18 years of age and older?", held),
+      A("Are you willing to undergo a background check and drug screen?", held), A("Are you willing to relocate with your family?", held),
+      ra.secondCondition("are you at least 18 years of age"), ra.secondCondition("are you authorized to work in us with or without sponsorship"), Boolean(ra.secondCondition("are you over 18 with reliable transportation"))],
+    [null, "Yes", null, null, true, false, null, null, "Yes", "Yes", "No", null, null, true]);
+  check("engine entry: the control's machine names after the question are set aside for every reader; words meant for a person are read as before",
+    [A("Will you now or in the future require visa sponsorship? sponsor_q7 sponsor_q7", held), A("Are you willing to relocate? relocate relocate", held), A("Are you willing to relocate? If yes, please explain where.", held)],
+    // (The last: an "if yes" follow-up after a fact that is a No changes nothing; read as before.)
+    ["No", "No", "No"]);
+}
 
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

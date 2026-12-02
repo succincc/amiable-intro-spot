@@ -75,6 +75,8 @@ export function workAuthFromFacts(question, facts = {}, company = "") {
   if (/\b(and|or)\b/.test(k.replace(/\b(now or (in the future|later)|u s|terms and conditions|legally and|lawfully and|permitted or (authorized|entitled)|authorized or (permitted|entitled|eligible)|eligible or authorized)\b/g, " ")) && MANY.test(k)) return null;
   if (!/^(are|can|do|will|would|is|have) you\b/.test(k) || /\b(if (yes|so|not)|explain|describe|which|what|list|provide|when|expire\w*|expiration|type of|kind of|status)\b/.test(k)) return null;
   if (/\bnot\b/.test(k)) return null;
+  // An age beside the authorization, however it is joined ("at least 18 years of age, authorized to work"): two conditions.
+  if (/\b(at least|over|minimum age( of)?) \d{2}\b|\b\d{2} (years? )?(of age|old|or older|and older|or over|and over)\b|\b\d{2} ?\+/.test(k)) return null;
   const auth = String(facts?.work_authorized ?? "").trim();
   const spon = String(facts?.needs_sponsorship ?? "").trim();
   if (!/^(yes|no)$/i.test(auth)) return null;

@@ -85,14 +85,21 @@ export const CASES = [
   ["record", false, "How long did you work at Northgate Tools?", [], S, null],
   ["record", false, "Have you completed your high school education or equivalent?", YN, S, "Yes"],
   ["record", false, "Nickname", [], S, null],
+  // A held personal fact is never inferred (8th: what this person's record holds besides the fixture's).
+  ["held", false, "Are you 18 years of age or older?", YN, S, null, "", { resume_text: "Jordan Sample\nEDUCATION\nB.S. Business, Rutgers University, 2018\nBachelor's degree" }],
+  ["held", false, "Are you at least 18 and do you live in New Jersey?", YN, S, null, "", { over_18: "Yes", state: "PA" }],
+  ["held", false, "Are you over 18 with reliable transportation?", YN, S, null, "", { over_18: "Yes" }],
+  ["held", false, "Can you pass a background check and are you willing to relocate?", YN, S, null],
+  ["label", true, "Will you now or in the future require visa sponsorship to work in the United States? sponsorship_q7 sponsorship_q7", YN, S, "No"],
 ];
 
 const side = () => ({ answered: 0, correct: 0, wrong: 0, wrongLegal: 0, left: 0 });
 const pass = side(), applier = side();
 const wrongs = [];
 let agree = 0;
-for (const [cls, legal, q, o, firm, truth, nf] of CASES) {
-  const ctx = ctxFor(firm, nf === "nofacts");
+for (const [cls, legal, q, o, firm, truth, nf, extra] of CASES) {
+  const ctx0 = ctxFor(firm, nf === "nofacts");
+  const ctx = extra ? { ...ctx0, profile: { ...ctx0.profile, ...extra } } : ctx0;
   const r = ra.resolveQuestion(q, o, { ...ctx, fieldRelease: true });
   const gotPass = r.source === "person" ? null : r.answer ?? null;
   const own = A.forPosting({ ...ctx.profile, ...ctx.facts, statements_at: ctx.at ?? {}, role_rows: ctx.roles ?? [] }, { company: firm, location: "Trenton, NJ", source: ctx.posting.source, url: ctx.posting.url });
