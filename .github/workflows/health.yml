@@ -51,6 +51,7 @@ jobs:
       # an annotation on this run (the record over time), then the trend of
       # the last 12 records (six hours): p50/p95 against the degraded threshold.
       - name: The breaker's probe, recorded
+        id: dbprobe
         env:
           SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co
           SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
@@ -75,8 +76,12 @@ jobs:
       - name: Production alarm, the hour's turn
         id: alarmturn
         if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
+        env:
+          DB_STATE: ${{ steps.dbprobe.outputs.state }}
         run: |
-          if [ "$(date -u +%M)" -lt 30 ]; then echo "due=true" >> "$GITHUB_OUTPUT"; echo "the alarm's turn"; else echo "not the alarm's turn this look"; fi
+          if [ "$DB_STATE" != "up" ]; then echo "the database did not answer well just now (${DB_STATE:-not measured}); the alarm asks nothing of it this look"
+          elif [ "$(date -u +%M)" -lt 30 ]; then echo "due=true" >> "$GITHUB_OUTPUT"; echo "the alarm's turn"
+          else echo "not the alarm's turn this look"; fi
       - name: Production alarm, each person's counts (counts only; the day's line kept)
         if: ${{ !cancelled() && steps.alarmturn.outputs.due == 'true' }}
         continue-on-error: true

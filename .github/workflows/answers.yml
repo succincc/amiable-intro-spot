@@ -56,6 +56,7 @@ jobs:
       # the questions in hand (answerback.mjs runs in it); this run then ends
       # having done nothing, and the clock offers the pass again next look.
       - name: The clock's pass, the database breaker's gate
+        id: passgate
         if: ${{ github.event.inputs.pass == 'true' }}
         env:
           SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co
@@ -119,7 +120,7 @@ jobs:
       # apply); what is left kept for the panel. Each person's own rows.
       - name: Resolve All, for the panel's button
         # Also the clock's (input "pass"): the same pass, recorded as a round's and not as a press of the button.
-        if: ${{ !cancelled() && (github.event.action == 'resolve' || (github.event.inputs.pass == 'true' && (github.event.inputs.clean == 'none' || github.event.inputs.clean == ''))) && steps.giveway.outputs.skip != 'true' }}
+        if: ${{ !cancelled() && (github.event.action == 'resolve' || (github.event.inputs.pass == 'true' && (github.event.inputs.clean == 'none' || github.event.inputs.clean == ''))) && steps.giveway.outputs.skip != 'true' && steps.passgate.outcome != 'failure' }}
         env:
           SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co
           SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U

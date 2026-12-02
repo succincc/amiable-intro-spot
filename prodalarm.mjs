@@ -119,7 +119,8 @@ export function signsOf(people, late = { late: [], never: [] }, L = LIMITS) {
 }
 
 /** The issue's title for a set of signs: the fingerprint the next run compares. Pure. */
-export const titleFor = (signs) => `ApplyNow: production alarm (${[...signs].sort().join(", ")})`;
+export const TITLE = "ApplyNow: production alarm";
+export const titleFor = (signs) => `${TITLE} (${[...signs].sort().join(", ")})`;
 
 /**
  * What to do with the one issue: { act: "none" | "open" | "change" | "close",
@@ -257,7 +258,8 @@ async function tell() {
   if (env.ALARM_TELL !== "true" || !REPO || !TOKEN) { console.log("alarm: nobody told from this run (ALARM_TELL=true on main tells the owner, once a change)"); return; }
   // With nobody counted, the sending signs are unknown, not clear: an open issue is left as it is.
   if (!people.length && !s.signs.length) { console.log("alarm: the issue is left as it is (no counts this run)"); return; }
-  const open = ((await gh(`repos/${REPO}/issues?state=open&labels=${LABEL}&per_page=5`)) ?? []).filter((i) => !i.pull_request)[0] ?? null;
+  // Found by its title, not by its label: a label GitHub did not keep would open one issue an hour.
+  const open = ((await gh(`repos/${REPO}/issues?state=open&per_page=100`)) ?? []).filter((i) => !i.pull_request && String(i.title ?? "").startsWith(TITLE))[0] ?? null;
   const plan = issuePlan(open ? { number: open.number, title: open.title } : null, s.signs);
   const body = `${s.lines.map((l) => `- ${l}`).join("\n")}\n\nCounts over everyone, from the rounds' own records and GitHub's record of each job. Sent ${s.totals.sent24} in 24 h; daily mean of the seven days before ${s.totals.mean7}; tried ${s.totals.tried24}; queued ${s.totals.queued}.\n\nThis issue is written to when the set of signs changes and closed when they clear; not once a run.`;
   if (plan.act === "open") await gh(`repos/${REPO}/issues`, { method: "POST", body: JSON.stringify({ title: plan.title, body, labels: [LABEL] }) });

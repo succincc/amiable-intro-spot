@@ -11840,7 +11840,7 @@ if (process.features?.typescript) {
   check("clock (ren/sys): the whole pass is on the clock every six hours, listed after applying and measuring, given way to a round in the clock and in its own job, behind the breaker's gate, and never recorded as a press of the button",
     [last?.wf, last?.everyH, last?.give, at("apply.yml") >= 0 && at("apply.yml") < at("answers.yml"), at("measure.yml") < at("answers.yml"),
       /if \[ "\$wf" = "answers\.yml" \]; then[\s\S]{0,700}round_live[\s\S]{0,400}continue/.test(watch),
-      /inputs\.pass == 'true'[\s\S]{0,400}node breaker\.mjs gate answers\.yml/.test(answers), /id: giveway/.test(answers),
+      /inputs\.pass == 'true'[\s\S]{0,400}node breaker\.mjs gate answers\.yml/.test(answers), /id: giveway/.test(answers) && /steps\.passgate\.outcome != 'failure'/.test(answers),
       (answers.match(/steps\.giveway\.outputs\.skip != 'true'/g) ?? []).length, /RESOLVE_SOURCE: \$\{\{ github\.event\.action == 'resolve' && 'button' \|\| 'round' \}\}/.test(answers),
       /group: \$\{\{ github\.ref == 'refs\/heads\/main' && 'applypilot-answers' \|\| 'dev-prod' \}\}\n\s+cancel-in-progress: false/.test(answers)],
     ["answers.yml", 6, "pass=true", true, true, true, true, true, 2, true, true]);
@@ -11894,7 +11894,7 @@ if (process.features?.typescript) {
     [{ "2026-12-01": { sent: 2, tried: 40, top: "x" }, "2026-12-02": { sent: 0, tried: 12 } }, { "2026-11-30": { sent: 1 }, "2026-12-01": { sent: 2 } }, true, "the person's to answer", "another reason"]);
   const hy = (await import("node:fs")).readFileSync(new URL("./.github/workflows/health.yml", import.meta.url), "utf8");
   check("alarm: health.yml runs it on main only, about once an hour, never failing the probe, telling only from main, with the summary step and the issue step after the breaker's record",
-    [(hy.match(/steps\.alarmturn\.outputs\.due == 'true'/g) ?? []).length, /id: alarmturn\n\s+if: \$\{\{ !cancelled\(\) && github\.ref == 'refs\/heads\/main' \}\}/.test(hy), (hy.match(/continue-on-error: true/g) ?? []).length >= 3,
+    [(hy.match(/steps\.alarmturn\.outputs\.due == 'true'/g) ?? []).length, /id: alarmturn\n\s+if: \$\{\{ !cancelled\(\) && github\.ref == 'refs\/heads\/main' \}\}/.test(hy) && /if \[ "\$DB_STATE" != "up" \]/.test(hy) && /id: dbprobe/.test(hy), (hy.match(/continue-on-error: true/g) ?? []).length >= 3,
       hy.indexOf("node dbhealth.mjs record") < hy.indexOf("node forusers.mjs prodalarm.mjs"), /issues: write/.test(hy)],
     [2, true, true, true, true]);
 }

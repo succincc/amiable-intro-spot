@@ -488,9 +488,10 @@ jobs:
           esac
           if [ -n "$backup" ]; then
             echo "backup clock: NOT WORKING (the panel cannot wake the clock; GitHub's own timer is the only way back in)"
-            open=$(gh api "repos/$REPO/issues?state=open&labels=clock-backup&per_page=1" --jq 'length' 2>/dev/null || echo 1)
+            # Found by its title, not by its label: a label GitHub did not keep would open one issue a run.
+            open=$(gh api "repos/$REPO/issues?state=open&per_page=100" --jq '[.[] | select(.title | startswith("ApplyNow: the backup clock"))] | length' 2>/dev/null || echo 1)
             if [ "${open:-1}" = "0" ]; then
-              gh api "repos/$REPO/issues" -f title="ApplyNow: the scheduler's backup is not working" \
+              gh api "repos/$REPO/issues" -f title="ApplyNow: the backup clock is not working" \
                 -f body="$backup The scheduler itself is running. Close this issue once the token is set; it opens again only if the backup fails again." \
                 -f "labels[]=clock-backup" >/dev/null 2>&1 || echo "the issue could not be opened"
             fi
