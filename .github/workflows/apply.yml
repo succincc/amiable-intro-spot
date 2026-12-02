@@ -445,7 +445,12 @@ jobs:
       - name: Resume reader
         if: ${{ steps.peek.outputs.run != 'false' }}
         continue-on-error: true
-        run: npm install --prefix "$HOME/pdfjs" --no-audit --no-fund --omit=optional pdfjs-dist@6.5.438 >/dev/null 2>&1 || echo "pdfjs not installed; pdftotext reads the resume back"
+        # asr/life: and said, in one line, whether the reader really reads on this Node. From 30 Nov
+        # to 2 Dec it did not (pdfjs 6 on Node 20), nothing said so, and every tailored resume was
+        # replaced by the person's own.
+        run: |
+          npm install --prefix "$HOME/pdfjs" --no-audit --no-fund --omit=optional pdfjs-dist@6.5.438 >/dev/null 2>&1 || echo "pdfjs not installed; pdftotext reads the resume back"
+          node --input-type=module -e "import('./resumeverify.mjs').then((m) => m.readerCheck()).then(console.log)" || true
 
       # Previous employers' addresses (employerprep.mjs, owner's decisions 2
       # and 3), before the lane that meets Paylocity's work history: the

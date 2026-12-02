@@ -12647,21 +12647,7 @@ if (process.features?.typescript) {
 // checked", never a failed resume.
 {
   const RV = await import("./resumeverify.mjs");
-  // A one-page PDF written by hand (no browser): two lines of text in a standard font.
-  const pdfOf = (lines) => {
-    const stream = `BT /F1 12 Tf 72 720 Td ${lines.map((l, i) => `${i ? "0 -18 Td " : ""}(${l.replace(/[()\\]/g, "\\$&")}) Tj`).join(" ")} ET`;
-    const objs = [
-      "<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-      "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>",
-      `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
-    ];
-    let out = "%PDF-1.4\n";
-    const at = [];
-    objs.forEach((o, i) => { at.push(out.length); out += `${i + 1} 0 obj\n${o}\nendobj\n`; });
-    const xref = out.length;
-    out += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n${at.map((n) => `${String(n).padStart(10, "0")} 00000 n \n`).join("")}trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
-    return Buffer.from(out, "latin1");
-  };
+  const pdfOf = RV.samplePdf;
   class Bare extends Promise {}
   Object.defineProperty(Bare, "withResolvers", { value: undefined, configurable: true, writable: true });
   const made = RV.ensureWithResolvers(Bare).withResolvers();
@@ -12682,7 +12668,10 @@ if (process.features?.typescript) {
   if (lib) {
     const got = await RV.extractPdfText(pdfOf(["Pat Example", "pat@example.test 555-010-0100"]));
     check(`resume read-back: pdfjs reads a file on this Node (${process.version.split(".")[0]})`, [got.reader, got.error ?? null, got.pages, got.lines], ["pdfjs", null, 1, ["Pat Example", "pat@example.test 555-010-0100"]]);
-  } else console.log("  resume read-back: pdfjs is not installed here; the real read is checked where it is (checks.yml, Node 20 and 22)");
+  } else console.log("  resume read-back: pdfjs is not installed here; the real read runs in checks.yml's panel job (Node 20, src/lib/resume-readback.test.ts) and is said in every lane (readerCheck)");
+  check("resume read-back: the lane says in one line whether its reader reads", [/^resume reader: (pdfjs reads a file on v\d+\.\d+\.\d+ \(2 of 2 lines\)|pdfjs is not installed on this machine)/.test(await RV.readerCheck())], [true]);
+  const lane = (await import("node:fs")).readFileSync(new URL("./.github/workflows/apply.yml", import.meta.url), "utf8");
+  check("resume read-back: every lane that installs the reader says whether it reads", [/pdfjs-dist@6\.5\.438[^\n]*\n\s+node --input-type=module -e "import\('\.\/resumeverify\.mjs'\)\.then\(\(m\) => m\.readerCheck\(\)\)\.then\(console\.log\)" \|\| true/.test(lane)], [true]);
 }
 
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);

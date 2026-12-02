@@ -58,6 +58,38 @@ export function ensureWithResolvers(P = Promise) {
   return P;
 }
 
+/**
+ * A one-page PDF written by hand (no browser, no library): the given lines in a standard font. For
+ * the reader's own check (readerCheck below, unit.mjs, src/lib/resume-readback.test.ts).
+ */
+export function samplePdf(lines = ["Pat Example", "pat@example.test 555-010-0100"]) {
+  const stream = `BT /F1 12 Tf 72 720 Td ${lines.map((l, i) => `${i ? "0 -18 Td " : ""}(${String(l).replace(/[()\\]/g, "\\$&")}) Tj`).join(" ")} ET`;
+  const objs = [
+    "<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>",
+    `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+  ];
+  let out = "%PDF-1.4\n";
+  const at = [];
+  objs.forEach((o, i) => { at.push(out.length); out += `${i + 1} 0 obj\n${o}\nendobj\n`; });
+  const xref = out.length;
+  out += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n${at.map((n) => `${String(n).padStart(10, "0")} 00000 n \n`).join("")}trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  return Buffer.from(out, "latin1");
+}
+
+/**
+ * Whether the resume reader on this machine really reads: one line, for a round's log (apply.yml,
+ * after the reader is installed). Counts and a version only.
+ */
+export async function readerCheck() {
+  const lib = await loadPdfjs();
+  if (!lib) return `resume reader: pdfjs is not installed on this machine (${process.version}); pdftotext reads the resume back where it is there`;
+  const want = ["Pat Example", "pat@example.test 555-010-0100"];
+  const got = await extractPdfText(samplePdf(want));
+  const ok = got.reader === "pdfjs" && got.lines.join("|") === want.join("|");
+  return ok ? `resume reader: pdfjs reads a file on ${process.version} (2 of 2 lines)` : `resume reader: pdfjs does NOT read on ${process.version} (${got.error ?? `${got.lines.length} of 2 lines`}): every resume goes unchecked until it does`;
+}
+
 let PDFJS;
 /** pdfjs, from the repository's own dependencies or the runner's side install; null where neither is there. */
 export async function loadPdfjs() {

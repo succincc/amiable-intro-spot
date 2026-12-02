@@ -11,7 +11,7 @@ Agent LIFE: the lifecycle end to end. Branch `asr/life` from main `3332970`. Con
 | 1c | B10 `calendar.server.ts` line 200 | the zone from `scheduling_prefs`; a test | tested (isolated) | `timesToOffer` and `redraft.server.ts` use `personZone`; `calendar-standin.test.ts` (Pacific / Eastern / a bad row) |
 | 2a | Held jobs running; supply by rule | each with its newest run; supply never overriding a rule | done | clock 46981395354: 28 jobs, none held; audit 13.4 (334 queued and tried; the rest by rule) |
 | 2b | **B12 (new)** slower jobs restarted when their run leaves the record | a job of a day or more waits out its own period | tested (isolated: unit 4 checks; the clock's own look script with stand-in `gh`, `node`, `curl`) | `clocknote.mjs`, `watch.yml` (3 small hunks); before: "indexes.yml: never run -> never run; started" (clock 46972368176); after: "no run on record; the clock's note: 25.4 h ago -> not due" |
-| 2c | **B13 (new)** resume tailoring reaches the application | the read-back works on the applier's Node | tested (isolated, Node 20.20.2 and 22) | `resumeverify.mjs`; before on Node 20: reader error, 6 problems on a 5-line file (production: 50 of 50 failed, 38 "own", four rounds); after: 5 lines read. Unit: 3 checks, one reads a real file where pdfjs is installed (checks.yml, both Nodes) |
+| 2c | **B13 (new)** resume tailoring reaches the application | the read-back works on the applier's Node | tested (isolated, Node 20.20.2 and 22) | `resumeverify.mjs`; before on Node 20: reader error, 6 problems on a 5-line file (production: 50 of 50 failed, 38 "own", four rounds); after: 5 lines read. Unit: 5 checks. `src/lib/resume-readback.test.ts` reads a real file with pdfjs in checks.yml's panel job (Node 20, pdfjs installed) with `Promise.withResolvers` taken away first. Every lane now prints `readerCheck()` after installing the reader (`apply.yml`, one line added to the step): "resume reader: pdfjs reads a file on v20…" is the production proof |
 | 2d | Mail ingestion and classification | fix what the code shows; request the audit | tested (isolated) | D1: a cancelled job alert was read as a withdrawn position (3 of 5 wordings): fixed, `classify-alert-cancel.test.ts` 11 of 11 (a position cancelled in the same sentence, or after a comma, still reads), 205 classifier tests pass. "N h behind" for a quiet mailbox: reworded, unit. Production figure: request 2 |
 | 2e | Follow-ups require a confirmed send | rule and test | tested (isolated) | `outreachgate.ts sendConfirmed`, route, `outreach.mjs`, `secaudit.mjs`; vitest 6, unit 2. Sending stays off |
 | 2f | Booking guard; assessments permission per test | verified | verified, unchanged | vitest: `assess-permitted.e2e`, `assessagent`, `assessment`, `scheduling-flow`, `schedprefs`, `correspondence-gates`: 43 pass |
@@ -59,7 +59,7 @@ report). With the hunk and nobody having chosen, behaviour is exactly as today (
 | loadtest 46990754116 | `5f04abf` | success (rollout order twice, trusted-evidence, capability-equality 7 of 7) |
 | checks on the final commit | see the hand-back | |
 
-Local on the final commit: unit 1,378 of 1,378 (Node 22) and 1,358 of 1,358 (Node 20.20.2; 11 TypeScript blocks run
+Local on the final commit: unit 1,380 of 1,380 (Node 22) and 1,360 of 1,360 (Node 20.20.2; 11 TypeScript blocks run
 on Node 22 only), tsc, eslint, wfcheck clean. Baseline on `3332970`: 1,365.
 
 ## Not done, and how to continue
