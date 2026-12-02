@@ -115,7 +115,7 @@ export function recordAnswer(question, lines = [], p = {}, roles = [], now = new
   if (/^(what is (your|the) )?highest (level|degree) of education( completed| attained| achieved| you have completed)?$|^highest (education|degree)( level)?( completed| attained)?$|^education level$/.test(k)) return fit(text(p.education_level), "the education level on the person's profile");
   if (/^(do you have|have you (earned|obtained|received|completed)) (a |your )?high school (diploma|degree|education)( or (a )?(ged|equivalent|equivalency|ged equivalent|general education(al)? (development|diploma)))?$|^(did you graduate( from)? high school|are you a high school graduate|have you graduated( from)? high school)( or (earn|obtain|receive|have) (a |your )?(ged|equivalent))?$/.test(k) && (!L.length || yn)) {
     const rec = `${text(p.education_level)}\n${text(p.resume_text)}`;
-    if (/\b(high school diploma|h\.?s\.? diploma|ged|general educational? development|associate'?s?( degree| of)|bachelor'?s?( degree| of)|master'?s?( degree| of))\b/i.test(rec)) return fit("Yes", "the education on the person's record");
+    if (/\b(high school diploma|h\.?s\.? diploma|ged|general educational? development|associate'?s? degree|associate (of|in) (arts|science|applied \w+)|bachelor'?s? degree|bachelor of (arts|science|\w+ administration|engineering|fine arts|applied \w+)|master'?s? degree|master of (arts|science|\w+ administration|engineering|education|fine arts|public \w+|social work))\b/i.test(rec)) return fit("Yes", "the education on the person's record");
   }
   return null;
 }

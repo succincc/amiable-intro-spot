@@ -91,7 +91,7 @@ note for current employees between asterisks, and a note followed by a validatio
 | a label that says its question again (sponsorship 20, citizenship 1) | 21 | 39 | 21, from the confirmed fact (20 of them with what the owner has confirmed today) |
 | prior employment filed as one-off or compound | 12 | 28 | 2 settled; 5 masked beyond judging; 5 the person's (details asked, legacy, only now) |
 | personal fact (applied or interviewed before, a relationship, a licence, a certification, a facility, a background check, a self-assessment, self-identification) | 16 | 26 | 0 (the person's) |
-| professional yes or no ("do you have experience with ...") | 13 | 16 | 0: answerable only where the resume says it; continuation below |
+| professional yes or no ("do you have experience with ...") | 13 | 16 | read once now (9 of the 13 were a label said twice); a Yes where the resume names what is asked was already the engine's (the option rules, with the form's Yes / No list), never a No from absence: none for the fixture, whose resume names none |
 | record-answerable by calculation ("how many years of ...") | 9 | 9 | read once now (each was a label said twice); answered where the dated roles match, none for the fixture |
 | standing preference (work at the posting's location; hours a week; reliable transportation) | 4 | 8 | 1 (5 postings); the others wait on the person's standing answer |
 | not a question (a notice, a heading) / employer-specific | 6 | 13 | 0 |
@@ -128,8 +128,8 @@ jobs needs_help, answers, experience, review_marks, search_config); a few minute
 
 ## Continuation
 
-1. Professional yes or no (13 wordings): a "Yes" where the resume names the tool or the field in the person's own lines
-   (as `languageAnswer` does for a language); never a "No" from absence. Needs the applier's `lastResort` to agree.
+1. Professional yes or no (13 wordings): nothing to add. Checked: with the label read once, the existing option rule
+   answers "Do you have experience working with <tool>?" Yes where the resume names the tool, and leaves it otherwise.
 2. The employer's short name in a question ("O&M" for a longer posting name): `employerfamily.mjs` aliases, then the
    family reader takes it through `sameFirm`.
 3. Stems cut short: once the audit prints them, extend `answerpath.mjs stemPlan` only for starts that can end one way.

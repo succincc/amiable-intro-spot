@@ -36,7 +36,7 @@ const REFERRED = /\b(were|was|are|have) you (been )?referred\b|referred by (a|an
 const REFERRER_NAME = /^\s*if (applicable|any|so|yes)\b[^.?]{0,90}\bname of the (person|employee|individual|team member)\b/i;
 const MARKETING = /\b(additional emails?|marketing communications?|newsletters?|talent (community|network)|promotional)\b/i;
 // asr/rec (production wording, 5 postings): "if there is a specific location, are you willing to work in that location": the posting's own place.
-const ON_SITE = /\b(on-?site|in the office|work from the office)\b|\bwilling to work (?:in|at|from|out of) (?:that|this|the (?:posted|listed|specified|job s|position s)) (?:specific |work )?(?:location|office|site)\b/i;
+const ON_SITE = /\b(on-?site|in the office|work from the office)\b|\bwilling to work (?:in|at|from|out of) (?:that|this|the (?:posted|listed|specified|job(?:'s|’s)?|position(?:'s|’s)?)) (?:specific |work )?(?:location|office|site)\b/i;
 const SCHEDULE = /\b(five days a week|5 days a week|hybrid schedule|days per week|days a week)\b/i;
 /** A line of a letter or a notice read as a label ("Thanks for joining our talent community!"): never a question put to the person. */
 const LETTER = /^(thanks|thank you|your |you |we |hi |hello|dear |sorry|congratulations|unfortunately|note |filled |it has |stopped )/;

@@ -68,7 +68,8 @@ export function onceAsked(label) {
     if (i === copies.length - 1 && (field || FIELD_HEAD.test(rest))) c = c.replace(FIELD_TAIL, "");
     else if (i === copies.length - 1) c = c.replace(/\s+is (?:a )?(?:required|mandatory)(?: field)?\.?\s*$/i, "");
     const ck = wordsOf(c);
-    if (!ck.length) continue;
+    // Nothing this reads as words (another script, symbols): only stars, stops and spaces are nothing; anything else is left whole.
+    if (!ck.length) { if (/[^\s*.:;,()\-–—]/.test(c)) return raw; continue; }
     const dropped = leftOut(ck, fk, i === copies.length - 1 && !/[?.]$/.test(c));
     if (!dropped) return raw;
     if (ck.length < 3 || ck.length * 3 < Math.min(fk.length, 30)) return field && ck.length >= 2 && leftOut(ck, fk.slice(0, ck.length), true)?.length === 0 ? first : raw;

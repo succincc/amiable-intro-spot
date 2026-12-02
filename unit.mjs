@@ -13073,6 +13073,25 @@ if (process.features?.typescript) {
     /\.catch\(notWritten\(used, "an answer brought to the person's own"\)\)/.test(src), /\.catch\(notWritten\(used, "a stop's mark"\)\)/.test(src),
   ], [0, 5, true, true, true, true]);
 }
+{
+  // asr/rec, from the review of this branch: a state's name inside another's, a code that is also a word, a degree
+  // read off a job title, and a tail in another script after a question.
+  const { livesInListedState: L } = await import("./livesin.mjs");
+  const { onceAsked } = await import("./labelagain.mjs");
+  const { recordAnswer } = await import("./recordanswer.mjs");
+  const q = (t) => `Do you live in any of the following states: ${t}`;
+  check("lives in a listed state: West Virginia is never Virginia, Washington D.C. never the state, and a code that is also a word counts for the person's own state only as an item of the list", [
+    L(q("West Virginia, Ohio, Kentucky?"), { state: "VA" }), L(q("West Virginia, Ohio, Kentucky?"), { state: "WV" }), L(q("Washington, D.C., Maryland, Virginia?"), { state: "WA" }), L(q("Washington, D.C., Maryland, Virginia?"), { state: "DC" }),
+    L(q("NJ, NY OR PA?"), { state: "OR" }), L(q("CA, WA, OR?"), { state: "OR" }), L(q("NJ, NY OR PA?"), { state: "NJ" }), L(q("az, fl, ga, id"), { state: "FL" }), L(q("California, Texas, Florida?"), { state: "NJ" }), L(q("Oregon or Idaho?"), { state: "OR" }),
+  ], ["No", "Yes", "No", "Yes", null, "Yes", "Yes", "Yes", "No", "Yes"]);
+  check("label said again: a tail this cannot read as words (another script) is never dropped; stars and stops are",
+    [onceAsked("Have you worked for Acme? (если да, когда?)"), onceAsked("Have you worked for Acme? *"), onceAsked("Have you worked for Acme? 您是否曾在此工作")],
+    ["Have you worked for Acme? (если да, когда?)", "Have you worked for Acme?", "Have you worked for Acme? 您是否曾在此工作"]);
+  const hs = (resume) => recordAnswer("Did you graduate from high school?", ["Yes", "No"], { resume_text: resume }, [])?.answer ?? null;
+  check("high school, from the record's own words: a degree or a diploma named as one, never a job title that holds the word",
+    [hs("Sales Associate of the Year, 2022\nCashier, 2019 - present"), hs("Master of Ceremonies, city fair"), hs("Associate of Science, Mercer County College, 2018"), hs("High School Diploma, 2016"), hs("Bachelor of Science in Biology")],
+    [null, null, "Yes", "Yes", "Yes"]);
+}
 
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

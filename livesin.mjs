@@ -24,6 +24,8 @@ export const STATE_NAMES = {
   WV: "West Virginia", WI: "Wisconsin", WY: "Wyoming", PR: "Puerto Rico",
 };
 
+const WORD_CODES = new Set(["OR", "IN", "ME", "OK", "HI", "AS", "ID", "LA", "MA", "PA", "DE", "OH", "AL"]);
+
 export function livesInListedState(label, p) {
   // "Do you reside in the US?" A state on file that is one of the fifty (or
   // the District) says yes; anything else on file leaves it to the owner.
@@ -44,8 +46,17 @@ export function livesInListedState(label, p) {
   const words = tail.split(/[^A-Za-z]+/).filter(Boolean);
   const codes = words.filter((w) => w.length === 2 && STATE_NAMES[w.toUpperCase()]).map((w) => w.toUpperCase());
   const codeList = codes.length >= 3 && codes.length >= words.length * 0.7;
-  const listed = Object.keys(STATE_NAMES).filter(
-    (k) => new RegExp(`\\b${k}\\b`).test(tail) || (codeList && codes.includes(k)) || new RegExp(`\\b${STATE_NAMES[k]}\\b`, "i").test(tail),
-  );
+  // asr/rec (review): names longest first and taken out as they are found, so "West Virginia" is never also
+  // "Virginia" and "Washington, D.C." never the state; then the codes in what is left.
+  let left = tail.replace(/\bwashington,?\s*d\.?\s*c\.?/gi, " DC ");
+  const named = new Set();
+  for (const k of Object.keys(STATE_NAMES).sort((a, b) => STATE_NAMES[b].length - STATE_NAMES[a].length)) {
+    const re = new RegExp(`\\b${STATE_NAMES[k]}\\b`, "gi");
+    if (re.test(left)) { named.add(k); left = left.replace(re, " "); }
+  }
+  const listed = Object.keys(STATE_NAMES).filter((k) => named.has(k) || new RegExp(`\\b${k}\\b`).test(left) || (codeList && codes.includes(k)));
+  // A code that is also a word ("OR", "IN", "ME", "OK", "HI"): the person's own state is taken as listed only where
+  // it stands as an item of the list (between commas, slashes or the ends), or by its name; otherwise it is theirs to say.
+  if (WORD_CODES.has(code) && listed.includes(code) && !named.has(code) && !new RegExp(`(?:^|[,;/:(])\\s*${code}\\s*(?:[,;/)?.]|$)`, "i").test(left.trim())) return null;
   return listed.length ? (listed.includes(code) ? "Yes" : "No") : null;
 }
