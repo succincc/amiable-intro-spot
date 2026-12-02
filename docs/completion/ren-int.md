@@ -13,7 +13,7 @@ Branch `ren/int` (from `ren/night` 97bd0fb). Times UTC, 2 Dec 2026. Everything b
 | 2 | Answer contract on the existing shape | question, answer, source, facts, polarity, optionsMatched, validated, authorized, needsPerson | done | `resolveall.mjs contractOf`; unit "answer contract: ..." |
 | 3a | Release rule: the pass releases only on answers the applier's call reproduces | withheld otherwise, labelled | done | `resolveall.mjs applierReproduces, fillFor`, `resolvePosting` (item `withheld: "release"`); unit "release rule: ..." |
 | 3b | Parity 48 of 48 without either side declining answerable questions; required unit check | exit 1 on any difference | **48 of 48** (42 before); required | `loadtest/heldout/parity.mjs`; unit "parity (required)" |
-| 3c | Independent accuracy set | expected answers from the fixture record, both readers measured, wrong 0 | 58 cases; pass 22 answered / 22 correct / 0 wrong; applier the same; agree 58 of 58 | `loadtest/heldout/accuracy.mjs`; unit "accuracy set ..." |
+| 3c | Independent accuracy set | expected answers from the fixture record, both readers measured, wrong 0 | 63 cases; pass 23 answered / 23 correct / 0 wrong; applier the same; agree 63 of 63 | `loadtest/heldout/accuracy.mjs`; unit "accuracy set ..." |
 | 4a | Coverage that needs no production wordings | from the record only; dev / held-out split | done: residence in one state, street, preferred name, current and latest employer and title, time at an employer on the record, education level and the high-school question (`recordanswer.mjs`, under the field-release gate); compound rule aligned with the applier's and guarded for legal parts | unit "record answers: ..." (dev); `accuracy.mjs` class `record` (held-out, 10 cases, 0 wrong, 1 left by a guard) |
 | 4b | Coverage from the production wordings (priorfamily, professional one-offs through prose) | dev / held-out split per wording | **not started: waits on the production audit output (S1)**; `priorfamily.mjs priorFamilyWhy` and the audit's new line `backlog prior employment no reader recognises, by the gate it fails` are ready for it | continuation below |
 | 7 | The two consents the old applier rule ticked are standing answers given once | no silent tick, no per-posting question | done: `ai_screening` (existing) and `future_roles` (new key, engine + `src/lib/standing.ts`) | unit "terms: the two consents beyond applying ..."; vitest resolveall.test.ts |
@@ -25,8 +25,8 @@ Branch `ren/int` (from `ren/night` 97bd0fb). Times UTC, 2 Dec 2026. Everything b
 - zeroblockers.mjs: resolved 21 of 53, correct 21, **wrong 0, legally significant 0** (unchanged; `ZB_FIELD_RELEASE` still off).
 - ENG's set (heldout-aud.mjs): 18 of 18. heldout.mjs 200 of 200. defects.mjs 0 of 25 reproduce.
 - parity.mjs: 42 of 48 -> **48 of 48**.
-- accuracy.mjs (new): 58 cases, both readers 22 correct, 0 wrong, 1 left; the two agree on 58 of 58.
-- unit.mjs: 1313 -> 1342 (with ren/rel merged in), all pass, also with GITHUB_ACTIONS=true. eslint, tsc, wfcheck clean.
+- accuracy.mjs (new): 63 cases, both readers 23 correct, 0 wrong, 1 left; the two agree on 63 of 63.
+- unit.mjs: 1313 -> 1344 (with ren/rel merged in), all pass, also with GITHUB_ACTIONS=true. eslint, tsc, wfcheck clean.
 - Targeted selftest (local, 26 fixtures across workday, ashby, lever, pinpoint, paylocity, greenhouse read-back, the fall-back reader, the fault cases and the six former-default cases, plus the answering table of 70 + 21 rules): all pass.
 - Differential run against 97bd0fb with the record's reading on (as production): of 11,608 label x person answers, 21 new answers (profile and work-rights readings the pass already had), 66 answers no longer given (letters and notices read as labels, a label read twice, and the two owner-rule corrections below), 4 changed (an EEO policy acknowledgement no longer answered with a decline).
 
@@ -47,7 +47,12 @@ Found by the differential run (the applier's answers before and after, 2,902 lab
    the targeted selftest before any push.
 6. **A label read twice weighed as two conditions** (Workday: the question, the question again, the control's words): now one
    question, left for the applier's own once-read label. Caught by the targeted selftest.
-7. **A policy's consequences read as a statement about the person**: "... falsification may result in termination" was refused
+7. **Age read off a degree while the fact is held** (the applier's own rule; reported by EXE): removed. Age now comes from the
+   person's answer or their date of birth on file only. Background check and relocation were already fact-only.
+8. **A fact joined to a second condition answered from the fact alone** ("Do you live in New Jersey and are you at least 18?",
+   "over 18 with reliable transportation": Yes from the age, in the pass and in the applier): now the person's
+   (`resolveall.mjs secondCondition`). Found by the accuracy set.
+9. **A policy's consequences read as a statement about the person**: "... falsification may result in termination" was refused
    as a termination question; now acknowledged as the accuracy attestation it is.
 
 ## Applier rule families removed from `apply.mjs answerQuestion` (now the engine's; a guard that only withholds is left where noted)
@@ -63,8 +68,8 @@ marketing, commute, on site), called by `resolveQuestion`.
 were ticked Yes by an old applier rule; they now wait on the standing authorization / the person (owner rule 7).
 Letters and notices read as labels ("Thanks for joining our Talent Community ...") are no longer answered at all.
 
-**Left in `answerQuestion` on purpose (continuation):** the age rule (it reads a finished college degree as 18 or over, which the
-pass does not: applier answers, pass leaves; never the reverse), `fromProfile` (citizenship shapes, links), `livesInListedState`,
+**Left in `answerQuestion` on purpose (continuation):** the age rule (now the person's answer or date of birth only; the engine reads
+the confirmed fact, the applier also the date of birth), `fromProfile` (citizenship shapes, links), `livesInListedState`,
 "did you graduate", government employment, licensed physician, and the self-identification / minimum-qualification rules that
 are reachable only with `CANDIDATE_INTEL` off (the legacy switch). `lastResort` and `defaultYesNo` are unchanged (already
 behind `legalguard.mjs`). Each is "applier answers where the pass asks the person"; the release rule makes the reverse
@@ -132,3 +137,10 @@ Send back the lines starting `backlog wordings:` and `backlog wording [` (at mos
 > or future roles?"). Show each `label` with Yes / No buttons (a number box for kind `number`, a text box for kind `text`),
 > nothing pre-selected. Save one answer with `setStanding({ data: { answers: { [key]: value } } })` and reload `getStanding()`.
 > Caption for the two consents: "Asked once. Until you answer, applications whose form requires this box wait for you."
+
+## CI
+
+- checks.yml 46947275789 on 8d3b919: cancelled by my own re-dispatch after it had failed on one unit check ("parity (required)":
+  the log filter struck the word "parity" from the probe's line in CI; fixed by renaming the line, verified with GITHUB_ACTIONS=true).
+- checks.yml 46950257216 on ce2757f: applier, applier-node22, panel passed; fixtures and window: see the hand-back.
+- No checks run of my own on aa2fd5a (the coordinator cut the release candidate from it); no e2e dispatched by me (coordinator's).
