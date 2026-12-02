@@ -47,7 +47,7 @@ import { signInBody } from "./enginecreds.mjs";
 import "./quiet.mjs";
 import { planAnswer, planPosting, writtenQuestion, writtenSound, askOf, leftKind, stopsOf, statementsWithTimes, BACK_KEY, GROUP_WORDING_AT } from "./answerpath.mjs";
 import { standingAnswer, standingAsked, standingOf, STANDING } from "./standing.mjs";
-import { selfIdCategory, selfIdPrefs, SELFID } from "./selfid.mjs";
+import { selfIdCategory, selfIdPrefs, SELFID, maskSelfId } from "./selfid.mjs";
 import { asksAvailability, workAvailability } from "./availprofile.mjs";
 import { topicOf, fitAnswer, rangeOf } from "./options.mjs";
 import { isCompound, conditionsOf } from "./screening.mjs";
@@ -60,7 +60,10 @@ import { SENSITIVE_FACTS, confirmedFact, provenanceOf } from "./provenance.mjs";
 import { wordingRows } from "./wording.mjs";
 import { allRows } from "./pages.mjs";
 import { ageAnswer as eligibilityAge } from "./eligibility.mjs";
-import { legalTopic, workAuthFromFacts, factAsked } from "./legaltopic.mjs";
+import { legalTopic, legalTopicAboutThem, workAuthFromFacts, factAsked, permitHeldAsked } from "./legaltopic.mjs";
+import { protectedAsk } from "./legalguard.mjs";
+import { plainAnswer } from "./plainrules.mjs";
+import { intelKind } from "./knowledge.mjs";
 import { fieldAnswer, workHistoryAddressAsked, historyAddressesReady } from "./fieldanswer.mjs";
 import { addressFor, rolesFrom, loadStored } from "./employerhistory.mjs";
 import { refusedIntoPass, REFUSED_KEY } from "./refusedback.mjs";
@@ -302,7 +305,8 @@ export function verifyAnswer(question, options = [], r = {}, ctx = {}) {
   const lt = legalTopic(question, company);
   if (lt && !PROTECTED.has(t)) {
     if (r.source === "generated" || (r.source === "preference" && lt !== "age")) return { ok: false, why: `a legally significant matter (${lt}) from a preference or prose` };
-    if (/\b(terms|acknowledg\w*|within applying|authori[sz]ation to apply)\b/i.test(String(r.why ?? ""))) return { ok: false, why: `a legally significant matter (${lt}) read as an acknowledgement` };
+    // What a policy says of consequences ("falsification may result in termination") is not a statement about the person (legaltopic.mjs legalTopicAboutThem).
+    if (/\b(terms|acknowledg\w*|within applying|authori[sz]ation to apply)\b/i.test(String(r.why ?? "")) && legalTopicAboutThem(question, company)) return { ok: false, why: `a legally significant matter (${lt}) read as an acknowledgement` };
     const need = { workauth: ["work_authorized"], sponsorship: ["needs_sponsorship"], citizenship: ["citizenship"] }[lt] ?? [];
     if (ctx.facts && need.length && !/own answer/i.test(String(r.why ?? "")) && need.some((f) => !String(ctx.facts[f] ?? "").trim())) return { ok: false, why: "a work-rights or citizenship fact the person has not said" };
   }
@@ -406,10 +410,14 @@ export function formIntelAnswer(question, lines = [], { profile = {}, posting = 
   }
   // An acceptance box ("I agree to the terms", "acceptTermsAndAgreements", a bare "Privacy Policy"), never a question
   // about an agreement the person may be party to ("Are you bound by a non-compete agreement?": the answer path's).
-  const accepts = /^(process(ing)? (of )?(my |personal )?(information|data)|terms and agreements)$|\b(agree|accept|consent|acknowledge|certify|attest)\b|\bi have read\b|\bread and (understood|understand|agree)\b|^(terms|privacy|terms and (conditions|agreements)|privacy (policy|notice|statement)|terms of (use|service)|candidate privacy (policy|notice))$/.test(k)
+  // (with every phrase the applier's own terms rule read until 2 Dec, so nothing it ticked is now left: the kind of terms still decides, termsAuthorized)
+  const accepts = /^(process(ing)? (of )?(my |personal )?(information|data)|terms and agreements)$|\b(privacy policy|privacy notice|candidate privacy|terms of use|attestation|i confirm|read and understood|code of conduct|data processing|transcription|record the interview|recording|ai notetaker|interview process|how we interview)\b|\bprocess(ing)? (of )?(my |personal |the )?(application )?(information|data)\b|\b(agree|accept|consent|acknowledge|certify|attest)\b|\bi have read\b|\bhave you read\b|\byou have read\b|\bread and (understood|understand|agree)\b|^(terms|privacy|terms and (conditions|agreements)|privacy (policy|notice|statement)|terms of (use|service)|candidate privacy (policy|notice))$/.test(k)
     && !/^(are|have|has|were|was|do|did|is|will|would) you\b.*\b(bound|signed|subject|party|entered|restricted)\b/.test(k)
     // A legally significant matter is never an acknowledgement, whatever word it uses ("lawfully accept employment").
-    && !factAsked(question, company);
+    && !factAsked(question, company)
+    // Nor is pay or a qualification ("Would you accept an hourly rate of $22?", "I certify that I meet the minimum
+    // qualifications"): those are the record's alone (intel.mjs), never ticked as terms.
+    && !["pay", "qualifications"].includes(intelKind(question));
   // A question one of the standing answers owns ("do you agree to a drug screening?") is theirs, not an acknowledgement.
   // The accuracy attestation is within applying (acknowledged), unless the person said No to it as a standing answer.
   const owned = standingAsked(question, company).filter((key) => key !== "accuracy_attestation" || standingOf(p).accuracy_attestation?.value === "No");
@@ -417,7 +425,7 @@ export function formIntelAnswer(question, lines = [], { profile = {}, posting = 
   if (terms) {
     if (terms.ok) {
       // Acknowledged: within applying under the person's authorization to apply, or beyond it on their standing answer.
-      const ack = lines.length ? (fitAnswer("Yes", lines, question) ?? (lines.filter((o) => /\b(i )?(agree|accept|acknowledge|consent|certify|confirm|understand|have read|yes)\b/i.test(o) && !/\b(do not|don'?t|disagree|decline|not)\b/i.test(o)).length === 1 ? lines.find((o) => /\b(i )?(agree|accept|acknowledge|consent|certify|confirm|understand|have read|yes)\b/i.test(o) && !/\b(do not|don'?t|disagree|decline|not)\b/i.test(o)) : null)) : "Yes";
+      const ack = lines.length ? ackLine(lines, question) : "Yes";
       if (ack) return { source: terms.key ? "preference" : "derived", answer: ack, why: `${terms.kind.replace("_", " ")}: ${terms.basis} (terms ${terms.evidence})`, override: true };
       return { ask: `q:${k}`, why: "no line of this list acknowledges it" };
     }
@@ -427,6 +435,62 @@ export function formIntelAnswer(question, lines = [], { profile = {}, posting = 
   return null;
 }
 
+/** The one line of a list that acknowledges ("I agree", "I acknowledge", a Yes): the list's own, or null where none or two do. Pure. */
+export function ackLine(lines = [], question = "") {
+  const fit = fitAnswer("Yes", lines, question);
+  if (fit) return fit;
+  const yes = lines.filter((o) => /\b(i )?(agree|accept|acknowledge|consent|certify|confirm|understand|have read|yes)\b/i.test(o) && !/\b(do not|don'?t|disagree|decline|not)\b/i.test(o));
+  return yes.length === 1 ? yes[0] : null;
+}
+
+/**
+ * The line of a form's own list that the applier's plain answer lands on (a live form hands the applier a label, and
+ * its control maps the answer onto the list): the line itself, the same answer under another spelling (options.mjs
+ * fitAnswer), the list's own decline line for a category's words of declining, the one acknowledging line for a Yes.
+ * Null where no line takes it: the control leaves the box, and the posting waits. No list: the answer as it is. Pure.
+ */
+export function fillFor(answer, lines = [], question = "") {
+  const a = String(answer ?? "").trim();
+  if (!a) return null;
+  const list = (lines ?? []).map((o) => String(o ?? "").trim()).filter(Boolean);
+  if (!list.length) return a;
+  if (list.includes(a)) return a;
+  // Words of declining land only on a self-identification list's own decline line, never on a "Decline" of anything else.
+  if (DECLINE_LINE.test(a)) { const d = selfIdCategory(question) ? list.filter((o) => DECLINE_LINE.test(o)) : []; return d.length ? d[0] : null; }
+  let fit = null;
+  try { fit = fitAnswer(a, list, question) ?? null; } catch { fit = null; }
+  if (fit) return fit;
+  if (/^yes$/i.test(a)) return ackLine(list, question);
+  return null;
+}
+
+/**
+ * The release rule (Operation Renaissance, handover 9.3): whether the applier's own call reproduces an answer of the
+ * pass's. The pass reads a parked posting with whatever list its note kept; the applier meets the live form, asks
+ * the same engine with its own context and a bare label (applierResolve), and its control maps the answer onto the
+ * list (fillFor). Reproduced: that lands on the pass's answer; or, for a list, the engine asked again with the
+ * applier's context and the list gives the same line (the applier's list controls hand the engine every list). A
+ * written answer is typed by the page loop's prose path and the previous employers' addresses block by block: both
+ * the applier's own, not this call's. { ok, applier } where applier is what the bare-label call gave. Pure.
+ */
+export function applierReproduces(question, options = [], r = {}, ctx = {}) {
+  if (r.source === "person" || !String(r.answer ?? "").trim()) return { ok: true, applier: null };
+  if (r.source === "generated" || r.typedByApplier) return { ok: true, applier: null };
+  const lines = (options ?? []).map((o) => String(o ?? "").trim()).filter(Boolean);
+  const p = ctx.profile ?? {};
+  const more = { answers: ctx.answers ?? [], search: ctx.search ?? null, said: p.statements ?? {}, at: ctx.at ?? {}, posting: ctx.posting ?? null };
+  let bare = null;
+  try { bare = applierAnswer(question, p, ctx.selfid ?? p.selfid ?? {}, ctx.roles ?? [], more); } catch { bare = null; }
+  if (fillFor(bare, lines, question) === r.answer) return { ok: true, applier: bare };
+  if (lines.length) {
+    try {
+      const again = resolveQuestion(question, lines, { ...applierContext(p, ctx.selfid ?? p.selfid ?? {}, ctx.roles ?? [], more), fieldRelease: ctx.fieldRelease, intel: ctx.intel, declineUnchosen: ctx.declineUnchosen });
+      if (again.source !== "person" && again.answer === r.answer) return { ok: true, applier: bare };
+    } catch { /* not reproduced */ }
+  }
+  return { ok: false, applier: bare };
+}
+
 /**
  * One question through every layer: { source, cls, category, answer, ask,
  * why, modelCalls, verified }. `ctx` as planAnswer's, with `selfid` (the
@@ -434,6 +498,68 @@ export function formIntelAnswer(question, lines = [], { profile = {}, posting = 
  * No model: a free model only ever enhances, in the applier.
  */
 export function resolveQuestion(question0, options = [], ctx0 = {}) {
+  return contractOf(resolveLayers(question0, options, ctx0), question0, options, ctx0);
+}
+
+/** Who stands behind an answer of each source: the answer contract's `authorized`. */
+const AUTHORIZED = {
+  verified: "the person's own word or record", deduced: "the person's statements over their record", derived: "the record",
+  preference: "a standing answer the person authorized", declined: "the owner's decision for self-identification nobody chose", generated: "written from the record",
+};
+
+/**
+ * The answer contract (Operation Renaissance): every answer of the one engine, to the pass and to the applier alike,
+ * says what was asked, what it rests on and whether a person is needed. Added to the layers' own shape, nothing
+ * taken away:
+ *   question        the question as it was read (normalized: normalize.mjs questionKey, employer masked)
+ *   answer, source  as before (source "person": no answer)
+ *   facts           what the answer rests on: profile facts ("work_authorized"), "statement:<key>", "standing:<key>",
+ *                   "answers" (the person's own answer on file), "resume", "roles", "availability", "posting"
+ *   polarity        "reversed" where the question was asked the other way round and the answer turned, else "plain"
+ *   optionsMatched  the lines of the form's own list the answer is ([] with no list)
+ *   validated       read again by verifyAnswer and upheld
+ *   authorized      who stands behind it (AUTHORIZED), or null where the person is needed
+ *   needsPerson     true where only the person may say; `ask` then names the one item to ask
+ * Pure.
+ */
+export function contractOf(r, question0, options = [], ctx0 = {}) {
+  const lines = (options ?? []).map((o) => String(o ?? "").trim()).filter(Boolean);
+  const p = ctx0.profile ?? {};
+  const company = String(p.posting_company ?? ctx0.posting?.company ?? "");
+  const question = cleanLabel(question0) || String(question0 ?? "");
+  const needsPerson = r.source === "person" || !String(r.answer ?? "").trim();
+  const why = String(r.why ?? "");
+  const facts = new Set();
+  if (!needsPerson) {
+    let t = "other";
+    try { t = topicOf(question, company); } catch { t = "other"; }
+    for (const f of factsUnder(t, question, r.answer, company)) facts.add(f);
+    const lt = legalTopic(question, company);
+    for (const f of { workauth: ["work_authorized"], sponsorship: ["needs_sponsorship"], citizenship: ["citizenship"] }[lt] ?? []) facts.add(f);
+    if (/own answer/i.test(why)) facts.add("answers");
+    if (r.source === "preference") for (const k of standingAsked(question, company)) facts.add(`standing:${k}`);
+    if (r.source === "deduced" && protectedAsk(question, company) === "prior") { facts.add("statement:resume_complete"); facts.add("roles"); }
+    else if (r.source === "deduced") facts.add(/relative/i.test(why) ? "statement:relatives" : /citizen/i.test(why) ? "statement:other_citizenship" : /work history|lists every|resume_complete|complete/i.test(why) ? "statement:resume_complete" : "statements");
+    if (/work history|dated jobs|roles?\b/i.test(why)) facts.add("roles");
+    if (/resume/i.test(why)) facts.add("resume");
+    if (/availability/i.test(why)) facts.add("availability");
+    if (/posting|radius|discover|found/i.test(why)) facts.add("posting");
+    if (/profile fact|citizenship on file|the profile/i.test(why) && !facts.size) facts.add("profile");
+  }
+  const a = String(r.answer ?? "").trim();
+  return {
+    ...r,
+    question: questionKey(question, company),
+    facts: [...facts],
+    polarity: /^asked the other way round/.test(why) ? "reversed" : "plain",
+    optionsMatched: needsPerson || !lines.length ? [] : lines.includes(a) ? [a] : a.split(", ").filter((x) => lines.includes(x)),
+    validated: !needsPerson && r.verified === true,
+    authorized: needsPerson ? null : AUTHORIZED[r.source] ?? null,
+    needsPerson,
+  };
+}
+
+function resolveLayers(question0, options = [], ctx0 = {}) {
   // fc-int2: the question as a person reads it (formintel.mjs): machine names off; "previous employment with X" as the question it is.
   const question = priorPhraseQuestion(cleanLabel(question0) || question0) ?? (cleanLabel(question0) || String(question0 ?? ""));
   const ctx = { ...ctx0, intel: ctx0.intel ?? intelOn(), profile: { ...(ctx0.profile ?? {}), selfid: ctx0.profile?.selfid ?? ctx0.selfid ?? {} } };
@@ -458,6 +584,11 @@ export function resolveQuestion(question0, options = [], ctx0 = {}) {
   }
   let r = planAnswer(question, lines, { ...ctx, model: false });
   let base = r.ask ?? null;
+  // Whether the person holds a permit or a visa is never read off the sponsorship fact (legaltopic.mjs permitHeldAsked):
+  // their own answer to these words stands; otherwise it is theirs to say.
+  if (permitHeldAsked(question, company) && r.source !== "person" && !/own answer|already answered/i.test(String(r.why ?? ""))) {
+    return { source: "person", answer: null, ask: `q:${questionKey(question, company)}`, modelCalls: 0, why: "whether the person holds a permit or a visa: theirs to say, never read off the sponsorship fact", verified: false, cls: "unknown", category: "needs the person", ms: Date.now() - t0 };
+  }
   // fc-int2: what the record and the posting settle that the answer path did not (formintel.mjs; owner decisions of 1 Dec).
   const fi = formIntelAnswer(question, lines, { profile: p, posting: ctx.posting ?? null, company });
   if (fi && (fi.override || r.source === "person" || (r.source === "generated" && !r.answer))) {
@@ -492,6 +623,14 @@ export function resolveQuestion(question0, options = [], ctx0 = {}) {
   if (fieldRelease && (r.source === "person" || (r.source === "generated" && !r.answer)) && (workHistoryAddressAsked(question0) || workHistoryAddressAsked(question))) {
     const h = historyAddressesReady(ctx.employerAddresses, ctx.roles, { addressFor, rolesFrom }, p.street || p.address ? { street: p.street ?? p.address, city: p.city, zip: p.postal_code } : null);
     if (h) r = { source: "verified", answer: "the previous employers' addresses on file", ask: null, modelCalls: 0, why: h.why, typedByApplier: true };
+  }
+  // One engine: the plain readings the applier's older rules held alone (plainrules.mjs): U.S. citizenship from the
+  // confirmed citizenship, a referral, marketing, commuting, working on site. Never one of the three questions the
+  // record alone answers (qualifications, pay, self-identification: intel.mjs), and never over a standing answer.
+  if ((r.source === "person" || (r.source === "generated" && !r.answer)) && !intelKind(question) && !standingAsked(question, company).length) {
+    const pl = plainAnswer(question, p, company);
+    const pick = pl ? (lines.length ? fitAnswer(pl.answer, lines, question) : pl.answer) : null;
+    if (pick) r = { source: pl.source, answer: pick, ask: null, modelCalls: 0, why: pl.why };
   }
   // The person's own standing answer outranks a configured default of the
   // applier's option rules; where it does not fit this list, the person.
@@ -534,7 +673,26 @@ export function resolveQuestion(question0, options = [], ctx0 = {}) {
     // part is Yes, No where one is a settled No and every other is settled.
     const parts = conditionsOf(questionKey(question, company)) ?? [];
     const each = parts.map((part) => resolveQuestion(/^(are|do|does|can|could|will|would|have|has|is|did) you\b/.test(part) ? part : `are you ${part}`, ["Yes", "No"], { ...ctx0, part: true }));
-    if (parts.length >= 2 && each.every((e) => e.source !== "person" && (e.answer === "Yes" || e.answer === "No"))) {
+    // A legally significant condition among them (legalguard.mjs) is one answer only where every part says the same:
+    // "authorized, and will you need sponsorship?" answered No says nothing an employer can read, so it is the person's.
+    const legal = parts.some((part) => protectedAsk(part, company) || protectedAsk(`are you ${part}`, company)) || Boolean(protectedAsk(question, company));
+    const settled = (e) => e.source !== "person" && (e.answer === "Yes" || e.answer === "No");
+    const mixed = new Set(each.map((e) => (settled(e) ? e.answer : "open"))).size > 1;
+    // A condition asked the other way round ("under 18", "not") is never weighed here (as screening.mjs compoundAnswer).
+    const against = parts.some((part) => /\b(under|younger than|below|less than|not|never|without)\b/.test(part));
+    // Every part a settled Yes: Yes. One part a settled No: the whole is a No whatever the others are ("18 or older and
+    // able to lift 50 lbs" for a person not 18), as the applier's compound rule always read it.
+    // A label read twice (the field's name and its label) is one question said twice, never two conditions: the
+    // applier reads it again as the one question (apply.mjs, the label said once).
+    // (Told by its words: the two parts open alike and nearly every word of the shorter is in the longer; label cleaning may have thinned the second.)
+    const words = (x) => x.trim().split(" ").filter(Boolean);
+    const twice = parts.some((a, i) => parts.some((b, j) => {
+      if (i >= j) return false;
+      const [wa, wb] = [words(a), words(b)];
+      const [small, large] = wa.length <= wb.length ? [wa, new Set(wb)] : [wb, new Set(wa)];
+      return small.length >= 4 && wa.slice(0, 3).join(" ") === wb.slice(0, 3).join(" ") && small.filter((w) => large.has(w)).length / small.length >= 0.8;
+    }));
+    if (parts.length >= 2 && !twice && !against && !(legal && mixed) && (each.every(settled) || each.some((e) => settled(e) && e.answer === "No"))) {
       const v = each.every((e) => e.answer === "Yes") ? "Yes" : "No";
       const pick = lines.length ? fitAnswer(v, lines, question) : v;
       if (pick) r = { source: each.some((e) => e.cls === "preference") ? "preference" : "derived", answer: pick, ask: null, modelCalls: 0, why: `each condition on its own: ${each.map((e) => e.why ?? "").join(" | ").slice(0, 200)}`, compound: true };
@@ -549,7 +707,7 @@ export function resolveQuestion(question0, options = [], ctx0 = {}) {
       if (d.length >= 1) r = { source: "declined", answer: d[0], ask: null, modelCalls: 0, why: `voluntary ${SELFID[cat]?.label ?? cat}: not chosen by the person, the form's own decline` };
     }
   }
-  if (open(r) && !lines.length && writtenQuestion(question) && PROSE.write) {
+  if (open(r) && !lines.length && ctx.written !== false && writtenQuestion(question) && PROSE.write) {
     // 4: open-ended prose, in-house (A2).
     try {
       const w = PROSE.write({ question, options: [], posting: ctx.posting ?? { company }, knowledge: proseKnowledge(ctx), limits: { maxLength: ctx.maxLength ?? null, model: false } });
@@ -606,8 +764,12 @@ export function resolvePosting(job, ctx = {}) {
       const c = i.source === "person" ? { cls: "unknown", category: "cut short" } : { cls: "derived", category: "complete history" };
       return { ...i, cls: c.cls, category: c.category, answer: null };
     }
-    const r = resolveQuestion(i.question, i.options ?? [], { ...ctx, profile: p, posting: job });
-    return { ...i, source: r.source, ask: r.ask, cls: r.cls, category: r.category, answer: r.answer, why: r.why, refused: Boolean(r.refused), modelCalls: r.modelCalls ?? 0, ms: r.ms, kind: r.source === "person" ? leftKind(i.question, job?.company ?? "", false) : null };
+    const r0 = resolveQuestion(i.question, i.options ?? [], { ...ctx, profile: p, posting: job });
+    // The release rule: only an answer the applier's own call reproduces releases a posting; otherwise the answer is
+    // kept for the report and the posting waits (layer: release), never offered to a form the applier would leave empty.
+    const rep = ctx.releaseRule === false ? { ok: true } : applierReproduces(i.question, i.options ?? [], r0, { ...ctx, profile: p, posting: job });
+    const r = rep.ok ? r0 : { ...r0, source: "person", answer: null, ask: `q:${questionKey(i.question, job?.company ?? "")}`, cls: "unknown", category: "needs the person", why: `release withheld: the pass settled it (${r0.category ?? r0.source}), the applier's own call does not reproduce it`, withheld: "release" };
+    return { ...i, withheld: r.withheld ?? null, source: r.source, ask: r.ask, cls: r.cls, category: r.category, answer: r.answer, why: r.why, refused: Boolean(r.refused), modelCalls: r.modelCalls ?? 0, ms: r.ms, kind: r.source === "person" ? leftKind(i.question, job?.company ?? "", false) : null };
   });
   for (const fu of followUpsOf(job?.last_error)) {
     if (followUpSettled(fu, items)) continue;
@@ -1030,40 +1192,41 @@ if (process.env.RESOLVEALL_IMPORT_ONLY !== "1" && /resolveall\.mjs$/.test(proces
 }
 
 /**
- * The applier's one hook (apply.mjs answerQuestion), on a live form where
- * the record left a question open: a standing answer the person authorized,
- * or, for voluntary self-identification nobody chose, the category's own
- * words of declining (a list then takes its own decline line; one with
- * none is left, and the posting waits). Null otherwise. Pure.
+ * The applier's one hook (apply.mjs answerQuestion): the same call the pass
+ * makes, resolveQuestion, with the applier's context. One engine: what the
+ * pass settles for a posting it releases is what the applier types, because
+ * both ask here. `more`: { answers (the confirmed answers on file), search,
+ * said and at (the person's statements and when each was confirmed), posting }.
+ * A live form hands a label and no list, so the answer comes back in its
+ * plain words ("Yes", a town) and the control maps it onto its own lines.
+ * Never from here: a written answer (the page loop's prose path types those)
+ * and the previous employers' address blocks (typed block by block). For
+ * voluntary self-identification nobody chose, the category's own words of
+ * declining (a list then takes its own decline line; one with none is left,
+ * and the posting waits). Null otherwise: the person's. Pure.
  */
-export function applierAnswer(label, p = {}, prefs = null, roles = []) {
+export function applierContext(p = {}, prefs = null, roles = [], more = {}) {
+  // Self-identification is answered from the person's standing choices only (selfid.mjs maskSelfId, as the applier's
+  // own record reads it): a column's default ("I am not a protected veteran") is never a fact they confirmed.
+  const own = intelOn() ? maskSelfId(p ?? {}, prefs ?? p?.selfid ?? {}) : (p ?? {});
+  const profile = { ...own, statements: { ...(more?.said ?? {}), ...(p?.statements ?? {}) } };
+  return {
+    profile, roles: roles ?? [], answers: more?.answers ?? [], search: more?.search ?? null,
+    selfid: prefs ?? p?.selfid ?? {}, at: { ...(more?.at ?? {}), ...(p?.statements_at ?? {}) },
+    // The facts as the applier's own profile holds them (held ones are blank there: factgate.mjs).
+    facts: { work_authorized: p?.work_authorized ?? null, needs_sponsorship: p?.needs_sponsorship ?? null, citizenship: p?.citizenship ?? null },
+    posting: more?.posting ?? { source: p?.posting_source ?? null, url: p?.posting_url ?? null, company: p?.posting_company ?? "" },
+    fieldRelease: true, written: false,
+  };
+}
+export function applierResolve(label, p = {}, prefs = null, roles = [], more = {}) {
+  return resolveQuestion(label, [], applierContext(p, prefs, roles, more));
+}
+export function applierAnswer(label, p = {}, prefs = null, roles = [], more = {}) {
   try {
-    const s = standingAnswer(label, [], p ?? {}, String(p?.posting_company ?? ""));
-    if (s?.answer) return s.answer;
-  } catch { /* nothing */ }
-  // fc-int2: the form-intelligence readings (formintel.mjs), as the pass read them: age above 18, hours in a range,
-  // citizenship said, a licence by its letters, a grade average on the resume, how the posting was found.
-  try {
-    const f = formIntelAnswer(label, [], { profile: p ?? {}, posting: { source: p?.posting_source ?? null, url: p?.posting_url ?? null, company: p?.posting_company ?? "" }, company: String(p?.posting_company ?? "") });
-    if (f?.answer) return f.answer;
-  } catch { /* nothing */ }
-  // Operation Zero Blockers: a profile field asked as a question; never a work-rights fact from here (facts: none).
-  try {
-    const f = fieldAnswer(label, [], p ?? {}, {});
-    if (f?.answer) return f.answer;
-  } catch { /* nothing */ }
-  // The readings this pass adds, so a posting it released is filled as it
-  // read it: a question asked the other way round ("Do you NOT require
-  // sponsorship?", "less than 2 years"), years in a kind of role over the
-  // dated jobs, a language on the person's own resume.
-  try {
-    const k = questionKey(label, String(p?.posting_company ?? ""));
-    const less = /\b(less than|fewer than|under) \d{1,2} years?\b/.test(k) && !/\bage|old\b/.test(k);
-    if (negatedForm(label) || less || roleYearsAsked(k) || languageAnswer(label, p?.resume_text ?? "")) {
-      const r = resolveQuestion(label, [], { profile: p ?? {}, roles: roles ?? [], answers: [], selfid: prefs ?? {}, at: {} });
-      if (r.source !== "person" && r.answer && r.source !== "generated") return r.answer;
-    }
-  } catch { /* nothing */ }
+    const r = applierResolve(label, p, prefs, roles, more);
+    if (r.source !== "person" && r.source !== "generated" && !r.typedByApplier && String(r.answer ?? "").trim()) return r.answer;
+  } catch { /* the person's */ }
   return unchosenDecline(label, prefs ?? p?.selfid ?? {});
 }
 

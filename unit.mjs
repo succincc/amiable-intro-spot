@@ -5078,14 +5078,16 @@ quiet.hideJob({ company: "ZQ" });
   check("intel: the applier follows the switch at every place a decline was chosen by default, asks the record first and leaves what it left open, stops a verified No at the Submit gate before anything is written, and parks on what the person is asked", [
     /let INTEL = intelOn\(\);\n[^\n]*\nlet DECLINE_BY_DEFAULT = !INTEL;/.test(src),
     (src.match(/DECLINE_BY_DEFAULT/g) ?? []).length,
-    /if \(known !== null\) return known;\n(?:\s*\/\/[^\n]*\n)+\s*if \(intelWaits\(label, p\)\) return unchosenDecline\(label, p\?\.selfid \?\? SELF\.prefs\);/.test(src),
+    // Operation Renaissance: the record first, then the one engine (the pass's own call), then the intel guard, which only withholds.
+    /if \(known !== null\) return known;\n(?:\s*\/\/[^\n]*\n)+\s*\{ const s = applierAnswer\(label, p, p\?\.selfid \?\? SELF\.prefs, ROLE_ROWS, \{ answers: KNOW\.answers, search: KNOW\.search, said: HOLD\.more\.said, at: HOLD\.more\.at, posting: p \? POSTING\.get\(p\) \?\? null : null \}\); if \(s\) return s; \}\n(?:\s*\/\/[^\n]*\n)+\s*if \(intelWaits\(label, p\)\) return null;/.test(src),
     /async function beforeFinalSubmit\(job, where = "form"\) \{\n  const id = job\?\.id;\n(?:\s*\/\/[^\n]*\n)+  if \(INTEL\) \{\n    const stop = stopBeforeSubmit\(LEDGERS\.get\(id \?\? job\)\);\n    if \(stop\) \{[\s\S]{0,700}return \{ ok: false, outcome: stop \};/.test(src),
     /const \{ note: named, asked \} = parkedOnAsks\(patch\.last_error, job\);/.test(src) && /const named = noteWithAsks\(note, \(item\) => \{ const a = asksFor\(item, job\); asked\.push\(\.\.\.a\); return a; \}, holds\);/.test(src),
     /if \(job\) POSTING\.set\(out, job\);/.test(src) && !/out\.posting = job/.test(src),
     /summary\.intel = \{ on: INTEL \};/.test(src),
     /const drop = INTEL && notUsedNow\(a, SELF\.prefs\);/.test(src),
     /if \(INTEL\) HOLD\.held = HOLD\.held\.filter\(\(f\) => f !== "veteran_status"\);/.test(src),
-    /if \(\/\\bmeet \(all \(of \)\?\)\?the \(basic\|minimum\|required\) qualifications[^\n]*\n    return "Yes";/.test(src),
+    // The legacy default (CANDIDATE_INTEL=0) stands, and never for a box that asks the person to describe, or a line that says they do not meet them.
+    /if \(\/\\bmeet \(all \(of \)\?\)\?the \(basic\|minimum\|required\) qualifications[^\n]*\n[^\n]*\(describe\|explain\|tell\|list\|outline[^\n]*\n    return "Yes";/.test(src),
     [wf("apply.yml"), wf("answers.yml")].map((t) => (t.match(/CANDIDATE_INTEL: \$\{\{ vars\.CANDIDATE_INTEL \|\| '1' \}\}/g) ?? []).length),
     /^\s*run: node forusers\.mjs intelcount\.mjs\s*$/m.test(wf("verify.yml")),
     // answers.yml: the questions step and (fc-int2) the hand-started question backlog cleaner each carry the switch.
@@ -5669,7 +5671,8 @@ quiet.hideJob({ company: "ZQ" });
   // The applier asks the path inside answerQuestion and puts back what it settles once a round.
   const src = fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
   check("answer path: the applier asks it after the statements, for Workday's previous-worker box, and puts parked postings back once a round with the guards of every other offer", [
-    /const st = statementAnswer\(label, p\);\n    if \(st\) return st;\n  \}\n[\s\S]{0,400}const d = deduce\(label, /.test(src),
+    // Operation Renaissance: the statements and the deductions are the engine's (planAnswer step 3), asked through the one call with the person's statements and their times.
+    /applierAnswer\(label, p, [^\n]*said: HOLD\.more\.said, at: HOLD\.more\.at/.test(src) && !/const d = deduce\(label, /.test(src) && /const d = deduce\(question, p, ctx\.roles \?\? \[\], ctx\.at \?\? \{\}\);/.test(fs.readFileSync(new URL("./answerpath.mjs", import.meta.url), "utf8")),
     /\? previousWorker\(profile, question\)/.test(src) && /\? previousWorker\(profile, label\)/.test(src),
     /if \(!DRY_RUN && LEADS_THE_ROUND\) await answerableBack\(\{ db, profile: p, roles: ROLE_ROWS, answers: everyAnswer,[^\n]*sentPerhaps, mayOfferAgain/.test(src),
     /const APPLYING_CODE = \[[^\]]*"answerpath\.mjs", "answerback\.mjs"/.test(src),
@@ -7978,8 +7981,13 @@ if (process.features?.typescript) {
       cm.commutableAnswer("Do you reside in the location for which you are applying?", { distance_miles: 3 }, 25)],
     ["Yes", null, null, null, null, null, null]);
   const src = (await import("node:fs")).readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
-  check("commutable: asked in answerQuestion before the commute rule, with the posting and the person's radius",
-    /commutableAnswer\(label, p \? POSTING\.get\(p\) : null, KNOW\.search\?\.radius_miles\)[\s\S]{0,240}if \(has\(label, "commute", "commuting"\)\) return "Yes";/.test(src), true);
+  // Operation Renaissance: one engine. The applier hands the posting and the person's radius to the pass's own call; the rule itself is in answerpath.mjs planAnswer, before the plain commute rule (plainrules.mjs).
+  process.env.RESOLVEALL_IMPORT_ONLY = "1";
+  const raC = await import("./resolveall.mjs");
+  check("commutable: asked through the one engine with the posting and the person's radius, before the plain commute rule",
+    [/applierAnswer\(label, p, [^\n]*search: KNOW\.search,[^\n]*posting: p \? POSTING\.get\(p\) \?\? null : null/.test(src) && !/commutableAnswer\(/.test(src),
+      raC.applierAnswer(q, {}, {}, [], { search: { radius_miles: 25 }, posting: { distance_miles: 12 } }), raC.applierAnswer(q, {}, {}, [], { search: { radius_miles: 25 }, posting: { distance_miles: 31 } }),
+      raC.applierAnswer("Are you willing to commute?", {}, {}, [], {})], [true, "Yes", null, "Yes"]);
 }
 {
   // fc-thru: a parked posting whose one stop is "reside within a commutable distance" goes back once measured inside the radius (answerpath.mjs, answerback.mjs).
@@ -8893,7 +8901,9 @@ if (process.features?.typescript) {
     [ap.answerableNow(job, { profile: conf(weekdaysDays) }), ap.answerableNow(job, { profile: { work_availability: weekdaysDays } }), ap.answerableNow(job, { profile: {} })], [true, false, false]);
   const src = (await import("node:fs")).readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
   check("availprofile: the applier no longer ticks Any Time or every option by assumption",
-    [/Applying is\s*\n?\s*\/\/\s*already the claim to be available/.test(src), /"any time" ticked on/.test(src), /AVAIL\.now = workAvailability\(profile\)/.test(src), /availabilityAnswer\(label, workAvailability\(p\)\)/.test(src)],
+    [/Applying is\s*\n?\s*\/\/\s*already the claim to be available/.test(src), /"any time" ticked on/.test(src), /AVAIL\.now = workAvailability\(profile\)/.test(src),
+      // Operation Renaissance: the yes or no from the confirmed availability is the engine's (answerpath.mjs planAnswer), reached through the one call.
+      !/availabilityAnswer\(label/.test(src) && /const v = availabilityAnswer\(question, av\);/.test((await import("node:fs")).readFileSync(new URL("./answerpath.mjs", import.meta.url), "utf8"))],
     [false, false, true, true]);
 }
 {
@@ -8942,8 +8952,8 @@ if (process.features?.typescript) {
     [r.releasedIds, patched.length, /submitted_at=is\.null/.test(patched[0] ?? "") && /send_hold=is\.null/.test(patched[0] ?? ""), r.remaining.map((e) => [e.postings, e.freesAlone])],
     [["a"], 1, true, [[2, 2]]]);
   const src = fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
-  check("resolveall: the applier's one hook, after the record and its intel wait; the round's pass through answerback; no model in the pass",
-    [/if \(intelWaits\(label, p\)\) return unchosenDecline\(label, p\?\.selfid \?\? SELF\.prefs\);\n(?:\s*\/\/[^\n]*\n)+\s*\{ const s = applierAnswer\(label, p, p\?\.selfid \?\? SELF\.prefs, ROLE_ROWS\); if \(s\) return s; \}/.test(src),
+  check("resolveall: the applier's one hook is the pass's own call, after the record and before the intel guard; the round's pass through answerback; no model in the pass",
+    [/if \(known !== null\) return known;\n(?:\s*\/\/[^\n]*\n)+\s*\{ const s = applierAnswer\(label, p, p\?\.selfid \?\? SELF\.prefs, ROLE_ROWS, \{ answers: KNOW\.answers, search: KNOW\.search, said: HOLD\.more\.said, at: HOLD\.more\.at, posting: p \? POSTING\.get\(p\) \?\? null : null \}\); if \(s\) return s; \}\n(?:\s*\/\/[^\n]*\n)+\s*if \(intelWaits\(label, p\)\) return null;/.test(src),
       /resolvePosting\(r, rctx\)/.test(fs.readFileSync(new URL("./answerback.mjs", import.meta.url), "utf8")),
       /model: false/.test(fs.readFileSync(new URL("./resolveall.mjs", import.meta.url), "utf8"))],
     [true, true, true]);
@@ -9447,8 +9457,10 @@ if (process.features?.typescript) {
   ], ["declined: Decline to self-identify", "I do not wish to answer", null, false, true]);
   const src = (await import("node:fs")).readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
   check("int2: the applier reads the posting's discovery, never ticks terms nobody authorized, and skips boxes outside the application", [
-    /DISCOVERY\.now = discoveryOf\(job\?\.source === undefined \? \{ \.\.\.job, source: await postingSource\(job\) \} : job\);/.test(src) && /select=source`\)/.test(src), /return termsOk\(p, label\) \? "Yes" : null;/.test(src),
-    (src.match(/termsOk\(profile/g) ?? []).length >= 7 && (src.match(/return termsOk\(p, (label|l)\) \? "Yes" : null;/g) ?? []).length === 3 && /used\(`terms, \$\{t\.kind\}: /.test(src), /notApplicationField\(hpLabel, place\)/.test(src), /return unchosenDecline\(label, p\?\.selfid \?\? SELF\.prefs\)/.test(src),
+    /DISCOVERY\.now = discoveryOf\(job\?\.source === undefined \? \{ \.\.\.job, source: await postingSource\(job\) \} : job\);/.test(src) && /select=source`\)/.test(src), // Operation Renaissance: terms inside answerQuestion are the engine's (termsAuthorized through resolveQuestion); the applier's own rule there is a guard that withholds.
+    /"interview process", "how we interview"\)\n[^\n]*\n\s*return null;\n  \}/.test(src) && !/return termsOk\(p, label\) \? "Yes" : null;/.test(src),
+    (src.match(/termsOk\(profile/g) ?? []).length >= 7 && (src.match(/return termsOk\(p, (label|l)\) \? "Yes" : null;/g) ?? []).length === 1 && /used\(`terms, \$\{t\.kind\}: /.test(src), /notApplicationField\(hpLabel, place\)/.test(src),
+    /return unchosenDecline\(label, prefs \?\? p\?\.selfid \?\? \{\}\);/.test((await import("node:fs")).readFileSync(new URL("./resolveall.mjs", import.meta.url), "utf8")),
     !/return "Company website";/.test(src),
   ], [true, true, true, true, true, true]);
 }
@@ -11305,8 +11317,13 @@ if (process.features?.typescript) {
       fi.termsAuthorized({}, "Privacy statement", "We may run a background check after an offer, as the law allows.").ok],
     ["true privacy_notice", "false marketing", "false personal", "false personal", "false ai_screening", "false interview_recording", "false personal", "false personal", false, true]);
   const src = (await import("node:fs")).readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
-  check("apply: a box about processing the application's information reaches the terms rule (termsOk), never answered on its own",
-    [/\|\| \/\\bprocess\(ing\)\? \(of \)\?\(my \|personal \|the \)\?\(application \)\?\(information\|data\)\\b\|\\bdata processing\\b\/i\.test\(String\(label\)\)\) \{\n[\s\S]{0,400}?return termsOk\(p, label\) \? "Yes" : null;/.test(src)], [true]);
+  process.env.RESOLVEALL_IMPORT_ONLY = "1";
+  const raT = await import("./resolveall.mjs");
+  check("apply: a box about processing the application's information is the engine's terms rule (termsAuthorized), never answered by a rule of the applier's own",
+    [/\|\| \/\\bprocess\(ing\)\? \(of \)\?\(my \|personal \|the \)\?\(application \)\?\(information\|data\)\\b\|\\bdata processing\\b\/i\.test\(String\(label\)\)\) \{\n\s*return null;/.test(src),
+      raT.applierAnswer("I agree to the processing of my personal information in accordance with the privacy policy", {}), raT.applierAnswer("I consent to the processing of my personal data for future opportunities", {}),
+      raT.applierAnswer("I consent to the use of AI to screen my application", {}), raT.applierAnswer("Would you accept an hourly rate of $22?", {}), raT.applierAnswer("I certify that I meet the minimum qualifications", {})],
+    [true, "Yes", null, null, null, null]);
   process.env.STUCK_IMPORT_ONLY = "1";
   const st = await import("./stuck.mjs");
   process.env.HOLDREPORT_IMPORT_ONLY = "1";
@@ -11750,8 +11767,15 @@ if (process.features?.typescript) {
       family.map((q) => m.priorFamilyAnswer(q, { ...p, resume_text: `${resume}Cashier | Globex | 2012 - 2014\n` }, roles, at)?.answer ?? null).filter((a) => a === "No").length],
     [14, 0, 0, 0]);
   const src = fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
-  check("priorapply: the applier asks it right after the pass's own hook, with the person's statements and when they said them",
-    /const s = applierAnswer\(label, p, p\?\.selfid \?\? SELF\.prefs, ROLE_ROWS\); if \(s\) return s; \}\n[^\n]*\n[^\n]*\n\s*\{ const f = priorFamilyAnswer\(label, \{ \.\.\.p, statements: \{ \.\.\.HOLD\.more\.said, \.\.\.\(p\?\.statements \?\? \{\}\) \} \}, ROLE_ROWS, HOLD\.more\.at\?\.resume_complete \?\? null\); if \(f\) return f\.answer; \}/.test(src), true);
+  // Operation Renaissance: the family wordings reach the applier through the one engine (deduce, inside the pass's own call), with the person's statements and when they said them.
+  process.env.RESOLVEALL_IMPORT_ONLY = "1";
+  const raP = await import("./resolveall.mjs");
+  check("priorapply: the applier gets the family wordings through the pass's own call, with the person's statements and when they said them; nothing without the statement, never a wording it does not cover",
+    [/applierAnswer\(label, p, [^\n]*said: HOLD\.more\.said, at: HOLD\.more\.at/.test(src) && !/priorFamilyAnswer\(/.test(src),
+      family.map((q) => raP.applierAnswer(q, { resume_text: resume, posting_company: "Globex" }, {}, roles, { said: { resume_complete: "Yes" }, at: { resume_complete: at } })).filter((a) => a === "No").length,
+      family.map((q) => raP.applierAnswer(q, { resume_text: resume, posting_company: "Globex" }, {}, roles, {})).filter(Boolean).length,
+      never.map((q) => raP.applierAnswer(q, { resume_text: resume, posting_company: "Globex" }, {}, roles, { said: { resume_complete: "Yes" }, at: { resume_complete: at } })).filter(Boolean).length],
+    [true, 14, 0, 0]);
 }
 // closure REL (blankscreen.mjs, phasecap.mjs): the production holds report's two largest defect classes. A screen with
 // nothing to press or type into is given its time and a reload before it is called anything, and then it is the
@@ -11817,6 +11841,148 @@ if (process.features?.typescript) {
   check("holdreport (ren/night): sent per UTC day and system, stops per day, nothing outside the window", [
     d.map((x) => x.day), d.map((x) => x.sent), d[1].bySystem, d[1].stops, d[1].byReason,
   ], [["2026-11-30", "2026-12-01"], [1, 2], { oracle: 2 }, 1, { incomplete: 1 }]);
+}
+{
+  // Operation Renaissance (INT): the audit's wordings (backlogclass.mjs maskWording, wordingLines). An employer's
+  // question may be printed; the employer, a person, an email, a phone, a link and any long number may not.
+  process.env.RESOLVEALL_IMPORT_ONLY = "1";
+  process.env.BACKLOGCLASS_IMPORT_ONLY = "1";
+  const bl = await import("./backlogclass.mjs");
+  const m = bl.maskWording;
+  const masked = [
+    m("Have you ever worked for Globex Corporation or any of its affiliates, including Initrode?", "Globex Corporation"),
+    m("Were you referred by John Smith? Email j.smith@globex.example or call (732) 555-0100, badge 4455667, see https://globex.example/x", "Acme Health Systems, Inc."),
+    m("Have You Previously Been Employed By Acme Health", "Acme Health Systems, Inc."),
+    m("Has Pat Example worked at our company before 2019, or for GLOBEX?", "Globex", ["Pat", "Example"]),
+    m("Are you 18 or older and able to lift 50 pounds?", "Vandelay"),
+  ];
+  const items = [
+    { jobId: "a", cls: "personal: prior employment at this employer", why: "the deduction does not read this phrasing", wording: masked[0] },
+    { jobId: "b", cls: "personal: prior employment at this employer", why: "the deduction does not read this phrasing", wording: masked[0] },
+    { jobId: "c", cls: "personal: prior employment at this employer", why: "the complete-history statement not confirmed", wording: "never shown" },
+    { jobId: "d", cls: "one-off", why: "x", wording: masked[4] },
+    { jobId: "e", cls: "settled now: on record", why: null, wording: null },
+    ...Array.from({ length: 70 }, (_, i) => ({ jobId: `o${i}`, cls: "one-off", why: "x", wording: `one off wording ${i % 65} of many` })),
+  ];
+  const lines = bl.wordingLines(items);
+  check("backlogclass wordings: the employer reads [the employer] (whole name, short name, capitals); a person, an email, a phone, a link and a long number are struck; small numbers stay; one line per distinct wording with its postings, capped per class",
+    [masked, masked.some((w) => /globex|initrode|acme|smith|john|pat\b|example|732|555|0100|4455667|2019|@|https/i.test(w)),
+      lines.filter((l) => l.includes("[prior employment")).map((l) => l.replace(/^backlog wording /, "")), lines.some((l) => l.includes("never shown")),
+      lines.filter((l) => l.startsWith("backlog wording [one-off]")).length, lines.find((l) => l.startsWith("backlog wordings: one-off")), lines.filter((l) => l.startsWith("backlog wording [several")).length],
+    [["have you ever worked for [the employer] or any of its affiliates, including [name]?",
+      "were you referred by [name]? email [email] or call [number], badge [number], see [link]",
+      "have you previously been employed by [the employer]",
+      "has [name] worked at [the employer] before [number], or for [the employer]?",
+      "are you 18 or older and able to lift 50 pounds?"], false,
+    ["[prior employment, no reader recognises the wording] on 2: have you ever worked for [the employer] or any of its affiliates, including [name]?"], false,
+    60, "backlog wordings: one-off: distinct 66, shown 60, postings 71", 0]);
+}
+{
+  // Operation Renaissance (INT): one answer engine. The applier's hook is the pass's own call (resolveall.mjs
+  // applierAnswer -> resolveQuestion) with the applier's context; the readings its older rules held alone are the
+  // engine's (plainrules.mjs); the defects the differential run found are closed in the engine, for both readers.
+  process.env.RESOLVEALL_IMPORT_ONLY = "1";
+  const ra = await import("./resolveall.mjs");
+  const lt = await import("./legaltopic.mjs");
+  const { plainAnswer } = await import("./plainrules.mjs");
+  const fi = await import("./formintel.mjs");
+  const resume = "PAT EXAMPLE\nEXPERIENCE\nStore Manager | Northwind Traders | 2021 - Present\nAssistant Manager | Contoso Ltd | 2018 - 2021\n";
+  const roles = [{ company: "Northwind Traders", title: "Store Manager", start_date: "2021-01", end_date: "" }, { company: "Contoso Ltd", title: "Assistant Manager", start_date: "2018-01", end_date: "2021-01" }];
+  const p = { resume_text: resume, posting_company: "Globex", work_authorized: "Yes", needs_sponsorship: "No", citizenship: "United States", city: "Trenton", state: "NJ", country: "United States" };
+  const A = (q, extra = {}) => ra.applierAnswer(q, { ...p, ...extra }, {}, roles, {});
+  const YN = ["Yes", "No"];
+  const ctx = { profile: p, facts: { work_authorized: "Yes", needs_sponsorship: "No", citizenship: "United States" }, roles, answers: [], selfid: {}, at: {}, posting: { company: "Globex" } };
+  const P = (q, o = YN) => { const r = ra.resolveQuestion(q, o, ctx); return r.source === "person" ? null : r.answer; };
+  check("one engine: the applier's answer is the pass's own call; the same person, the same answer",
+    ["Are you legally authorized to work in the United States?", "Will you now or in the future require visa sponsorship?", "Are you a U.S. citizen?", "Were you referred by a current employee?", "Are you willing to commute?", "Have you ever been convicted of a felony?"].map((q) => [A(q), P(q)]),
+    [["Yes", "Yes"], ["No", "No"], ["Yes", "Yes"], ["No", "No"], ["Yes", "Yes"], [null, null]]);
+  check("one engine: several conditions in one are never settled by the work authorization alone; a legal condition with mixed answers is the person's; holding a permit or a visa is never read off the sponsorship fact",
+    [A("Are you under 18 years of age and authorized to work in the US?"), P("Are you under 18 years of age and authorized to work in the US?"), A("Are you authorized to work in the US and available to work weekends?"),
+      A("Are you legally authorized to work in the United States and will you require sponsorship?"), P("Are you legally authorized to work in the United States and will you require sponsorship?"),
+      A("Do you have a work permit?"), A("Do you currently hold an H-1B visa?"), A("If you are under 18, do you have a work permit?"), A("Will you require sponsorship for a work permit?"),
+      // A label read twice (Workday: the question, the question again, the control's own words) is one question said twice: left, and the applier reads it once (targeted selftest, workday six screens).
+      A("will you now or in the future require sponsorship for employment visa status? will you now or in the future require sponsorship for employment visa status? select one required in-q-sponsor"),
+      lt.permitHeldAsked("Do you have a work permit?"), lt.permitHeldAsked("Will you now or in the future require visa sponsorship?"),
+      lt.workAuthFromFacts("Are you legally authorized to work in the United States?", ctx.facts)?.answer, lt.workAuthFromFacts("Are you at least 18 and authorized to work in the United States?", ctx.facts)],
+    [null, null, null, null, null, null, null, null, "No", null, true, false, "Yes", null]);
+  check("one engine: pay and a qualification are never ticked as terms; AI screening by automated tools waits on the standing authorization; a policy's consequences are no statement about the person",
+    [A("Would you accept an hourly rate of $22?"), A("I certify that I meet the minimum qualifications"), P("I certify that I meet the minimum qualifications for this position.", ["I certify"]),
+      fi.termsKind("I consent to the use of automated tools (AI) to screen my application."), P("I consent to the use of automated tools (AI) to screen my application.", ["I consent", "I do not consent"]),
+      A("I certify that the information provided is true and complete; falsification may result in termination of employment."), A("I certify that I have never been terminated."),
+      A("Have you read Acme Parts' code of conduct?"), A("Have you read the arbitration agreement?")],
+    [null, null, null, "ai_screening", null, "Yes", null, "Yes", null]);
+  check("plain rules: U.S. citizenship only from the confirmed citizenship and never beside a clearance; a non-citizen is not answered for 'or permanent resident'; referral, marketing, commuting and on-site; a schedule, a distance and a relative stay the person's",
+    [plainAnswer("Are you a United States citizen?", p)?.answer, plainAnswer("Are you a United States citizen?", { ...p, citizenship: null }), plainAnswer("Are you a United States citizen?", { ...p, citizenship: "Canada" })?.answer,
+      plainAnswer("Are you a U.S. citizen or permanent resident?", { ...p, citizenship: "Canada" }), plainAnswer("Are you a U.S. citizen and able to obtain a security clearance?", p),
+      plainAnswer("Were you referred by a current employee?", p)?.answer, plainAnswer("Were you referred by a relative who works here?", p), plainAnswer("If applicable, please provide the name of the person you are referred by", p)?.answer,
+      plainAnswer("Would you like to join our talent community?", p)?.answer, plainAnswer("Are you willing to commute?", p)?.answer, plainAnswer("How far is your commute?", p),
+      plainAnswer("Are you willing to work on-site?", p)?.answer, plainAnswer("Are you able to work on-site five days a week?", p), plainAnswer("Have you ever worked for Globex?", p, "Globex"),
+      plainAnswer("Your onsite interview is confirmed for Monday at 9:30 AM at our downtown office.", p)],
+    ["Yes", null, "No", null, null, "No", null, "N/A", "No", "Yes", null, "Yes", null, null, null]);
+  // A self-identification column's default is never read as a fact the person confirmed (targeted selftest, workday
+  // disclosures: "Veteran Status" came back as the column's "I am not a protected veteran" once the engine was asked first).
+  const intelWas = process.env.CANDIDATE_INTEL;
+  process.env.CANDIDATE_INTEL = "1";
+  const sid = { ...p, veteran_status: "I am not a protected veteran", gender: "Decline to self-identify", disability_status: "I do not wish to answer" };
+  const sidGot = [ra.applierAnswer("Veteran Status", sid, {}, roles, {}), ra.applierAnswer("Gender", sid, {}, roles, {}),
+    ra.applierAnswer("Veteran Status", sid, { veteran: { choice: "own", value: "I am a protected veteran" } }, roles, {}), ra.applierContext(sid, {}, roles, {}).profile.veteran_status];
+  if (intelWas === undefined) delete process.env.CANDIDATE_INTEL; else process.env.CANDIDATE_INTEL = intelWas;
+  check("one engine: self-identification from the person's standing choices only; a column's default is never a confirmed fact, and nobody's choice is the category's own words of declining",
+    sidGot, ["I do not wish to answer", "Decline to self-identify", "I am a protected veteran", null]);
+  const c1 = ra.resolveQuestion("Do you NOT require sponsorship?", YN, ctx);
+  const c2 = ra.resolveQuestion("Have you ever been convicted of a felony?", YN, ctx);
+  const c3 = ra.resolveQuestion("Have you previously worked for Globex?", YN, { ...ctx, profile: { ...p, statements: { resume_complete: "Yes" } }, at: { resume_complete: "2026-12-01T00:00:00Z" } });
+  check("answer contract: the question as read, the facts used, polarity, the lines matched, validated, who authorized it, and whether the person is needed",
+    [[c1.question, c1.answer, c1.facts, c1.polarity, c1.optionsMatched, c1.validated, c1.authorized, c1.needsPerson],
+      [c2.answer, c2.facts, c2.optionsMatched, c2.validated, c2.authorized, c2.needsPerson, typeof c2.ask],
+      [c3.question, c3.answer, c3.source, c3.facts, c3.needsPerson]],
+    [["do you not require sponsorship", "Yes", ["needs_sponsorship"], "reversed", ["Yes"], true, "the person's own word or record", false],
+      [null, [], [], false, null, true, "string"],
+      ["have you previously worked for this employer", "No", "deduced", ["statement:resume_complete", "roles"], false]]);
+  // The release rule: only an answer the applier's own call reproduces releases a posting.
+  const vet = ["I am a protected veteran", "I am not a protected veteran", "I prefer not to answer"];
+  check("release rule: a plain answer lands on the form's own line as a control lands it, or on none; an answer the applier's call does not reproduce is withheld, and the posting waits",
+    [ra.fillFor("Yes", YN), ra.fillFor("Yes", ["I acknowledge"]), ra.fillFor("Yes", ["I agree", "I do not agree"]), ra.fillFor("Yes", ["I agree", "I accept"]),
+      ra.fillFor("I do not wish to answer", vet, "Are you a protected veteran?"), ra.fillFor("I do not want to answer", ["Yes, I have a disability", "No, I do not have a disability"], "Disability status"),
+      ra.fillFor("I do not wish to answer", ["Decline", "Accept"], "Do you accept the offer terms?"), ra.fillFor("Trenton", []), ra.fillFor(null, YN),
+      ra.applierReproduces("Will you now or in the future require visa sponsorship?", YN, { source: "verified", answer: "No" }, ctx).ok,
+      ra.applierReproduces("Have you ever been convicted of a felony?", YN, { source: "derived", answer: "No" }, ctx),
+      ra.applierReproduces("Why do you want this job?", [], { source: "generated", answer: "Because." }, ctx).ok],
+    ["Yes", "I acknowledge", "I agree", "I agree", "I prefer not to answer", null, null, "Trenton", null, true, { ok: false, applier: null }, true]);
+  const note = "Filled 9 fields, but 2 required items are still empty — submitting would be rejected. Stopped before clicking: Will you now or in the future require visa sponsorship?; Are you willing to commute?";
+  const job = { id: "r1", company: "Globex", status: "needs_help", help_reason: "incomplete", last_error: note };
+  const plan = ra.resolvePosting(job, ctx);
+  check("release rule: a posting whose every answer the applier reproduces is answerable, each item carrying no withholding",
+    [plan.answerable, plan.items.map((i) => [i.answer, i.withheld])], [true, [["No", null], ["Yes", null]]]);
+  const bl = await import("./backlogclass.mjs");
+  check("backlog labels: each class left open names the layer at fault (recognition, answer, fill, read-back, release) or the person",
+    [bl.layerOf("settled now: on record"), bl.layerOf("one-off"), bl.layerOf("faulty parsing", "cut short, no whole wording on record"), bl.layerOf("faulty parsing", "a field id read as part of the question"),
+      bl.layerOf("on record, not taken"), bl.layerOf("written, not produced"), bl.layerOf("settled, release withheld (the applier's own call does not reproduce the answer)"),
+      bl.layerOf("settled by the profile, release withheld (ZB_FIELD_RELEASE off until the controls are proven end to end)"),
+      bl.layerOf("personal: prior employment at this employer", "the deduction does not read this phrasing"), bl.layerOf("personal: prior employment at this employer", "the complete-history statement not confirmed"),
+      bl.layerOf("personal: U.S. visa sponsorship"), bl.priorWhy("Are you a current or previous Globex employee?", "Globex", { profile: { statements: {} } })],
+    [null, "recognition", "read-back", "recognition", "fill", "answer", "release", "release", "recognition", "person", "person", "the complete-history statement not confirmed (a family wording)"]);
+  const src = (await import("node:fs")).readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
+  check("apply: a widget named for a country gets the profile's country or nothing, never a country nobody gave; the applier's older duplicate rules are gone",
+    [/if \(\/\\bcountry\\b\/\.test\(k\)\) return p\.country \|\| null;/.test(src), /return p\.country \|\| "United States of America";/.test(src),
+      /const st = statementAnswer\(label, p\);/.test(src), /return sponsorshipNowOrLater\(label, p\);/.test(src), /if \(has\(label, "commute", "commuting"\)\) return "Yes";/.test(src), /return termsOk\(p, label\) \? "Yes" : null;/.test(src)],
+    [true, false, false, false, false, false]);
+}
+{
+  // Operation Renaissance (INT): parity between the pass and the applier is REQUIRED (loadtest/heldout/parity.mjs: every
+  // held-out case, the applier's real question chain in apply.mjs against the pass, landed on the form's list), and an
+  // independent accuracy set (accuracy.mjs: expected answers written from the fixture record, not from either reader)
+  // holds both readers to no wrong answer.
+  const { spawnSync } = await import("node:child_process");
+  const run = (f) => spawnSync(process.execPath, [new URL(f, import.meta.url).pathname], { encoding: "utf8", env: { ...process.env, CANDIDATE_INTEL: "1" } });
+  const par = run("./loadtest/heldout/parity.mjs");
+  const pm = String(par.stdout).match(/parity: same (\d+) of (\d+); different (\d+)/);
+  const acc = run("./loadtest/heldout/accuracy.mjs");
+  const am = String(acc.stdout).match(/pass answered (\d+), correct (\d+), wrong (\d+) \(legally significant (\d+)\), left (\d+); applier answered (\d+), correct (\d+), wrong (\d+) \(legally significant (\d+)\), left (\d+); the two agree on (\d+) of (\d+)/);
+  check("parity (required): the applier's own question chain gives the pass's answer on every held-out case, neither declining what the other answers",
+    [par.status, pm ? [Number(pm[1]) === Number(pm[2]), Number(pm[2]) >= 48, Number(pm[3])] : null], [0, [true, true, 0]]);
+  check("accuracy set (independent of both readers): no wrong answer from the pass or the applier, none legally significant, and the two agree on every case",
+    [acc.status, am ? [Number(am[3]), Number(am[4]), Number(am[8]), Number(am[9]), Number(am[11]) === Number(am[12]), Number(am[1]) >= 15, Number(am[6]) >= 15] : null], [0, [0, 0, 0, 0, true, true, true]]);
 }
 
 // Renaissance (agent EXE, pre-flight P1-A): the fixes of 1 and 2 Dec are in the retry registry, each offered once to

@@ -52,9 +52,27 @@ export function aboutUS(question, company = "") {
  * authorization from the authorization fact. U.S. questions only. `facts`:
  * resolveall.mjs sensitiveFacts (null where not said). { answer, why } or null.
  */
+/**
+ * Whether a question asks if the person HOLDS a permit, a visa or working papers ("Do you have a work permit?", "If
+ * you are under 18, do you have a work permit?", "What visa do you hold?"): never the sponsorship fact, which says
+ * only whether an employer must sponsor them. A citizen holds none, a permit holder holds one, and both need no
+ * sponsorship; a minor's working papers are another matter again. The person's own answer only. Pure.
+ */
+export function permitHeldAsked(question, company = "") {
+  const k = questionKey(question, company);
+  if (/\b(sponsor\w*|require|need)\b/.test(k)) return false;
+  return /\b(do|did) you (currently |presently |already )?(have|hold|possess)\b[^?]*\b(work(ing)? (permit|papers|visa)|employment (authorization document|permit)|visa|ead|h ?1b|green card)\b|\b(what|which) (type of |kind of )?(visa|work permit|work authorization)\b|\bunder 18\b[^?]*\b(work(ing)? (permit|papers))\b/.test(k);
+}
+
+/** A second condition beside the authorization: an age, availability, relocation, a licence, a check, sponsorship asked as its own clause. */
+const MANY = /\b(and|or)\b[^?]*\b(\d{1,2}|eighteen|age|years? (of age|old)|available|availability|weekends?|nights?|shifts?|relocat\w*|commut\w*|travel|licen[cs]e\w*|certif\w*|background|drug|lift|stand|degree|diploma|experience|will you|do you|are you|can you|have you|require|need)\b|\b(\d{1,2}|eighteen|age|years? (of age|old)|available|weekends?|relocat\w*|licen[cs]e\w*|degree|experience)\b[^?]*\b(and|or)\b/;
+
 export function workAuthFromFacts(question, facts = {}, company = "") {
   if (legalTopic(question, company) !== "workauth" || !aboutUS(question, company)) return null;
   const k = questionKey(question, company);
+  // Several conditions in one ("under 18 and authorized to work", "authorized and available weekends") are never
+  // settled by the authorization alone: each condition is weighed on its own (resolveall.mjs, the compound step).
+  if (/\b(and|or)\b/.test(k.replace(/\b(now or (in the future|later)|u s|terms and conditions|legally and|lawfully and|permitted or (authorized|entitled)|authorized or (permitted|entitled|eligible)|eligible or authorized)\b/g, " ")) && MANY.test(k)) return null;
   if (!/^(are|can|do|will|would|is|have) you\b/.test(k) || /\b(if (yes|so|not)|explain|describe|which|what|list|provide|when|expire\w*|expiration|type of|kind of|status)\b/.test(k)) return null;
   if (/\bnot\b/.test(k)) return null;
   const auth = String(facts?.work_authorized ?? "").trim();
@@ -81,6 +99,11 @@ const NOT_ABOUT_THEM = /\b(may|will|could|shall|can) (result|lead) in\b[^.;]*|\b
  * that no acknowledgement, here or in the applier (formintel.mjs
  * termsAuthorized), ever says such a fact for them. Pure.
  */
+/** The legal topic of a label once what a policy says of consequences and of the employer's own duties is set aside; null where none is left. Pure. */
+export function legalTopicAboutThem(label, company = "") {
+  return legalTopic(String(label ?? "").replace(NOT_ABOUT_THEM, " "), company);
+}
+
 export function factAsked(label, company = "") {
   const raw = String(label ?? "").replace(NOT_ABOUT_THEM, " ");
   const t = legalTopic(raw, company);
