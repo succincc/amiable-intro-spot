@@ -11315,7 +11315,22 @@ if (process.features?.typescript) {
       T("I consent to sharing my data with third parties"), T("I consent to the use of AI to screen my application"), T("I consent to my interview being recorded"), T("Disputes go to binding arbitration"), T("I agree to Fixture Mutual retaining my data for other roles"),
       fi.termsAuthorized({}, "I consent to the processing of my personal data for future opportunities").ok,
       fi.termsAuthorized({}, "Privacy statement", "We may run a background check after an offer, as the law allows.").ok],
-    ["true privacy_notice", "false marketing", "false personal", "false personal", "false ai_screening", "false interview_recording", "false personal", "false personal", false, true]);
+    // Operation Renaissance: keeping the data for other roles is still never ticked on its own; it is now its own kind,
+    // asked once as the standing answer future_roles (below), not a new question on every posting.
+    ["true privacy_notice", "false marketing", "false personal", "false personal", "false ai_screening", "false interview_recording", "false personal", "false future_roles", false, true]);
+  {
+    const AT9 = "2026-12-02T00:00:00Z";
+    const st9 = await import("./standing.mjs");
+    process.env.RESOLVEALL_IMPORT_ONLY = "1";
+    const ra9 = await import("./resolveall.mjs");
+    const Q9 = "I consent to the processing of my personal data for future opportunities";
+    check("terms: the two consents beyond applying wait on one standing answer each (ai_screening, future_roles), asked once, and are given only on the person's dated Yes",
+      [fi.termsAuthorized({}, Q9).key, fi.termsAuthorized({ standing_answers: { future_roles: { value: "Yes", at: AT9 } } }, Q9).ok, fi.termsAuthorized({ standing_answers: { future_roles: { value: "No", at: AT9 } } }, Q9).ok,
+        st9.standingAsked(Q9), st9.standingAsked("I consent to the use of AI to screen my application"),
+        ra9.resolveQuestion(Q9, [], { profile: {} }).ask, ra9.applierAnswer(Q9, {}), ra9.applierAnswer(Q9, { standing_answers: { future_roles: { value: "Yes", at: AT9 } } }),
+        ra9.resolveQuestion("I consent to the use of AI to screen my application", [], { profile: {} }).ask, ra9.applierAnswer("I consent to the use of AI to screen my application", { standing_answers: { ai_screening: { value: "Yes", at: AT9 } } })],
+      ["future_roles", true, false, ["future_roles"], ["ai_screening"], "standing:future_roles", null, "Yes", "standing:ai_screening", "Yes"]);
+  }
   const src = (await import("node:fs")).readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
   process.env.RESOLVEALL_IMPORT_ONLY = "1";
   const raT = await import("./resolveall.mjs");
@@ -11969,6 +11984,34 @@ if (process.features?.typescript) {
     [true, false, false, false, false, false]);
 }
 {
+  // Operation Renaissance (INT, coverage): candidate information the record answers and no reader read (recordanswer.mjs),
+  // from the record only; dev wordings here, held-out wordings in loadtest/heldout/accuracy.mjs.
+  const { recordAnswer, currentRole, latestRole, roleMonths } = await import("./recordanswer.mjs");
+  const now = new Date("2026-12-02T00:00:00Z");
+  const roles = [{ company: "Northwind Traders", title: "Store Manager", start_date: "2021-01", end_date: "" }, { company: "Contoso Ltd", title: "Assistant Manager", start_date: "2018-01", end_date: "2021-01" }];
+  const p = { city: "Trenton", state: "NJ", country: "United States", address: "12 Elm St", education_level: "Associate degree", preferred_name: "", resume_text: "EDUCATION\nAssociate of Science, Mercer County Community College, 2017" };
+  const R = (q, o = [], pp = p, rr = roles) => recordAnswer(q, o, pp, rr, now)?.answer ?? null;
+  const YN = ["Yes", "No"];
+  check("record answers: residence in one state (never a name that is also a city or a country), the city and street, the current and the latest role, how long at an employer on the record, education; nothing where the record is silent",
+    [R("Do you live in New Jersey?", YN), R("Do you live in Ohio?", YN), R("Do you live in New York?", YN), R("Do you live in Georgia?", YN), R("Do you live in New Jersey?", YN, { ...p, state: "" }), R("Do you live in New Jersey?", YN, { ...p, country: "Canada" }),
+      R("What city do you live in?"), R("Street address"), R("Preferred name"), R("Preferred name", [], { ...p, preferred_name: "Pat" }),
+      R("Current employer"), R("Current job title"), R("Most recent employer"), R("Current employer", [], p, [...roles, { company: "Fabrikam", title: "Clerk", start_date: "2022-05", end_date: "" }]),
+      R("How many years did you work at Contoso Ltd?"), R("How long did you work at Contoso?"), R("How long did you work at Globex?"), R("How long did you work at Contoso?", [], p, [{ company: "Contoso Ltd", title: "x", start_date: "", end_date: "2021-01" }]),
+      R("What is your highest level of education?"), R("Highest level of education completed", ["High school", "Associate's degree", "Bachelor's degree"]), R("Highest level of education completed", ["Bachelor's degree", "Master's degree"]),
+      R("Do you have a high school diploma or GED?", YN), R("Do you have a high school diploma or GED?", YN, { resume_text: "Clerk, Fixture Goods, 2020 - Present" }),
+      R("What is your desired salary?"), R("Have you ever worked for Contoso?", YN),
+      currentRole(roles)?.company, latestRole(roles)?.company, roleMonths(roles[1], now), roleMonths({ start_date: "2021-01", end_date: "2020-01" }, now)],
+    ["Yes", "No", null, null, null, null, "Trenton", "12 Elm St", null, "Pat", "Northwind Traders", "Store Manager", "Northwind Traders", null,
+      "3", "3 years", null, null, "Associate degree", "Associate's degree", null, "Yes", null, null, null, "Northwind Traders", "Northwind Traders", 36, null]);
+  process.env.RESOLVEALL_IMPORT_ONLY = "1";
+  const ra = await import("./resolveall.mjs");
+  const ctx = { profile: { ...p, posting_company: "Contoso Ltd" }, roles, answers: [], selfid: {}, at: {} };
+  check("record answers: in the engine only under the field release (as the profile's own readings), for the pass and the applier alike, and never over prior employment or pay",
+    [ra.resolveQuestion("Current employer", [], { ...ctx, fieldRelease: true }).answer, ra.resolveQuestion("Current employer", [], { ...ctx, fieldRelease: false }).source, ra.applierAnswer("Current employer", ctx.profile, {}, roles, {}),
+      ra.resolveQuestion("How long have you worked at Contoso Ltd?", [], { ...ctx, fieldRelease: true }).source, ra.resolveQuestion("What is your desired salary?", [], { ...ctx, fieldRelease: true }).source],
+    ["Northwind Traders", "person", "Northwind Traders", "person", "person"]);
+}
+{
   // Operation Renaissance (INT): parity between the pass and the applier is REQUIRED (loadtest/heldout/parity.mjs: every
   // held-out case, the applier's real question chain in apply.mjs against the pass, landed on the form's list), and an
   // independent accuracy set (accuracy.mjs: expected answers written from the fixture record, not from either reader)
@@ -11976,7 +12019,7 @@ if (process.features?.typescript) {
   const { spawnSync } = await import("node:child_process");
   const run = (f) => spawnSync(process.execPath, [new URL(f, import.meta.url).pathname], { encoding: "utf8", env: { ...process.env, CANDIDATE_INTEL: "1" } });
   const par = run("./loadtest/heldout/parity.mjs");
-  const pm = String(par.stdout).match(/parity: same (\d+) of (\d+); different (\d+)/);
+  const pm = String(par.stdout).match(/pass and applier: same (\d+) of (\d+); different (\d+)/);
   const acc = run("./loadtest/heldout/accuracy.mjs");
   const am = String(acc.stdout).match(/pass answered (\d+), correct (\d+), wrong (\d+) \(legally significant (\d+)\), left (\d+); applier answered (\d+), correct (\d+), wrong (\d+) \(legally significant (\d+)\), left (\d+); the two agree on (\d+) of (\d+)/);
   check("parity (required): the applier's own question chain gives the pass's answer on every held-out case, neither declining what the other answers",

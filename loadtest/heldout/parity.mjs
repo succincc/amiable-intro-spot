@@ -26,7 +26,7 @@ for (const [cls, , q, o, firm, truth, nf] of CASES) {
   const r = ra.resolveQuestion(q, o, { ...ctx, fieldRelease: true });
   const pass = r.source === "person" ? null : r.answer ?? null;
   const job = { company: firm, location: "Trenton, NJ", source: ctx.posting.source, url: ctx.posting.url };
-  const own = A.forPosting({ ...ctx.profile, ...ctx.facts, statements_at: ctx.at ?? {} }, job);
+  const own = A.forPosting({ ...ctx.profile, ...ctx.facts, statements_at: ctx.at ?? {}, role_rows: ctx.roles ?? [] }, job);
   let app = null;
   try { app = A.answerQuestion(q, own) ?? A.fieldValue(q, own) ?? null; } catch (e) { app = `ERR ${e.message}`; }
   const landed = app === null ? null : (o.length ? (o[A.optionFor(o, app)] ?? ra.fillFor(app, o, q)) : app);
@@ -34,5 +34,5 @@ for (const [cls, , q, o, firm, truth, nf] of CASES) {
   ok ? same++ : diff++;
   if (!ok || process.env.ALL) console.log(`${ok ? "same" : "DIFF"} ${cls}${nf ? "(nf)" : ""}: ${q.slice(0, 60)} | pass ${pass} | applier ${app} | true ${truth}`);
 }
-console.log(`parity: same ${same} of ${same + diff}; different ${diff}`);
+console.log(`pass and applier: same ${same} of ${same + diff}; different ${diff}`);
 process.exit(diff ? 1 : 0);

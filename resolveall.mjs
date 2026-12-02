@@ -65,6 +65,7 @@ import { protectedAsk } from "./legalguard.mjs";
 import { plainAnswer } from "./plainrules.mjs";
 import { intelKind } from "./knowledge.mjs";
 import { fieldAnswer, workHistoryAddressAsked, historyAddressesReady } from "./fieldanswer.mjs";
+import { recordAnswer } from "./recordanswer.mjs";
 import { addressFor, rolesFrom, loadStored } from "./employerhistory.mjs";
 import { refusedIntoPass, REFUSED_KEY } from "./refusedback.mjs";
 import { cleanLabel, notApplicationField, howHeardAnswer, discoveryOf, ageThreshold, ageAnswer, hoursAsked, hoursAnswer, citizenshipBare, citizenshipGroupAsked, citizenshipOtherAsked, citizenshipAnswer, licenceLettersAsked, licenceLettersAnswer, priorPhraseQuestion, termsAuthorized, gpaAsked, gpaAnswer, middleNameAnswer, timeZoneAnswer, contactMethodAnswer } from "./formintel.mjs";
@@ -616,7 +617,11 @@ function resolveLayers(question0, options = [], ctx0 = {}) {
   // unit-tested and reach the applier through applierAnswer, but not yet proven end to end. The analyzer counts them.
   const fieldRelease = ctx.fieldRelease ?? String(process.env.ZB_FIELD_RELEASE ?? "") === "1";
   if (fieldRelease && (r.source === "person" || (r.source === "generated" && !r.answer))) {
-    const f = fieldAnswer(question, lines, p, ctx.facts ?? {});
+    // Then what the rest of the record answers (recordanswer.mjs): residence in one state, the street, the current or
+    // latest employer and title and how long, the education level; never one of the three questions the record's own
+    // reading answers (qualifications, pay, self-identification), never a legally significant fact.
+    const f = fieldAnswer(question, lines, p, ctx.facts ?? {})
+      ?? (!intelKind(question) && !protectedAsk(question, company) ? recordAnswer(question, lines, p, ctx.roles ?? [], ctx.now ? new Date(ctx.now) : new Date()) : null);
     if (f) r = { source: "verified", answer: f.answer, ask: null, modelCalls: 0, why: f.why };
   }
   // A previous employer's address box: settled where the applier types every block from the person's stored rows.
@@ -1211,7 +1216,7 @@ export function applierContext(p = {}, prefs = null, roles = [], more = {}) {
   const own = intelOn() ? maskSelfId(p ?? {}, prefs ?? p?.selfid ?? {}) : (p ?? {});
   const profile = { ...own, statements: { ...(more?.said ?? {}), ...(p?.statements ?? {}) } };
   return {
-    profile, roles: roles ?? [], answers: more?.answers ?? [], search: more?.search ?? null,
+    profile, roles: roles?.length ? roles : (Array.isArray(p?.role_rows) ? p.role_rows : []), answers: more?.answers ?? [], search: more?.search ?? null,
     selfid: prefs ?? p?.selfid ?? {}, at: { ...(more?.at ?? {}), ...(p?.statements_at ?? {}) },
     // The facts as the applier's own profile holds them (held ones are blank there: factgate.mjs).
     facts: { work_authorized: p?.work_authorized ?? null, needs_sponsorship: p?.needs_sponsorship ?? null, citizenship: p?.citizenship ?? null },
