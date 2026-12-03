@@ -13125,7 +13125,7 @@ if (process.features?.typescript) {
   const src = fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
   const rsrc = fs.readFileSync(new URL("./resolveall.mjs", import.meta.url), "utf8");
   check("confirmed in the review, the column empty: the round and the pass both read the mark before anything is held",
-    [/Object\.assign\(profileRow, fromMarks\);[\s\S]{0,400}HOLD\.held = marks === null \? \[\] : heldFacts\(profileRow, marks\)/.test(src), /confirmedBlankFacts\(profileRow0, marks\)/.test(rsrc)], [true, true]);
+    [/Object\.assign\(profileRow, fromMarks\);[\s\S]{0,400}HOLD\.held = marks === null \? \[\] : heldFacts\(profileRow, marks\)/.test(src), /confirmedBlankFacts\(profileRow0, marks, every\)/.test(rsrc)], [true, true]);
   const C = "Acme Parts";
   const row = { needs_sponsorship: null, work_authorized: null, citizenship: null, resume_text: "Cashier, 2019 - 2024" };
   const person = (marks) => { const p = { ...row, ...fg.confirmedBlankFacts(row, marks), posting_company: C, statements: {} }; return ra.applierContext(p, {}, [], {}); };
@@ -13349,6 +13349,66 @@ if (process.features?.typescript) {
   check("layers: the pass's record keeps each item's layer and their count; the panel's reader passes it on, and its list of layers is the engine's",
     [con.items.map((e) => [e.ask, e.layer]).sort(), kept[0]?.remaining.map((e) => e.layer).sort(), kept[0]?.detail.byLayer, AL.LAYERS.every((l) => ts.includes(`"${l}"`)), /layer: \(RESOLVE_LAYERS as readonly string\[\]\)\.includes/.test(ts)],
     [[["fact:over_18", "yours"], ["q:ai policy", "recognition"]], ["recognition", "yours"], { yours: 1, recognition: 1 }, true, true]);
+}
+
+{
+  // asr/rec2 (owner, 3 Dec 2026): an answer the person saved must be read, and a read that fails is a failure, never an
+  // empty record (recordread.mjs); where each fact stands is said in one line a round always prints (factgate.mjs).
+  process.env.RESOLVEALL_IMPORT_ONLY = "1";
+  const fs = await import("node:fs");
+  const RR = await import("./recordread.mjs");
+  const fg = await import("./factgate.mjs");
+  const ra = await import("./resolveall.mjs");
+  let n = 0;
+  const flaky = (fails, err = "DB 500: upstream") => async () => { if (n++ < fails) throw new Error(err); return [{ ok: 1 }]; };
+  const tryRead = async (fails, err) => { n = 0; const r = await RR.mustRead(flaky(fails, err), { wait: 0 }); return [r.rows?.length ?? null, r.failed, r.missing]; };
+  check("a read of the record: tried twice; a relation or column this database does not have yet is 'not there'; any other failure is a failed read, never empty rows", [
+    await tryRead(0), await tryRead(1), await tryRead(2), await tryRead(9, 'DB 404: {"code":"PGRST205","message":"Could not find the table"}'), await tryRead(9, 'DB 400: {"code":"42703","message":"column review_marks.at does not exist"}'),
+    await tryRead(9, "DB 401: JWT expired"), await tryRead(9, "fetch failed"), RR.notThere(new Error("DB 503: upstream connect error")),
+    /could not be read; nothing is applied this round, and nothing is set out as the person's/.test(RR.readFailedLine(["review_marks"])),
+  ], [[1, false, false], [1, false, false], [null, true, false], [null, false, true], [null, false, true], [null, true, false], [null, true, false], false, true]);
+  // The pass: a failed read of marks, answers, roles or the parked postings stops it; a table not there reads as nothing.
+  const profile = [{ id: 1, needs_sponsorship: null, resume_text: "Cashier, 2019 - 2024" }];
+  const dbWith = (bad, err = "DB 500: boom") => async (path) => {
+    if (bad && path.startsWith(bad)) throw new Error(err);
+    if (path.startsWith("profile?")) return profile;
+    return [];
+  };
+  const outcome = async (bad, err) => { try { const r = await ra.readRecord(dbWith(bad, err), {}); return r ? ["read", r.marks.length] : ["no profile"]; } catch (e) { return [e.name, e.what]; } };
+  check("the pass: marks, answers, roles, the profile or the parked postings unread is an error naming what failed (never an empty record a question is then asked from); a table this database lacks reads as nothing", [
+    await outcome(null), await outcome("review_marks?"), await outcome("answers?"), await outcome("experience?"), await outcome("profile?"), await outcome("jobs?status=eq.needs_help&help_reason=eq.incomplete"),
+    await outcome("review_marks?", 'DB 404: {"code":"PGRST205"}'), await outcome("experience?", 'DB 404: {"code":"PGRST205"}'),
+  ], [["read", 0], ["RecordReadError", ["review_marks"]], ["RecordReadError", ["answers"]], ["RecordReadError", ["experience"]], ["RecordReadError", ["profile"]], ["RecordReadError", ["jobs"]], ["read", 0], ["read", 0]]);
+  const src = fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
+  const rsrc = fs.readFileSync(new URL("./resolveall.mjs", import.meta.url), "utf8");
+  check("the round: the review's gate, its marks, the person's answers and their roles are each a read that stops the round when it fails; none falls back to 'nothing held' or 'no answers'", [
+    /\.then\(\(r\) => r \?\? \[\], \(\) => null\)/.test(src), /rpc\/question_statement[^\n]*\.then\(\(\) => true, \(\) => false\)/.test(src),
+    (src.match(/if \((?:gate|marksRead|ownRead|answersRead)\.failed\) \{ console\.log\(readFailedLine\(/g) ?? []).length, /if \(ROLES_FAILED\) \{ console\.log\(readFailedLine\("experience"\)\); process\.exit\(0\); \}/.test(src),
+    /console\.log\(factStatesLine\(factStates\(profileRow, marks \?\? \[\], ownAnswers\)\)\);[\s\S]{0,700}Object\.assign\(profileRow, fromMarks\)/.test(src),
+    /if \(e instanceof RecordReadError\) \{ console\.log\(readFailedLine\(e\.what, "nothing is released and the last pass on record is kept"\)\); return; \}/.test(rsrc),
+    /review_marks\?select=item,state,value,at&order=item\.asc", 5000\)\.catch\(\(\) => \[\]\)/.test(rsrc),
+  ], [false, false, 4, true, true, true, false]);
+  // Where each fact stands: every state that leaves a fact "not held and not answered", by name.
+  const mark = (f, v, state = "confirmed") => ({ item: `fact:${f}`, state, value: v });
+  const own = (q, a) => ({ q_key: (q), question: q, answer: a, provenance: "person", confirmed: true });
+  const st = (p, marks, answers, o) => fg.factStates(p, marks, answers, o).needs_sponsorship;
+  const S = "needs_sponsorship";
+  check("facts, where each stands: both, column only (held at its default), mark only (read, or not a yes or no, or not confirmed), the person's own answer only, neither, read failed; with the person's own answers that ask it", [
+    st({ [S]: "No" }, [mark(S, "No")]), st({ [S]: "Yes" }, [mark(S, "No")]), st({ [S]: "Yes" }, []), st({ [S]: "No" }, []), st({ [S]: null }, [mark(S, "No")]), st({ [S]: null }, [mark(S, "not needed")]),
+    st({ [S]: null }, [mark(S, "No", "skipped")]), st({ [S]: null }, [], [own("Will you need visa sponsorship to work?", "No")]), st({ [S]: null }, []), st({ [S]: null }, [], [], { marksFailed: true }),
+    st({ [S]: null }, [], [own("Will you now or in the future require sponsorship for employment visa status?", "No"), own("Do you require sponsorship to work in the United States?", "no")]),
+  ].map((x) => [x.state, x.held, x.answers.count, x.answers.agree]), [
+    ["both", false, 0, true], ["both, differing", false, 0, true], ["column only", false, 0, true], ["column only, at its default", true, 0, true], ["mark only", false, 0, true], ["mark only, not a yes or no", false, 0, true],
+    ["mark only, not confirmed", false, 0, true], ["answer only", false, 1, true], ["neither", false, 0, true], ["read failed", false, 0, true], ["neither", false, 2, true],
+  ]);
+  const line = fg.factStatesLine(fg.factStates({ [S]: null, work_authorized: "Yes", over_18: "Yes" }, [mark(S, "No")], [own("Will you need visa sponsorship to work?", "No")]));
+  check("facts, the round's line: names and states only, never a value; and the person's own mark or own answer to the fact's own question is the fact where the column is empty (yes and no in any casing), never another wording's answer",
+    [/needs_sponsorship mark only \[own answers asking it: 1, agreeing\]/.test(line), /work_authorized column only, at its default \(held\)/.test(line), /\b(Yes|No)\b/.test(line.replace(/not a yes or no/g, "")),
+      fg.confirmedBlankFacts({ [S]: null }, [mark(S, "no")]), fg.confirmedBlankFacts({ [S]: null }, [mark(S, "FALSE")]), fg.confirmedBlankFacts({ [S]: null }, [], [own("Will you need visa sponsorship to work?", "No")]),
+      fg.confirmedBlankFacts({ [S]: null }, [], [own("Will you need visa sponsorship to work?", "No"), own("Will you need visa sponsorship to work?", "Yes")]),
+      fg.confirmedBlankFacts({ [S]: null }, [], [own("Will you now or in the future require sponsorship for employment visa status?", "No")]),
+      fg.confirmedBlankFacts({ [S]: null }, [], [{ ...own("Will you need visa sponsorship to work?", "No"), provenance: "rule" }]), fg.confirmedBlankFacts({ [S]: null }, [mark(S, "not needed")])],
+    [true, true, false, { [S]: "No" }, { [S]: "No" }, { [S]: "No" }, {}, {}, {}, {}]);
 }
 
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);

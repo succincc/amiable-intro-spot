@@ -113,7 +113,8 @@ import { refixedStop, markedOfferable, unprovenOffer, setOutAfterOffer, SET_OUT_
 import { screenSnapshot, challengeFrom, capabilityOffer, capMarked } from "./humangate.mjs";
 import { tidyWriting, unsupportedClaims, documentCheck, requirementReport } from "./quality.mjs";
 import { BOARDS, boardOf, boardOfPosting, carriedAddress, systemOf, handoffRecord, handoffNote, boardSignInWrite } from "./boardroute.mjs";
-import { heldFacts, confirmedBlankFacts, asVerified, statementsFrom, statementAnswer, statementFor, noteWithFacts, factOfQuestion, PERSON_TOPIC, FACT_ITEM } from "./factgate.mjs";
+import { mustRead, notThere, readFailedLine } from "./recordread.mjs";
+import { heldFacts, confirmedBlankFacts, factStates, factStatesLine, asVerified, statementsFrom, statementAnswer, statementFor, noteWithFacts, factOfQuestion, PERSON_TOPIC, FACT_ITEM } from "./factgate.mjs";
 import { deducePrior, statementsWithTimes, writtenSound } from "./answerpath.mjs";
 import { answerableBack } from "./answerback.mjs";
 import { applierAnswer, secondCondition } from "./resolveall.mjs";
@@ -11414,14 +11415,14 @@ function savedLookup(answers, job) {
 // Every role the owner has entered in settings, read once a run.
 let ROLES;
 let ROLE_ROWS = [];
+let ROLES_FAILED = false;
 async function allRoles() {
   if (ROLES !== undefined) return ROLES;
-  try {
-    ROLE_ROWS = (await db("experience?select=company,title,location,start_date,end_date,details&order=created_at.desc&limit=40")) ?? [];
-    ROLES = rolesText(ROLE_ROWS);
-  } catch {
-    ROLES = ""; // the table is not there yet, or is empty
-  }
+  // asr/rec2 (REC's hunk; recordread.mjs): tried twice; only a table that is not there yet is "no roles".
+  const got = await mustRead(() => db("experience?select=company,title,location,start_date,end_date,details&order=created_at.desc&limit=40"));
+  ROLES_FAILED = got.failed;
+  ROLE_ROWS = got.rows ?? [];
+  ROLES = got.rows ? rolesText(ROLE_ROWS) : ""; // the table is not there yet, or is empty
   return ROLES;
 }
 
@@ -17224,16 +17225,33 @@ const main = async () => {
     // person confirms (migration 20261129170000: the review_marks trigger and
     // the verified profile). Before it, a hold would park postings nothing
     // could release, so nothing is held and the round goes on as before.
-    const gateReady = await db("rpc/question_statement", { method: "POST", body: JSON.stringify({ k: "are you at least 18 years of age" }) }).then(() => true, () => false);
+    // asr/rec2 (REC's hunk; recordread.mjs): a read of the review's record that FAILS is never "nothing is held" (every
+    // default nobody confirmed was then answered as confirmed) and never "nothing was said" (a saved answer was then
+    // asked of the person again). Only a database without the migration holds nothing. A failed read stops the round
+    // for this person before anything is applied: nothing is parked as theirs, and the next round tries again.
+    const gate = await mustRead(() => db("rpc/question_statement", { method: "POST", body: JSON.stringify({ k: "are you at least 18 years of age" }) }).then(() => []));
+    if (gate.failed) { console.log(readFailedLine("the review's gate (question_statement)")); process.exit(0); }
+    const gateReady = !gate.missing;
     // cl/ans (answer engine hook): the statements' times too (`at`), as the Resolve All pass reads them, so a group
     // wording of prior employment ("or its affiliates") the pass settles is the one the applier fills; without the column, as before.
-    const marks = gateReady ? await allRows(db, "review_marks?select=item,state,value,at&order=item.asc", 5000).catch(() => allRows(db, "review_marks?select=item,state,value&order=item.asc", 5000)).then((r) => r ?? [], () => null) : null;
+    const marksRead = gateReady
+      ? await mustRead(() => allRows(db, "review_marks?select=item,state,value,at&order=item.asc", 5000).catch((e) => { if (notThere(e)) return allRows(db, "review_marks?select=item,state,value&order=item.asc", 5000); throw e; }))
+      : { rows: null, missing: true, failed: false };
+    if (marksRead.failed) { console.log(readFailedLine("review_marks")); process.exit(0); }
+    const marks = marksRead.missing ? null : marksRead.rows;
     HOLD.marksRead = marks !== null;
     if (!gateReady) console.log("default facts: the database cannot yet release a held posting on confirmation (migration 20261129170000), so nothing is held");
+    // The person's own answers (provenance "person"), for the facts' own questions; a database without the column has none.
+    const ownRead = await mustRead(() => allRows(db, "answers?provenance=eq.person&confirmed=eq.true&select=q_key,question,answer,provenance,confirmed&order=q_key.asc", 4000));
+    if (ownRead.failed) { console.log(readFailedLine("answers")); process.exit(0); }
+    const ownAnswers = ownRead.rows ?? [];
+    // Where each fact stands, in one line a round always prints (names and counts, never a value): production showed a
+    // confirmed sponsorship answer "not held and not answered" and nothing said which state it was in.
+    console.log(factStatesLine(factStates(profileRow, marks ?? [], ownAnswers)));
     // asr/rec (REC's hunk): a work fact the person confirmed in the review whose profile column is empty is read from
-    // their own mark (factgate.mjs confirmedBlankFacts); counted, by the fact's name only.
+    // their own mark, or from their own answer to the fact's own question (factgate.mjs confirmedBlankFacts); counted, by the fact's name only.
     {
-      const fromMarks = marks === null ? {} : confirmedBlankFacts(profileRow, marks);
+      const fromMarks = marks === null ? {} : confirmedBlankFacts(profileRow, marks, ownAnswers);
       if (Object.keys(fromMarks).length) { Object.assign(profileRow, fromMarks); console.log(`confirmed facts read from the review's own record, the profile's column being empty: ${Object.keys(fromMarks).length} (${Object.keys(fromMarks).join(", ")})`); }
     }
     HOLD.held = marks === null ? [] : heldFacts(profileRow, marks);
@@ -17331,10 +17349,17 @@ const main = async () => {
   // not put it back.
   // An answer the person said (answers.provenance) is theirs, whatever an
   // older page left it marked as.
-  const everyAnswer = ((await allRows(db, `answers?confirmed=eq.true&select=q_key,question,answer,generated${(await provenanceKnown()) ? ",provenance" : ""}&order=q_key.asc`, 8000).catch(() => db("answers?confirmed=eq.true&select=q_key,answer"))) ?? [])
+  // asr/rec2 (REC's hunk): the person's answers unread is a failed read, never "no answers": the round stops here.
+  const answersRead = await mustRead(async () => allRows(db, `answers?confirmed=eq.true&select=q_key,question,answer,generated${(await provenanceKnown()) ? ",provenance" : ""}&order=q_key.asc`, 8000).catch((e) => { if (notThere(e)) return db("answers?confirmed=eq.true&select=q_key,answer"); throw e; }));
+  if (answersRead.failed) { console.log(readFailedLine("answers")); process.exit(0); }
+  const everyAnswer = (answersRead.rows ?? [])
     .filter((a) => !(machineAssumed(a) && personOnly(a.question || a.q_key)))
     .filter((a) => { const drop = notTheirsNow(a); if (drop) used("saved answer not used: not said by the person, to a question only they answer"); return !drop; });
   CONFIRMED_QUALS = confirmedQualifications(everyAnswer);
+  // asr/rec2 (REC's hunk): a work history that could not be read is not an empty one (prior employment is deduced over
+  // it): read here, once (the call below finds it read), and the round stops where the read failed.
+  await allRoles();
+  if (ROLES_FAILED) { console.log(readFailedLine("experience")); process.exit(0); }
   // What the record knows (knowledge.mjs) answers from the person's own
   // answers, their experience bank and search settings; once a round, the
   // person's own summary of it is kept for their review.
