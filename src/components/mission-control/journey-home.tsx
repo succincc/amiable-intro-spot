@@ -31,10 +31,22 @@ export function JourneyHome({ gmailBanner = null }: { gmailBanner?: { ok: boolea
   useRealtimeInvalidate("jobs", [["jobs"], ["activity"], ["journey"], ["stats"]]);
   useRealtimeInvalidate("emails", [["emails"], ["activity"]]);
   if (q.isPending) return <div aria-busy="true" className="mx-auto max-w-[28rem] space-y-3 px-4">{[0, 1, 2, 3].map((i) => <div key={i} className="h-16 animate-pulse bg-muted" />)}</div>;
-  if (q.error) return <ErrorLine error={q.error} onRetry={() => void q.refetch()} />;
+  if (q.isError || !q.data) {
+    return (
+      <div role="alert" className="border border-destructive/50 px-3 py-2 text-sm text-destructive">
+        <button type="button" onClick={() => void q.refetch()} className="text-left underline">
+          Status unknown — Retry
+        </button>
+      </div>
+    );
+  }
   const hasSent = stats.data ? stats.data.applied + stats.data.interviews + stats.data.offers + stats.data.rejected > 0 : false;
   return <div className="space-y-6">
-    {q.data.running || hasSent ? <ActivityHome journey={q.data} /> : <Onboarding journey={q.data} gmailBanner={gmailBanner} retry={() => void q.refetch()} />}
+    {q.data.running || hasSent ? (
+      <ActivityHome journey={q.data} journeyPending={q.isPending} journeyError={q.isError} onRetryJourney={() => void q.refetch()} />
+    ) : (
+      <Onboarding journey={q.data} gmailBanner={gmailBanner} retry={() => void q.refetch()} />
+    )}
   </div>;
 }
 
@@ -206,7 +218,17 @@ function Onboarding({ journey, gmailBanner, retry }: { journey: JourneyResult; g
 const ICONS = { sent: Send, confirmed: MailCheck, question: CircleHelp, handoff: ExternalLink, uncertain: TriangleAlert, message: Mail, assessment: ClipboardList, interview: Calendar, offer: Award };
 const BOOKED_KIND: Record<string, string> = { in_person: "in person", phone: "phone", virtual: "video" };
 
-function ActivityHome({ journey }: { journey: JourneyResult }) {
+function ActivityHome({
+  journey,
+  journeyPending = false,
+  journeyError = false,
+  onRetryJourney,
+}: {
+  journey: JourneyResult | undefined;
+  journeyPending?: boolean;
+  journeyError?: boolean;
+  onRetryJourney?: () => void;
+}) {
   const qc = useQueryClient(); const load = useServerFn(getActivity); const stop = useServerFn(setAutopilotRunning); const handled = useServerFn(recordHandledMyself); const handleNotice = useServerFn(setNoticeHandled); const loadAssessments = useServerFn(listAssessments); const markAssessment = useServerFn(setAssessmentDone);
   const q = useQuery({ queryKey: ["activity"], queryFn: () => load({ data: { days: 14, limit: 100 } }), refetchInterval: 60_000, refetchOnWindowFocus: true });
   const assessmentsQ = useQuery({ queryKey: ["assessments"], queryFn: () => loadAssessments(), refetchInterval: 60_000, refetchOnWindowFocus: true });
@@ -264,13 +286,24 @@ function ActivityHome({ journey }: { journey: JourneyResult }) {
   const needsItems = (q.data?.items ?? []).filter((item) => item.needsYou && !(showAssessments && item.kind === "assessment"));
   const activityItems = (q.data?.items ?? []).filter((item) => !item.needsYou);
   const offerItems = needsItems.filter((item) => item.kind === "offer");
-  const unmetPreconditions = journey.preconditions.filter((p) => !p.met);
+  const loadedJourney = !journeyPending && !journeyError ? journey : undefined;
+  const unmetPreconditions = (loadedJourney?.preconditions ?? []).filter((p) => !p.met);
 
   return (
     <div className="space-y-6">
       <div className="space-y-3 border-y border-border py-3">
         <div className="flex items-center justify-between">
-          {journey.running ? (
+          {journeyPending ? (
+            <span className="text-sm font-medium text-muted-foreground">…</span>
+          ) : journeyError || !loadedJourney ? (
+            <button
+              type="button"
+              onClick={() => onRetryJourney?.()}
+              className="text-left text-sm font-medium text-warning underline"
+            >
+              Status unknown — Retry
+            </button>
+          ) : loadedJourney.running ? (
             <>
               <span className="text-sm font-medium text-success">● Running</span>
               <Button type="button" variant="outline" className="min-h-14 px-6" onClick={() => setConfirmStop(true)}>STOP</Button>
@@ -278,13 +311,13 @@ function ActivityHome({ journey }: { journey: JourneyResult }) {
           ) : (
             <>
               <span className="text-sm font-medium text-muted-foreground">Stopped</span>
-              <Button type="button" className="min-h-14 px-6" disabled={busy || !journey.canStart} onClick={() => void startAgain()}>
+              <Button type="button" className="min-h-14 px-6" disabled={busy || !loadedJourney.canStart} onClick={() => void startAgain()}>
                 {busy ? "starting…" : "START"}
               </Button>
             </>
           )}
         </div>
-        {!journey.running && !journey.canStart && unmetPreconditions.length > 0 ? (
+        {loadedJourney && !loadedJourney.running && !loadedJourney.canStart && unmetPreconditions.length > 0 ? (
           <div className="space-y-2">
             <ul className="space-y-2 text-sm">
               {unmetPreconditions.map((p) => (
@@ -303,7 +336,7 @@ function ActivityHome({ journey }: { journey: JourneyResult }) {
       <Dialog open={confirmStop} onOpenChange={setConfirmStop}>
         <DialogContent className="max-h-[90dvh] overflow-y-auto">
           <DialogTitle>Stop Autopilot?</DialogTitle>
-          <DialogDescription>{journey.stopSays}</DialogDescription>
+          <DialogDescription>{loadedJourney?.stopSays ?? ""}</DialogDescription>
           <div className="flex flex-wrap gap-2">
             <Button type="button" variant="outline" className="min-h-11" onClick={() => setConfirmStop(false)}>Cancel</Button>
             <Button type="button" className="min-h-11" disabled={busy} onClick={() => void stopNow()}>STOP</Button>
@@ -510,9 +543,11 @@ function ActivityHome({ journey }: { journey: JourneyResult }) {
             <h2 className="text-sm font-medium">Activity</h2>
             {activityItems.length === 0 ? (
               <p className="text-sm text-muted-foreground">
-                {journey.running
+                {loadedJourney?.running === true
                   ? "Nothing sent in the last 14 days yet. Rounds run every hour."
-                  : "Nothing sent in the last 14 days. Autopilot is stopped."}
+                  : loadedJourney?.running === false
+                    ? "Nothing sent in the last 14 days. Autopilot is stopped."
+                    : "Nothing sent in the last 14 days."}
               </p>
             ) : (
               <>

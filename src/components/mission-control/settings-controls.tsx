@@ -9,7 +9,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
 
-import { Btn, Cursor, Empty, ErrorLine, inputCls } from "@/components/mission-control/async-state";
+import { Btn, Cursor, Empty, ErrorLine, inputCls, withQueryTimeout } from "@/components/mission-control/async-state";
 
 import { EmploymentTypesField, normalizeEmploymentTypes } from "@/components/mission-control/employment-types";
 import { Switch } from "@/components/ui/switch";
@@ -44,13 +44,46 @@ import { DiscoverySources } from "./discovery-sources";
 import { VisibilityCard } from "./visibility-card";
 import { WorkAuthQuestions } from "./work-auth-questions";
 
+const SETTINGS_PROFILE_COLUMNS = [
+  "id", "full_name", "preferred_name", "email", "phone",
+  "address", "city", "state", "postal_code", "country",
+  "linkedin_url", "github_url", "portfolio_url",
+  "target_role", "years_experience", "education_level", "earliest_start", "date_of_birth",
+  "salary_expectation", "work_authorized", "needs_sponsorship", "over_18", "citizenship",
+  "can_background_check", "willing_to_relocate", "veteran_status", "disability_status",
+  "gender", "hispanic_latino", "race_ethnicity",
+  "home_city", "home_state",
+  "resume_file_path", "resume_file_name", "resume_word_count", "resume_error", "tailor_resumes",
+  "create_accounts", "account_recovery",
+  "availability", "availability_slots", "interview_holds",
+  "daily_summary", "notify_moments", "follow_up", "auto_reply",
+  "calls_enabled", "calls_min_score", "calls_targets_only",
+].join(",");
+
+type SettingsData = { profile: Profile; search: SearchConfig };
+
+function patchSettingsProfile(qc: ReturnType<typeof useQueryClient>, patch: Partial<Profile>) {
+  qc.setQueryData<SettingsData | undefined>(["settings"], (prev) =>
+    prev ? { ...prev, profile: { ...prev.profile, ...patch } } : prev,
+  );
+}
+
 export function SettingsControls({ advanced = false, isOwner = false, gmailBanner = null }: { advanced?: boolean; isOwner?: boolean; gmailBanner?: { ok: boolean; text: string } | null }) {
   const navigate = useNavigate();
-  const q = useQuery({ queryKey: ["settings"], queryFn: async () => {
-    const [p, s] = await Promise.all([supabase.from("profile").select("*").eq("id", 1).single(), supabase.from("search_config").select("*").eq("id", 1).single()]);
-    if (p.error) throw p.error; if (s.error) throw s.error;
-    return { profile: p.data, search: s.data };
-  } });
+  const q = useQuery({
+    queryKey: ["settings"],
+    staleTime: 60_000,
+    refetchOnWindowFocus: false,
+    queryFn: async (): Promise<SettingsData> => {
+      const [p, s] = await withQueryTimeout(Promise.all([
+        supabase.from("profile").select(SETTINGS_PROFILE_COLUMNS).eq("id", 1).single(),
+        supabase.from("search_config").select("*").eq("id", 1).single(),
+      ]));
+      if (p.error) throw p.error;
+      if (s.error) throw s.error;
+      return { profile: p.data as unknown as Profile, search: s.data };
+    },
+  });
   if (q.isPending) return <Cursor />;
   if (q.error || !q.data) return <ErrorLine error={q.error} onRetry={() => void q.refetch()} />;
   return <div className="space-y-3">
@@ -149,8 +182,9 @@ export function ProfileBlock({ initial, contactOnly = false }: { initial: Profil
   const loadProvenance = useServerFn(sensitiveProvenance);
   const provQ = useQuery({
     queryKey: ["sensitive-provenance"],
-    queryFn: () => loadProvenance(),
+    queryFn: () => withQueryTimeout(loadProvenance()),
     enabled: !contactOnly,
+    staleTime: 60_000,
     refetchOnWindowFocus: false,
   });
   const prov = provQ.data?.provenance ?? {};
@@ -366,7 +400,8 @@ function CompaniesBlock({ isOwner }: { isOwner: boolean }) {
 
   const summaryQ = useQuery({
     queryKey: ["company-summary"],
-    queryFn: () => loadSummary(),
+    queryFn: () => withQueryTimeout(loadSummary()),
+    staleTime: 60_000,
     refetchOnWindowFocus: false,
   });
 
@@ -374,7 +409,7 @@ function CompaniesBlock({ isOwner }: { isOwner: boolean }) {
   const q = useQuery({
     queryKey: ["companies", debouncedQ, filter, page],
     queryFn: async () => {
-      const res = await loadList({ data: { q: debouncedQ, filter, after: currentCursor } });
+      const res = await withQueryTimeout(loadList({ data: { q: debouncedQ, filter, after: currentCursor } }));
       if (!res.ok) throw new Error(res.message ?? "Could not load companies.");
       return res;
     },
@@ -503,7 +538,7 @@ function CompaniesBlock({ isOwner }: { isOwner: boolean }) {
         </div>
       </div>
 
-      {q.isLoading ? <Cursor /> : q.error ? <ErrorLine error={q.error} /> : (
+      {q.isLoading ? <Cursor /> : q.error ? <ErrorLine error={q.error} onRetry={() => void q.refetch()} /> : (
         <div className="space-y-2">
           <div className="divide-y divide-border border border-border text-xs">
             <div className="flex items-center gap-2 px-2 py-1 text-muted-foreground">
@@ -703,7 +738,9 @@ function ApplyingBlock({ initial }: { initial: Profile }) {
 
   const accounts = useQuery({
     queryKey: ["site-accounts"],
-    queryFn: () => listAccountsFn(),
+    queryFn: () => withQueryTimeout(listAccountsFn()),
+    staleTime: 60_000,
+    refetchOnWindowFocus: false,
   });
 
   return (
@@ -722,7 +759,7 @@ function ApplyingBlock({ initial }: { initial: Profile }) {
                 setCreateAccounts(!v);
                 setSaveErr(error.message);
               } else {
-                void qc.invalidateQueries({ queryKey: ["settings"] });
+                patchSettingsProfile(qc, { create_accounts: v });
               }
             }}
           />
@@ -754,7 +791,7 @@ function ApplyingBlock({ initial }: { initial: Profile }) {
                   .select("account_recovery").single();
                 if (error) throw error;
                 setAccountRecovery(data.account_recovery);
-                void qc.invalidateQueries({ queryKey: ["settings"] });
+                patchSettingsProfile(qc, { account_recovery: data.account_recovery });
               } catch (error) {
                 setAccountRecovery(previous);
                 setRecoveryError(error instanceof Error ? error.message : "Could not save account recovery permission.");
@@ -970,7 +1007,7 @@ function InterviewAvailabilityBlock({ initial }: { initial: Profile }) {
           onBlur={async () => {
             setSaveErr(null);
             const { error } = await supabase.from("profile").update({ availability: availability.trim() || null }).eq("id", 1);
-            if (error) setSaveErr(error.message); else { setAvailabilitySaved(true); void qc.invalidateQueries({ queryKey: ["settings"] }); }
+            if (error) setSaveErr(error.message); else { setAvailabilitySaved(true); patchSettingsProfile(qc, { availability: availability.trim() || null }); }
           }}
         />
         <p className="text-xs text-muted-foreground">written once, in your own words. if google calendar access was granted when gmail was connected, replies offer specific free hours inside these times — it sees only when you are busy, never what an event is. otherwise this is offered as it stands. left empty, replies say your schedule is flexible and ask them to name a time.{availabilitySaved ? " saved." : ""}</p>
@@ -994,7 +1031,7 @@ function EmailMeBlock({ initial }: { initial: Profile }) {
             const v = e.target.checked;
             setDailySummary(v); setSaveErr(null);
             const { error } = await supabase.from("profile").update({ daily_summary: v }).eq("id", 1);
-            if (error) { setDailySummary(!v); setSaveErr(error.message); } else void qc.invalidateQueries({ queryKey: ["settings"] });
+            if (error) { setDailySummary(!v); setSaveErr(error.message); } else patchSettingsProfile(qc, { daily_summary: v });
           }} />
           email me a summary of each day
         </label>
@@ -1007,7 +1044,7 @@ function EmailMeBlock({ initial }: { initial: Profile }) {
             setNotify(v); setSaveErr(null);
             // eslint-disable-next-line @typescript-eslint/no-explicit-any
             const { error } = await (supabase.from("profile") as any).update({ notify_moments: v }).eq("id", 1);
-            if (error) { setNotify(!v); setSaveErr(error.message); } else { void qc.invalidateQueries({ queryKey: ["settings"] }); void qc.invalidateQueries({ queryKey: ["notices"] }); }
+            if (error) { setNotify(!v); setSaveErr(error.message); } else { patchSettingsProfile(qc, { notify_moments: v }); void qc.invalidateQueries({ queryKey: ["notices"] }); }
           }} />
           email me when an interview is booked, an assessment arrives, or an offer comes
         </label>
@@ -1019,7 +1056,7 @@ function EmailMeBlock({ initial }: { initial: Profile }) {
             const v = e.target.checked;
             setFollowUp(v); setSaveErr(null);
             const { error } = await supabase.from("profile").update({ follow_up: v }).eq("id", 1);
-            if (error) { setFollowUp(!v); setSaveErr(error.message); } else void qc.invalidateQueries({ queryKey: ["settings"] });
+            if (error) { setFollowUp(!v); setSaveErr(error.message); } else patchSettingsProfile(qc, { follow_up: v });
           }} />
           email the employer after each application, with my resume attached
         </label>
@@ -1056,7 +1093,7 @@ function EmailBlock({ initial, open }: { initial: Profile; open: boolean }) {
             const v = e.target.checked;
             setAutoReply(v); setSaveErr(null);
             const { error } = await supabase.from("profile").update({ auto_reply: v }).eq("id", 1);
-            if (error) { setAutoReply(!v); setSaveErr(error.message); } else void qc.invalidateQueries({ queryKey: ["settings"] });
+            if (error) { setAutoReply(!v); setSaveErr(error.message); } else patchSettingsProfile(qc, { auto_reply: v });
           }} />
           send replies to interview requests without showing me first
         </label>

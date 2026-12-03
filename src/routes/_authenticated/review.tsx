@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 
 import { AvailabilityCard } from "@/components/mission-control/availability-card";
@@ -18,7 +18,12 @@ import {
 } from "@/components/mission-control/review-answer-state";
 import { US_SPONSORSHIP_Q, US_WORK_AUTH_Q, WorkAuthQuestions } from "@/components/mission-control/work-auth-questions";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { clockTime } from "@/hooks/use-mission-control";
+import { saveStructuredAnswer } from "@/lib/oneclick.functions";
+import type { OneClickResult } from "@/lib/oneclick";
+import { listQuestionsPage } from "@/lib/questionspage.functions";
+import type { PageItem } from "@/lib/questionspage";
 import { getResolveStatus, getStanding, resolveAll, setStanding } from "@/lib/resolveall.functions";
 import type { ResolveItem } from "@/lib/resolveall.server";
 import { listReview, saveReview } from "@/lib/review.functions";
@@ -74,6 +79,8 @@ function PartError({ error, onRetry }: { error: unknown; onRetry: () => void }) 
 
 function Review() {
   const qc = useQueryClient();
+  const loadQuestionsPage = useServerFn(listQuestionsPage);
+  const saveStructured = useServerFn(saveStructuredAnswer);
   const loadReview = useServerFn(listReview);
   const loadStanding = useServerFn(getStanding);
   const loadResolveStatus = useServerFn(getResolveStatus);
@@ -112,9 +119,25 @@ function Review() {
     queryFn: () => loadAvailability(),
     refetchOnWindowFocus: false,
   });
+  const countsQ = useQuery({
+    queryKey: ["questions-page-counts"],
+    queryFn: () => withTimeout(loadQuestionsPage({ data: { section: "A", limit: 1 } })),
+    staleTime: 30_000,
+    refetchOnWindowFocus: false,
+  });
 
   const [confirmedOpen, setConfirmedOpen] = useState(false);
   const [handlingOpen, setHandlingOpen] = useState(false);
+  const sectionBQ = useInfiniteQuery({
+    queryKey: ["questions-page-b"],
+    queryFn: ({ pageParam }) =>
+      withTimeout(loadQuestionsPage({ data: { section: "B", offset: pageParam, limit: 50 } })),
+    initialPageParam: 0,
+    getNextPageParam: (lastPage) => lastPage.page.next,
+    enabled: confirmedOpen,
+    staleTime: 30_000,
+    refetchOnWindowFocus: false,
+  });
   const [editingKey, setEditingKey] = useState<string | null>(null);
   const [focusedId, setFocusedId] = useState<string | null>(null);
   const [savedFacts, setSavedFacts] = useState<Record<string, SavedFactRecord>>({});
@@ -133,6 +156,8 @@ function Review() {
       qc.invalidateQueries({ queryKey: ["standing-answers"] }),
       qc.invalidateQueries({ queryKey: ["review"] }),
       qc.invalidateQueries({ queryKey: ["work-availability"] }),
+      qc.invalidateQueries({ queryKey: ["questions-page-counts"] }),
+      qc.invalidateQueries({ queryKey: ["questions-page-b"] }),
     ]);
   }
 
@@ -248,6 +273,10 @@ function Review() {
   const needsRelatives = Boolean(relatives && !relatives.value);
   const hasRelatives = Boolean(relatives && relatives.value);
   const savedFactList = Object.values(savedFacts);
+  const sectionBItems: PageItem[] = (sectionBQ.data?.pages ?? []).flatMap((p) => p.page.items);
+  const sectionBKeys = new Set(sectionBItems.map((i) => i.key));
+  const localOnlySavedFacts = savedFactList.filter(({ item }) => !sectionBKeys.has(item.key));
+  const pageCounts = countsQ.data?.counts ?? null;
 
   const pendingAsks = new Set<string>();
   if (needsAuthorized) pendingAsks.add("fact:work_authorized");
@@ -266,7 +295,7 @@ function Review() {
     confirmedStanding.length +
     (hasAvailability ? 1 : 0) +
     (hasRelatives ? 1 : 0) +
-    savedFactList.length;
+    (sectionBItems.length > 0 ? sectionBItems.length : (pageCounts?.confirmed ?? localOnlySavedFacts.length));
 
   const loadingAny =
     reviewQ.isPending || standingQ.isPending || workAuthQ.isPending || availQ.isPending || resolveQ.isPending;
@@ -331,11 +360,26 @@ function Review() {
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="space-y-1">
             <h1 id="needs-attention-title" className="text-base font-medium">Needs your attention</h1>
-            <p className="text-sm text-muted-foreground">
-              {needsCount === 0 && !loadingAny
-                ? "Nothing needs you right now. ApplyNow keeps applying."
-                : `${needsCount} questions need you · ${waitingApps} applications waiting`}
-            </p>
+            {pageCounts ? (
+              pageCounts.uniqueQuestions === 0 ? (
+                <p className="text-sm text-muted-foreground">Nothing needs you right now. ApplyNow keeps applying.</p>
+              ) : (
+                <>
+                  <p className="text-sm text-muted-foreground">
+                    {`${pageCounts.uniqueQuestions} questions need you (${pageCounts.facts} about you, ${pageCounts.questions} others) · ${pageCounts.applications.waiting} applications waiting`}
+                  </p>
+                  <p className="text-xs text-muted-foreground">
+                    {`Answering everything shown sends ${pageCounts.applications.sentWhenShownAnswered}. ${pageCounts.applications.waitingOnReadBack} wait on ApplyNow reading a form again; ${pageCounts.applications.waitingOnOther} wait on something else.`}
+                  </p>
+                </>
+              )
+            ) : (
+              <p className="text-sm text-muted-foreground">
+                {needsCount === 0 && !loadingAny
+                  ? "Nothing needs you right now. ApplyNow keeps applying."
+                  : `${needsCount} questions need you · ${waitingApps} applications waiting`}
+              </p>
+            )}
             {resolveStatusText ? <p role="status" className="text-xs text-muted-foreground">{resolveStatusText}</p> : null}
             {resolveErr ? <p role="alert" className="text-xs text-destructive">{resolveErr}</p> : null}
           </div>
@@ -355,6 +399,7 @@ function Review() {
 
         {loadingAny ? <Cursor label="Loading questions…" /> : null}
         {reviewQ.error ? <PartError error={reviewQ.error} onRetry={() => void reviewQ.refetch()} /> : null}
+        {countsQ.error ? <PartError error={countsQ.error} onRetry={() => void countsQ.refetch()} /> : null}
         {standingQ.error ? <PartError error={standingQ.error} onRetry={() => void standingQ.refetch()} /> : null}
         {workAuthQ.error ? <PartError error={workAuthQ.error} onRetry={() => void workAuthQ.refetch()} /> : null}
         {availQ.error ? <PartError error={availQ.error} onRetry={() => void availQ.refetch()} /> : null}
@@ -562,7 +607,40 @@ function Review() {
             </ConfirmedRow>
           ) : null}
 
-          {savedFactList.map(({ item, value, savedAt }) => (
+          {sectionBQ.isPending && confirmedOpen ? (
+            <div className="p-3"><Cursor label="Loading confirmed answers…" /></div>
+          ) : null}
+          {sectionBQ.error ? (
+            <div className="p-3"><PartError error={sectionBQ.error} onRetry={() => void sectionBQ.refetch()} /></div>
+          ) : null}
+          {sectionBItems.map((item) => (
+            <StructuredConfirmedRow
+              key={item.key}
+              item={item}
+              editing={editingKey === `structured:${item.key}`}
+              onToggleEdit={() => setEditingKey((c) => (c === `structured:${item.key}` ? null : `structured:${item.key}`))}
+              onSave={(payload) => saveStructured({ data: payload })}
+              onSaved={async () => {
+                await invalidateAll();
+              }}
+            />
+          ))}
+          {sectionBQ.hasNextPage ? (
+            <div className="p-3">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="min-h-10"
+                disabled={sectionBQ.isFetchingNextPage}
+                onClick={() => void sectionBQ.fetchNextPage()}
+              >
+                {sectionBQ.isFetchingNextPage ? "Loading…" : "Show more"}
+              </Button>
+            </div>
+          ) : null}
+
+          {localOnlySavedFacts.map(({ item, value, savedAt }) => (
             <ConfirmedRow
               key={item.key}
               label={item.question}
@@ -612,5 +690,175 @@ function Review() {
 
       <EmployerAddressesCard />
     </div>
+  );
+}
+
+function StructuredConfirmedRow({
+  item,
+  editing,
+  onToggleEdit,
+  onSave,
+  onSaved,
+}: {
+  item: PageItem;
+  editing: boolean;
+  onToggleEdit: () => void;
+  onSave: (payload: { key: string; answer: string; seen?: string | null; confirm?: boolean }) => Promise<OneClickResult>;
+  onSaved: () => Promise<void>;
+}) {
+  const [value, setValue] = useState(item.value ?? "");
+  const [version, setVersion] = useState(item.version);
+  const [draft, setDraft] = useState(item.value ?? "");
+  const [saving, setSaving] = useState(false);
+  const [result, setResult] = useState<OneClickResult | null>(null);
+  const [pendingAnswer, setPendingAnswer] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!editing && !saving) {
+      setValue(item.value ?? "");
+      setVersion(item.version);
+      setDraft(item.value ?? "");
+    }
+  }, [item.value, item.version, editing, saving]);
+
+  async function submit(answer: string, confirm = false, seenOverride?: string) {
+    const trimmed = answer.trim();
+    if (!trimmed || saving) return;
+    setSaving(true);
+    setPendingAnswer(trimmed);
+    try {
+      const res = await onSave({
+        key: item.key,
+        answer: trimmed,
+        seen: seenOverride ?? version,
+        ...(confirm ? { confirm: true } : {}),
+      });
+      setResult(res);
+      if (res.state === "saved") {
+        setValue(res.value);
+        setDraft(res.value);
+        setVersion(res.version);
+        await onSaved();
+      } else if (res.state === "confirm") {
+        setVersion(res.version);
+      } else if (res.state === "conflict") {
+        setVersion(res.version);
+      }
+    } catch (e) {
+      setResult({
+        state: "failed",
+        message: e instanceof Error ? e.message : "Could not save answer.",
+      });
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  const useOptions = item.options.length > 0 && item.moreOptions === 0;
+
+  return (
+    <ConfirmedRow
+      label={item.question}
+      value={value}
+      date={null}
+      editing={editing}
+      onToggleEdit={onToggleEdit}
+    >
+      <div className="space-y-2.5 border border-border bg-background p-3">
+        {useOptions ? (
+          <div className="flex flex-wrap items-center gap-2">
+            {item.options.map((opt, idx) => (
+              <Button
+                key={`${idx}-${opt}`}
+                type="button"
+                size="sm"
+                variant={draft === opt ? "default" : "outline"}
+                aria-pressed={draft === opt}
+                disabled={saving}
+                className="h-auto min-h-10 max-w-full whitespace-normal break-words text-left"
+                onClick={() => {
+                  setDraft(opt);
+                  void submit(opt);
+                }}
+              >
+                {opt}
+              </Button>
+            ))}
+          </div>
+        ) : (
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+            <Input
+              type={item.kind === "number" ? "number" : "text"}
+              value={draft}
+              disabled={saving}
+              aria-label={item.question}
+              className="min-h-10 sm:max-w-sm"
+              onChange={(e) => setDraft(e.target.value)}
+            />
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="min-h-10"
+              disabled={saving || !draft.trim()}
+              onClick={() => void submit(draft)}
+            >
+              {saving ? "Saving…" : "Save"}
+            </Button>
+          </div>
+        )}
+
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          {saving ? <span role="status" className="text-muted-foreground">Saving…</span> : null}
+          {!saving && result?.state === "saved" ? (
+            <span role="status" className="text-success">Saved ✓ ({result.value})</span>
+          ) : null}
+          {!saving && result?.state === "confirm" ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="default"
+              className="min-h-10"
+              disabled={saving}
+              onClick={() => void submit(result.value, true, result.version)}
+            >
+              Confirm: {result.value}
+            </Button>
+          ) : null}
+          {!saving && result?.state === "conflict" ? (
+            <div role="status" className="flex flex-wrap items-center gap-2 text-warning">
+              <span>Changed elsewhere: now {result.current ?? "blank"}. Press again to replace it.</span>
+              {pendingAnswer ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="min-h-9"
+                  disabled={saving}
+                  onClick={() => void submit(pendingAnswer, false, result.version)}
+                >
+                  Replace
+                </Button>
+              ) : null}
+            </div>
+          ) : null}
+          {!saving && result?.state === "settled" ? (
+            <span role="status" className="text-muted-foreground">Already settled</span>
+          ) : null}
+          {!saving && result?.state === "failed" ? (
+            <div role="alert" className="flex flex-wrap items-center gap-2 text-destructive">
+              <button
+                type="button"
+                onClick={() => { if (pendingAnswer) void submit(pendingAnswer); }}
+                className="text-left underline"
+              >
+                Couldn't save — Retry
+              </button>
+              {result.message ? <span>{result.message}</span> : null}
+            </div>
+          ) : null}
+        </div>
+      </div>
+    </ConfirmedRow>
   );
 }

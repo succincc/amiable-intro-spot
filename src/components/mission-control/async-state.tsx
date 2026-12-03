@@ -2,6 +2,25 @@ import type { ReactNode } from "react";
 
 import { cn } from "@/lib/utils";
 
+export const QUERY_TIMEOUT_MS = 25_000;
+export const TIMEOUT_RETRY_MSG = "This is taking too long — Retry";
+
+export function withQueryTimeout<T>(promise: Promise<T>, ms = QUERY_TIMEOUT_MS): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const id = setTimeout(() => reject(new Error(TIMEOUT_RETRY_MSG)), ms);
+    promise.then(
+      (value) => {
+        clearTimeout(id);
+        resolve(value);
+      },
+      (err) => {
+        clearTimeout(id);
+        reject(err);
+      },
+    );
+  });
+}
+
 export function Cursor({ label = "loading" }: { label?: string }) {
   return (
     <div className="py-6 text-sm text-muted-foreground" aria-busy="true">
@@ -17,6 +36,13 @@ export function Empty({ children }: { children: ReactNode }) {
 
 export function ErrorLine({ error, onRetry }: { error: unknown; onRetry?: () => void }) {
   const msg = error instanceof Error ? error.message : String((error as { message?: string })?.message ?? error);
+  if (msg === TIMEOUT_RETRY_MSG && onRetry) {
+    return (
+      <div role="alert" className="border border-destructive/50 px-3 py-2 text-sm text-destructive">
+        <button type="button" onClick={onRetry} className="text-left underline">{TIMEOUT_RETRY_MSG}</button>
+      </div>
+    );
+  }
   return (
     <div className="border border-destructive/50 px-3 py-2 text-sm text-destructive">
       error: {msg}

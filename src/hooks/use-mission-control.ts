@@ -27,10 +27,44 @@ export function useRealtimeInvalidate(table: string, keys: string[][]) {
   useEffect(() => {
     let channel: ReturnType<typeof supabase.channel> | null = null;
     let retry: ReturnType<typeof setTimeout> | null = null;
+    let throttleTimer: ReturnType<typeof setTimeout> | null = null;
+    let lastRun = 0;
+    let pendingWhileHidden = false;
     let disposed = false;
-    const invalidate = () => {
+    const runInvalidate = () => {
+      if (disposed) return;
+      if (typeof document !== "undefined" && document.visibilityState !== "visible") {
+        pendingWhileHidden = true;
+        return;
+      }
+      pendingWhileHidden = false;
+      lastRun = Date.now();
       for (const key of keys) void queryClient.invalidateQueries({ queryKey: key });
     };
+    const invalidate = () => {
+      if (disposed) return;
+      if (typeof document !== "undefined" && document.visibilityState !== "visible") {
+        pendingWhileHidden = true;
+        return;
+      }
+      const elapsed = Date.now() - lastRun;
+      if (elapsed >= 5000 && !throttleTimer) {
+        runInvalidate();
+        return;
+      }
+      if (!throttleTimer) {
+        throttleTimer = setTimeout(() => {
+          throttleTimer = null;
+          runInvalidate();
+        }, Math.max(0, 5000 - elapsed));
+      }
+    };
+    function onVisibilityChange() {
+      if (disposed) return;
+      if (document.visibilityState === "visible" && pendingWhileHidden) {
+        invalidate();
+      }
+    }
     function connect() {
       if (disposed) return;
       channel = supabase
@@ -56,10 +90,13 @@ export function useRealtimeInvalidate(table: string, keys: string[][]) {
     }
     connect();
     window.addEventListener("online", onBackOnline);
+    document.addEventListener("visibilitychange", onVisibilityChange);
     return () => {
       disposed = true;
       if (retry) clearTimeout(retry);
+      if (throttleTimer) clearTimeout(throttleTimer);
       window.removeEventListener("online", onBackOnline);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
       if (channel) void supabase.removeChannel(channel);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps

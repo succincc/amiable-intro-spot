@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
+import { withQueryTimeout } from "@/components/mission-control/async-state";
 import { SettingsControls } from "@/components/mission-control/settings-controls";
 import { getJourney } from "@/lib/journey.functions";
 export const Route = createFileRoute("/_authenticated/settings")({
@@ -27,7 +28,13 @@ function Settings() {
   const navigate = Route.useNavigate();
   const rootNavigate = useNavigate();
   const loadJourney = useServerFn(getJourney);
-  const journey = useQuery({ queryKey: ["journey"], queryFn: () => loadJourney(), refetchInterval: 60_000, refetchOnWindowFocus: true });
+  const journey = useQuery({
+    queryKey: ["journey"],
+    queryFn: () => withQueryTimeout(loadJourney()),
+    staleTime: 30_000,
+    refetchInterval: 60_000,
+    refetchOnWindowFocus: false,
+  });
   const [gmailBanner, setGmailBanner] = useState<{ ok: boolean; text: string } | null>(null);
   useEffect(() => {
     if (search.gmail === undefined && search.detail === undefined) return;

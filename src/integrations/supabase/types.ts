@@ -2702,6 +2702,7 @@ export type Database = {
           salary_floor: number | null
           same_country_only: boolean
           same_state_only: boolean | null
+          send_review: boolean | null
           sources: string[] | null
           titles: string[] | null
           updated_at: string | null
@@ -2727,6 +2728,7 @@ export type Database = {
           salary_floor?: number | null
           same_country_only?: boolean
           same_state_only?: boolean | null
+          send_review?: boolean | null
           sources?: string[] | null
           titles?: string[] | null
           updated_at?: string | null
@@ -2751,6 +2753,7 @@ export type Database = {
           salary_floor?: number | null
           same_country_only?: boolean
           same_state_only?: boolean | null
+          send_review?: boolean | null
           sources?: string[] | null
           titles?: string[] | null
           updated_at?: string | null

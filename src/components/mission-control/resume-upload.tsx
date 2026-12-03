@@ -1,5 +1,5 @@
-import { useRef, useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useEffect, useRef, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { afterResume } from "@/lib/setup.functions";
 import { cleanResumeText, extractResumeText, looksScanned } from "@/lib/resume-parse";
@@ -8,9 +8,27 @@ import type { Profile } from "@/hooks/use-mission-control";
 import { Btn, inputCls } from "./async-state";
 import { Block, SaveLine } from "./settings-primitives";
 export function ResumeUpload({ initial, open = false, onUploaded }: { initial: Profile; open?: boolean; onUploaded?: () => void }) {
+  const needsResumeText = initial.resume_text === undefined;
+  const resumeTextQ = useQuery({
+    queryKey: ["resume-text"],
+    queryFn: async () => {
+      const { data, error } = await supabase.from("profile").select("resume_text").eq("id", 1).maybeSingle();
+      if (error) throw error;
+      return data?.resume_text ?? "";
+    },
+    enabled: needsResumeText,
+    staleTime: 60_000,
+    refetchOnWindowFocus: false,
+  });
+  const [dirty, setDirty] = useState(false);
   const [text, setText] = useState(initial.resume_text ?? "");
   const [filePath, setFilePath] = useState<string | null>(initial.resume_file_path ?? null);
   const [fileText, setFileText] = useState<string | null>(initial.resume_file_path ? (initial.resume_text ?? "") : null);
+  useEffect(() => {
+    if (!needsResumeText || dirty || resumeTextQ.data === undefined) return;
+    setText(resumeTextQ.data);
+    if (initial.resume_file_path) setFileText(resumeTextQ.data);
+  }, [needsResumeText, dirty, resumeTextQ.data, initial.resume_file_path]);
   const [file, setFile] = useState<{ k: "ok" | "err" | "busy"; t: string } | null>(
     initial.resume_file_name ? { k: "ok", t: `on file: ${initial.resume_file_name}` } : null,
   );
@@ -95,7 +113,7 @@ export function ResumeUpload({ initial, open = false, onUploaded }: { initial: P
         rows={20}
         className={`${inputCls} font-mono`}
         value={text}
-        onChange={(e) => setText(e.target.value)}
+        onChange={(e) => { setDirty(true); setText(e.target.value); }}
         onDragOver={(e) => e.preventDefault()}
         onDrop={(e) => {
           e.preventDefault();

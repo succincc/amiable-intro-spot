@@ -34,12 +34,27 @@ export function AppShell({ children, isOwner = false }: { children: ReactNode; i
   const { data: stats } = useStats();
   const questionCount = activity.data?.counts.question ?? 0;
   const unread = emailStats?.unread ?? 0;
-  const running = journey.data?.running === true;
+  const loadedJourney = journey.isPending || journey.isError ? undefined : journey.data;
+  const running = loadedJourney?.running === true;
   const hasSent =
     (activity.data?.counts.sent ?? 0) > 0 ||
     (activity.data?.byYou.sent ?? 0) > 0 ||
     (stats ? stats.applied + stats.interviews + stats.offers + stats.rejected > 0 : false);
-  const statusLabel = running ? "● Running" : hasSent ? "Stopped" : "○ Not started";
+  const statusNode = journey.isPending ? (
+    <span className="text-xs text-muted-foreground">…</span>
+  ) : journey.isError || !loadedJourney ? (
+    <button
+      type="button"
+      onClick={() => void journey.refetch()}
+      className="text-left text-xs text-warning underline"
+    >
+      Status unknown — Retry
+    </button>
+  ) : (
+    <span className={`text-xs ${running ? "text-success" : "text-muted-foreground"}`}>
+      {running ? "● Running" : hasSent ? "Stopped" : "○ Not started"}
+    </span>
+  );
 
   async function signOut() {
     setMoreOpen(false);
@@ -56,9 +71,7 @@ export function AppShell({ children, isOwner = false }: { children: ReactNode; i
       <aside className="fixed inset-y-0 left-0 hidden w-[200px] flex-col border-r border-border bg-card md:flex">
         <div className="space-y-1 border-b border-border px-4 py-4">
           <div className="text-sm font-medium">ApplyNow</div>
-          <div className={`text-xs ${running ? "text-success" : "text-muted-foreground"}`}>
-            {statusLabel}
-          </div>
+          <div>{statusNode}</div>
         </div>
         <nav aria-label="Main navigation" className="flex-1 py-2">
           {NAV.map((n) => {
@@ -89,9 +102,7 @@ export function AppShell({ children, isOwner = false }: { children: ReactNode; i
 
       <header className="sticky top-0 z-20 flex items-center justify-between border-b border-border bg-card px-3 py-2 text-xs md:hidden">
         <span className="font-medium">ApplyNow</span>
-        <span className={`text-xs ${running ? "text-success" : "text-muted-foreground"}`}>
-          {statusLabel}
-        </span>
+        {statusNode}
       </header>
 
       <main className="px-4 pb-24 pt-4 md:ml-[200px] md:px-6 md:pb-8">

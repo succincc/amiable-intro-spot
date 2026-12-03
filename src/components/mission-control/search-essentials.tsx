@@ -7,7 +7,7 @@ import { Switch } from "@/components/ui/switch";
 import { parseDailyCap, percentToScore, scoreToPercent, useStats, type Profile, type SearchConfig } from "@/hooks/use-mission-control";
 import { EmploymentTypesField, normalizeEmploymentTypes } from "./employment-types";
 import { TownField } from "./town-field";
-import { Btn, inputCls } from "./async-state";
+import { Btn, inputCls, withQueryTimeout } from "./async-state";
 import { Block, Field, SaveLine } from "./settings-primitives";
 function Tags({ value, onChange, placeholder }: { value: string[]; onChange: (v: string[]) => void; placeholder?: string }) {
   const [draft, setDraft] = useState("");
@@ -46,10 +46,13 @@ export function SearchEssentials({ initial, profile, open = false, technical = f
   const [capMode, setCapMode] = useState<"unlimited" | "limited">(initial.daily_cap == null ? "unlimited" : "limited");
   const [capInput, setCapInput] = useState(initial.daily_cap == null ? "" : String(initial.daily_cap));
   const [homeCity, setHomeCity] = useState(profile.home_city ?? "");
+  const [sendReview, setSendReview] = useState<boolean | null>(initial.send_review ?? null);
+  const [sendReviewStatus, setSendReviewStatus] = useState<"idle" | "saving" | "saved" | "failed">("idle");
+  const [sendReviewPending, setSendReviewPending] = useState<boolean | null>(null);
   const stats = useStats();
   const suggestionsQ = useQuery({
     queryKey: ["title-suggestions"],
-    queryFn: () => loadSuggestions(),
+    queryFn: () => withQueryTimeout(loadSuggestions()),
     refetchOnWindowFocus: false,
   });
   const radius = s.radius_miles ?? 40;
@@ -60,7 +63,23 @@ export function SearchEssentials({ initial, profile, open = false, technical = f
   const homeState = profile.home_state ?? profile.state ?? "home state";
   const autoPct = scoreToPercent(s.auto_apply_score, 6);
   const reviewPct = scoreToPercent(s.review_score, 4);
-  const showResumeTitlesBanner = onboarding && titles.length > 0 && Boolean(profile.resume_text?.trim()) && !clearedResumeTitles;
+  const showResumeTitlesBanner = onboarding && titles.length > 0 && Boolean(profile.resume_text?.trim() || (profile.resume_word_count ?? 0) > 0) && !clearedResumeTitles;
+
+  async function saveSendReview(next: boolean) {
+    setSendReviewPending(next);
+    setSendReviewStatus("saving");
+    const { error } = await supabase.from("search_config").update({ send_review: next }).eq("id", 1);
+    if (error) {
+      setSendReviewStatus("failed");
+      return;
+    }
+    setSendReview(next);
+    set("send_review", next);
+    setSendReviewStatus("saved");
+    qc.setQueryData<{ profile: Profile; search: SearchConfig } | undefined>(["settings"], (prev) =>
+      prev ? { ...prev, search: { ...prev.search, send_review: next } } : prev,
+    );
+  }
   const suggestedTitles = (suggestionsQ.data?.titles ?? []).filter(
     (t) => !titles.some((existing) => existing.toLowerCase().trim() === t.toLowerCase().trim()),
   );
@@ -253,6 +272,45 @@ export function SearchEssentials({ initial, profile, open = false, technical = f
         </div>
         <Field label={`apply automatically at this match or better: ${autoPct}% match`}>
           <input type="range" min={10} max={100} step={10} className="w-full accent-primary" value={autoPct} onChange={(e) => set("auto_apply_score", percentToScore(Number(e.target.value)))} />
+          <div className="mt-3 space-y-1.5 text-xs">
+            <div className="text-muted-foreground">Postings held for my yes</div>
+            <div className="space-y-1">
+              <label className="flex items-center gap-2">
+                <input
+                  type="radio"
+                  name="search-send-review"
+                  checked={sendReview === true}
+                  disabled={sendReviewStatus === "saving"}
+                  onChange={() => void saveSendReview(true)}
+                />
+                <span>Send them without asking me</span>
+              </label>
+              <label className="flex items-center gap-2">
+                <input
+                  type="radio"
+                  name="search-send-review"
+                  checked={sendReview === false}
+                  disabled={sendReviewStatus === "saving"}
+                  onChange={() => void saveSendReview(false)}
+                />
+                <span>Hold them for my yes</span>
+              </label>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {sendReview === null ? <span className="text-muted-foreground">Not chosen yet.</span> : null}
+              {sendReviewStatus === "saving" ? <span role="status" className="text-muted-foreground">Saving…</span> : null}
+              {sendReviewStatus === "saved" ? <span role="status" className="text-success">Saved ✓</span> : null}
+              {sendReviewStatus === "failed" ? (
+                <button
+                  type="button"
+                  onClick={() => { if (sendReviewPending !== null) void saveSendReview(sendReviewPending); }}
+                  className="text-left text-destructive underline"
+                >
+                  Couldn't save — Retry
+                </button>
+              ) : null}
+            </div>
+          </div>
         </Field>
         <Field label={`show me for review at this match or better: ${reviewPct}% match`}>
           <input type="range" min={10} max={100} step={10} className="w-full accent-primary" value={reviewPct} onChange={(e) => set("review_score", percentToScore(Number(e.target.value)))} />
@@ -285,7 +343,7 @@ export function SearchEssentials({ initial, profile, open = false, technical = f
           cap = parseDailyCap(s.daily_cap);
           if (cap == null) throw new Error("daily cap must be between 1 and 1000");
         }
-        const { id: _id, updated_at: _u, ...rest } = s;
+        const { id: _id, updated_at: _u, send_review: _sr, ...rest } = s;
         const { error } = await supabase.from("search_config").update({
           ...rest,
           remote_only: remoteOnly,

@@ -1,10 +1,13 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery, useQueryClient, type InfiniteData } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
 
-import { Btn, Cursor, Empty, ErrorLine, inputCls } from "@/components/mission-control/async-state";
+import { Btn, Cursor, Empty, ErrorLine, inputCls, withQueryTimeout } from "@/components/mission-control/async-state";
 import { supabase } from "@/integrations/supabase/client";
 import { relTime, clockTime, useRealtimeInvalidate } from "@/hooks/use-mission-control";
+import { listInbox, openInboxMessage } from "@/lib/inbox.functions";
+import type { InboxPage, InboxRow } from "@/lib/inbox.server";
 
 export const Route = createFileRoute("/_authenticated/inbox")({
   head: () => ({
@@ -46,54 +49,86 @@ const KIND_LABELS: Record<string, string> = {
 
 function Inbox() {
   const qc = useQueryClient();
-  useRealtimeInvalidate("emails", [["emails"]]);
+  const loadPage = useServerFn(listInbox);
+  useRealtimeInvalidate("emails", [["inbox"]]);
   const [cat, setCat] = useState<string | null>(null);
   const [open, setOpen] = useState<string | null>(null);
-  const q = useQuery({
-    queryKey: ["emails"],
-    queryFn: async () => {
-      const { data, error } = await supabase.from("emails").select("*, jobs(company)").order("received_at", { ascending: false }).limit(500);
-      if (error) throw error;
-      return data ?? [];
-    },
+  const q = useInfiniteQuery({
+    queryKey: ["inbox", cat],
+    queryFn: ({ pageParam }) =>
+      withQueryTimeout(loadPage({ data: { category: cat, offset: pageParam, limit: 50 } })),
+    initialPageParam: 0,
+    getNextPageParam: (lastPage) => lastPage.next,
+    staleTime: 30_000,
+    refetchOnWindowFocus: false,
   });
-  const all = q.data ?? [];
-  const pinned = (c: string | null) => (c === "interview" || c === "offer" ? 0 : c === "action_needed" ? 1 : 2);
-  const rows = all.filter((e) => !cat || e.category === cat).sort((a, b) => pinned(a.category) - pinned(b.category));
+  const firstPage = q.data?.pages[0];
+  const counts = firstPage?.counts ?? {};
+  const countsCapped = firstPage?.countsCapped === true;
+  const pinnedRows = cat === null ? (firstPage?.pinned ?? []) : [];
+  const pinnedIds = new Set(pinnedRows.map((r) => r.id));
+  const rows = (q.data?.pages ?? [])
+    .flatMap((p) => p.rows)
+    .filter((r) => !pinnedIds.has(r.id));
+  const displayRows: InboxRow[] = [...pinnedRows, ...rows];
 
-  async function toggle(id: string, isRead: boolean | null) {
-    setOpen(open === id ? null : id);
-    if (!isRead) {
-      await supabase.from("emails").update({ is_read: true }).eq("id", id);
-      void qc.invalidateQueries({ queryKey: ["emails"] });
-    }
+  function markRowReadInCache(id: string) {
+    qc.setQueryData<InfiniteData<InboxPage>>(["inbox", cat], (prev) => {
+      if (!prev) return prev;
+      let changedCat: string | null = null;
+      const markRow = (r: InboxRow): InboxRow => {
+        if (r.id !== id || r.is_read) return r;
+        changedCat = r.category ?? "other";
+        return { ...r, is_read: true };
+      };
+      const pages = prev.pages.map((p) => ({
+        ...p,
+        pinned: p.pinned.map(markRow),
+        rows: p.rows.map(markRow),
+      }));
+      if (!changedCat) return prev;
+      const updatedPages = pages.map((p, idx) => {
+        if (idx !== 0) return p;
+        const bucket = p.counts[changedCat!];
+        if (!bucket || bucket.unread <= 0) return p;
+        return {
+          ...p,
+          counts: {
+            ...p.counts,
+            [changedCat!]: { ...bucket, unread: Math.max(0, bucket.unread - 1) },
+          },
+        };
+      });
+      return { ...prev, pages: updatedPages };
+    });
   }
 
   return (
     <div className="space-y-3">
       <div className="flex gap-1 overflow-x-auto pb-1 text-xs">
         {CATS.map((c) => {
-          const unread = all.filter((e) => e.category === c.key && !e.is_read).length;
+          const unread = counts[c.key]?.unread ?? 0;
           return (
             <button type="button" key={c.key} onClick={() => setCat(cat === c.key ? null : c.key)} className={`min-h-11 whitespace-nowrap border px-3 py-2 ${cat === c.key ? "border-primary text-primary" : "border-border text-muted-foreground"}`}>
-              {c.label}{unread ? <span className="ml-1 text-warning">{unread}</span> : null}
+              {c.label}{unread ? <span className="ml-1 text-warning">{unread}{countsCapped ? "+" : ""}</span> : null}
             </button>
           );
         })}
       </div>
-      {q.isLoading ? <Cursor /> : q.error ? <ErrorLine error={q.error} onRetry={() => void q.refetch()} /> : !rows.length ? <Empty>No messages from employers yet.</Empty> : (
+      {q.isLoading ? <Cursor /> : q.error ? <ErrorLine error={q.error} onRetry={() => void q.refetch()} /> : !displayRows.length ? <Empty>No messages from employers yet.</Empty> : (
+        <>
         <div className="divide-y divide-border border border-border text-xs">
-          {rows.map((e) => (
+          {displayRows.map((e) => (
             <div key={e.id}>
-              <button type="button" aria-expanded={open === e.id} onClick={() => toggle(e.id, e.is_read)} className="flex min-h-11 w-full items-center gap-2 px-2 py-2 text-left hover:bg-accent">
+              <button type="button" aria-expanded={open === e.id} onClick={() => setOpen(open === e.id ? null : e.id)} className="flex min-h-11 w-full items-center gap-2 px-2 py-2 text-left hover:bg-accent">
                 <span className={`h-3 w-1.5 ${COLOR[e.category ?? "other"] ?? "bg-muted-foreground"}`} />
                 <span className={`w-32 truncate ${e.is_read ? "text-muted-foreground" : ""}`}>{e.from_addr}</span>
                 <span className={`min-w-0 flex-1 truncate ${e.is_read ? "text-muted-foreground" : ""}`}>
                   {e.subject}
                   {e.kind && KIND_LABELS[e.kind] ? <span className="ml-1.5 text-muted-foreground">· {KIND_LABELS[e.kind]}</span> : null}
                 </span>
-                {e.jobs?.company ? (
-                  <span className="hidden text-cyan sm:block">{e.jobs.company}</span>
+                {e.company ? (
+                  <span className="hidden text-cyan sm:block">{e.company}</span>
                 ) : (e.category === "rejection" || e.kind === "rejection") && !e.job_id ? (
                   <span className="hidden text-muted-foreground sm:block">Not tied to an application</span>
                 ) : null}
@@ -101,25 +136,74 @@ function Inbox() {
                 <span className="w-8 text-right text-muted-foreground">{relTime(e.received_at)}</span>
               </button>
               {open === e.id ? (
-                <div className="space-y-2 bg-card p-3">
-                  <div className="whitespace-pre-wrap break-words text-sm">{e.body ?? e.snippet}</div>
-                  {e.reply_error?.startsWith("held:") ? (
-                    <div className="break-words border border-warning/60 p-2 text-warning">Not sent automatically: {e.reply_error.slice(5).trim()}</div>
-                  ) : null}
-                  {e.reply_state === "failed" && e.reply_error === "sending" ? (
-                    <div className="break-words border border-warning/60 p-2 text-warning">This may already have been sent; check your Gmail Sent folder</div>
-                  ) : e.reply_state === "failed" && e.reply_error && !e.reply_error.startsWith("held:") ? (
-                    <div className="break-words border border-destructive/60 p-2 text-destructive">Reply failed: {e.reply_error}</div>
-                  ) : null}
-                  {e.reply_draft && e.reply_state !== "sent" && !(e.reply_state === "failed" && e.reply_error === "sending") ? (
-                    <ReplyEditor key={e.id + (e.reply_draft ?? "")} id={e.id} draft={e.reply_draft} state={e.reply_state} onDone={() => void qc.invalidateQueries({ queryKey: ["emails"] })} />
-                  ) : null}
-                </div>
+                <InboxMessageDetail
+                  id={e.id}
+                  category={cat}
+                  onMarkedRead={() => markRowReadInCache(e.id)}
+                />
               ) : null}
             </div>
           ))}
         </div>
+        {q.hasNextPage ? (
+          <div>
+            <Btn className="min-h-11" disabled={q.isFetchingNextPage} onClick={() => void q.fetchNextPage()}>
+              {q.isFetchingNextPage ? "Loading…" : "Show more"}
+            </Btn>
+          </div>
+        ) : null}
+        </>
       )}
+    </div>
+  );
+}
+
+function InboxMessageDetail({ id, category, onMarkedRead }: { id: string; category: string | null; onMarkedRead: () => void }) {
+  const qc = useQueryClient();
+  const openMsg = useServerFn(openInboxMessage);
+  const msgQ = useQuery({
+    queryKey: ["inbox-message", id],
+    queryFn: () => withQueryTimeout(openMsg({ data: { id } })),
+    staleTime: 5 * 60_000,
+    refetchOnWindowFocus: false,
+  });
+
+  useEffect(() => {
+    if (msgQ.data?.is_read) onMarkedRead();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [msgQ.data?.is_read, id]);
+
+  if (msgQ.isPending) return <div className="bg-card p-3"><Cursor label="Loading message…" /></div>;
+  if (msgQ.error) return <div className="bg-card p-3"><ErrorLine error={msgQ.error} onRetry={() => void msgQ.refetch()} /></div>;
+  const m = msgQ.data;
+  if (!m) return <div className="bg-card p-3 text-xs text-muted-foreground">Message not found.</div>;
+
+  return (
+    <div className="space-y-2 bg-card p-3">
+      <div className="whitespace-pre-wrap break-words text-sm">
+        {m.body ?? ""}
+        {m.bodyCut ? <span className="ml-1 text-muted-foreground">…cut</span> : null}
+      </div>
+      {m.reply_error?.startsWith("held:") ? (
+        <div className="break-words border border-warning/60 p-2 text-warning">Not sent automatically: {m.reply_error.slice(5).trim()}</div>
+      ) : null}
+      {m.reply_state === "failed" && m.reply_error === "sending" ? (
+        <div className="break-words border border-warning/60 p-2 text-warning">This may already have been sent; check your Gmail Sent folder</div>
+      ) : m.reply_state === "failed" && m.reply_error && !m.reply_error.startsWith("held:") ? (
+        <div className="break-words border border-destructive/60 p-2 text-destructive">Reply failed: {m.reply_error}</div>
+      ) : null}
+      {m.reply_draft && m.reply_state !== "sent" && !(m.reply_state === "failed" && m.reply_error === "sending") ? (
+        <ReplyEditor
+          key={m.id + (m.reply_draft ?? "")}
+          id={m.id}
+          draft={m.reply_draft}
+          state={m.reply_state}
+          onDone={() => {
+            void qc.invalidateQueries({ queryKey: ["inbox-message", id] });
+            void qc.invalidateQueries({ queryKey: ["inbox", category] });
+          }}
+        />
+      ) : null}
     </div>
   );
 }
