@@ -1299,20 +1299,25 @@ export type Database = {
           created_at: string
           employer: string
           employer_key: string
+          evidence: string | null
           id: number
           options: NonNullable<Json>
           postal_code: string | null
+          provenance: string | null
           reason: string | null
           region: string | null
+          research_method: string | null
           role_city: string | null
           role_state: string | null
           role_title: string | null
           source: string | null
+          source_url: string | null
           status: string
           street: string | null
           street2: string | null
           updated_at: string
           user_id: string
+          verified_at: string | null
         }
         ComputedFields: never
         Insert: {
@@ -1323,20 +1328,25 @@ export type Database = {
           created_at?: string
           employer: string
           employer_key: string
+          evidence?: string | null
           id?: never
           options?: NonNullable<Json>
           postal_code?: string | null
+          provenance?: string | null
           reason?: string | null
           region?: string | null
+          research_method?: string | null
           role_city?: string | null
           role_state?: string | null
           role_title?: string | null
           source?: string | null
+          source_url?: string | null
           status?: string
           street?: string | null
           street2?: string | null
           updated_at?: string
           user_id?: string
+          verified_at?: string | null
         }
         Update: {
           branch_key?: string
@@ -1346,20 +1356,25 @@ export type Database = {
           created_at?: string
           employer?: string
           employer_key?: string
+          evidence?: string | null
           id?: never
           options?: NonNullable<Json>
           postal_code?: string | null
+          provenance?: string | null
           reason?: string | null
           region?: string | null
+          research_method?: string | null
           role_city?: string | null
           role_state?: string | null
           role_title?: string | null
           source?: string | null
+          source_url?: string | null
           status?: string
           street?: string | null
           street2?: string | null
           updated_at?: string
           user_id?: string
+          verified_at?: string | null
         }
         Relationships: [
           {
