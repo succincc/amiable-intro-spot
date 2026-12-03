@@ -171,10 +171,11 @@ Panel wording (`MORE_STATEMENT_LABELS.licences_complete`):
 ## Not on this list: settled without the person (this branch, tested in isolation)
 
 The profile-field and work-history-address readings (`fieldanswer.mjs`) are unit-tested, and the live
-applier already reaches them through `applierAnswer`. They are not yet proven end to end, so the pass
-**releases nothing on them** unless the repository variable `ZB_FIELD_RELEASE=1` is set. Set it after a
-synthetic e2e run shows those boxes filled. The analyzer counts them as "settled by the profile, release
-withheld".
+applier already reaches them through `applierAnswer`. Since Operation Assurance (3 Dec) the pass releases on
+them by default (isolated e2e with the release on and off; not yet shown by a production round). The one
+switch back is the repository variable `ZB_FIELD_RELEASE=0` (answers.yml hands it to the pass); before, the
+variable was read by no workflow, so setting it to 1 changed nothing. With it off the analyzer counts them
+as "settled by the profile, release withheld".
 
 | What | How | Module |
 |---|---|---|

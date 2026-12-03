@@ -642,10 +642,11 @@ function resolveLayers(question0, options = [], ctx0 = {}) {
   }
   // Operation Zero Blockers (agent 1): a profile field asked as a question (a name, the address, where the person
   // lives, the confirmed work authorization asked as eligibility): the profile's own value (fieldanswer.mjs).
-  // Withheld in the pass by default (ZB_FIELD_RELEASE=1 turns it on): a released posting the live applier does not
-  // fill is parked again, or pressed with the box empty (e2e 46764767219, prior employment); these readings are
-  // unit-tested and reach the applier through applierAnswer, but not yet proven end to end. The analyzer counts them.
-  const fieldRelease = ctx.fieldRelease ?? String(process.env.ZB_FIELD_RELEASE ?? "") === "1";
+  // On in the pass by default since Assurance (agent EXE's hunk; ZB_FIELD_RELEASE=0 withholds it again): the applier
+  // has read these same answers through applierAnswer all along (applierContext: fieldRelease true), and a released
+  // posting the applier does not fill is read back before the press and never pressed with the box empty
+  // (formverify.mjs; e2e released-unfilled). Before: withheld unless ZB_FIELD_RELEASE=1 (e2e 46764767219).
+  const fieldRelease = ctx.fieldRelease ?? String(process.env.ZB_FIELD_RELEASE ?? "") !== "0";
   if (fieldRelease && (r.source === "person" || (r.source === "generated" && !r.answer))) {
     // Then what the rest of the record answers (recordanswer.mjs): residence in one state, the street, the current or
     // latest employer and title and how long, the education level; never one of the three questions the record's own

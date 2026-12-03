@@ -129,6 +129,10 @@ jobs:
           ENGINE_EMAIL: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_EMAIL || '' }}
           ENGINE_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_PASSWORD || '' }}
           RESOLVE_SOURCE: ${{ github.event.action == 'resolve' && 'button' || 'round' }}
+          # Assurance (agent EXE's hunk): the pass releases a posting on a profile field the record answers
+          # (resolveall.mjs fieldRelease, on by default). The one switch back: repository variable
+          # ZB_FIELD_RELEASE=0. Unset or anything else: on.
+          ZB_FIELD_RELEASE: ${{ vars.ZB_FIELD_RELEASE }}
         run: node forusers.mjs resolveall.mjs pass
       # fc-int2: the question backlog cleaner, started by hand only (input "clean"); each approved person's own rows; counts only.
       - name: The question backlog, cleaned (by hand only)
