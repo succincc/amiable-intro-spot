@@ -312,7 +312,7 @@ function keep(job: Job, cfg: any): { ok: boolean; why?: string } {
     }
   }
   // asr/disc: an exclusion under another spelling ("Senior" is "Sr.") is the person's exclusion too (titlesyn.ts).
-  if (excludedSpelling(job.title, cfg.exclude_titles ?? [], { whole: true }))
+  if (excludedSpelling(job.title, cfg.exclude_titles ?? []))
     return { ok: false, why: "excluded title: another spelling" };
   for (const bad of cfg.exclude_companies ?? []) {
     if (bad && (job.company ?? "").toLowerCase().includes(bad.toLowerCase())) {
@@ -334,7 +334,7 @@ function keep(job: Job, cfg: any): { ok: boolean; why?: string } {
       return matched / words.length >= 0.5; // half the words of any target title
     });
     // asr/disc: the person's own titles under another spelling (titlesyn.ts); only ever adds a match.
-    if (!hit && !synonymWanted(job.title ?? "", titles, cfg.exclude_titles ?? [], { whole: true }))
+    if (!hit && !synonymWanted(job.title ?? "", titles, cfg.exclude_titles ?? []))
       return { ok: false, why: "title not relevant to targets" };
   }
 

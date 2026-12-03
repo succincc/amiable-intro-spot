@@ -13616,7 +13616,12 @@ if (process.features?.typescript) {
     S.canonical("Make it Happen Lead"), S.canonical("IT Lead"), S.units("Front Desk Associate"),
     S.synonymWanted("Warehouse Associate", ["Front Desk Associate"], []), S.synonymWanted("Programmer Analyst", ["Software Developer"], []),
     S.synonymWanted("Sr. Store Mgr", ["Store Manager"], ["Senior"]), S.excludedSpelling("Sr. Analyst", ["Senior"]), S.excludedSpelling("Analyst", []),
-  ], ["make it happen lead", "information technology lead", [{ text: "receptionist", weight: 2 }, { text: "associate", weight: 1 }], false, false, false, true, false]);
+    // An exclusion is written out, never widened: punctuation-only or two-letter remains are left to the plain test.
+    wantedTitle("Customer Service Representative", ["Customer Service Representative"], ["C#"]), wantedTitle("Senior Developer", ["Developer"], ["R&D"]),
+    wantedTitle("Network Engineer", ["Network Engineer"], [".NET"]), wantedTitle("Software Developer", ["Software Developer"], ["Programmer"]),
+    wantedTitle("Receptionist", ["Receptionist"], ["Front Desk"]), wantedTitle("Internal Auditor", ["Auditor"], ["Intern"]),
+  ], ["make it happen lead", "information technology lead", [{ text: "receptionist", weight: 2 }, { text: "associate", weight: 1 }], false, false, false, true, false,
+    true, true, true, true, true, false]);
   // feeds.mjs keeps its stricter rule (every word), under any spelling.
   check("feeds: every word of a wanted title, under any of its spellings", [
     feeds.wanted("Cust Svc Rep", ["Customer Service Representative"], []), feeds.wanted("Customer Care Manager", ["Customer Service Representative"], []),
@@ -13626,10 +13631,12 @@ if (process.features?.typescript) {
   // errors are counted by source, never with the title that was asked.
   const asked = [];
   const src = [["one", async (titles, excludes, tally) => { asked.push(titles.join("|")); if (titles[0] === "Boom") { tally.errors.push("one \"Boom\": HTTP 500"); return []; } return titles.map((t) => ({ name: `Firm ${t}`, source: "one" })); }]];
-  const cfgs = { a: { titles: ["Owner Title"], exclude_titles: [] }, b: { titles: ["Nurse"], exclude_titles: ["Travel"] }, c: { titles: [] }, d: { titles: ["Boom"] }, e: { titles: ["Nurse"], exclude_titles: ["Travel"] } };
-  const r = await feeds.forOthers({ ids: ["a", "b", "c", "d", "e"], owner: { titles: ["Owner Title"], excludes: [] }, configOf: async (id) => cfgs[id], sources: src });
-  check("feeds: other people's own titles, each matched apart; errors without the title", [r.people, r.titled, asked, r.hits.map((h) => h.name), r.bySource, r.errors],
-    [5, 2, ["Nurse", "Boom"], ["Firm Nurse"], { one: 1 }, ["one: 1 error(s)"]]);
+  const on = { autopilot: true };
+  const cfgs = { a: { titles: ["Owner Title"], exclude_titles: [], ...on }, b: { titles: ["Nurse"], exclude_titles: ["Travel"], ...on }, c: { titles: [], ...on }, d: { titles: ["Boom"], ...on }, e: { titles: ["Nurse"], exclude_titles: ["Travel"], ...on },
+    f: { titles: ["Welder"], autopilot: false }, g: { titles: ["Tester"], ...on } };
+  const r = await feeds.forOthers({ ids: ["a", "b", "c", "d", "e", "f", "g"], owner: { titles: ["Owner Title"], excludes: [] }, configOf: async (id) => cfgs[id], sources: src, held: new Set(["g"]) });
+  check("feeds: other people's own titles, each matched apart, test accounts and autopilot off held back; errors without the title", [r.people, r.titled, r.held, asked, r.hits.map((h) => [h.name, h.other]), r.bySource, r.errors],
+    [7, 2, 2, ["Nurse", "Boom"], [["Firm Nurse", true]], { one: 1 }, ["one: 1 error(s)"]]);
 }
 
 {

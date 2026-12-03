@@ -5,6 +5,8 @@ import * as panel from "./titlesyn";
 
 // @ts-expect-error -- the engine's own JavaScript, read as it is
 const engine = await import("../../titlesyn.mjs");
+// @ts-expect-error -- the engine's own JavaScript, read as it is
+const outcomes = await import("../../outcomes.mjs");
 const fx = JSON.parse(
   fs.readFileSync(new URL("../../loadtest/discover/titles-fixture.json", import.meta.url), "utf8"),
 );
@@ -17,6 +19,12 @@ describe("titlesyn: panel and engine", () => {
   });
   it("spell every recorded title the same way and give the same answers for every person", () => {
     for (const t of fx.postings) expect(panel.canonical(t)).toBe(engine.canonical(t));
+    for (const t of fx.postings) expect(panel.spelledOut(t)).toBe(engine.spelledOut(t));
+    // The title families are outcomes.mjs's, copied: every recorded title and its one spelling in the same family.
+    for (const t of fx.postings) {
+      expect(panel.familyOf(t)).toBe(outcomes.familyOf(t));
+      expect(panel.familyOf(panel.canonical(t))).toBe(outcomes.familyOf(engine.canonical(t)));
+    }
     for (const p of Object.values(fx.people) as { titles: string[]; excludes: string[] }[]) {
       for (const t of fx.postings) {
         expect(panel.synonymWanted(t, p.titles, p.excludes)).toBe(
@@ -26,12 +34,6 @@ describe("titlesyn: panel and engine", () => {
           engine.synonymWanted(t, p.titles, p.excludes, { every: true }),
         );
         expect(panel.excludedSpelling(t, p.excludes)).toBe(engine.excludedSpelling(t, p.excludes));
-        expect(panel.excludedSpelling(t, p.excludes, { whole: true })).toBe(
-          engine.excludedSpelling(t, p.excludes, { whole: true }),
-        );
-        expect(panel.synonymWanted(t, p.titles, p.excludes, { whole: true })).toBe(
-          engine.synonymWanted(t, p.titles, p.excludes, { whole: true }),
-        );
       }
     }
   });
@@ -41,8 +43,11 @@ describe("titlesyn: panel and engine", () => {
     );
     expect(panel.synonymWanted("Warehouse Associate", ["Front Desk Associate"], [])).toBe(false);
     expect(panel.excludedSpelling("Sr. Analyst", ["Senior"])).toBe(true);
-    // The sweep's exclusions are whole words: "Intern" does not set aside "Internal Auditor".
-    expect(panel.excludedSpelling("Internal Auditor", ["Intern"], { whole: true })).toBe(false);
-    expect(panel.excludedSpelling("Sr Internal Auditor", ["Senior"], { whole: true })).toBe(true);
+    // Exclusions are whole words with short forms written out, never widened to another job's name.
+    expect(panel.excludedSpelling("Internal Auditor", ["Intern"])).toBe(false);
+    expect(panel.excludedSpelling("Sr Internal Auditor", ["Senior"])).toBe(true);
+    expect(panel.excludedSpelling("Software Developer", ["Programmer"])).toBe(false);
+    expect(panel.excludedSpelling("Customer Service Representative", ["C#"])).toBe(false);
+    expect(panel.excludedSpelling("Network Engineer", [".NET"])).toBe(false);
   });
 });

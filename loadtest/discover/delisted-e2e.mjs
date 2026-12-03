@@ -33,8 +33,9 @@ for (const [uid, n] of [[OWNER, 1], [MEMBER, 2]]) {
   seed.push(`insert into public.search_config (id, user_id, titles, exclude_titles, radius_miles, include_remote) values (1, ${q(uid)}, array['analyst'], array['intern'], 40, true);`);
   seed.push(`insert into public.companies (user_id, name, ats, token, enabled) values (${q(uid)}, 'Acme', 'greenhouse', 'acme', true);`);
 }
-const job = (uid, id, status) => `insert into public.jobs (user_id, url, apply_url, title, company, location, source, ats, status, found_at) values (${q(uid)}, 'https://boards.greenhouse.io/acme/jobs/${id}', 'https://boards.greenhouse.io/acme/jobs/${id}', 'Analyst ${id}', 'Acme', 'Remote', 'greenhouse', 'greenhouse', '${status}', now() - interval '2 days');`;
-seed.push(job(MEMBER, 400111, "queued"), job(MEMBER, 400222, "queued"), job(MEMBER, 400333, "applying"), job(MEMBER, 400444, "applied"), job(OWNER, 400555, "new"), job(OWNER, 400111, "review"));
+const job = (uid, id, status, company = "Acme", source = "greenhouse") => `insert into public.jobs (user_id, url, apply_url, title, company, location, source, ats, status, found_at) values (${q(uid)}, 'https://boards.greenhouse.io/acme/jobs/${id}', 'https://boards.greenhouse.io/acme/jobs/${id}', 'Analyst ${id}', ${q(company)}, 'Remote', ${q(source)}, 'greenhouse', '${status}', now() - interval '2 days');`;
+seed.push(job(MEMBER, 400111, "queued"), job(MEMBER, 400222, "queued"), job(MEMBER, 400333, "applying"), job(MEMBER, 400444, "applied"), job(OWNER, 400555, "new"), job(OWNER, 400111, "review"),
+  job(OWNER, 400666, "queued", "Acme, Inc."), job(OWNER, 400777, "queued", "Acme", "discover:employer_site"));
 seed.push("commit;");
 fs.writeFileSync(`${TMP}/seed.sql`, seed.join("\n"));
 const r = spawnSync("psql", ["-U", "postgres", "-d", DB, "-q", "-v", "ON_ERROR_STOP=1", "-f", `${TMP}/seed.sql`], { encoding: "utf8" });
@@ -62,8 +63,10 @@ const want = [
   `member|400222|${REPORT ? "queued|" : `skipped|${R}`}`,                       // gone, waiting: closed (a report run counts it)
   "member|400333|applying|", "member|400444|applied|",                          // gone, but claimed or sent: never touched
   `owner|400555|${REPORT ? "new|" : `skipped|${R}`}`,
+  `owner|400666|${REPORT ? "queued|" : `skipped|${R}`}`,                        // saved under another spelling of the name: still its board's
+  "owner|400777|queued|",                                                       // met on the employer's own page: its board may never have listed it
 ];
-const ok = run.status === 0 && JSON.stringify(rows) === JSON.stringify(want) && lines.filter((l) => /closed/.test(l)).every((l) => /closed (\(would close\) )?1$/.test(l)) && lines.some((l) => /person 2 of 2/.test(l)) && asked.length >= 1;
+const ok = run.status === 0 && JSON.stringify(rows) === JSON.stringify(want) && lines.filter((l) => /closed/.test(l)).every((l) => /person 1 of 2.*closed (\(would close\) )?2$|person 2 of 2.*closed (\(would close\) )?1$/.test(l)) && lines.some((l) => /person 2 of 2/.test(l)) && asked.length >= 1;
 process.stdout.write(`${ok ? "PASS" : "FAIL"}  delisted (${REPORT ? "report" : "saving"} run): rows ${JSON.stringify(rows)}${ok ? "" : `\n      want ${JSON.stringify(want)}`}\n${lines.join("\n")}\nlog: ${TMP}/out.txt\n`);
 mock.close(); for (const p of procs) p.kill();
 psql(`drop database if exists ${DB} with (force)`, "postgres");

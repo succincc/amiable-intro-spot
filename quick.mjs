@@ -654,7 +654,10 @@ async function main() {
   const onFull = process.env.QUICK_DELISTED === "false" ? null : async (c, postings) => {
     for (const person of people) {
       if (!person.boards.has(c.key)) continue;
-      const rows = (await person.db(`jobs?ats=eq.${encodeURIComponent(c.ats)}&company=eq.${encodeURIComponent(c.name)}&status=in.(new,queued,review)&select=id,url,apply_url&limit=500`).catch(() => null)) ?? [];
+      // Rows taken from this system's own lists (source), whatever name the employer was saved under; the
+      // board's own name in the address is checked exactly by goneFrom. A posting met elsewhere (an
+      // employer's page, a feed) may be one its board never listed, and is left alone.
+      const rows = (await person.db(`jobs?source=eq.${encodeURIComponent(c.ats)}&status=in.(new,queued,review)&url=ilike.*${encodeURIComponent(String(c.token).replace(/[*%_]/g, ""))}*&select=id,url,apply_url&order=id.asc&limit=500`).catch(() => null)) ?? [];
       const gone = goneFrom({ ats: c.ats, token: c.token }, postings, rows);
       if (!gone.length) continue;
       if (!APPLY) { person.delisted += gone.length; continue; }

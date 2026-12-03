@@ -57,12 +57,12 @@ Where eligible postings are lost, from those counts:
 | # | Item | Acceptance | Status | Evidence |
 |---|---|---|---|---|
 | 1 | Per-source measurement | per source: listed, set aside by reason, eligible, saved; where lost | done (production logs) | table above |
-| 2 | Title synonyms of the person's own titles | only adds matches for the person's own titles; family guard; exclusions under other spellings; scorer and filters unchanged; panel copy equal | tested (isolated) | `titlesyn.mjs`, hooked in `wdfresh.mjs` `wantedTitle` (discover, sysread via prefilter, quick, wdfresh), `feeds.mjs` `wanted` (every word kept), `src/lib/titlesyn.ts` in `discover.server.ts` `keep` (whole-word exclusions as the sweep's). Fixture funnel (synthetic, `loadtest/discover/titles-fixture.json`, 146 titles x 5 people): kept before 104, after 123 (+20, +19%), lost 1 (by the person's own exclusion "Manager" under "Mgr"), forbidden additions 0. unit 1451/1451; vitest titlesyn 3/3 (parity on every fixture title x person) |
-| 3 | Remote feeds for every member's titles | each approved person's titles and exclusions matched apart; no feed asked twice; member titles never printed | tested (isolated) | `feeds.mjs` `forOthers`; unit check with stub sources (owner's titles and empty titles skipped; errors counted without the title) |
+| 2 | Title synonyms of the person's own titles | only adds matches for the person's own titles; family guard; exclusions asked again with short forms written out (whole words, never widened to another job's name, nothing for "C#"/"R&D"); scorer and filters unchanged; panel copy equal (tables, spellings, families) | tested (isolated) | `titlesyn.mjs`, hooked in `wdfresh.mjs` `wantedTitle` (discover, sysread via prefilter, quick, wdfresh), `feeds.mjs` `wanted` (every word kept), `src/lib/titlesyn.ts` in `discover.server.ts` `keep` (whole-word exclusions as the sweep's). Fixture funnel (synthetic, `loadtest/discover/titles-fixture.json`, 146 titles x 5 people): kept before 104, after 123 (+20, +19%), lost 1 (by the person's own exclusion "Manager" under "Mgr"), forbidden additions 0. unit 1451/1451; vitest titlesyn 3/3 (parity on every fixture title x person) |
+| 3 | Remote feeds for every member's titles | each approved person's titles and exclusions matched apart; test accounts and autopilot-off held back; the owner's employers stay first under the 150 cap; no feed asked twice; member titles never printed | tested (isolated) | `feeds.mjs` `forOthers`; unit check with stub sources (owner's titles and empty titles skipped; errors counted without the title) |
 | 4 | employer_system listed but never read | | no defect | measurement 3 |
 | 5 | Freshness: Workday answered "slow down" 80% | a slow-down from one Workday host holds the whole system back for the time asked (5 s default, at most 10 s), bounded to 2 min a run; other systems not held; counts by status and Retry-After printed | tested (isolated) | `cadence.mjs` `politeClient` `groupCoolMs`/`groupCoolBudgetMs` (off by default for other callers), `quick.mjs` `QUICK_GROUP_COOL_MS` (10 s, 0 = off) and the log line "quick, slow-down answers: {...}". unit check with a fake clock: the second Workday host waits 10 s after the first's 503; a non-Workday host does not; off and budget-spent cases unchanged. Whether it lowers the 80% is for production to show (slot request 2) |
 | 6 | Cross-source identity, ATS URL preferred | | open | |
-| 7 | Expired-post detection | a waiting row (new, queued, review) whose own Greenhouse/Lever/Ashby board's whole list no longer shows its number is set aside before an application is spent on it; claimed or sent rows never touched; other boards, employer domains and Workday's paged lists left alone; report runs only count | tested (isolated) | `delisted.mjs`, `quick.mjs` `onFull` (`QUICK_DELISTED=false` off). unit: 7 cases (board and number only, coverage guard 90%, cap 25, another board/system/domain untouched) and the hand-on only after a whole list answered 200. Production structure: `loadtest/discover/delisted-e2e.mjs disc4_x` (every migration, RLS on, PostgREST, `node forusers.mjs quick.mjs`, one board on loopback): saving run closes exactly the two waiting gone rows (one per person, each in their own rows), leaves the listed rows, an `applying` and an `applied` row untouched: PASS; report run changes nothing and counts 1 each: PASS |
+| 7 | Expired-post detection | a waiting row (new, queued, review) whose own Greenhouse/Lever/Ashby board's whole list no longer shows its number is set aside before an application is spent on it; claimed or sent rows never touched; other boards, employer domains and Workday's paged lists left alone; report runs only count | tested (isolated) | `delisted.mjs`, `quick.mjs` `onFull` (`QUICK_DELISTED=false` off). unit: 7 cases (board and number only, coverage guard 90%, cap 25, another board/system/domain untouched) and the hand-on only after a whole list answered 200. Production structure: `loadtest/discover/delisted-e2e.mjs disc4_x` (every migration, RLS on, PostgREST, `node forusers.mjs quick.mjs`, one board on loopback): saving run closes exactly the three waiting gone rows taken from the board's own list (each person's own rows; one saved under another spelling of the employer's name), and leaves the listed rows, an `applying` and an `applied` row, and a gone row met on the employer's own page (its board may never have listed it) untouched: PASS; report run changes nothing and counts 2 and 1: PASS. Known limit: a board answering "not modified" is not re-judged, and more than 25 gone a board wait for its next change |
 | 8 | Wider free coverage (ATS public boards, schema.org, local employers, remote by state) | | open | |
 
 ## Changes that can lower sending
@@ -79,6 +79,19 @@ employer; an application would have ended "no longer open". If a count
 looks wrong, `QUICK_DELISTED=false` in quick.yml's env stops it at once,
 and the rows are found by their reason ("the posting is no longer on its
 employer's board") to be put back (status new) by hand.
+
+## Review
+
+`code-review` (medium) on the branch's own commits: 4 important, 4 nits.
+Fixed: exclusions widened by punctuation ("C#", "R&D", ".NET") and by
+synonyms ("Programmer" excluding developers) -> exclusions now only have
+short forms written out, as whole words; unlisted-but-open postings met
+elsewhere -> only rows taken from the board's own list (source) are
+closed; members held back (test accounts, autopilot off) and the owner's
+employers first in feeds; rows found by board address, not employer name;
+the log's counts are of distinct titles; the families' copy is held equal
+by the parity test. Left, documented: a "not modified" board is not
+re-judged; over 25 gone a board wait.
 
 ## Production slot requests (after merge; ref main; the coordinator runs them, one at a time)
 
