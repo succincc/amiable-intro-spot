@@ -176,3 +176,30 @@ questiongroups 172 of 172.
 > Never pre-fill an answer. Hide the card when `items` is empty. In onboarding, before the START step, show the same
 > card (same function, same saves) so a new member confirms these facts once before applying begins. Do not change
 > any other page, server function or table.
+
+## Production result of 690b0a3d (resolve run 47096962363, main 272289ed) and the follow-up (this head)
+
+- Foundation PROVEN in production: statement:resume_complete on 352 postings, releases 202 alone; tried "Yes": 264
+  items settled, 103 postings wholly settled, 99 releasable (partly read: the budget). 9 one-time items in all.
+- statement:restrictive_agreement still listed on 49 postings although answered: not a key mismatch. With "No" every
+  such wording settles (probe); with "Yes" the engine rightly leaves each employer's question to the person
+  (`factgate.mjs statementAnswer`: a Yes says nothing of this employer). Now marked "answered" in the log, ranked last
+  and kept off the confirm list.
+- The first item took the whole 60 s budget ("not tried" for the rest): now 120 s shared fairly between the items
+  tried; the release is written before any of it (resolvePass releases, then the foundation, then keepPass).
+- Items 3 and 7 (topic-compound) settled "No" from the confirmed fact: a sentence that only names the question
+  between its copies ("this is sometimes called sponsorship", `labelagain.mjs` + panel twin), and one ask in two parts
+  ("do you need, or will you need in the future", "immigration related support or sponsorship", "to begin or continue
+  employment", `workcore.mjs`).
+- Items 14 and 6 (written): `workwritten.mjs`, only where the person is authorized AND needs no sponsorship, U.S.,
+  never a visa type, a citizenship or a posting plainly elsewhere: "I am authorized to work in the United States and
+  will not require sponsorship, now or in the future." / the form's own "N/A" for the follow-up of a Yes above.
+- Item 16 (citizen or permanent resident) stays the person's (profile:citizenship); the categorizer no longer calls it
+  answerable. I-9 stays behind QZ_I9_ABILITY.
+- The "file, transfer" Answers-page rows (stops 60): every built shape settles; the stored text is still unknown. New
+  log lines "question zero waiting work row N" print each waiting U.S. work row a stopped posting names, masked, with
+  its lines, its path and its length, so the next resolve run shows the exact stored text.
+
+Local: unit 1543 of 1543; accuracy 163 cases, 0 wrong, pass and applier agree on 163; parity 48 of 48; held-out 200;
+defects 0 of 25; benchmark 44 of 145, 0 wrong; e2e answerpersist 10 of 10 and sponsorrows green (local Postgres 16,
+PostgREST, q5_ databases, ports 3460-3465); vitest labelagain, questionnaire, questiongroups, foundation 175 of 175.

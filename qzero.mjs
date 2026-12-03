@@ -113,7 +113,8 @@ export function categoryOf(item = {}, company = "", ctx = {}) {
   // A U.S. work question while both U.S. facts are on the record: the record holds the answer; the engine did not read it.
   // (U.S. or no country named: the posting's own country; another country named is the person's.)
   const otherCountry = /\b(canada|uk|united kingdom|eu|european|germany|india|mexico|australia|ireland|france|any other country)\b/i.test(q);
-  if ((lt === "sponsorship" || lt === "workauth") && (aboutUS(q, company) || !otherCountry) && facts.work_authorized != null && facts.needs_sponsorship != null)
+  // (Never citizenship or permanent residence, whatever topic its words reach first: the person's.)
+  if ((lt === "sponsorship" || lt === "workauth") && !/\b(citizen\w*|permanent resident\w*|green card)\b/i.test(q) && (aboutUS(q, company) || !otherCountry) && facts.work_authorized != null && facts.needs_sponsorship != null)
     return { cat: 1, reason: `${lt}, both U.S. facts on record, not read (${path || "unpathed"})` };
   let prot = null;
   try { prot = protectedAsk(q, company); } catch { prot = null; }
@@ -233,3 +234,32 @@ export function whatIf(plans = [], ctx = {}, patch = (c) => c, resolvePosting, m
 
 /** The record with the employment-history-complete statement confirmed now (the hypothesis only). */
 export const historyComplete = (ctx) => ({ ...ctx, profile: { ...(ctx.profile ?? {}), statements: { ...(ctx.profile?.statements ?? {}), resume_complete: "Yes" } }, at: { ...(ctx.at ?? {}), resume_complete: new Date().toISOString() } });
+
+/**
+ * The Answers page's waiting rows on U.S. work (sponsorship, authorization) that the engine still leaves to the person,
+ * as stored, for the log: only a row a parked posting's note names (its employer is then known and masked), at most
+ * `cap`, the wording and its lines masked and stripped like every other. `resolve(question, options, job)` is the
+ * pass's own reading. Pure.
+ */
+export function waitingWorkRows(waiting = [], jobs = [], resolve, legalTopic, cap = 8) {
+  const out = [];
+  const seen = new Set();
+  for (const row of waiting ?? []) {
+    const q = String(row?.question ?? "").replace(/\s+/g, " ").trim();
+    if (!q || seen.has(q.toLowerCase())) continue;
+    let lt = null;
+    try { lt = legalTopic(q, ""); } catch { lt = null; }
+    if (lt !== "sponsorship" && lt !== "workauth") continue;
+    const head = q.toLowerCase().slice(0, 40);
+    const named = (jobs ?? []).filter((j) => String(j?.last_error ?? "").toLowerCase().replace(/\s+/g, " ").includes(head));
+    if (!named.length) continue;
+    const options = Array.isArray(row?.options) ? row.options.map(String).filter(Boolean) : [];
+    let r = null;
+    try { r = resolve(q, options, named[0]); } catch { r = null; }
+    if (r && r.source !== "person") continue;
+    seen.add(q.toLowerCase());
+    out.push({ q, options, path: r?.path ?? "unread", stops: named.length, companies: [...new Set(named.map((j) => String(j?.company ?? "")).filter(Boolean))] });
+    if (out.length >= cap) break;
+  }
+  return out;
+}

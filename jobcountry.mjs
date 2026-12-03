@@ -23,3 +23,6 @@ export function jobCountryElsewhere(question, posting = null) {
   const loc = String(posting?.location ?? "");
   return PHRASE.test(String(question ?? "")) && ELSEWHERE.test(loc) && !/\bunited states\b|\busa\b/i.test(loc);
 }
+
+/** Whether the posting's own location is plainly outside the U.S. (no question needed). */
+export const postingElsewhere = (posting = null) => { const loc = String(posting?.location ?? ""); return ELSEWHERE.test(loc) && !/\bunited states\b|\busa\b/i.test(loc); };

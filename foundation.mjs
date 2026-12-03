@@ -69,34 +69,51 @@ export function hypothesisFor(ask) {
 export function foundation(remaining = [], order = [], o = {}) {
   const at = new Map((order ?? []).map((x, i) => [x.ask, { i, frees: x.frees }]));
   const t0 = Date.now();
-  const budget = o.budgetMs ?? 60_000;
+  const budget = o.budgetMs ?? 120_000;
   const out = [];
-  for (const e of remaining ?? []) {
-    if (!ONE_TIME.test(String(e.ask ?? ""))) continue;
-    const f = { ask: e.ask, label: foundationLabel(e.ask), postings: e.postings ?? 0, alone: e.freesAlone ?? 0, inOrder: at.get(e.ask)?.frees ?? 0, hypothesis: null };
-    const h = hypothesisFor(e.ask);
-    if (h && o.plans && o.resolvePosting && o.mayRelease && Date.now() - t0 < budget) {
-      const on = new Set(e.jobIds ?? []);
-      const mine = o.plans.filter(({ job, plan }) => on.has(job.id) || (plan?.items ?? []).some((i) => i.source === "person" && i.ask === e.ask));
-      const w = whatIf(mine, o.ctx ?? {}, h.patch, o.resolvePosting, o.mayRelease, Math.max(0, budget - (Date.now() - t0)));
-      f.hypothesis = { value: h.value, items: w.items, settled: w.settled, releasable: w.releasable, partial: w.read < w.postings };
+  const one = (remaining ?? []).filter((e) => ONE_TIME.test(String(e.ask ?? "")));
+  let tryLeft = one.filter((e) => hypothesisFor(e.ask) && !answeredAlready(e.ask, o.ctx)).length;
+  for (const e of one) {
+    const said = answeredAlready(e.ask, o.ctx);
+    // A statement the person has answered and still asked: their answer does not settle it for each employer (a "Yes"
+    // to a restrictive agreement says nothing of this employer's): theirs per employer, never on the confirm list.
+    const f = { ask: e.ask, label: foundationLabel(e.ask), postings: e.postings ?? 0, alone: e.freesAlone ?? 0, inOrder: at.get(e.ask)?.frees ?? 0, hypothesis: null, answered: said, tried: "none" };
+    const h = said ? null : hypothesisFor(e.ask);
+    if (h && o.plans && o.resolvePosting && o.mayRelease) {
+      // A fair share of what is left of the budget for each item still to try (the first never takes it all).
+      const share = Math.max(0, (budget - (Date.now() - t0)) / Math.max(1, tryLeft));
+      tryLeft--;
+      if (share > 0) {
+        const on = new Set(e.jobIds ?? []);
+        const mine = o.plans.filter(({ job, plan }) => on.has(job.id) || (plan?.items ?? []).some((i) => i.source === "person" && i.ask === e.ask));
+        const w = whatIf(mine, o.ctx ?? {}, h.patch, o.resolvePosting, o.mayRelease, share);
+        f.hypothesis = { value: h.value, items: w.items, settled: w.settled, releasable: w.releasable, partial: w.read < w.postings };
+        f.tried = "yes";
+      } else f.tried = "budget";
     }
     out.push(f);
   }
-  const rank = (f) => f.hypothesis?.releasable ?? f.alone;
+  const rank = (f) => (f.answered ? -1 : f.hypothesis?.releasable ?? f.alone);
   return out.sort((a, b) => rank(b) - rank(a) || b.postings - a.postings);
 }
 
 /** The log's lines for one person (counts and the engine's own labels of one-time items only). */
+/** Whether the person has already answered this one-time item (a statement, a held fact confirmed). */
+export function answeredAlready(ask, ctx = {}) {
+  const [kind, id] = String(ask ?? "").split(":");
+  if (kind === "statement") return Boolean(ctx?.profile?.statements?.[id]);
+  return false;
+}
+
 export function foundationLines(list = [], cap = 25) {
   const out = [`question zero foundation: one-time items the pass waits on ${list.length}; tried without asking (counted only, never written) ${list.filter((f) => f.hypothesis).length}`];
   list.slice(0, cap).forEach((f, n) => {
     const h = f.hypothesis;
-    out.push(`question zero foundation ${n + 1}: ${f.ask} on ${f.postings} posting(s); releases alone ${f.alone}, in order ${f.inOrder}${h ? `; if answered "${h.value}": items settled ${h.items}, postings wholly settled ${h.settled}, releasable ${h.releasable}${h.partial ? " (partly read: time budget)" : ""}` : "; no answer tried (the person's word only)"}`);
+    out.push(`question zero foundation ${n + 1}: ${f.ask} on ${f.postings} posting(s); releases alone ${f.alone}, in order ${f.inOrder}${f.answered ? "; ANSWERED already: the answer given does not settle it per employer (the person's, per employer)" : h ? `; if answered "${h.value}": items settled ${h.items}, postings wholly settled ${h.settled}, releasable ${h.releasable}${h.partial ? " (partly read: time budget)" : ""}` : f.tried === "budget" ? "; not tried (time budget)" : "; no answer tried (the person's word only)"}`);
   });
   return out;
 }
 
 /** The pass's stored copy (resolve_passes.detail.foundation): short, the panel's list. */
 // (resolve_passes.detail is held to 16 kB: twenty items, labels cut at 160 characters.)
-export const foundationKept = (list = []) => list.slice(0, 20).map((f) => ({ ask: f.ask, label: String(f.label).slice(0, 160), postings: f.postings, alone: f.alone, in_order: f.inOrder, value: f.hypothesis?.value ?? null, releasable: f.hypothesis?.releasable ?? null, settled: f.hypothesis?.settled ?? null }));
+export const foundationKept = (list = []) => list.filter((f) => !f.answered).slice(0, 20).map((f) => ({ ask: f.ask, label: String(f.label).slice(0, 160), postings: f.postings, alone: f.alone, in_order: f.inOrder, value: f.hypothesis?.value ?? null, releasable: f.hypothesis?.releasable ?? null, settled: f.hypothesis?.settled ?? null }));

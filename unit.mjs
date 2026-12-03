@@ -14852,5 +14852,35 @@ if (process.features?.typescript) {
 }
 
 
+{
+  // asr/qz (production resolve run 47096962363): an explanation between a label's copies; one ask in two parts; written U.S. status from both facts; the categorizer never calls citizenship answerable; a statement already answered is not on the confirm list; the waiting rows' exact text.
+  const { onceAsked } = await import("./labelagain.mjs");
+  const W = await import("./workcore.mjs");
+  const WW = await import("./workwritten.mjs");
+  const Q = await import("./qzero.mjs");
+  const F = await import("./foundation.mjs");
+  const L = await import("./legaltopic.mjs");
+  const both = { work_authorized: "Yes", needs_sponsorship: "No" };
+  check("labelagain/workcore: the copies around \"this is sometimes called\", and one ask in two parts", [
+    W.workCore(onceAsked('will you now or in the future require Acme to commence ("sponsor") an immigration case? this is sometimes called "sponsorship". will you now or in the future require Acme to commence an immigration case? this is sometimes called.')),
+    onceAsked("are you willing to travel? this is sometimes called field work. are you willing to relocate?"),
+    W.workCore("do you need, or will you need in the future, any immigration related support or sponsorship from Acme to begin or continue employment with Acme?"),
+  ], ['will you now or in the future require Acme to commence "sponsor" an immigration case?', "are you willing to travel? this is sometimes called field work. are you willing to relocate?", "will you now or in the future need any sponsorship from Acme?"]);
+  check("workwritten: only both facts (authorized, no sponsorship), U.S., never a visa type, citizenship or another country", [
+    WW.workWritten("can you share a bit more about your current work authorization status and the type of sponsorship you would require, now or in the future?", both)?.answer ?? null,
+    WW.workWritten("if you selected 'yes' above, please describe your current immigration status and outline any future sponsorship or visa requirements. if none, please enter 'n/a'", both)?.answer ?? null,
+    WW.workWritten("can you share a bit more about your current work authorization status and the type of sponsorship you would require?", { work_authorized: "Yes", needs_sponsorship: "Yes" }),
+    WW.workWritten("can you share your work authorization status in Canada and any sponsorship you need?", both),
+    WW.workWritten("please describe your work authorization status, your visa type and any sponsorship you need", both),
+    WW.workWritten("if you selected 'yes' above, please describe your current immigration status and outline any future sponsorship or visa requirements.", both),
+  ], ["I am authorized to work in the United States and will not require sponsorship, now or in the future.", "N/A", null, null, null, null]);
+  check("qzero: citizenship or permanent residence is never answerable from the work facts", Q.categoryOf({ question: "are you a u.s. citizen or lawful u.s. permanent resident (i.e., current green card holder)?", ask: "q:x" }, "", { facts: both }).cat !== 1, true);
+  const list = F.foundation([{ ask: "statement:restrictive_agreement", postings: 49, freesAlone: 2, jobIds: [] }, { ask: "fact:over_18", postings: 44, freesAlone: 4, jobIds: [] }], [], { ctx: { profile: { statements: { restrictive_agreement: "Yes" } } } });
+  check("foundation: a statement already answered is marked, ranked last and never kept for the confirm list", [list.map((f) => [f.ask, f.answered]), F.foundationKept(list).map((k) => k.ask)], [[["fact:over_18", false], ["statement:restrictive_agreement", true]], ["fact:over_18"]]);
+  const jobs = [{ id: 1, company: "Acme Robotics", last_error: "Stopped before clicking: will you now or in the future require the company to file, transfer, and/or sponsor an immigration case for employment visa status?" }];
+  const rows = Q.waitingWorkRows([{ question: "will you now or in the future require the company to file, transfer, and/or sponsor an immigration case for employment visa status?", options: ["Yes", "No"] }, { question: "will you require sponsorship from Initech?", options: [] }], jobs, () => ({ source: "person", path: "planAnswer:catchall/topic-compound" }), L.legalTopic);
+  check("qzero: the waiting U.S. work rows a stopped posting names, with their path; one no note names is never printed", [rows.length, rows[0]?.path, rows[0]?.stops], [1, "planAnswer:catchall/topic-compound", 1]);
+}
+
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

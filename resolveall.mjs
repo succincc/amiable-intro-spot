@@ -71,8 +71,9 @@ import { withoutMachineTail } from "./labeltail.mjs";
 import { onceAsked } from "./labelagain.mjs";
 import { fillBlankFirm, blankFirmOn } from "./blankfirm.mjs";
 import { i9Ability, i9AbilityOn } from "./i9ability.mjs";
-import { jobCountryUS, jobCountryElsewhere } from "./jobcountry.mjs";
+import { jobCountryUS, jobCountryElsewhere, postingElsewhere } from "./jobcountry.mjs";
 import { foundationKept } from "./foundation.mjs";
+import { workWritten } from "./workwritten.mjs";
 import { mustRead, notThere, RecordReadError, readFailedLine } from "./recordread.mjs";
 import { usableAnswers } from "./recordanswers.mjs";
 import { workFactAsk } from "./workask.mjs";
@@ -832,6 +833,13 @@ function resolveLayers(question0, options = [], ctx0 = {}) {
       if (w && typeof w === "object" && !(w instanceof Promise) && String(w.text ?? "").trim()) r = { source: "generated", answer: String(w.text).trim(), ask: null, modelCalls: Number(w.modelCalls) || 0, why: "written in-house from the record and the posting (prose.mjs)", sources: w.sources ?? [] };
     } catch { /* the person, below */ }
   }
+  if (open(r) && !lines.length) {
+    // asr/qz (workwritten.mjs): a written U.S. work-status question in the words of the two confirmed facts, only where
+    // the person is authorized and needs no sponsorship; a posting plainly elsewhere never (below).
+    const f2 = ctx.facts ?? { work_authorized: p.work_authorized ?? null, needs_sponsorship: p.needs_sponsorship ?? null };
+    const w = postingElsewhere(ctx.posting ?? null) ? null : workWritten(question, f2, company);
+    if (w) r = { source: "verified", answer: w.answer, ask: null, modelCalls: 0, why: w.why };
+  }
   if (open(r)) return done({ path: r.path ?? "resolve:open", source: "person", answer: null, ask: askFor(question, company, p, base), modelCalls: 0, why: r.why ?? null, verified: false });
   // asr/qz (jobcountry.mjs): the person's U.S. work facts never answer for "the country where this job is based" when the
   // posting is plainly in another country.
@@ -1133,7 +1141,7 @@ export async function resolvePass(o) {
     try {
       const { foundation } = await import("./foundation.mjs");
       const readyIds = new Set(ready.map(({ job }) => job.id));
-      out.foundation = foundation(remaining, order, { plans: plans.filter(({ job }) => !readyIds.has(job.id)), ctx, resolvePosting, mayRelease, budgetMs: o.foundationBudgetMs ?? 60_000 });
+      out.foundation = foundation(remaining, order, { plans: plans.filter(({ job }) => !readyIds.has(job.id)), ctx, resolvePosting, mayRelease, budgetMs: o.foundationBudgetMs ?? 120_000 });
     } catch { out.foundation = null; }
   }
   // asr/qz (qzero.mjs): the plans and the context, for the diagnostic only; not enumerable, so never kept or serialized.
@@ -1369,6 +1377,13 @@ async function pass() {
     // The one-time items (foundation.mjs, computed in the pass and kept for the panel): each person's list, counts only.
     const said = r.ctx?.profile?.statements?.resume_complete ?? null;
     console.log(`question zero: employment history confirmed complete (statement:resume_complete) ${said ? `answered ${said}` : "not answered"}${r.ctx?.at?.resume_complete ? ` at ${String(r.ctx.at.resume_complete).slice(0, 10)}` : ""}; statements answered ${Object.keys(r.ctx?.profile?.statements ?? {}).sort().join(", ") || "none"}`);
+    // The Answers page's waiting U.S. work rows the engine still leaves to the person, as stored (masked): the exact text.
+    {
+      const { waitingWorkRows, scrubWording } = await import("./qzero.mjs");
+      const all = [...new Set(plans.map(({ job }) => String(job?.company ?? "")).filter(Boolean))];
+      const rows = waitingWorkRows(r.ctx?.waiting ?? [], plans.map(({ job }) => job), (q, options, job) => resolveQuestion(q, options, { ...(r.ctx ?? {}), profile: { ...(r.ctx?.profile ?? {}), posting_company: job?.company ?? "" }, posting: job }), legalTopic);
+      rows.forEach((w, n) => console.log(`question zero waiting work row ${n + 1}: on ${w.stops} stopped posting(s); path ${w.path}; ${w.options.length} line(s)${w.options.length ? ` [${w.options.slice(0, 6).map((o) => scrubWording(o, [...all, ...w.companies], 60)).join(" | ")}]` : ""}; "${scrubWording(w.q, [...all, ...w.companies], 500)}" (${w.q.length} characters)`));
+    }
     const { foundationLines } = await import("./foundation.mjs");
     for (const l of foundationLines(r.foundation ?? [])) console.log(l);
   } catch (e) { console.log(`question zero: not measured (${String(e?.name ?? "error")})`); }

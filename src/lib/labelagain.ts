@@ -155,10 +155,23 @@ function copiedByWords(raw: string): string {
   return raw;
 }
 
+// asr/qz: a sentence that only names the question ("this is sometimes called sponsorship ...") between its copies.
+const EXPLAINS =
+  /(?<=[?.])\s*(?:this|it) is (?:sometimes |often |also |commonly )?(?:called|referred to as|known as)\b[^?.]*(?:\.|$)/gi;
+
+function onceRead(raw: string): string {
+  const once = onceAskedAtMark(raw);
+  return once !== raw ? once : copiedByWords(raw);
+}
+
 export function onceAsked(label: unknown): string {
   const raw = String(label ?? "")
     .replace(/\s+/g, " ")
     .trim();
-  const once = onceAskedAtMark(label);
-  return once !== raw ? once : copiedByWords(raw);
+  const once = onceRead(raw);
+  if (once !== raw) return once;
+  const plain = raw.replace(EXPLAINS, " ").replace(/\s+/g, " ").trim();
+  if (plain === raw) return raw;
+  const again = onceRead(plain);
+  return again !== plain ? again : raw;
 }

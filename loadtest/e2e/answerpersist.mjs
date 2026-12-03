@@ -60,6 +60,10 @@ try {
   let rec = await ra.readRecord(db);
   const before = ra.resolveQuestion(QUESTION, ["Yes", "No"], rec.ctx);
   check("before the save: the posting is held and the engine leaves the question to the person", parked() === 1 && before.source === "person");
+  // asr/qz (foundation.mjs): the pass with its foundational list, read only (dryRun), kept for the panel in the real table's check.
+  const dry = await ra.resolvePass({ db, keep: true, source: "round", dryRun: true, foundation: true });
+  const fk = String(psql("select coalesce(jsonb_typeof(detail->'foundation'), 'none') from public.resolve_passes where source = 'round'")).trim();
+  check("the pass keeps its foundational list for the panel (foundation.mjs: counted only; nothing released)", Array.isArray(dry.foundation) && dry.released === 0 && fk === "array" && parked() === 1);
 
   // 2. The save, as the panel makes it (saveAnswerRows' update of the waiting row), with the person's own session.
   const [row] = await db(`answers?question=eq.${encodeURIComponent(QUESTION)}&select=id,answer`);
