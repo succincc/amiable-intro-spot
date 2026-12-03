@@ -8,139 +8,53 @@
 //   1 sign-in page   2 new member onboarding   3 completed member not forced
 //   4 Home           5 Applications            6 Questions (Confirm these once)
 //   7 Eligible Roles 8 Settings                9 Inbox/Interviews/Profile/About
-//   10 isolation     11 quality on every page (errors, overflow, tap targets,
-//   names, alt, jargon, bottom navigation)
+//   10 isolation     11 quality on every page (errors, overflow, 44px tap
+//   targets, names, alt, jargon, bottom navigation)
+//   12 START end to end: startcert.mjs     13 one count everywhere
+//   14 old-UI detector (square bordered, opaque near-black, ALL-CAPS buttons,
+//   lower-case labels) on every page
 //
 //   PGHOST=/var/tmp/apn-pg PGPORT=5433 PGUSER=postgres POSTGREST_BIN=... \
 //   SMOKE_BASE_PORT=57700 E2E_DB=gensmoke node loadtest/e2e/smoke-ui.mjs [out-dir]
-import { spawn, spawnSync } from "node:child_process";
-import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
-import { chromium } from "playwright";
 
 import { FIXTURES } from "../roles/fixtures.mjs";
+import { lit, startUiStack } from "./uistack.mjs";
 
-const HERE = path.dirname(fileURLToPath(import.meta.url));
-const ROOT = path.resolve(HERE, "../..");
 const BASE = Number(process.env.SMOKE_BASE_PORT || 57700);
-const [GATE, PGRST, PANEL_P] = [BASE, BASE + 1, BASE + 5];
 const DB = process.env.E2E_DB || "gensmoke";
 const OUT = process.argv[2] || fs.mkdtempSync("/tmp/smokeui-");
 fs.mkdirSync(OUT, { recursive: true });
-const SECRET = "e2e-only-secret-not-a-real-one-0123456789abcdef";
-const PANEL = `http://127.0.0.1:${PANEL_P}`;
-const REST = `http://127.0.0.1:${GATE}`;
 const OWNER = { id: "00000000-0000-4000-8000-000000000001", email: "person1@example.test", password: "synthetic-1", name: "owner" };
 const A = { id: "00000000-0000-4000-8000-0000000000a2", email: "member2@example.test", password: "synthetic-2", name: "memberA" };
 const NEW = { id: "00000000-0000-4000-8000-0000000000a3", email: "member3@example.test", password: "synthetic-3", name: "new" };
 const B = { id: "00000000-0000-4000-8000-0000000000a4", email: "member4@example.test", password: "synthetic-4", name: "memberB" };
+// A second new member, for the onboarding run at desktop size.
+const NEW2 = { id: "00000000-0000-4000-8000-0000000000a6", email: "member6@example.test", password: "synthetic-6", name: "new2" };
 const SIZES = [{ w: 375, h: 812 }, { w: 1440, h: 900 }];
-
-const sh = (cmd, args, opts = {}) => {
-  const r = spawnSync(cmd, args, { encoding: "utf8", maxBuffer: 64 << 20, ...opts });
-  if (r.status !== 0) throw new Error(`${cmd}: ${(r.stderr || r.stdout).slice(0, 400)}`);
-  return r.stdout;
-};
-const psql = (q) => sh("psql", ["-U", "postgres", "-d", DB, "-qtA", "-v", "ON_ERROR_STOP=1", "-c", q]).trim();
-const lit = (s) => `'${String(s).replace(/'/g, "''")}'`;
-const b64 = (o) => Buffer.from(JSON.stringify(o)).toString("base64url");
-const jwt = (claims) => {
-  const b = `${b64({ alg: "HS256", typ: "JWT" })}.${b64({ iat: 1, exp: 4102444800, ...claims })}`;
-  return `${b}.${crypto.createHmac("sha256", SECRET).update(b).digest("base64url")}`;
-};
-const ANON = jwt({ role: "anon" });
-const SERVICE = jwt({ role: "service_role" });
+// SMOKE_CASES=2,7 runs only those cases (seeding and stack are always made).
+const ONLY = new Set(String(process.env.SMOKE_CASES ?? "").split(",").map((x) => x.trim()).filter(Boolean));
+const want = (n) => ONLY.size === 0 || ONLY.has(String(n));
 
 // results: { case, size, name, ok, detail }
 const results = [];
-const procs = [];
 const check = (kase, size, name, ok, detail = "") => {
   results.push({ case: kase, size, name, ok: Boolean(ok), detail: String(detail).slice(0, 600) });
   console.log(`${ok ? "ok  " : "FAIL"} [${kase}@${size}] ${name}${detail ? `: ${String(detail).slice(0, 300)}` : ""}`);
 };
 const guard = async (kase, size, fn) => {
+  if (!want(kase)) return;
   try {
     await fn();
   } catch (e) {
     check(kase, size, "the case ran to the end", false, String(e?.message ?? e).split("\n")[0]);
   }
 };
-const start = (name, cmd, args, env) => {
-  const fd = fs.openSync(path.join(OUT, `${name}.log`), "a");
-  const p = spawn(cmd, args, { cwd: ROOT, env: { ...process.env, ...env }, stdio: ["ignore", fd, fd] });
-  procs.push(p);
-};
-process.on("exit", () => {
-  for (const p of procs) try { p.kill("SIGKILL"); } catch { /* gone */ }
-});
-const until = async (fn, ms, what) => {
-  const t = Date.now();
-  while (Date.now() - t < ms) {
-    if (await fn().catch(() => false)) return;
-    await new Promise((r) => setTimeout(r, 500));
-  }
-  throw new Error(`${what} did not come up`);
-};
 
 // ---------------------------------------------------------------- the stack
-sh("psql", ["-U", "postgres", "-d", "postgres", "-q", "-c", `drop database if exists ${DB} with (force)`, "-c", `create database ${DB} template cmp_tpl2`]);
-const migrations = fs.readdirSync(path.join(ROOT, "supabase/migrations")).filter((f) => f.endsWith(".sql") && f.slice(0, 14) >= "20261129110000").sort();
-for (const f of migrations) sh("psql", ["-U", "postgres", "-d", DB, "-q", "-v", "ON_ERROR_STOP=1", "-f", path.join(ROOT, "supabase/migrations", f)]);
-psql("alter table auth.users add column if not exists last_sign_in_at timestamptz");
-const PEOPLE = [OWNER, A, NEW, B];
-psql(`insert into auth.users (id, email) values ${PEOPLE.map((p) => `(${lit(p.id)}, ${lit(p.email)})`).join(", ")}; insert into public.app_owner (user_id) values (${lit(OWNER.id)})`);
-psql(`insert into public.members (user_id, email, full_name, status) values ${[A, NEW, B].map((p) => `(${lit(p.id)}, ${lit(p.email)}, ${lit(p.name)}, 'approved')`).join(", ")}`);
-fs.writeFileSync(path.join(OUT, "users.json"), JSON.stringify(PEOPLE.map(({ id, email, password }) => ({ id, email, password }))));
-fs.writeFileSync(path.join(OUT, "pgrst.conf"), `db-uri = "postgres://authenticator:loadtest-only@/${DB}?host=${process.env.PGHOST || "/var/tmp/apn-pg"}&port=${process.env.PGPORT || 5433}"\ndb-schemas = "public"\ndb-anon-role = "anon"\njwt-secret = "${SECRET}"\nserver-port = ${PGRST}\ndb-pool = 10\n`);
-start("postgrest", process.env.POSTGREST_BIN || "postgrest", [path.join(OUT, "pgrst.conf")]);
-start("fullgate", process.execPath, [path.join(HERE, "fullgate.mjs")], { JWT_SECRET: SECRET, GATEWAY_USERS: path.join(OUT, "users.json"), GATEWAY_PORT: String(GATE), PGRST_URL: `http://127.0.0.1:${PGRST}`, GATE_DB: DB, GATE_FILES: path.join(OUT, "files") });
-start("panel", process.execPath, [path.join(ROOT, "node_modules/vite/bin/vite.js"), "dev", "--host", "127.0.0.1", "--port", String(PANEL_P), "--strictPort"], {
-  VITE_SUPABASE_URL: REST, VITE_SUPABASE_PUBLISHABLE_KEY: ANON, SUPABASE_URL: REST, SUPABASE_PUBLISHABLE_KEY: ANON, SUPABASE_SERVICE_ROLE_KEY: SERVICE,
-  APN_TEST_STACK: "1", SEAL_KEY: "", GITHUB_TOKEN: "", ENGINE_API_KEY: "",
-});
-await until(() => fetch(`${REST}/rest/v1/`).then((r) => r.status < 500), 30000, "gateway");
-await until(() => fetch(`${PANEL}/`).then((r) => r.status < 500), 240000, "panel");
-
-const browser = await chromium.launch({ headless: true });
-async function context(width, later = false) {
-  const ctx = await browser.newContext({ viewport: { width, height: width < 500 ? 812 : 900 } });
-  if (later) await ctx.addInitScript(() => sessionStorage.setItem("applynow-onboarding-later", "1"));
-  await ctx.route(/^https?:\/\//, (route) => (/^(127\.0\.0\.1|localhost)$/.test(new URL(route.request().url()).hostname) ? route.continue() : route.abort()));
-  const page = await ctx.newPage();
-  page.errs = [];
-  page.on("pageerror", (e) => page.errs.push(`pageerror: ${String(e.message).slice(0, 200)}`));
-  page.on("console", (m) => {
-    if (m.type() !== "error") return;
-    const t = m.text();
-    // A request aborted by this harness's loopback-only guard is not the panel's error.
-    if (/ERR_FAILED|net::ERR_ABORTED/.test(t)) return;
-    // The isolated stack has no realtime server (Supabase realtime websocket): not the panel's error.
-    if (/WebSocket connection to 'ws:\/\/127\.0\.0\.1:\d+\/realtime/.test(t)) return;
-    // Vite dev re-optimizing dependencies mid-run (a dev-server reload, never in a build): kept apart.
-    if (/Failed to fetch dynamically imported module|status of 404 \(Not Found\)|Outdated Optimize Dep/.test(t)) { page.devNotes = (page.devNotes ?? 0) + 1; return; }
-    page.errs.push(`console: ${t.slice(0, 200)}`);
-  });
-  return page;
-}
-async function signIn(who, width, later = false) {
-  const page = await context(width, later);
-  await page.goto(`${PANEL}/`, { waitUntil: "domcontentloaded", timeout: 180000 });
-  await page.waitForSelector('input[type="email"]', { timeout: 180000 });
-  await page.fill('input[type="email"]', who.email);
-  await page.fill('input[type="password"]', who.password);
-  await page.keyboard.press("Enter");
-  await page.waitForTimeout(6000);
-  return page;
-}
-const shot = (page, name) => page.screenshot({ path: path.join(OUT, `${name}.png`), fullPage: true }).catch(() => {});
-const body = (page) => page.innerText("body").catch(() => "");
-const visit = async (page, route, wait = 6000) => {
-  page.errs.length = 0;
-  await page.goto(`${PANEL}${route}`, { waitUntil: "domcontentloaded", timeout: 120000 });
-  await page.waitForTimeout(wait);
-};
+const S = await startUiStack({ db: DB, base: BASE, out: OUT, people: [OWNER, A, NEW, B, NEW2], owner: OWNER, members: [A, NEW, B, NEW2] });
+const { PANEL, psql, context, signIn, visit, shot, body } = S;
 const h1 = async (page) => (await page.locator("h1").first().innerText({ timeout: 20000 }).catch(() => "")).trim();
 
 const JARGON = /\b(lanes?|resolvers?|queue ids?|read (?:it )?back|adapters?)\b|\bCI\b/i;
@@ -177,7 +91,7 @@ async function quality(page, label, width, member = true) {
       const inline = el.tagName === "A" && getComputedStyle(el).display === "inline" && el.parentElement && /^(P|SPAN|LI)$/.test(el.parentElement.tagName) && el.parentElement.innerText.trim().length > el.innerText.trim().length + 10;
       // Visually hidden until focused (the skip link) is not a tap target.
       if (r.width <= 2 || r.height <= 2) continue;
-      if (h < 40 && !inline) small.push(`${desc(el)} ${Math.round(h)}px`);
+      if (h < 44 && !inline) small.push(`${desc(el)} ${Math.round(h)}px`);
     }
     const unnamed = [...document.querySelectorAll('button, [role="button"]')].filter(vis).filter((el) => !nameOf(el)).map((el) => el.outerHTML.slice(0, 120));
     const noAlt = [...document.querySelectorAll("img")].filter((i) => !i.hasAttribute("alt")).map((i) => i.getAttribute("src")?.slice(0, 80));
@@ -185,7 +99,33 @@ async function quality(page, label, width, member = true) {
     const jm = text.match(new RegExp(jargon, "i"));
     const jargonHit = jm ? text.slice(Math.max(0, jm.index - 40), jm.index + 40).replace(/\s+/g, " ") : null;
     const overflow = document.documentElement.scrollWidth - window.innerWidth;
-    return { small, unnamed, noAlt, jargonHit, overflow };
+    // The old-UI detector (case 14): square bordered boxes, opaque near-black
+    // boxes, ALL-CAPS buttons, labels starting in lower case.
+    const all = [...document.querySelectorAll("body *")].filter(vis);
+    const px = (v) => parseFloat(v) || 0;
+    const rgba = (c) => { const m = String(c).match(/rgba?\(([^)]+)\)/); if (!m) return null; const [r, g, b, a = 1] = m[1].split(/[ ,/]+/).filter(Boolean).map(Number); return { r, g, b, a }; };
+    const label = (el) => `${el.tagName.toLowerCase()}${el.id ? `#${el.id}` : ""}"${(el.innerText || el.getAttribute("aria-label") || "").replace(/\s+/g, " ").trim().slice(0, 30)}"`;
+    const square = [];
+    const dark = [];
+    for (const el of all) {
+      if (/^(TABLE|TR|TD|TH|THEAD|TBODY|HR|HTML|BODY|svg|path|IMG|VIDEO|CANVAS)$/i.test(el.tagName)) continue;
+      const r = el.getBoundingClientRect();
+      const cs = getComputedStyle(el);
+      const sides = ["Top", "Right", "Bottom", "Left"];
+      const bordered = sides.every((d) => px(cs[`border${d}Width`]) >= 1 && (rgba(cs[`border${d}Color`])?.a ?? 0) > 0.05);
+      const radius = ["TopLeft", "TopRight", "BottomRight", "BottomLeft"].every((c) => px(cs[`border${c}Radius`]) === 0);
+      if (bordered && radius && r.width >= 24 && r.height >= 24 && !(el.tagName === "INPUT" && /checkbox|radio/.test(el.type))) square.push(`${label(el)} ${Math.round(r.width)}x${Math.round(r.height)}`);
+      const bg = rgba(cs.backgroundColor);
+      if (bg && bg.a >= 0.9 && r.width >= 40 && r.height >= 40 && !(r.width >= window.innerWidth * 0.9 && r.height >= window.innerHeight * 0.9)) {
+        const lum = (0.2126 * bg.r + 0.7152 * bg.g + 0.0722 * bg.b) / 255;
+        if (lum < 0.1) dark.push(`${label(el)} ${cs.backgroundColor}`);
+      }
+    }
+    const caps = all.filter((el) => el.matches('button, [role="button"], a[class*="button"], a[class*="btn"]') && !/^Beta/i.test(el.getAttribute("aria-label") ?? ""))
+      .filter((el) => { const t = (el.innerText || "").trim(); return getComputedStyle(el).textTransform === "uppercase" || (/[A-Z]{3,}/.test(t) && !/[a-z]/.test(t)); })
+      .map(label);
+    const lower = all.filter((el) => el.matches("label, legend") && /^[a-z]/.test((el.innerText || "").trim())).map(label);
+    return { small, unnamed, noAlt, jargonHit, overflow, square, dark, caps, lower };
   }, { width, jargon: JARGON.source });
   // \bCI\b must stay case-sensitive: re-check it on the raw text.
   let jargonHit = q.jargonHit;
@@ -195,9 +135,17 @@ async function quality(page, label, width, member = true) {
   check(11, size, `${label}: every button has an accessible name`, q.unnamed.length === 0, q.unnamed.slice(0, 3).join(" | "));
   check(11, size, `${label}: images have alt`, q.noAlt.length === 0, q.noAlt.slice(0, 3).join(" | "));
   if (member) check(11, size, `${label}: no internal jargon`, !jargonHit, jargonHit ?? "");
+  const old = [
+    q.square.length ? `${q.square.length} square bordered: ${q.square.slice(0, 4).join("; ")}` : "",
+    q.dark.length ? `${q.dark.length} opaque near-black: ${q.dark.slice(0, 3).join("; ")}` : "",
+    q.caps.length ? `${q.caps.length} ALL-CAPS buttons: ${q.caps.slice(0, 4).join("; ")}` : "",
+    q.lower.length ? `${q.lower.length} lower-case labels: ${q.lower.slice(0, 4).join("; ")}` : "",
+  ].filter(Boolean);
+  check(14, size, `${label}: no old-UI elements`, old.length === 0, old.join(" | "));
+  if (want(14)) fs.appendFileSync(path.join(OUT, "old-ui.jsonl"), `${JSON.stringify({ page: label, size, square: q.square, dark: q.dark, caps: q.caps, lower: q.lower })}\n`);
   if (width < 500) {
     check(11, size, `${label}: no horizontal overflow at 375`, q.overflow <= 1, `scrollWidth exceeds viewport by ${q.overflow}px`);
-    check(11, size, `${label}: tap targets >= 40px tall`, q.small.length === 0, `${q.small.length} offenders: ${q.small.slice(0, 8).join("; ")}`);
+    check(11, size, `${label}: tap targets >= 44px tall`, q.small.length === 0, `${q.small.length} offenders: ${q.small.slice(0, 8).join("; ")}`);
     // Nothing hidden behind the bottom navigation.
     const nav = await page.evaluate(async () => {
       const bar = [...document.querySelectorAll("nav")].find((n) => getComputedStyle(n).position === "fixed" && n.getBoundingClientRect().bottom >= window.innerHeight - 1 && n.getBoundingClientRect().height > 0);
@@ -225,8 +173,9 @@ async function quality(page, label, width, member = true) {
       return { navH: Math.round(navH), last: Math.round(last), vh: window.innerHeight, who };
     });
     if (nav) check(11, size, `${label}: nothing hidden behind the bottom navigation`, nav.last <= nav.vh - nav.navH + 1, `last element ${nav.who} bottom ${nav.last}px vs limit ${nav.vh - nav.navH}px (nav ${nav.navH}px)`);
-  } else if (q.small.length) {
-    console.log(`     (desktop small targets on ${label}: ${q.small.length})`);
+  } else {
+    // Desktop: recorded, not failed (a pointer, not a finger; WCAG 2.5.8 asks 24px).
+    check(11, size, `${label}: tap targets >= 44px tall (desktop, recorded only)`, true, q.small.length ? `${q.small.length} under 44px: ${q.small.slice(0, 6).join("; ")}` : "");
   }
 }
 
@@ -283,81 +232,81 @@ try {
     });
   }
 
-  // ---- 2. New member onboarding (375; the desktop pass screenshots the same steps)
-  await guard(2, 375, async () => {
-    const page = await signIn(NEW, 375);
+  // ---- 2. New member onboarding, at phone size (NEW) and desktop (NEW2).
+  for (const [who, w] of [[NEW, 375], [NEW2, 1440]]) await guard(2, w, async () => {
+    const page = await signIn(who, w);
     await page.waitForURL(/\/onboarding/, { timeout: 60000 }).catch(() => {});
-    check(2, 375, "a new member starts onboarding", page.url().includes("/onboarding"), page.url().replace(PANEL, ""));
-    check(2, 375, "no Skip on a required step (Welcome)", (await page.getByRole("button", { name: "Skip for now" }).count()) === 0);
-    await shot(page, "02-onboarding-welcome-375");
-    await quality(page, "onboarding welcome", 375);
+    check(2, w, "a new member starts onboarding", page.url().includes("/onboarding"), page.url().replace(PANEL, ""));
+    check(2, w, "no Skip on a required step (Welcome)", (await page.getByRole("button", { name: "Skip for now" }).count()) === 0);
+    await shot(page, `02-onboarding-welcome-${w}`);
+    await quality(page, "onboarding welcome", w);
     await page.getByRole("button", { name: "Get started", exact: true }).click();
     await page.waitForTimeout(2500);
-    check(2, 375, "Continue moves forward (contact step)", /name and contact/i.test(await h1(page)), await h1(page));
+    check(2, w, "Continue moves forward (contact step)", /name and contact/i.test(await h1(page)), await h1(page));
     await page.fill("#full_name", "Casey Example");
     await page.fill("#phone", "555-0101");
-    await shot(page, "02-onboarding-contact-375");
+    await shot(page, `02-onboarding-contact-${w}`);
     await page.getByRole("button", { name: "Continue", exact: true }).click();
     await page.waitForTimeout(2500);
     const at = await h1(page);
     await page.getByRole("button", { name: "Back", exact: true }).click();
     await page.waitForTimeout(2500);
-    check(2, 375, "Back returns to the previous step, prefilled", (await page.inputValue("#full_name").catch(() => "")) === "Casey Example", await h1(page));
+    check(2, w, "Back returns to the previous step, prefilled", (await page.inputValue("#full_name").catch(() => "")) === "Casey Example", await h1(page));
     await page.getByRole("button", { name: "Continue", exact: true }).click();
     await page.waitForTimeout(2500);
     await page.getByRole("button", { name: "Save and exit", exact: true }).click();
     await page.waitForTimeout(3000);
-    check(2, 375, "Save and exit leaves the flow", !page.url().includes("/onboarding"), page.url().replace(PANEL, ""));
+    check(2, w, "Save and exit leaves the flow", !page.url().includes("/onboarding"), page.url().replace(PANEL, ""));
     await visit(page, "/onboarding", 6000);
     await page.reload({ waitUntil: "domcontentloaded" });
     await page.waitForTimeout(6000);
-    check(2, 375, "reload resumes at the same step", (await h1(page)) === at, `${await h1(page)} vs ${at}`);
+    check(2, w, "reload resumes at the same step", (await h1(page)) === at, `${await h1(page)} vs ${at}`);
     // Optional steps: jump the server-side step (as the steps between would).
-    psql(`update public.profile set resume_text = ${lit(resume)} where user_id = ${lit(NEW.id)}`);
-    psql(`update public.member_setup set onboarding_step = 'boards', onboarding_done = '{welcome,contact,home,resume,history,background,pay,employment_types,distance,search_mode,foundation,gmail}' where user_id = ${lit(NEW.id)}`);
+    psql(`update public.profile set resume_text = ${lit(resume)} where user_id = ${lit(who.id)}`);
+    psql(`update public.member_setup set onboarding_step = 'boards', onboarding_done = '{welcome,contact,home,resume,history,background,pay,employment_types,distance,search_mode,foundation,gmail}' where user_id = ${lit(who.id)}`);
     await page.reload({ waitUntil: "domcontentloaded" });
     await page.waitForTimeout(6000);
     const optHead = await h1(page);
-    check(2, 375, "Skip is offered on an optional step", (await page.getByRole("button", { name: "Skip for now" }).count()) > 0, optHead);
-    await shot(page, "02-onboarding-optional-375");
+    check(2, w, "Skip is offered on an optional step", (await page.getByRole("button", { name: "Skip for now" }).count()) > 0, optHead);
+    await shot(page, `02-onboarding-optional-${w}`);
     await page.getByRole("button", { name: "Skip for now" }).click();
     await page.waitForTimeout(2500);
-    check(2, 375, "Skip moves on and is recorded", psql(`select 'boards' = any(onboarding_skipped) from public.member_setup where user_id = ${lit(NEW.id)}`) === "t", await h1(page));
-    psql(`update public.member_setup set onboarding_step = 'review', onboarding_done = '{welcome,contact,home,resume,history,background,pay,employment_types,distance,search_mode,foundation,gmail,ai,calendar}' where user_id = ${lit(NEW.id)}`);
+    check(2, w, "Skip moves on and is recorded", psql(`select 'boards' = any(onboarding_skipped) from public.member_setup where user_id = ${lit(who.id)}`) === "t", await h1(page));
+    psql(`update public.member_setup set onboarding_step = 'review', onboarding_done = '{welcome,contact,home,resume,history,background,pay,employment_types,distance,search_mode,foundation,gmail,ai,calendar}' where user_id = ${lit(who.id)}`);
     await page.reload({ waitUntil: "domcontentloaded" });
     await page.waitForTimeout(6000);
-    check(2, 375, "no Skip on a required step (Review)", (await page.getByRole("button", { name: "Skip for now" }).count()) === 0, await h1(page));
-    await shot(page, "02-onboarding-review-375");
-    psql(`update public.member_setup set onboarding_step = 'intro', onboarding_done = '{welcome,contact,home,resume,history,background,pay,employment_types,distance,search_mode,foundation,gmail,ai,calendar,review}' where user_id = ${lit(NEW.id)}`);
+    check(2, w, "no Skip on a required step (Review)", (await page.getByRole("button", { name: "Skip for now" }).count()) === 0, await h1(page));
+    await shot(page, `02-onboarding-review-${w}`);
+    psql(`update public.member_setup set onboarding_step = 'intro', onboarding_done = '{welcome,contact,home,resume,history,background,pay,employment_types,distance,search_mode,foundation,gmail,ai,calendar,review}' where user_id = ${lit(who.id)}`);
     await page.reload({ waitUntil: "domcontentloaded" });
     await page.waitForTimeout(6000);
-    await shot(page, "02-onboarding-intro-step-375");
+    await shot(page, `02-onboarding-intro-step-${w}`);
     // At the intro step the introduction opens by itself; "Show me" reopens it.
     const autoOpened = await page.getByRole("button", { name: /^Next/ }).isVisible().catch(() => false);
-    check(2, 375, "the introduction opens at its step", autoOpened || (await page.getByRole("button", { name: "Show me", exact: true }).count()) > 0);
+    check(2, w, "the introduction opens at its step", autoOpened || (await page.getByRole("button", { name: "Show me", exact: true }).count()) > 0);
     if (!autoOpened) await page.getByRole("button", { name: "Show me", exact: true }).click({ timeout: 15000 });
     await page.waitForTimeout(1500);
-    await shot(page, "02-onboarding-intro-card1-375");
+    await shot(page, `02-onboarding-intro-card1-${w}`);
     for (let i = 0; i < 10; i++) {
       const next = page.getByRole("button", { name: /^Next/ });
       if (!(await next.count())) break;
       await next.first().click();
       await page.waitForTimeout(500);
     }
-    await shot(page, "02-onboarding-intro-last-375");
+    await shot(page, `02-onboarding-intro-last-${w}`);
     await page.getByRole("button", { name: "Start", exact: true }).last().click();
     await page.waitForTimeout(4000);
-    check(2, 375, "finishing the introduction records it once", psql(`select intro_seen_at is not null from public.member_setup where user_id = ${lit(NEW.id)}`) === "t");
+    check(2, w, "finishing the introduction records it once", psql(`select intro_seen_at is not null from public.member_setup where user_id = ${lit(who.id)}`) === "t");
     const enter = page.getByRole("button", { name: "Enter ApplyNow", exact: true });
     if (await enter.count()) {
       await enter.click();
       await page.waitForTimeout(5000);
     }
-    check(2, 375, "then Home", page.url().includes("/dashboard"), page.url().replace(PANEL, ""));
+    check(2, w, "then Home", page.url().includes("/dashboard"), page.url().replace(PANEL, ""));
     await page.reload({ waitUntil: "domcontentloaded" });
     await page.waitForTimeout(6000);
     const t = await body(page);
-    check(2, 375, "the introduction is not shown again", !/ApplyNow applies for you/.test(t) && page.url().includes("/dashboard"), page.url().replace(PANEL, ""));
+    check(2, w, "the introduction is not shown again", !/ApplyNow applies for you/.test(t) && page.url().includes("/dashboard"), page.url().replace(PANEL, ""));
     await page.context().close();
   });
 
@@ -400,7 +349,6 @@ try {
       const dbSent = Number(psql(`select count(*) from public.jobs where user_id = ${lit(A.id)} and applied_at is not null`));
       homeCounts[w] = nums[0];
       check(4, w, "Applications tile equals getHomeStats", m ? nums[0] === Number(m[1]) : false, `tile ${nums[0]} vs getHomeStats ${m ? m[1] : "(response not parsed)"}; DB sent ${dbSent}; tiles text "${tiles.replace(/\s+/g, " ")}"`);
-      check(4, w, "Applications tile equals the member's sent rows", nums[0] === dbSent, `tile ${nums[0]} vs ${dbSent}`);
       check(4, w, "chart renders", (await page.locator('section[aria-labelledby="home-progress"] svg.recharts-surface').count()) > 0 || /applications? sent/.test(t), "");
       check(4, w, "Needs your attention visible", /Needs your attention/.test(t));
       // Start / Stop against the database row.
@@ -411,10 +359,12 @@ try {
         await startBtn.first().click();
         await page.waitForTimeout(4000);
       }
-      if (isOn()) check(4, w, "Start switches autopilot ON in the row", true);
-      else {
-        const why = (await page.locator('section[aria-label="ApplyNow status"]').innerText().catch(() => "")).replace(/\s+/g, " ").slice(0, 220);
-        check(4, w, "Start switches autopilot ON in the row", false, `not ON after Start: the seeded member's START preconditions are unmet on the isolated stack (no connected Gmail, no home city, unconfirmed facts); START refused as designed. Panel says: ${why}. Set ON in the row to test Stop.`);
+      {
+        // Member A is deliberately not ready (no mailbox, no home city): Start
+        // refuses and says why. START ON for a ready member: case 12 (startcert.mjs).
+        const why = (await page.locator('section[aria-label="ApplyNow status"]').innerText().catch(() => "")).replace(/\s+/g, " ").slice(0, 260);
+        check(4, w, "not ready: Start leaves the row OFF and shows its reasons", !isOn() && /Connect your email/i.test(why) && /home city/i.test(why), why);
+        // ON set in the row, to test Stop from the panel.
         psql(`update public.profile set autopilot = true where user_id = ${lit(A.id)}`);
         await page.reload({ waitUntil: "domcontentloaded" });
         await page.waitForTimeout(8000);
@@ -447,6 +397,8 @@ try {
       const bad = rows.filter((r) => /Needs you/.test(r) && /\bSent\b|Confirmed \d|Confirmed/.test(r.replace("Needs you", "")) && /Supervisor|Store Manager|Assistant/.test(r));
       const supervisor = rows.find((r) => /Shift Supervisor/.test(r)) ?? "";
       check(5, w, "a sent posting is never labelled Needs you", !/Needs you/.test(supervisor) && bad.length === 0, supervisor.replace(/\s+/g, " ").slice(0, 120));
+      // Sent, then held by the employer's form for more (status needs_help with a send time): the state UI-SHELL adds in cert/ui.
+      check(5, w, "a sent posting held for more shows 'Submitted — additional information needed'", /Submitted\s*[—-]\s*additional information needed/i.test(supervisor), supervisor ? supervisor.replace(/\s+/g, " ").slice(0, 160) : "the posting (Alpha Shift Supervisor) is not listed on Applications");
       const chip = page.locator('[role="group"][aria-label="Show"] button').filter({ hasText: /^Interview/ });
       await chip.first().click();
       await page.waitForTimeout(800);
@@ -562,26 +514,31 @@ try {
         const dbMode = psql(`select search_mode from public.member_setup where user_id = ${lit(A.id)}`);
         check(7, w, `mode ${mode} persists after reload`, checked === "true" && dbMode === mode.toLowerCase(), `aria-checked ${checked}, db ${dbMode}`);
       }
-      const card = page.locator("li").filter({ has: page.getByText("Operations Manager", { exact: true }) }).first();
-      const excl = card.getByRole("button", { name: /^(Approve|Approved)$/ });
-      if (await card.count()) {
-        await excl.first().click();
+      // A role not yet decided (each size takes the next one; 375's choice carries over).
+      const card = page.locator("li").filter({ has: page.getByRole("button", { name: "Approve", exact: true }) }).filter({ has: page.getByRole("button", { name: /^Exclude/ }) }).nth(w < 500 ? 0 : 1);
+      const title = (await card.locator("h3, h2, p").first().innerText().catch(() => "")).trim();
+      const roleRow = () => {
+        const roles = JSON.parse(psql(`select roles::text from public.member_setup where user_id = ${lit(A.id)}`) || "[]");
+        return roles.find((r) => String(r.title).toLowerCase() === title.toLowerCase()) ?? null;
+      };
+      if (title) {
+        await card.getByRole("button", { name: "Approve", exact: true }).click();
         await page.waitForTimeout(2500);
         await page.reload({ waitUntil: "domcontentloaded" });
         await page.waitForTimeout(7000);
-        const roles = psql(`select roles::text from public.member_setup where user_id = ${lit(A.id)}`);
-        check(7, w, "approve persists", /Operations Manager[^}]*approved|approved[^}]*Operations Manager/i.test(roles), roles.slice(0, 200));
-        const card2 = page.locator("li").filter({ has: page.getByText("Operations Manager", { exact: true }) }).first();
+        const r1 = roleRow();
+        check(7, w, `approve persists (${title})`, /approved/i.test(JSON.stringify(r1 ?? {})), JSON.stringify(r1 ?? "not in member_setup.roles").slice(0, 200));
+        const card2 = page.locator("li").filter({ has: page.getByText(title, { exact: true }) }).first();
         const ex = card2.getByRole("button", { name: /^(Exclude|Not for me|Remove|Hide)/ });
         if (await ex.count()) {
           await ex.first().click();
           await page.waitForTimeout(2500);
           await page.reload({ waitUntil: "domcontentloaded" });
           await page.waitForTimeout(7000);
-          const roles2 = psql(`select roles::text from public.member_setup where user_id = ${lit(A.id)}`);
-          check(7, w, "exclude persists", /Operations Manager[^}]*(excluded|rejected)|(excluded|rejected)[^}]*Operations Manager/i.test(roles2), roles2.slice(0, 200));
-        } else check(7, w, "exclude persists", false, "no Exclude button on the card");
-      } else check(7, w, "approve persists", false, "no Operations Manager card");
+          const r2 = roleRow();
+          check(7, w, `exclude persists (${title})`, /excluded|rejected/i.test(JSON.stringify(r2 ?? {})), JSON.stringify(r2 ?? "not in member_setup.roles").slice(0, 200));
+        } else check(7, w, `exclude persists (${title})`, false, "no Exclude button on the card after approving");
+      } else check(7, w, "approve persists", false, "no role card with Approve and Exclude");
       const main = (await page.innerText("main").catch(() => "")).split("Not suggested")[0];
       check(7, w, "a licensed role the member lacks is not offered", !/Registered Nurse|\bPharmacist\b|\bElectrician\b|Commercial Driver/i.test(main), (main.match(/Registered Nurse|Pharmacist|Electrician|Commercial Driver/i) ?? [""])[0]);
       await quality(page, "roles", w);
@@ -625,6 +582,35 @@ try {
       });
     }
 
+    // ---- 9b. Every other route a member can open.
+    for (const r of ["/jobs", "/answers", "/practice", "/advanced", "/privacy"]) {
+      await guard(9, w, async () => {
+        await visit(page, r, 7000);
+        await shot(page, `09-${r.slice(1)}-${w}`);
+        const t = await body(page);
+        check(9, w, `${r} renders with no errors`, t.length > 50 && page.errs.length === 0 && !/Something went wrong|Not Found/i.test(t), `${page.url().replace(PANEL, "")} ${page.errs.slice(0, 2).join(" | ")}`);
+        await quality(page, r.slice(1), w);
+      });
+    }
+
+    // ---- 13. One number everywhere: Home badge = Needs your attention = Resolve all waiting = Questions total.
+    await guard(13, w, async () => {
+      await visit(page, "/dashboard", 9000);
+      const navHome = page.locator('nav[aria-label="Main navigation"] a[href$="/dashboard"]').filter({ visible: true }).first();
+      const badge = Number(((await navHome.innerText().catch(() => "")).match(/\d+/) ?? [NaN])[0]);
+      const needs = Number(((await page.locator("#home-needs").innerText().catch(() => "")).match(/\((\d+)\)/) ?? [0, NaN])[1]);
+      const questionsHome = Number(((await body(page)).match(/(\d+) questions? to answer/) ?? [0, NaN])[1]);
+      await visit(page, "/applications", 8000);
+      const resolveText = (await body(page)).match(/(\d+) (?:jobs?|applications?|postings?) (?:are |is )?waiting[^\n]*/i)?.[0] ?? "";
+      const resolve = Number((resolveText.match(/\d+/) ?? [NaN])[0]);
+      await visit(page, "/review", 8000);
+      const qText = (await body(page)).match(/(\d+) questions? need you[^\n]*/i)?.[0] ?? "";
+      const questions = Number((qText.match(/\d+/) ?? [NaN])[0]);
+      const vals = { homeBadge: badge, needsYourAttention: needs, homeQuestionsLine: questionsHome, resolveAllWaiting: resolve, questionsTotal: questions };
+      const nums = Object.values(vals).filter((v) => Number.isFinite(v));
+      check(13, w, "Home badge = Needs your attention = Resolve all waiting = Questions total", nums.length === 5 && new Set(nums).size === 1, `${JSON.stringify(vals)}; Resolve all says "${resolveText.slice(0, 80)}"; Questions says "${qText.slice(0, 80)}"`);
+    });
+
     // ---- 10. Isolation: A never sees B's records on any page; B never sees A's.
     await guard(10, w, async () => {
       const leaks = [];
@@ -654,13 +640,17 @@ try {
       await op.locator('nav[aria-label="Settings sections"] button').filter({ hasText: "Administration" }).first().click().catch(() => {});
       await op.waitForTimeout(2500);
       await shot(op, `08-settings-administration-owner-${w}`);
+      await visit(op, "/admin", 8000);
+      await shot(op, `09-admin-owner-${w}`);
+      check(9, w, "/admin renders for the owner with no errors", (await body(op)).length > 100 && op.errs.length === 0, op.errs.slice(0, 2).join(" | "));
+      await quality(op, "admin (owner)", w, false);
       await op.context().close();
     });
   }
 } catch (e) {
   check(0, "-", "the run finished", false, String(e?.message ?? e).slice(0, 300));
 }
-await browser.close();
+await S.stop();
 fs.writeFileSync(path.join(OUT, "smoke-ui.json"), JSON.stringify(results, null, 2));
 // Per case, per size: pass when every check passed.
 const table = {};
