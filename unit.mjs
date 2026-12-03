@@ -13351,5 +13351,45 @@ if (process.features?.typescript) {
     [[["fact:over_18", "yours"], ["q:ai policy", "recognition"]], ["recognition", "yours"], { yours: 1, recognition: 1 }, true, true]);
 }
 
+// Assurance (agent EXE): Greenhouse rehearsal 47014667255: the phone's country chosen and judged "did not take" on 7
+// of 9 forms, because the line is drawn as its name and its code on two lines (picktaken.mjs).
+{
+  const P = await import("./picktaken.mjs");
+  const fs = await import("node:fs");
+  const src = fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
+  const line = "United States +1";
+  check("pick taken: a widget that shows the chosen line, however its parts are spaced, or only the line's own name or dial code, has taken it; one that shows anything else has not", [
+    [{ widget: "United States\n+1" }, { widget: "Country *\nUnited States\n+1" }, { widget: "United States+1" }, { widget: "UNITED   STATES +1" }, { value: "United States" }, { value: "United States\n+1" }, { dial: "+1", dialName: "United States: +1" }, { widget: "", value: "", dial: " +1 ", dialName: "Selected country: United States +1" }].map((w) => P.showsLine(line, w)),
+    [{}, { widget: "Select..." }, { widget: "Country *" }, { value: "United Kingdom" }, { value: "Un" }, { value: "United States Minor Outlying Islands" }, { dial: "+44" }, { dial: "1" }, { widget: "Canada\n+1" }, { value: "States" },
+      // a flag on its default shows +1 for Canada too: the code alone is nobody's country; nor is one named otherwise
+      { dial: "+1" }, { dial: "+1", dialName: "Canada: +1" }, { dial: "+1", dialName: "United States Minor Outlying Islands: +1" }].map((w) => P.showsLine(line, w)),
+    // a name that only begins the same is another line
+    [P.showsLine("United States Minor Outlying Islands +1", { value: "United States" }), P.showsLine("United States", { value: "United States Minor Outlying Islands" }), P.showsLine("United States", { value: "United States +1" }), P.showsLine("United States (+1)", { value: "United States" })],
+    P.showsLine("", { widget: "anything" }), P.showsLine("Yes", { widget: "Are you authorized?\nYes" }), P.showsLine("United States of America (+1)", { dial: "+1", dialName: "United States of America" }),
+    P.flatText("  United   States\n+1 "),
+    // the applier asks this of the widget, read afresh, and nothing else decides "took" where the widget keeps no count
+    /const shows = showsLine\(clickedText, await \(\(await freshEl\(\)\.catch\(\(\) => null\)\) \?\? node\)\.evaluate\(widgetShown\)\.catch\(\(\) => \(\{\}\)\)\);/.test(src),
+  ], [[true, true, true, true, true, true, true, true], [false, false, false, false, false, false, false, false, false, false, false, false, false], [false, false, true, true], false, true, true, "united states +1", true]);
+}
+
+// Assurance (agent EXE, at the coordinator's instruction; the owner's decision): the applier's one condition for
+// sending the held band asks reviewband.mjs. The operator's stop is read there, the round's other conditions stay.
+{
+  const fs = await import("node:fs");
+  const RB = await import("./reviewband.mjs");
+  const src = fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
+  check("review band: the applier sends a held band only on a round that sends for real, led by the first lane, by the person's own stored choice or (never chosen) the owner's standing order; SEND_REVIEW=false holds everybody's", [
+    /if \(!DRY_RUN && LEADS_THE_ROUND && sendsReviewBand\(\{ stored: await storedReviewChoice\(db\), owner: ownerRound\(\) \}\)\.send\) \{\s*const moved =\s*\(await db\("jobs\?status=eq\.review", \{/.test(src),
+    /import \{ sendsReviewBand, storedReviewChoice \} from "\.\/reviewband\.mjs";/.test(src),
+    // no other place sends the held band
+    (src.match(/jobs\?status=eq\.review"/g) ?? []).length,
+    // the stop, whatever is stored and whoever it is; and nothing changes where nobody chose
+    [[true, true], [true, false], [undefined, true], [undefined, false]].map(([stored, owner]) => RB.sendsReviewBand({ stored, owner, env: { SEND_REVIEW: "false" } }).send),
+    [RB.sendsReviewBand({ stored: undefined, owner: true, env: {} }).send, RB.sendsReviewBand({ stored: undefined, owner: false, env: {} }).send],
+    // the module loads where nothing is installed (the round's gate)
+    /^import\s/m.test(fs.readFileSync(new URL("./reviewband.mjs", import.meta.url), "utf8")),
+  ], [true, true, 1, [false, false, false, false], [true, false], false]);
+}
+
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

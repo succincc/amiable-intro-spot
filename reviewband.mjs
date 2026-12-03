@@ -14,9 +14,9 @@
 // changes a bar, a score or a limit, and a database without the column behaves exactly as before.
 // Pure but for one read of the person's own row.
 //
-// STATE: built and tested; NOT in effect. The applier's one condition still reads ownerRound()
-// alone; the hunk that asks here instead is in docs/completion/asr-life.md (the applier is another
-// agent's file, and offering members the switch is a decision recorded as the owner's).
+// STATE: in effect since the applier's one condition asks here (apply.mjs, the owner's decision of
+// 3 Dec: every member gets the switch). Nothing changes for anyone until they choose, and a database
+// without the column behaves exactly as before.
 
 /** The decision, from what is stored and whose round it is. */
 export function sendsReviewBand({ stored, owner, env = process.env } = {}) {

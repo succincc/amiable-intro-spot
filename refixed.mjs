@@ -428,6 +428,9 @@ export const MODULE_BACKLOG = {
   "prose.mjs": { none: "written answers: released by the answer path, never by a retry" },
   "formverify.mjs": { refixed: ["greenhouse-phone-country", "readback-required", "greenhouse-phone-legend"] },
   "phonecountry.mjs": { refixed: ["greenhouse-phone-legend"] },
+  // Rehearsal 47014667255: the list was chosen and judged "did not take"; no stop names it. What it changes for a
+  // parked posting is the same stop greenhouse-phone-legend offers (the choice is now noted for the read-back).
+  "picktaken.mjs": { refixed: ["greenhouse-phone-legend"] },
   "prosequestion.mjs": { none: "a question in words is no longer answered from a word it holds: it only withholds a wrong answer; what it leaves open is a question, released by the person's answer (answerback.mjs), never by a retry" },
   "unknowncap.mjs": { none: "how many of a screen's unknown questions are handed to the person: the postings it helps are stopped on a question and released by the person's answer (answerback.mjs), never by a retry" },
   "priorapply.mjs": { none: "prior-employment answers: released by the answer path (answerback.mjs) under the person's confirmed statement" },
