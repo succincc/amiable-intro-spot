@@ -49,7 +49,7 @@ import { planAnswer, planPosting, writtenQuestion, writtenSound, askOf, leftKind
 import { standingAnswer, standingAsked, standingOf, STANDING } from "./standing.mjs";
 import { selfIdCategory, selfIdPrefs, SELFID, maskSelfId } from "./selfid.mjs";
 import { asksAvailability, workAvailability } from "./availprofile.mjs";
-import { topicOf, fitAnswer, rangeOf, readOption } from "./options.mjs";
+import { topicOf, fitAnswer, rangeOf, readOption, statusList } from "./options.mjs";
 import { isCompound, conditionsOf } from "./screening.mjs";
 import { stretch } from "./knowledge.mjs";
 import { intelOn } from "./intel.mjs";
@@ -675,7 +675,7 @@ function resolveLayers(question0, options = [], ctx0 = {}) {
       // asr/rec3: the fact is the item only while the person has not said it; said and still open (another country,
       // documents to show, a condition), the item is the question's own, never a fact already answered.
       const said = /^(yes|no)$/i.test(String(facts.work_authorized ?? "").trim());
-      r = pick ? { source: "verified", answer: pick, ask: null, modelCalls: 0, why: `${w.why} (the person's profile fact)` } : { source: "person", answer: null, ask: said ? askFor(question, company, p, `q:${questionKey(question, company)}`) : "fact:work_authorized", modelCalls: 0, why: "work authorization the person has not said, or asked of another country or with a condition" };
+      r = pick ? { source: "verified", answer: pick, ask: null, modelCalls: 0, why: `${w.why} (the person's profile fact)` } : { source: "person", answer: null, ask: said ? askFor(question, company, p, `q:${questionKey(question, company)}`) : "fact:work_authorized", modelCalls: 0, why: workAuthWhy(question, company, said) };
       base = r.ask ?? base;
     }
   }
@@ -1360,12 +1360,25 @@ export function whyLeft(label, options = [], p = {}, prefs = null, roles = [], m
     if (!lines.length) return `answered ${/^(yes|no)$/i.test(String(plain.answer)) ? plain.answer : "plainly"} with no list`;
     const r = resolveQuestion(label, lines, ctx);
     if (r.source !== "person") return `answered with the list (${r.source})`;
-    const shapes = lines.map((o) => readOption(o, label).polarity ?? (/^\s*(yes|no|y|n)\b/i.test(o) ? "lead" : "other")).join("/");
+    // Each line's shape, privacy-safe: its leading yes or no (or other), its number of words, and how many of them the
+    // question did not ask (a claim of the line's own).
+    const shapes = lines.map((o) => { const r0 = readOption(o, label); return `${r0.polarity ?? "other"} ${String(o).split(/\s+/).filter(Boolean).length}w${r0.extra.length ? ` +${r0.extra.length}` : ""}`; }).join("/");
+    if (statusList(lines)) return `a list of immigration statuses [${lines.length} lines]: the person's to choose`;
     return `answered ${/^(yes|no)$/i.test(String(plain.answer)) ? plain.answer : "plainly"}, no line of the list fits [${lines.length} lines: ${shapes}]`;
   } catch (e) {
     return `the engine failed: ${String(e?.message ?? e).replace(/[^a-z ]/gi, " ").slice(0, 40)}`;
   }
 }
+
+/** asr/rec5: why a work-authorization question is left to the person, in true words (production pass 47050250840). Pure. */
+export function workAuthWhy(question, company = "", said = false) {
+  const k = questionKey(question, company);
+  if (/\b(verif\w*|documents?|documentation|proof|prove|i 9|e verify|everify|identity)\b/.test(k)) return "documents of identity and work authorization to show (an I-9 question): the person's";
+  if (!said) return "work authorization the person has not said";
+  if (OTHER_COUNTRY_KEY.test(k)) return "work authorization asked of another country";
+  return "work authorization asked with a condition the fact does not settle";
+}
+const OTHER_COUNTRY_KEY = /\b(canada|canadian|united kingdom|uk|britain|european union|eu|eea|australia|india|mexico|germany|france|ireland|singapore|another country|other countr(y|ies)|outside (of )?(the )?us)\b/;
 
 export function applierAnswer(label, p = {}, prefs = null, roles = [], more = {}) {
   try {

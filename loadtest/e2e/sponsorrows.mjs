@@ -9,7 +9,7 @@ const UID = "00000000-0000-4000-8000-000000000001";
 const ROWS = [
   // As production stores them (pass 47046133730: lower case, the form's two lines): the masked prefixes printed there.
   ["will you now or in the future require the company to file, transfer, and/or sponsor an employment-based visa petition on your behalf?", ["Yes - I will need sponsorship", "No - I will not need sponsorship"]],
-  ["will you now or in the future require sponsorship for employment visa status (e.g., h-1b visa status)?", ["Yes", "No"]],
+  ["will you now or in the future require sponsorship for employment visa status (e.g., h-1b visa status)?", ["Yes, I will need the company to sponsor my work visa", "No, I will not need the company to sponsor my work visa"]],
 ];
 const q = (s) => `'${String(s).replace(/'/g, "''")}'`;
 let failed = 0;

@@ -53,8 +53,8 @@ import { questionKey } from "./normalize.mjs";
 import { resumeRoles, knowledgeAnswer, askableOf } from "./knowledge.mjs";
 import { windowOf, windowSays } from "./priorwindow.mjs";
 import { statementFor, statementAnswer, factOfQuestion, FACT_ITEM } from "./factgate.mjs";
-import { fitAnswer, topicOf, sponsorshipNowOrLater, chooseByMeaning } from "./options.mjs";
-import { isCompound, aboutUS, postingCountry } from "./screening.mjs";
+import { fitAnswer, topicOf, sponsorshipNowOrLater, chooseByMeaning, statusList } from "./options.mjs";
+import { isCompound, aboutUS, postingCountry, askedPart } from "./screening.mjs";
 import { selfIdCategory } from "./selfid.mjs";
 import { composeAnswer, requirementTerms } from "./ats.mjs";
 import { citizenshipAsked, citizenshipOnFile } from "./countries.mjs";
@@ -818,7 +818,7 @@ export function planAnswer(question, options = [], ctx = {}) {
   const fact = FACT_KEYS.get(questionKey(question));
   if (fact) {
     const v = String(p[fact] ?? "").trim();
-    return v ? { source: "verified", answer: v, ask: null, modelCalls: 0, why: "the person's confirmed profile fact" } : { source: "person", answer: null, ask: `fact:${fact}`, modelCalls: 0, why: null };
+    return v ? { source: "verified", answer: v, ask: null, modelCalls: 0, why: "the person's confirmed profile fact" } : { source: "person", answer: null, ask: `fact:${fact}`, modelCalls: 0, why: "the fact is not on the record" };
   }
   // Another wording of one of those facts, about the United States and
   // asking nothing else: the applier's rules answer it from the fact on
@@ -826,7 +826,7 @@ export function planAnswer(question, options = [], ctx = {}) {
   const said = factOfQuestion(question);
   if (said && !isCompound(question) && aboutUS(question, p)) {
     const v = String(p[said] ?? "").trim();
-    if (!v) return { source: "person", answer: null, ask: `fact:${said}`, modelCalls: 0, why: null };
+    if (!v) return { source: "person", answer: null, ask: `fact:${said}`, modelCalls: 0, why: "the fact is not on the record" };
     const fk = questionKey(question);
     let fv = v;
     // fc/answers: the fact turned round where the question is ("are you under
@@ -847,21 +847,28 @@ export function planAnswer(question, options = [], ctx = {}) {
     // fact (held-out option corpus in-cx-qualifications-listed-in-the-question): the person's, as the applier routes it.
     if (/\b(minimum|basic|required) (qualifications|requirements)\b/.test(fk)) fv = null;
     if (!fv) return { source: "person", answer: null, ask: `q:${questionKey(question, company)}`, modelCalls: 0, why: "the facts on file do not settle this wording" };
-    if (lines.length && !fits(fv)) return { source: "person", answer: null, ask: `q:${questionKey(question, company)}`, modelCalls: 0, why: "the fact on file, but no line of this list says it" };
+    if (lines.length && !fits(fv)) return { source: "person", answer: null, ask: `q:${questionKey(question, company)}`, modelCalls: 0, why: statusList(lines) ? "a list of immigration statuses: the person's to choose" : "the fact on file, but no line of this list says it" };
     if (said !== "veteran_status" && said !== "country") return { source: "verified", answer: lines.length ? fits(fv) : fv, ask: null, modelCalls: 0, why: "the person's profile fact" };
   }
   // Sponsorship and work rights for the United States, asking nothing else:
   // the applier's rules answer them from the facts on file (apply.mjs
   // answerQuestion, options.mjs sponsorshipNowOrLater); held, they wait on
   // the fact.
+  // asr/rec5 (production pass 47050250840: "sponsorship: no reason" 12): a U.S. work question this block leaves says why.
+  let workWhy = null;
   {
     let t = "other";
     try { t = topicOf(question, company); } catch { t = "other"; }
+    if (t === "sponsorship" || t === "workauth") {
+      if (!aboutUS(question, p)) workWhy = "asked of another country, or of a posting outside the United States";
+      else if (isCompound(question)) workWhy = "two questions in one";
+    }
     if ((t === "sponsorship" || t === "workauth") && aboutUS(question, p) && !isCompound(question)) {
       const f = t === "sponsorship" || SPONSOR_WORDS.test(questionKey(question)) ? "needs_sponsorship" : "work_authorized";
-      if (!String(p[f] ?? "").trim()) return { source: "person", answer: null, ask: `fact:${f}`, modelCalls: 0, why: null };
+      if (!String(p[f] ?? "").trim()) return { source: "person", answer: null, ask: `fact:${f}`, modelCalls: 0, why: "the fact is not on the record" };
       const v = t === "sponsorship" ? sponsorshipNowOrLater(question, p) : SPONSOR_WORDS.test(questionKey(question)) ? null : String(p.work_authorized);
       if (v && (!lines.length || fits(v))) return { source: "verified", answer: lines.length ? fits(v) : v, ask: null, modelCalls: 0, why: "the person's profile fact" };
+      workWhy = v ? (statusList(lines) ? "a list of immigration statuses: the person's to choose" : "the fact on file, but no line of this list says it") : t === "sponsorship" ? (askedPart(question) === null ? "an instruction beside the question about needing sponsorship" : "asked of now only, and the fact allows a need later") : "work authorization asked together with sponsorship";
     }
   }
   // 3: the statements the person answered, and the deductions above.
@@ -891,7 +898,7 @@ export function planAnswer(question, options = [], ctx = {}) {
     if (text || ctx.model) return { source: "generated", answer: text ?? null, ask: null, modelCalls: ctx.model ? 1 : 0, why: text ? "written from the resume and the posting" : "written by a free model" };
   }
   // 7: one item for the person.
-  return { source: "person", answer: null, ask, modelCalls: 0, why: null };
+  return { source: "person", answer: null, ask, modelCalls: 0, why: workWhy };
 }
 
 // The questions a parked posting's note names: as src/lib/questionnaire.ts

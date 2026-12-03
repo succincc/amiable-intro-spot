@@ -14318,9 +14318,31 @@ if (process.features?.typescript) {
   const p = { work_authorized: "Yes", needs_sponsorship: "No", statements: {} };
   check("whyLeft: the engine's reason for a work-status row, counts-only words", [
     ra.whyLeft(A, ["Yes", "No"], p), ra.whyLeft(A, ["Yes, I currently hold an H-1B", "No, I do not currently hold an H-1B"], p), /^the person's/.test(ra.whyLeft(A, ["Yes", "No"], {})),
-  ], ["answered with the list (verified)", "answered No, no line of the list fits [2 lines: yes/no]", true]);
+  ], ["answered with the list (verified)", "answered No, no line of the list fits [2 lines: yes 6w +3/no 8w +3]", true]);
 }
 
+
+{
+  // asr/rec5 (production pass 47050250840): two lines that are the Yes and the No of one statement are read by their
+  // lead; never one claiming a status the record does not hold, or another country; a list of immigration statuses is
+  // the person's and says so; every U.S. work question left says why, in true words.
+  const O = await import("./options.mjs");
+  const AP = await import("./answerpath.mjs");
+  const ra = await import("./resolveall.mjs");
+  const A = "will you now or in the future require the company to file, transfer, and/or sponsor an employment-based visa petition on your behalf?";
+  const S = ["U.S. citizen", "U.S. permanent resident (green card)", "H-1B visa", "F-1 student (OPT)", "TN visa", "Other"];
+  check("mirrored lines, status lists, true reasons", [
+    O.mirroredLine(["Yes, I will need the company to sponsor my work visa", "No, I will not need the company to sponsor my work visa"], A, "no"),
+    O.mirroredLine(["Yes, I currently hold an H-1B", "No, I do not currently hold an H-1B"], A, "no"),
+    O.mirroredLine(["Yes", "No, I am a U.S. citizen or permanent resident"], A, "no"),
+    O.statusList(S), O.statusList(["Yes", "No"]),
+    AP.planAnswer("Do you require sponsorship to work in Canada?", ["Yes", "No"], { profile: { needs_sponsorship: "No", work_authorized: "Yes" } }).why,
+    AP.planAnswer(A, S, { profile: { needs_sponsorship: "No", work_authorized: "Yes" } }).why,
+    ra.workAuthWhy("Upon hire, can you provide verification of your identity and legal right to work in the United States?", "", true),
+  ], ["No, I will not need the company to sponsor my work visa", null, null, true, false,
+    "asked of another country, or of a posting outside the United States", "a list of immigration statuses: the person's to choose",
+    "documents of identity and work authorization to show (an I-9 question): the person's"]);
+}
 
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);
