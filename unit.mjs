@@ -13632,5 +13632,31 @@ if (process.features?.typescript) {
     [5, 2, ["Nurse", "Boom"], ["Firm Nurse"], { one: 1 }, ["one: 1 error(s)"]]);
 }
 
+{
+  // asr/disc: a slow-down answer from one Workday host holds the whole group back for the time it asked (at most
+  // groupCoolMs; within the run's cool-down budget); other systems' hosts are not held; off with 0.
+  const cd = await import("./cadence.mjs");
+  const runOnce = async (opts) => {
+    let clock = 1_000_000;
+    const at = [];
+    const fake = async (url) => {
+      at.push([new URL(url).host.split(".")[0], clock - 1_000_000]);
+      if (url.includes("//a.")) return new Response("{}", { status: 503, headers: { "Retry-After": "3600" } });
+      return new Response("{}", { status: 200 });
+    };
+    const c = cd.politeClient({ fetchImpl: fake, gapMs: 0, now: () => clock, sleep: async (ms) => { clock += ms; }, ...opts });
+    await c.get("https://a.wd1.myworkdayjobs.com/x");
+    await c.get("https://c.example.test/x");
+    await c.get("https://b.wd5.myworkdayjobs.com/x");
+    return { at, by: c.counts.limitedBy };
+  };
+  const on = await runOnce({ groupCoolMs: 10_000 });
+  const off = await runOnce({});
+  const spent = await runOnce({ groupCoolMs: 10_000, groupCoolBudgetMs: 0 });
+  check("cadence: a group is cooled as a whole after a slow-down answer, others are not, off by default, within its budget", [
+    on.at, on.by[503], on.by.retry_after, on.by.group_cools, on.by.group_cool_ms, on.by.group_waits, off.at, spent.at, spent.by.group_cools,
+  ], [[["a", 0], ["c", 0], ["b", 10_000]], 1, 1, 1, 10_000, 1, [["a", 0], ["c", 0], ["b", 0]], [["a", 0], ["c", 0], ["b", 0]], 0]);
+}
+
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

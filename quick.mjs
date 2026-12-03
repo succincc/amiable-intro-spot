@@ -585,7 +585,13 @@ async function main() {
   // system's address when it names one on this machine; nothing else can.
   const mock = /^http:\/\/127\.0\.0\.1:\d+$/.test(process.env.QUICK_MOCK_EMPLOYERS ?? "") ? process.env.QUICK_MOCK_EMPLOYERS : null;
   const rewrite = mock ? (u) => { const x = new URL(u); return `${mock}/${x.host}${x.pathname}${x.search}`; } : (u) => u;
-  const client = politeClient({ perHost: 2, gapMs: Number(process.env.QUICK_GAP_MS || 400), total: 8, rewrite });
+  // asr/disc: Workday's hosts answered 70-85% of this reader's requests with
+  // 429/503 on 3 Dec (8 runs, main); a slow-down from one of them now holds
+  // the whole system back for the time it asked (5 s where it names none, at
+  // most QUICK_GROUP_COOL_MS), instead of the next employer's name being asked
+  // at once. QUICK_GROUP_COOL_MS=0 turns it off.
+  const groupCoolMs = Math.max(0, Number(process.env.QUICK_GROUP_COOL_MS ?? 10_000) || 0);
+  const client = politeClient({ perHost: 2, gapMs: Number(process.env.QUICK_GAP_MS || 400), total: 8, rewrite, groupCoolMs });
   const relevant = (c, p) => people.some((person) => person.boards.has(c.key) && judgeFor(person, p) !== null);
   // What is new is saved for each person who would keep it. A posting that
   // could not be saved for someone (the save failed, or their share of this
@@ -655,6 +661,8 @@ async function main() {
   };
   console.log(`quick: ${JSON.stringify(summary)} in ${Math.round((Date.now() - started) / 1000)}s${APPLY ? "" : " (report only: nothing saved)"}`);
   console.log(`quick, by system: ${JSON.stringify(run.by)}`);
+  // asr/disc: what the slow-down answers said, and how long a system that asked was waited for as a whole.
+  console.log(`quick, slow-down answers: ${JSON.stringify(client.counts.limitedBy)}; a system waited for as a whole ${groupCoolMs ? `(up to ${groupCoolMs} ms a time)` : "(off)"}`);
   console.log(`quick, employers by interval: ${JSON.stringify(run.tiers)}`);
   for (const p of people) console.log(`  ${p.label}: kept ${p.kept}, saved ${p.saved}${p.backSaved ? ` (${p.backSaved} from boards new to the catalogue)` : ""}`);
   // asr/disc: titles let in only under another spelling of a wanted title (titlesyn.mjs); place, age and the rest still judged them.
