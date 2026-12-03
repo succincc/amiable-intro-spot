@@ -159,7 +159,7 @@ try {
   // 2. Eligible Roles on its own page, desktop.
   // (A new browser session would be sent to the unfinished setup first: this
   // one has said "later", as Save and exit does.)
-  const desk = await signIn(OWNER, 1280, true);
+  const desk = await signIn(OWNER, 1440, true);
   await desk.goto(`${PANEL}/roles`, { waitUntil: "domcontentloaded" });
   await desk.waitForTimeout(8000);
   await shot(desk, "05-roles-desktop");
@@ -184,6 +184,10 @@ try {
   await desk.waitForTimeout(3000);
   check("Targeted puts the person's own titles back", psql(`select array_to_string(titles, ',') from public.search_config where user_id = ${lit(OWNER.id)}`) === "Store Manager");
   await shot(desk, "06-roles-desktop-after");
+  await desk.goto(`${PANEL}/onboarding`, { waitUntil: "domcontentloaded" });
+  await desk.waitForTimeout(6000);
+  await shot(desk, "08-onboarding-step10-1440");
+  check("no sideways scroll at 1440px", await noHScroll(desk));
 
   // 3. A member already set up: only "A few new things".
   // Their workspace is made at their first sign-in; what they had set up is then on file.

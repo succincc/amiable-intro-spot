@@ -7,6 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
+import { GLASS } from "@/components/onboarding/look";
 import {
   addEligibleRole,
   getEligibleRoles,
@@ -52,10 +53,13 @@ const when = (iso: string | null) => {
 export function EligibleRoles({
   onModeSaved,
   showTitle = true,
+  wide = false,
 }: {
   /** Called with the mode after it was saved (onboarding step 10 uses it). */
   onModeSaved?: (mode: SearchMode) => void;
   showTitle?: boolean;
+  /** Two columns of roles on a wide screen (the /roles page). */
+  wide?: boolean;
 }) {
   const qc = useQueryClient();
   const load = useServerFn(getEligibleRoles);
@@ -117,7 +121,7 @@ export function EligibleRoles({
   const s = q.data;
   if (!s.ready) {
     return (
-      <div className="rounded-lg border border-border bg-card p-4 text-sm text-muted-foreground">
+      <div className={cn("p-4 text-sm text-muted-foreground", GLASS)}>
         Eligible Roles are being set up. Your search keeps using the job titles you chose.
       </div>
     );
@@ -140,7 +144,9 @@ export function EligibleRoles({
     <div className="space-y-6">
       {showTitle ? (
         <div className="space-y-1">
-          <h2 className="text-xl font-semibold text-foreground">Roles you could be hired for</h2>
+          <h1 className="text-[2rem] font-bold leading-tight tracking-tight text-foreground">
+            Roles you could be hired for
+          </h1>
           <p className="text-sm text-muted-foreground">
             Read from your resume. Approve the ones you want ApplyNow to search for. A role is never
             suggested if it needs a license or degree your resume does not show, or if it usually
@@ -149,14 +155,14 @@ export function EligibleRoles({
         </div>
       ) : null}
 
-      <section aria-labelledby="mode-label" className="space-y-2">
+      <section aria-labelledby="mode-label" className="max-w-xl space-y-2">
         <h3 id="mode-label" className="text-sm font-medium text-foreground">
           What should ApplyNow search for?
         </h3>
         <div
           role="radiogroup"
           aria-labelledby="mode-label"
-          className="grid grid-cols-3 gap-1 rounded-xl bg-muted p-1"
+          className={cn("grid grid-cols-3 gap-1 p-1", GLASS, "rounded-2xl")}
         >
           {MODES.map((m) => (
             <button
@@ -167,9 +173,9 @@ export function EligibleRoles({
               disabled={busy}
               onClick={() => (s.mode === m.mode ? onModeSaved?.(m.mode) : chooseMode(m.mode))}
               className={cn(
-                "min-h-11 rounded-lg px-2 text-sm font-medium transition-colors motion-reduce:transition-none",
+                "min-h-12 rounded-xl px-2 text-sm font-semibold transition-colors motion-reduce:transition-none",
                 s.mode === m.mode
-                  ? "bg-background text-foreground shadow-sm"
+                  ? "bg-gradient-to-b from-primary to-primary/80 text-primary-foreground shadow-md"
                   : "text-muted-foreground hover:text-foreground",
               )}
             >
@@ -204,7 +210,7 @@ export function EligibleRoles({
       </section>
 
       {s.needsResume ? (
-        <div className="rounded-lg border border-border bg-card p-4 text-sm text-muted-foreground">
+        <div className={cn("p-4 text-sm text-muted-foreground", GLASS)}>
           Add your resume first; your roles are read from it.
         </div>
       ) : (
@@ -257,7 +263,7 @@ export function EligibleRoles({
             return (
               <section key={level} className="space-y-2">
                 <h3 className="text-sm font-medium text-muted-foreground">{LEVEL_LABEL[level]}</h3>
-                <ul className="space-y-2">
+                <ul className={wide ? "grid items-start gap-3 lg:grid-cols-2" : "space-y-3"}>
                   {group.map((r) => (
                     <RoleCard
                       key={r.key}
@@ -298,13 +304,17 @@ export function EligibleRoles({
             </label>
             <Input
               id="add-role"
-              className="min-h-11"
+              className="h-12 rounded-2xl border-foreground/15 bg-background/40 px-4 text-base"
               placeholder="Add a role, e.g. Operations Manager"
               value={draft}
               maxLength={80}
               onChange={(e) => setDraft(e.target.value)}
             />
-            <Button type="submit" className="min-h-11" disabled={busy || !draft.trim()}>
+            <Button
+              type="submit"
+              className="h-12 rounded-2xl bg-gradient-to-b from-primary to-primary/80 px-5 text-base"
+              disabled={busy || !draft.trim()}
+            >
               <Plus aria-hidden /> Add
             </Button>
           </form>
@@ -319,7 +329,7 @@ export function EligibleRoles({
                 {excluded.map((r) => (
                   <li
                     key={r.key}
-                    className="flex min-h-11 items-center justify-between gap-2 rounded-lg border border-border bg-card px-3"
+                    className={cn("flex min-h-12 items-center justify-between gap-2 px-4", GLASS)}
                   >
                     <span className="text-sm text-muted-foreground line-through">{r.title}</span>
                     <Button
@@ -375,14 +385,15 @@ function RoleCard({
   return (
     <li
       className={cn(
-        "space-y-2 rounded-xl border bg-card p-3",
-        approved ? "border-primary" : "border-border",
+        "space-y-3 p-4 transition-colors motion-reduce:transition-none",
+        GLASS,
+        approved && "border-primary/60 bg-primary/10",
       )}
     >
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0 space-y-1">
-          <p className="font-medium text-foreground">{role.title}</p>
-          <p className="text-sm text-muted-foreground">{role.reason}</p>
+          <p className="text-lg font-semibold tracking-tight text-foreground">{role.title}</p>
+          <p className="text-sm leading-relaxed text-muted-foreground">{role.reason}</p>
         </div>
         {role.status === "manual" ? (
           <Badge variant="outline">Added by you</Badge>
@@ -428,36 +439,46 @@ function RoleCard({
           ) : null}
         </div>
       ) : null}
-      <div className="flex flex-wrap gap-2">
-        {role.status === "manual" ? (
-          <Button variant="ghost" className="min-h-11" disabled={busy} onClick={onRemove}>
-            <Trash2 aria-hidden /> Remove
-          </Button>
-        ) : approved ? (
-          <Button
-            variant="ghost"
-            className="min-h-11"
+      {role.status === "manual" ? (
+        <Button
+          variant="ghost"
+          className="min-h-11 rounded-full"
+          disabled={busy}
+          onClick={onRemove}
+        >
+          <Trash2 aria-hidden /> Remove
+        </Button>
+      ) : (
+        <div
+          role="group"
+          aria-label={`Search for ${role.title}?`}
+          className="grid grid-cols-2 gap-1 rounded-2xl bg-foreground/5 p-1"
+        >
+          <button
+            type="button"
+            aria-pressed={approved}
             disabled={busy}
-            onClick={() => onStatus("suggested")}
+            onClick={() => onStatus(approved ? "suggested" : "approved")}
+            className={cn(
+              "inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl text-sm font-medium transition-colors motion-reduce:transition-none",
+              approved
+                ? "bg-primary text-primary-foreground shadow-sm"
+                : "text-muted-foreground hover:text-foreground",
+            )}
           >
-            <RotateCcw aria-hidden /> Undo
-          </Button>
-        ) : (
-          <>
-            <Button className="min-h-11" disabled={busy} onClick={() => onStatus("approved")}>
-              <Check aria-hidden /> Approve
-            </Button>
-            <Button
-              variant="outline"
-              className="min-h-11"
-              disabled={busy}
-              onClick={() => onStatus("excluded")}
-            >
-              <X aria-hidden /> Exclude
-            </Button>
-          </>
-        )}
-      </div>
+            <Check className="size-4" aria-hidden /> Approve
+          </button>
+          <button
+            type="button"
+            aria-pressed={false}
+            disabled={busy}
+            onClick={() => onStatus("excluded")}
+            className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl text-sm font-medium text-muted-foreground transition-colors hover:text-foreground motion-reduce:transition-none"
+          >
+            <X className="size-4" aria-hidden /> Exclude
+          </button>
+        </div>
+      )}
     </li>
   );
 }

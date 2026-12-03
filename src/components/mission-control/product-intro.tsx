@@ -3,6 +3,7 @@ import { BriefcaseBusiness, Inbox, ListChecks, Power, type LucideIcon } from "lu
 
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { BACKDROP, HEADLINE, PRIMARY } from "@/components/onboarding/look";
 
 // ============================================================================
 // ProductIntro: the one-time introduction after onboarding.
@@ -71,7 +72,7 @@ export function ProductIntro({
       role="dialog"
       aria-modal="true"
       aria-labelledby="intro-title"
-      className="fixed inset-0 z-50 flex flex-col bg-background px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-[max(1rem,env(safe-area-inset-top))]"
+      className={`fixed inset-0 z-50 flex flex-col bg-background ${BACKDROP} px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-[max(1rem,env(safe-area-inset-top))]`}
     >
       <div className="flex justify-end">
         <Button variant="ghost" className="min-h-11" onClick={onClose}>
@@ -82,7 +83,7 @@ export function ProductIntro({
         <div className="flex size-20 items-center justify-center rounded-3xl bg-primary/10 text-primary">
           <Icon className="size-10" aria-hidden />
         </div>
-        <h2 id="intro-title" className="text-2xl font-semibold text-foreground">
+        <h2 id="intro-title" className={HEADLINE}>
           {card.title}
         </h2>
         <p className="text-base text-muted-foreground">{card.body}</p>
@@ -98,21 +99,32 @@ export function ProductIntro({
       <div className="mx-auto flex w-full max-w-md gap-2">
         {last ? (
           <>
-            <Button variant="outline" className="min-h-11 flex-1" onClick={onClose}>
+            <Button
+              variant="outline"
+              className="h-14 flex-1 rounded-2xl text-base"
+              onClick={onClose}
+            >
               Not yet
             </Button>
-            <Button className="min-h-11 flex-1" onClick={() => (onStart ? onStart() : onClose())}>
+            <Button
+              className={cn(PRIMARY, "flex-1")}
+              onClick={() => (onStart ? onStart() : onClose())}
+            >
               Start
             </Button>
           </>
         ) : (
           <>
             {i > 0 ? (
-              <Button variant="outline" className="min-h-11 flex-1" onClick={() => setI(i - 1)}>
+              <Button
+                variant="outline"
+                className="h-14 flex-1 rounded-2xl text-base"
+                onClick={() => setI(i - 1)}
+              >
                 Back
               </Button>
             ) : null}
-            <Button className="min-h-11 flex-1" onClick={() => setI(i + 1)}>
+            <Button className={cn(PRIMARY, "flex-1")} onClick={() => setI(i + 1)}>
               Next
             </Button>
           </>

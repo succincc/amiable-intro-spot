@@ -4,6 +4,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { ChevronLeft, Loader2 } from "lucide-react";
 
+import { BACKDROP, GLASS, HEADLINE, PRIMARY, STEP_IN, TILE, TILE_OFF, TILE_ON } from "./look";
+
 import { AiKey } from "@/components/mission-control/ai-key";
 import { AvailabilityCard } from "@/components/mission-control/availability-card";
 import { EMPLOYMENT_TYPES } from "@/components/mission-control/employment-types";
@@ -18,7 +20,6 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Progress } from "@/components/ui/progress";
 import { Switch } from "@/components/ui/switch";
 import { supabase } from "@/integrations/supabase/client";
 import type { Profile } from "@/hooks/use-mission-control";
@@ -195,38 +196,52 @@ export function OnboardingFlow() {
 
   return (
     <Screen>
-      <header className="space-y-3">
+      <header className="space-y-3 pt-2">
         <div className="flex min-h-11 items-center justify-between gap-2">
           <Button
             variant="ghost"
-            className="min-h-11 px-2"
+            className="min-h-11 rounded-full px-3 text-muted-foreground hover:text-foreground"
             disabled={busy || at === 0}
             onClick={() => move.mutate({ action: "back" })}
             aria-label="Back"
           >
             <ChevronLeft aria-hidden /> Back
           </Button>
-          <span className="text-center text-sm leading-tight text-muted-foreground">
+          <span className="text-center text-xs tabular-nums text-muted-foreground">
             {at + 1} of {steps.length}
           </span>
           <Button
             variant="ghost"
-            className="min-h-11 px-2"
+            className="min-h-11 rounded-full px-3 text-muted-foreground hover:text-foreground"
             disabled={busy}
             onClick={() => go("exit")}
           >
             Save and exit
           </Button>
         </div>
-        <Progress value={pct} aria-label={`Step ${at + 1} of ${steps.length}`} />
+        <div
+          role="progressbar"
+          aria-label={`Step ${at + 1} of ${steps.length}`}
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={pct}
+          className="h-1 overflow-hidden rounded-full bg-foreground/10"
+        >
+          <div
+            className="h-full rounded-full bg-primary transition-[width] duration-500 ease-out motion-reduce:transition-none"
+            style={{ width: `${pct}%` }}
+          />
+        </div>
       </header>
 
-      <div className="flex-1 space-y-4 py-6">
-        <div className="space-y-2">
+      <div key={current} className={`flex-1 space-y-6 pb-8 pt-8 sm:pt-12 ${STEP_IN}`}>
+        <div className="space-y-3">
           {short ? <p className="text-sm font-medium text-primary">A few new things</p> : null}
-          <h1 className="text-2xl font-semibold text-foreground">{step?.title ?? "Welcome"}</h1>
+          <h1 className={HEADLINE}>{step?.title ?? "Welcome"}</h1>
           {SUBTITLE[current] ? (
-            <p className="text-base text-muted-foreground">{SUBTITLE[current]}</p>
+            <p className="text-base leading-relaxed text-muted-foreground sm:text-lg">
+              {SUBTITLE[current]}
+            </p>
           ) : null}
           {short && current === "search_mode" ? (
             <p className="text-sm text-muted-foreground">
@@ -245,11 +260,11 @@ export function OnboardingFlow() {
         />
       </div>
 
-      <footer className="sticky bottom-0 -mx-4 space-y-2 border-t border-border bg-background px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3">
+      <footer className="sticky bottom-0 -mx-4 space-y-2 bg-gradient-to-t from-background via-background/95 to-background/0 px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-6 sm:static sm:mx-0 sm:bg-none sm:px-0 sm:pb-10">
         {message ? (
           <div
             role="alert"
-            className="space-y-2 rounded-lg border border-destructive/40 bg-card p-3 text-sm text-destructive"
+            className="space-y-2 rounded-2xl border border-destructive/40 bg-card/70 p-3 text-sm text-destructive backdrop-blur-xl"
           >
             <p>{message}</p>
             {stale ? (
@@ -260,7 +275,7 @@ export function OnboardingFlow() {
           </div>
         ) : null}
         <Button
-          className="min-h-12 w-full text-base"
+          className={PRIMARY}
           disabled={busy || (current === "review" && values["authorize"] !== true)}
           onClick={() => (current === "intro" ? setIntroOpen(true) : go("continue"))}
         >
@@ -278,7 +293,7 @@ export function OnboardingFlow() {
         {step?.optional ? (
           <Button
             variant="ghost"
-            className="min-h-11 w-full"
+            className="min-h-11 w-full rounded-2xl text-muted-foreground hover:text-foreground"
             disabled={busy}
             onClick={() => move.mutate({ action: "skip" })}
           >
@@ -298,8 +313,8 @@ export function OnboardingFlow() {
 
 function Screen({ children }: { children: ReactNode }) {
   return (
-    <div className="fixed inset-0 z-40 overflow-y-auto bg-background">
-      <div className="mx-auto flex min-h-full w-full max-w-lg flex-col px-4 pt-[max(0.5rem,env(safe-area-inset-top))]">
+    <div className={`fixed inset-0 z-40 overflow-y-auto bg-background ${BACKDROP}`}>
+      <div className="mx-auto flex min-h-full w-full max-w-xl flex-col px-4 pt-[max(0.5rem,env(safe-area-inset-top))] sm:px-6">
         {children}
       </div>
     </div>
@@ -324,11 +339,13 @@ function TextField({
   inputMode?: "text" | "numeric" | "tel" | "email";
 }) {
   return (
-    <div className="space-y-1">
-      <Label htmlFor={id}>{label}</Label>
+    <div className="space-y-2">
+      <Label htmlFor={id} className="text-sm text-muted-foreground">
+        {label}
+      </Label>
       <Input
         id={id}
-        className="min-h-11 text-base"
+        className="h-14 rounded-2xl border-foreground/15 bg-background/40 px-4 text-base backdrop-blur"
         type={type}
         autoComplete={autoComplete}
         inputMode={inputMode}
@@ -373,16 +390,25 @@ function StepBody({
   switch (id) {
     case "welcome":
       return (
-        <ul className="space-y-2 text-base text-foreground">
-          <li>Tell us about you and the work you want.</li>
-          <li>Upload your resume; your work history and roles are read from it.</li>
-          <li>Answer the questions every application asks, once.</li>
-          <li>Then press START whenever you are ready.</li>
-        </ul>
+        <ol className={`space-y-4 p-5 text-base text-foreground ${GLASS}`}>
+          {[
+            "Tell us about you and the work you want.",
+            "Upload your resume; your work history and roles are read from it.",
+            "Answer the questions every application asks, once.",
+            "Then press START whenever you are ready.",
+          ].map((t, n) => (
+            <li key={t} className="flex items-start gap-3">
+              <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-primary/15 text-sm font-semibold text-primary">
+                {n + 1}
+              </span>
+              <span className="pt-0.5">{t}</span>
+            </li>
+          ))}
+        </ol>
       );
     case "contact":
       return (
-        <div className="space-y-3">
+        <div className={`space-y-4 p-4 sm:p-5 ${GLASS}`}>
           <TextField
             id="full_name"
             label="Full name"
@@ -419,7 +445,7 @@ function StepBody({
       );
     case "home":
       return (
-        <div className="space-y-3">
+        <div className={`space-y-4 p-4 sm:p-5 ${GLASS}`}>
           <TextField
             id="address"
             label="Street address"
@@ -462,12 +488,18 @@ function StepBody({
       );
     case "resume":
       return profile ? (
-        <ResumeUpload initial={profile} open onUploaded={onResume} />
+        <Glass>
+          <ResumeUpload initial={profile} open onUploaded={onResume} />
+        </Glass>
       ) : (
         <p className="text-sm text-muted-foreground">Loading your record…</p>
       );
     case "history":
-      return <ExperienceBlock />;
+      return (
+        <Glass>
+          <ExperienceBlock />
+        </Glass>
+      );
     case "background":
       return (
         <div className="space-y-4">
@@ -572,27 +604,45 @@ function StepBody({
     case "foundation":
       return (
         <div className="space-y-4">
-          <FoundationCard />
-          <ReviewCard mode="setup" />
+          <Glass>
+            <FoundationCard />
+          </Glass>
+          <Glass>
+            <ReviewCard mode="setup" />
+          </Glass>
         </div>
       );
     case "gmail":
-      return <GmailSettings />;
+      return (
+        <Glass>
+          <GmailSettings />
+        </Glass>
+      );
     case "boards":
       return (
-        <p className="text-sm text-muted-foreground">
-          Employer portal accounts can be added later in Settings, under Applying. There is nothing
-          to connect here now.
-        </p>
+        <Glass>
+          <p className="text-base text-muted-foreground">
+            Employer portal accounts can be added later in Settings, under Applying. There is
+            nothing to connect here now.
+          </p>
+        </Glass>
       );
     case "ai":
-      return <AiKey primaryOnly />;
+      return (
+        <Glass>
+          <AiKey primaryOnly />
+        </Glass>
+      );
     case "calendar":
-      return <AvailabilityCard hideId />;
+      return (
+        <Glass>
+          <AvailabilityCard hideId />
+        </Glass>
+      );
     case "review":
       return (
         <div className="space-y-4">
-          <dl className="divide-y divide-border rounded-xl border border-border bg-card text-sm">
+          <dl className={`divide-y divide-foreground/10 text-sm ${GLASS}`}>
             <Row label="Name" value={prefill["contact"]?.["full_name"]} />
             <Row label="Email" value={prefill["contact"]?.["email"]} />
             <Row
@@ -622,7 +672,7 @@ function StepBody({
               }
             />
           </dl>
-          <div className="flex items-start gap-3 rounded-xl border border-border bg-card p-3">
+          <div className={`flex items-start gap-3 p-4 ${GLASS}`}>
             <Checkbox
               id="authorize"
               className="mt-1 size-5"
@@ -649,6 +699,10 @@ function StepBody({
   }
 }
 
+function Glass({ children }: { children: ReactNode }) {
+  return <div className={`p-4 sm:p-5 ${GLASS}`}>{children}</div>;
+}
+
 function Choice({
   selected,
   onClick,
@@ -663,11 +717,7 @@ function Choice({
       type="button"
       aria-pressed={selected}
       onClick={onClick}
-      className={
-        selected
-          ? "min-h-11 rounded-xl border border-primary bg-primary/10 px-3 text-sm font-medium text-foreground"
-          : "min-h-11 rounded-xl border border-border bg-card px-3 text-sm text-foreground hover:bg-accent"
-      }
+      className={`${TILE} ${selected ? TILE_ON : TILE_OFF}`}
     >
       {children}
     </button>
@@ -686,7 +736,7 @@ function ToggleRow({
   onChange: (v: boolean) => void;
 }) {
   return (
-    <div className="flex min-h-11 items-center justify-between gap-3 rounded-xl border border-border bg-card px-3">
+    <div className={`flex min-h-14 items-center justify-between gap-3 px-4 ${GLASS}`}>
       <Label htmlFor={id} className="text-base">
         {label}
       </Label>
