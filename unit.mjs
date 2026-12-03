@@ -14520,5 +14520,43 @@ if (process.features?.typescript) {
   check("empwall: shares carry an interval, or too few to tell", [E.share(2, 3).note, E.share(0, 20).ci, E.share(10, 20).ci], ["too few to tell", [0, 16], [30, 70]]);
 }
 
+
+{
+  // asr/un: blocks by whose they are (owner, 3 Dec), the unclassified by fixed note families, and the same vacancy
+  // found where only the place is unsaid/remote on one side or the employer is named by its board's slug, and only when
+  // unambiguous.
+  const B = await import("./blockclass.mjs");
+  const { handoffNote } = await import("./syshandoff.mjs");
+  const r = (id, help_reason, last_error, x = {}) => ({ id, ats: "ashby", status: "needs_help", help_reason, last_error, attempts: 1, ...x });
+  const rows = [
+    r("s1", "captcha", handoffNote("ashby")),
+    r("s2", "captcha", "human check: recaptcha picture challenge, shown at Submit and not done. Not pressed."),
+    r("s3", "apply_yourself", "A job board takes this application only on its own site."),
+    r("s4", "error", "page.goto: Timeout 30000ms exceeded."),
+    r("s5", "error", "The portal's first step refused the email twice and showed no human check (an invisible hcaptcha check's answer field was on the page, nothing to solve)"),
+    r("s6", "incomplete", "a question only you answer"),
+    r("s7", "unconfirmed", "Submit was pressed"),
+    r("s8", "error", "Something odd happened with Acme's form"),
+  ];
+  check("blockclass: whose each block is (i external, ii own setting, iii incomplete integration, iv conservative)", [rows.map((x) => B.ownerClass(x).cls), B.ownerAudit(rows).by], [["ii", "i", "i", "iii", "iv", "person", "pressed", "iii"], { i: 2, ii: 1, iii: 2, iv: 1, person: 1, pressed: 1 }]);
+  check("blockclass: an unclassified note is counted by a fixed family, never by its words", [B.otherFamily({ last_error: "No submit button found" }), B.otherFamily({ last_error: "Something odd happened with Acme's form" }), B.otherFamily({})], ["no submit button", "unrecognised wording", "no note"]);
+  check("blockclass: a hosted board's slug names the employer", [B.boardSlug("https://jobs.ashbyhq.com/acme-robotics/123"), B.boardSlug("https://acmerobotics.bamboohr.com/careers/9"), B.boardSlug("https://www.acme.com/jobs/1"), B.boardSlug("not a url")], ["acme robotics", "acmerobotics", null, null]);
+  const blocked = [
+    { id: "b1", title: "Compliance Analyst", company: "Acme Robotics", location: "Remote", ats: "ashby", url: "https://jobs.ashbyhq.com/acme-robotics/1" },
+    { id: "b2", title: "Compliance Analyst", company: "Beta Labs", location: "Princeton, NJ", ats: "ashby", url: "https://jobs.ashbyhq.com/beta/2" },
+    { id: "b3", title: "Compliance Analyst", company: "Gamma", location: "", ats: "ashby", url: "https://jobs.ashbyhq.com/gamma/3" },
+    { id: "b4", title: "Compliance Analyst", company: "Delta", location: "Trenton, NJ", ats: "ashby", url: "https://jobs.ashbyhq.com/delta/4" },
+  ];
+  const all = [
+    { id: "o1", title: "Compliance Analyst", company: "AcmeRobotics", location: "Princeton, NJ", ats: "greenhouse", url: "https://boards.greenhouse.io/acmerobotics/jobs/5", status: "queued" },
+    { id: "o2", title: "Compliance Analyst", company: "Beta Labs", location: "Newark, NJ", ats: "greenhouse", url: "g2", status: "queued" },
+    { id: "o3", title: "Compliance Analyst", company: "Gamma", location: "Princeton, NJ", ats: "lever", url: "l3", status: "queued" },
+    { id: "o4", title: "Compliance Analyst", company: "Gamma", location: "Trenton, NJ", ats: "lever", url: "l4", status: "queued" },
+    { id: "o5", title: "Compliance Analyst", company: "Delta", location: "", ats: "workday", url: "w5", status: "applied" },
+  ];
+  const alt = B.alternativesFor(blocked, all);
+  check("blockclass: the same vacancy, wider but never ambiguous: slug or name, one side's place unsaid; two candidates or a different town taken as none", [alt.routed.map((x) => `${x.id}>${x.to}`), alt.handoff, alt.done], [["b1>o1"], ["b2", "b3"], ["b4"]]);
+}
+
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

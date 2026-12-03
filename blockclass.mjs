@@ -44,7 +44,7 @@
 // Everything printed here goes through the nets in quiet.mjs: this log is public.
 import "./quiet.mjs";
 import { holdClass } from "./humangate.mjs";
-import { jobKey } from "./samejob.mjs";
+import { jobKey, employerKey, roleKey, placeKey } from "./samejob.mjs";
 
 export const CLASSES = ["a", "b", "c", "d", "person", "pressed", "other"];
 /** How long a posting waits before an automatic offer (a busy portal or a closed page is often fine later). */
@@ -121,7 +121,88 @@ export function recoverableOffers(rows, { now = Date.now(), sentPerhaps = () => 
   return out;
 }
 
+/**
+ * asr/un (owner, 3 Dec): every block by whose it is.
+ *   "i"   a genuine external restriction: a challenge or account wall rendered on that employer's own page, a job
+ *         board that takes applications only on its own site;
+ *   "ii"  ApplyNow's own configuration: a system handed over by name (HANDOFF_SYSTEMS / HOLD_SYSTEMS), the own-site hold;
+ *   "iii" an incomplete integration: a form, navigation or session this program did not get through (b's technical
+ *         cousins c and d, and "other");
+ *   "iv"  an overly conservative classification: called a check with nothing rendered, set out by a rule with no
+ *         evidence of its own (class b).
+ * "person" and "pressed" are neither: a question only the person answers, and a Submit that was or may have been
+ * pressed (never resent). Pure.
+ */
+export function ownerClass(row) {
+  const c = blockClass(row);
+  if (c.cls === "person" || c.cls === "pressed") return { cls: c.cls, why: c.why };
+  if (c.cls === "a") return /owner's setting|HANDOFF_SYSTEMS/.test(c.why) ? { cls: "ii", why: c.why } : { cls: "i", why: c.why };
+  if (c.cls === "b") return { cls: "iv", why: c.why };
+  return { cls: "iii", why: c.why };
+}
+
+/** Counts by owner class, and by system within each. Pure. */
+export function ownerAudit(rows) {
+  const by = { i: 0, ii: 0, iii: 0, iv: 0, person: 0, pressed: 0 };
+  const bySystem = {};
+  for (const r of rows ?? []) {
+    const k = ownerClass(r).cls;
+    by[k]++;
+    const s = String(r.ats ?? "none").toLowerCase();
+    (bySystem[k] ??= {})[s] = (bySystem[k][s] ?? 0) + 1;
+  }
+  return { by, bySystem };
+}
+
+/** The families of an unclassified block's note, fixed words only (logs are public: never the note itself). */
+const OTHER_FAMILIES = [
+  ["no submit button", /no submit button|submit button (was )?not found|nothing to press/i],
+  ["upload refused", /upload|resume (box|field)|file (was )?(refused|rejected)/i],
+  ["required field the page kept empty", /required|missing entry|left empty|not kept/i],
+  ["did not move past a step", /did not (move|go) past|stayed on|still on the/i],
+  ["refused by the form", /refused|rejected|invalid|error message|the page said/i],
+  ["place or address picker", /picker|start typing|location (box|field)|address (box|field)/i],
+  ["closed or expired posting", /no longer (accepting|available)|closed|expired|has been filled/i],
+  ["outbound protection", /leave the employer|another site|outbound/i],
+  ["a step this program does not know", /unknown step|did not recogni[sz]e|unrecogni[sz]ed/i],
+];
+export function otherFamily(row) {
+  const note = String(row?.last_error ?? "");
+  for (const [name, re] of OTHER_FAMILIES) if (re.test(note)) return name;
+  return note ? "unrecognised wording" : "no note";
+}
+
 const OPEN = new Set(["queued", "new", "review", "applying"]);
+
+/** The employer a hosted hiring-system address names (its board's slug), flattened as employerKey; null if none. */
+export function boardSlug(url) {
+  let u;
+  try { u = new URL(String(url ?? "")); } catch { return null; }
+  const h = u.hostname.toLowerCase(), seg = u.pathname.split("/").filter(Boolean);
+  const sub = h.match(/^([a-z0-9-]+)\.(bamboohr\.com|applytojob\.com|breezy\.hr|recruitee\.com|workable\.com|teamtailor\.com|pinpointhq\.com)$/);
+  if (sub && !/^(www|app|apply|jobs|careers)$/.test(sub[1])) return employerKey(sub[1].replace(/-/g, " "));
+  if (/^(jobs\.ashbyhq\.com|boards\.greenhouse\.io|job-boards\.greenhouse\.io|jobs\.lever\.co|jobs\.smartrecruiters\.com|apply\.workable\.com|jobs\.jobvite\.com)$/.test(h) && seg[0]) return employerKey(decodeURIComponent(seg[0]).replace(/[-_]+/g, " "));
+  return null;
+}
+
+/** The employer as either name or board slug says, spaces dropped ("Acme Robotics" and "acmerobotics" agree). */
+const employerForms = (j) => [employerKey(j?.company), boardSlug(j?.url)].filter(Boolean).map((x) => x.replace(/\s+/g, ""));
+
+/**
+ * A wider same-vacancy key, used only where the exact key finds nothing: the same role at the same employer (by
+ * name or by its board's slug), and the place either the same or unsaid / "remote" on one side. Taken only when
+ * exactly one such posting is open (two or more could be different vacancies: none taken). Pure.
+ */
+function looseMatch(b, all) {
+  const role = roleKey(b?.title);
+  if (!role || role.split(" ").length < 2) return null;
+  const emp = new Set(employerForms(b));
+  if (!emp.size) return null;
+  const vague = (p) => !p || /^(remote|anywhere|united states|us|usa|multiple locations?|various|hybrid)\|?$/.test(p);
+  const pb = placeKey(b?.location);
+  const cand = (all ?? []).filter((j) => j.id !== b.id && roleKey(j.title) === role && employerForms(j).some((e) => emp.has(e)) && (placeKey(j.location) === pb || vague(placeKey(j.location)) || vague(pb)));
+  return cand;
+}
 /**
  * For each (a) posting, the same vacancy under another address of the
  * person's own record that is not blocked: { routed: [{ id, to, toStatus }],
@@ -139,7 +220,15 @@ export function alternativesFor(blocked, all) {
   const routed = [], handoff = [], done = [];
   for (const b of blocked ?? []) {
     const k = jobKey(b);
-    const same = (k ? byKey.get(k) ?? [] : []).filter((j) => j.id !== b.id);
+    let same = (k ? byKey.get(k) ?? [] : []).filter((j) => j.id !== b.id);
+    // asr/un: the exact key found nothing: the same role and employer (name or board slug), one side's place unsaid
+    // or remote, taken only when unambiguous (a sent one of them still ends it).
+    if (!same.length) {
+      const loose = looseMatch(b, all) ?? [];
+      const sent = loose.filter((j) => ["applied", "interview", "offer", "rejected"].includes(String(j.status)));
+      const open = loose.filter((j) => OPEN.has(String(j.status)));
+      same = sent.length ? sent : open.length === 1 ? open : [];
+    }
     if (same.some((j) => ["applied", "interview", "offer", "rejected"].includes(String(j.status)))) { done.push(b.id); continue; }
     const alt = same.find((j) => OPEN.has(String(j.status)) && (String(j.ats ?? "") !== String(b.ats ?? "") || String(j.url ?? "") !== String(b.url ?? "")));
     if (alt) routed.push({ id: b.id, to: alt.id, toStatus: alt.status });
@@ -224,6 +313,11 @@ async function main() {
   const a = blockAudit(parked, { all, sentPerhaps, mayOfferAgain });
   console.log(auditLine(a));
   console.log(`blocked applications by hiring system and class: ${JSON.stringify(a.bySystem)}`);
+  const o = ownerAudit(parked);
+  console.log(`blocked applications by whose they are (i external restriction rendered on the employer's page, ii ApplyNow's own setting, iii incomplete integration, iv overly conservative): ${JSON.stringify(o.by)}; by system ${JSON.stringify(o.bySystem)}`);
+  const fam = {};
+  for (const r of parked) if (blockClass(r).cls === "other") { const k = `${String(r.help_reason ?? "none")}/${String(r.ats ?? "none").toLowerCase()}/${otherFamily(r)}`; fam[k] = (fam[k] ?? 0) + 1; }
+  console.log(`blocked applications not classified ("other"), by reason, system and the note's family (fixed words): ${JSON.stringify(fam)}`);
 }
 
 if (process.argv[1]?.endsWith("blockclass.mjs")) {
