@@ -262,6 +262,21 @@ its 200-second read worked) and the catalogue's site (JSON-LD on five fixed page
 | P0f | Benchmark | built | `node employerbench.mjs`: 6 of 6 as expected, wrong addresses 0; the two resolvable employers: before 0 of 2 (the old method on the same fixtures), now 2 of 2. Fixtures `loadtest/heldout/employer-addresses/` with made-up names, towns and streets |
 | P0g | Live read-only probe of the two real pages | NOT run: this sandbox's network refuses both sites and Nominatim (agent proxy 403; Node's fetch ENOTFOUND); the environment that allows Nominatim cannot be switched to from this session. The probe is ready: `node employerbench.mjs live "<employer>" "<town>" <ST> [catalogue host]` (refused on CI: public logs) |
 
+Review (code-review, medium, on the discovery diff): 10 findings, all fixed in d852f97: each locator address read
+in its own element (a second store had taken the first's ZIP); "Union City" is not "Union"; a shared host (k12.nj.us,
+site builders) is nobody's domain and links are followed on the same host only; a written address counts only with
+the employer's name beside it (never a footer's web designer); "St" never matches the start of "Stelton"; a record is
+an echo of a proven branch only on the same road; a guessed domain is accepted only by the organisation's own
+structured-data name, title, heading or site name; one site per host, the guessed brand domain given its turn; the
+"(2)" mark only where discovery ran. c90fb03: twenty seconds a role (three at most) kept back from Overture's read.
+
+Production slot (after merge): `apply.yml` on main, `ats=paylocity`, `max_jobs=1`, `submit` unchecked, `quick=true`.
+Its step "Previous employers' addresses (before the round)" runs `forusers.mjs employerprep.mjs` for every member
+(8 minutes at most, 100 seconds a person). Writes: `employer_addresses` rows (a new row, or an asked row of the first
+method updated while still asked), `employer_places` cache rows (verified official-site places). Read in its log:
+`employer history: {"roles":..,"discovered":..,"osmFound":..,"locatorRead":..,"resolved":..,"asked":..}`. Then the
+panel's Review page for the two employers.
+
 Not proven: today's HTML of the two real pages (the fixtures model a directions page with the address written out
 and a Yext-style locator with microdata and JSON-LD). If the chain's locator draws its town page by script only, the
 store page's JSON-LD still carries it; if robots.txt refuses the locator, nothing is read (kept to).
