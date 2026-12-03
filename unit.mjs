@@ -12933,5 +12933,27 @@ if (process.features?.typescript) {
   ], [true, true, true]);
 }
 
+// Assurance (agent EXE, increment 3): a record the applier could not write is counted by what it was and why, never discarded.
+{
+  const F = await import("./fillerrors.mjs");
+  const fs = await import("node:fs");
+  const src = fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
+  const tally = {};
+  const used = (k, n = 1) => { tally[k] = (tally[k] ?? 0) + n; };
+  const back = [F.notWritten(used, "a question for the person")(new Error("db 500: internal error for row 1234")), F.notWritten(used, "a question for the person", false)(new Error("fetch failed")),
+    F.notWritten(used, "a hand-off's record", null)(new Error("403 permission denied for table board_routes")), F.notWritten(() => { throw new Error("tally down"); }, "a stop's mark", 7)(new Error("x"))];
+  check("records: a write that fails is counted by what it was and the failure's class (never the database's words), and returns what the old catch returned", [
+    back, tally,
+    ["401 unauthorized", "new row violates row-level security policy", "409 conflict", "400 invalid input syntax", "502 bad gateway", "The operation was aborted due to timeout", "fetch failed", "something else"].map((m) => F.writeCause(new Error(m))),
+    F.writeCause(null),
+  ], [[undefined, false, null, 7], { "record not written: a question for the person (database error)": 1, "record not written: a question for the person (unreachable)": 1, "record not written: a hand-off's record (refused)": 1 },
+    ["refused", "refused", "already there", "rejected", "database error", "timeout", "unreachable", "other"], "other"]);
+  check("records: no question for the person, hand-off record, answer or stop mark is written with its error thrown away", [
+    (src.match(/recordUnknowns\([^\n]*\)\.catch\(\(\) => \{\}\)/g) ?? []).length, (src.match(/recordUnknowns\([^\n]*\)\.catch\(notWritten\(used, "a question for the person"\)\)/g) ?? []).length,
+    /await post\(row\)\.catch\(notWritten\(used, "a question for the person"\)\);/.test(src), /\.catch\(notWritten\(used, "a hand-off's record"\)\)/.test(src),
+    /\.catch\(notWritten\(used, "an answer brought to the person's own"\)\)/.test(src), /\.catch\(notWritten\(used, "a stop's mark"\)\)/.test(src),
+  ], [0, 5, true, true, true, true]);
+}
+
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

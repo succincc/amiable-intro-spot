@@ -42,7 +42,7 @@ import { blockDateBox, blockDateValue, roleForBlock, rolesFor } from "./workbloc
 import { workAvailability, availabilityPicks, asksAvailability, boxDecision } from "./availprofile.mjs";
 import { stopItems as stopNoteItems } from "./stopnote.mjs";
 import { wholeRefused } from "./wording.mjs";
-import { lost, fillScope, fillSummary, fillCounts, fillCountsOf, fillNote } from "./fillerrors.mjs";
+import { lost, fillScope, fillSummary, fillCounts, fillCountsOf, fillNote, notWritten } from "./fillerrors.mjs";
 import { outboundHosts } from "./outbound.mjs";
 import { educationOf, eduDateBox, eduDateValue, blockKindInPage, schoolOf } from "./edublock.mjs";
 import { wholeItem, missingNote, refusedNote, fitNote, ITEM_MAX, NOTE_MAX } from "./stopwords.mjs";
@@ -476,7 +476,7 @@ async function formReadBack(job, on = null) {
   READBACK.held++;
   used("application held at Submit: the form read back does not hold every required answer");
   const empty = (v.problems ?? []).filter((p) => p.why === "empty" && p.field?.intent == null).map((p) => ({ question: String(p.label).slice(0, 300), type: p.field?.kind === "select" || p.field?.kind === "combo" ? "select" : "text" }));
-  if (empty.length) await recordUnknowns(empty).catch(() => {});
+  if (empty.length) await recordUnknowns(empty).catch(notWritten(used, "a question for the person"));
   const items = v.items?.length ? v.items : ["the form could not be read back before Submit"];
   console.log(`    not pressed: ${items.length} item(s) the form does not hold; set out for the person, nothing written down as pressed`);
   return {
@@ -11440,7 +11440,7 @@ async function agentFallback(context, job, profile, answers, first, take = { tri
   }
   delete out.agent;
   delete out.fills;
-  if (Array.isArray(out.unknown) && out.unknown.length) await recordUnknowns(out.unknown).catch(() => {});
+  if (Array.isArray(out.unknown) && out.unknown.length) await recordUnknowns(out.unknown).catch(notWritten(used, "a question for the person"));
   // Nothing pressed and no further than the engine got (no more boxes
   // filled): the engine's own stop stands, which the reports already know
   // how to read.
@@ -11635,7 +11635,7 @@ async function ensureTailored(job, profile) {
     method: "PATCH",
     headers: { Prefer: "return=minimal" },
     body: JSON.stringify({ tailored_resume: made.text, tailored_at: new Date().toISOString() }),
-  }).catch(() => {});
+  }).catch(notWritten(used, "a resume written for the posting"));
   return true;
 }
 
@@ -11740,7 +11740,7 @@ async function handOff(job, profile, answers, landedOn = null) {
       method: "POST",
       headers: { Prefer: "resolution=merge-duplicates,return=minimal" },
       body: JSON.stringify({ job_id: job.id, board, route: "handoff", reason: landedOn ? "the employer's link went on to the job board" : "no employer address on record; the job board's page is not opened", handoff: record, decided_at: new Date().toISOString() }),
-    }).catch(() => {});
+    }).catch(notWritten(used, "a hand-off's record"));
   }
   used("job board posting handed to the person, not opened");
   return { status: "needs_help", help_reason: "apply_yourself", note: handoffNote({ ...job, board }) };
@@ -14986,7 +14986,7 @@ async function applyToJobOnce(context, job, profile, answers) {
       if (blockedBy.length) {
         // The questions the portal's own error list cut short, read whole from the page and kept for the person (wording.mjs).
         const whole = await wholeRefused(form, refusalNames(blockedBy), [...unknown, ...unanswered.map(String)]).catch(() => []);
-        if (whole.length) await recordUnknowns(whole).catch(() => {});
+        if (whole.length) await recordUnknowns(whole).catch(notWritten(used, "a question for the person"));
         return refusedScreen(filled, blockedBy, [...unknown, ...unanswered.map(String), ...whole]);
       }
       // Workday draws a screen of questions with buttons that open lists and
@@ -15177,7 +15177,7 @@ async function applyToJobOnce(context, job, profile, answers) {
       if (blockedBy.length) {
         // The questions the portal's own error list cut short, read whole from the page and kept for the person (wording.mjs).
         const whole = await wholeRefused(form, refusalNames(blockedBy), [...unknown, ...unanswered.map(String)]).catch(() => []);
-        if (whole.length) await recordUnknowns(whole).catch(() => {});
+        if (whole.length) await recordUnknowns(whole).catch(notWritten(used, "a question for the person"));
         return refusedScreen(filled, blockedBy, [...unknown, ...unanswered.map(String), ...whole]);
       }
       // Say what there is to press. "No submit button" on a form that took
@@ -16473,7 +16473,7 @@ async function refreshAnswers(profile) {
         want = hit;
       }
       if (flat(row.answer) === flat(want)) continue;
-      await db(`answers?id=eq.${row.id}${notTheirs}`, { method: "PATCH", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ answer: want, ...(known ? { provenance: "rule" } : {}) }) }).then(() => brought++).catch(() => {});
+      await db(`answers?id=eq.${row.id}${notTheirs}`, { method: "PATCH", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ answer: want, ...(known ? { provenance: "rule" } : {}) }) }).then(() => brought++).catch(notWritten(used, "an answer brought to the person's own"));
     }
   }
   // Answers this pass once assumed for a question only the person can
@@ -16773,7 +16773,8 @@ async function recordUnknowns(all) {
       const ok = await post({ ...row, options }).then(() => true).catch(() => false);
       if (ok) continue;
     }
-    await post(row).catch(() => {});
+    // Assurance (fillerrors.mjs notWritten): a question that does not reach the table is one nobody can answer; counted, by cause.
+    await post(row).catch(notWritten(used, "a question for the person"));
   }
 }
 
@@ -16997,7 +16998,7 @@ const main = async () => {
           method: "PATCH",
           headers: { Prefer: "return=minimal" },
           body: JSON.stringify({ status: "needs_help", help_reason: "captcha", last_error: "SmartRecruiters: held while one posting is opened to see whether its human check still stands. Nothing has been sent.", updated_at: new Date().toISOString() }),
-        }).catch(() => {});
+        }).catch(notWritten(used, "a stop's mark"));
       }
       if (queued.length) { console.log(`a system-wide human check not met on any opened posting in the last week: one posting is opened this round to see, ${rest.length} held meanwhile`); used("system-wide human check probed again before being relied on"); }
     } else {
@@ -18161,7 +18162,7 @@ const main = async () => {
           used("posting parked on what the person is asked for a former default");
         }
         const withLines = asked.filter((a) => Array.isArray(a?.options) && a.options.length >= 2 && a.perPosting);
-        if (withLines.length && !DRY_RUN) await recordUnknowns(withLines.map((a) => ({ question: a.question, type: "select", options: a.options }))).catch(() => {});
+        if (withLines.length && !DRY_RUN) await recordUnknowns(withLines.map((a) => ({ question: a.question, type: "select", options: a.options }))).catch(notWritten(used, "a question for the person"));
       }
       await patchJob(job.id, patch);
       // How the resume sent matched the posting, and the posting's terms it

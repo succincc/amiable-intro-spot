@@ -82,3 +82,30 @@ export function fillSummary(c = fillCounts()) {
   const shown = Object.fromEntries(top.slice(0, 12));
   return `fill path: ${c.total} action(s) the page did not take, by screen | control | cause: ${JSON.stringify(shown)}${top.length > 12 ? ` (and ${top.length - 12} more kind(s))` : ""}`;
 }
+
+/**
+ * Assurance (agent EXE): a record the applier meant to write and could not. Of the catches still discarding an error
+ * after the fill path's were converted, these are the ones that lose something of the person's: a question that then
+ * never reaches them (so the posting waits on a question nobody was asked), a hand-off's record, an answer brought
+ * to their own, a stop's mark. Each is now counted by what it was and the failure's class, in the run's own tally
+ * (apply.mjs `used`, printed with every round), and returns what the old catch returned: behaviour is unchanged.
+ * The class only, never the database's words (they can carry a row).
+ */
+export function writeCause(e) {
+  const m = String(e?.message ?? e ?? "").toLowerCase();
+  if (/\b(401|403)\b|permission denied|not authori[sz]ed|row-level security/.test(m)) return "refused";
+  if (/\b409\b|duplicate key|already exists/.test(m)) return "already there";
+  if (/\b4\d\d\b|violates|invalid input|could not find the/.test(m)) return "rejected";
+  if (/\b5\d\d\b/.test(m)) return "database error";
+  if (/timeout|timed out|aborted/.test(m)) return "timeout";
+  if (/fetch failed|network|econn|enotfound|socket|eai_again/.test(m)) return "unreachable";
+  return "other";
+}
+
+/** A catch for a write: `used` is the run's tally (name, n); returns `fallback`, as the discarding catch did. */
+export function notWritten(used, what, fallback = undefined) {
+  return (e) => {
+    try { used(`record not written: ${what} (${writeCause(e)})`); } catch { /* the tally never ends an application */ }
+    return fallback;
+  };
+}
