@@ -106,7 +106,7 @@ each time; 0 done by the extension; 0 problems. The clock: watch.yml every 10 mi
 | Apply | apply.yml (clock, 1 h, as_scheduled; own cron 3 h), quick.yml (clock, 1 h), ATS lanes (oracle, successfactors, icims, adp, ukg, smartrecruiters, jobposting) | yes; only for people with START on (forusers.mjs reads `profile.autopilot`) | none |
 | Question resolution | answers.yml (clock, 6 h, pass), resolve.yml (clock, 6 h); a save in the panel starts a pass at once (requestPass) | yes (6 h at most); faster only when a save is made | a save starts a pass only where the panel has GITHUB_TOKEN and GITHUB_REPO set (not verifiable from here) |
 | Employer accounts | inside apply rounds (passwords.mjs, sealed), the person's switch | yes | none |
-| Gmail sync | tick turn `mail` (claim every 25 min, watch every 10 min); mail.yml is report only | yes, every 25 to 35 min (the scheduler drops some watch runs; backfill restarts it) | none |
+| Gmail sync | tick turn `mail` (claim every 25 min, watch every 10 min); mail.yml (hourly cron, clock 2 h) asks the same route | yes, every 25 to 35 min (the scheduler drops some watch runs; backfill restarts it) | none |
 | Verification codes, links, receipts | `/api/public/email/verify-code`, `verify-link` from apply rounds; receipts in the tick's mail turn | yes | none |
 | Follow-ups | tick mail turn (replyplan.server.ts), outreach.yml (clock, 6 h, mode=send; OUTREACH_SEND_KEY unset by decision, so dry), summary.yml (12:07 UTC) | yes | sending stays off by owner decision |
 | Assessments | invitations recorded and reminded in the tick's mail turn (assessagent.server.ts); taking one: assess.yml by hand only | recording yes; taking: off by design (rules) | none |
