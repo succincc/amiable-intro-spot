@@ -786,6 +786,8 @@ export type Group = {
   wordings: number;
   members: Member[];
   jobIds: string[];
+  /** Keys of groups put together into this one (questiongroups.ts groupQuestionnaire): one answer settles them all. */
+  absorbed?: string[];
 };
 
 export type Questionnaire = {

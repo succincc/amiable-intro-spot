@@ -139,3 +139,22 @@ add a No for relatives followed by "If yes, name them"; the benchmark's settled 
 - Review by hand (the code-review skill reviews the session's own directory, not this worktree): found and fixed a
   numeric-suffix rule that would have joined "Java 8" with "Java 11", and an identifier rule that would have cut
   "COVID-19".
+
+# Fourth run (agent REC3, branch asr/rec3 from main 9437769; 3 Dec 2026)
+
+| # | Requirement | Acceptance | Status | Evidence |
+|---|---|---|---|---|
+| H1 | questiongroups hooked into the panel's questionnaire | review.ts and questionnaire.functions.ts show `groupQuestionnaire(buildQuestionnaire(...))`; only answer-per-wording groups with nothing on file are joined, only same kind of answer; the group holding most postings keeps its key, the others are listed in `absorbed` (a skip of any of them still counts); every posting's blocking keys read through the joins; frees counted again only where a posting's keys changed; a questionnaire nothing joins is returned as the same object; saving saves each member's own wording as before | done (isolated) | `src/lib/questiongroups.ts groupQuestionnaire`; `questiongroups.test.ts` 20 of 20; reviewperf, review, review-server, review-unlock, reviewplan, reviewshare, questionnaire, journey-server, intel-review, knowledge-review, selfid, sync-scripts all pass |
+
+Unique questions shown (groups), before and after the hook-in (local; script in the hand-back):
+
+| set | before | after | joined groups | grouping time |
+|---|---|---|---|---|
+| 535 parked postings, 6 items each, 1,500 answers (reviewperf.test.ts's set) | 143 | 123 | 10 | 35 ms (buildReview about 0.6 s in all) |
+| production wordings 2 Dec (145 wordings on 308 postings), one employer | 141 | 121 | 10 | 29 ms |
+| the same, spread over 40 employers | 199 | 180 | 8 | 49 ms |
+
+What is joined, read by hand: the same question said twice by a form's machinery (the copy dropping a word),
+"Will you now or in the future require sponsorship ... (e.g. H-1B visa)" with its plain writing, a US sponsorship
+"now" question asked of the employer with the same asked plainly, and the same experience questions with a field
+message after them. Never two employers, never two ways round, never another country.

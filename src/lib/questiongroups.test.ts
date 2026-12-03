@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 
+import { buildQuestionnaire } from "./questionnaire";
 import {
   conditionOf,
   factOf,
+  groupQuestionnaire,
   groupQuestions,
   plainLabel,
   wholeWording,
@@ -244,5 +246,63 @@ describe("groupQuestions", () => {
     expect(groups.some((g) => g.members.some((m) => m.id === "f2"))).toBe(true);
     // Answered Yes: the follow-up is asked.
     expect(groupQuestions(items, { p: "Yes" }).skipped).toEqual([]);
+  });
+});
+
+describe("groupQuestionnaire: the panel's questionnaire put together", () => {
+  const job = (id: string, company: string, items: string[]) => ({
+    id,
+    company,
+    status: "needs_help",
+    help_reason: "incomplete",
+    applied_at: null,
+    confirm_state: null,
+    last_error: `Each item is named whole. Stopped before clicking: ${items.join("; ")}`,
+  });
+  const build = (jobs: ReturnType<typeof job>[]) =>
+    buildQuestionnaire({
+      jobs,
+      answers: [],
+      profile: { full_name: "T" },
+      statements: {},
+      held: [],
+    });
+
+  it("one question asked twice by a form's machinery is one group; its keys and postings are kept", () => {
+    const q = build([
+      job("j1", "Zzyzx Holdings", ["Are you comfortable working in a cold warehouse?"]),
+      job("j2", "Quillon Parts", [
+        "Are you comfortable working in a cold warehouse? Are you comfortable working in a cold warehouse?",
+      ]),
+    ]);
+    expect(q.groups.length).toBe(2);
+    const g = groupQuestionnaire(q);
+    expect(g.groups.length).toBe(1);
+    const one = g.groups[0];
+    expect(one?.jobIds.sort()).toEqual(["j1", "j2"]);
+    expect(one?.blocks).toBe(2);
+    expect(one?.frees).toBe(2);
+    expect(one?.absorbed?.length).toBe(1);
+    expect([one?.key, ...(one?.absorbed ?? [])].sort()).toEqual(q.groups.map((x) => x.key).sort());
+    // Every posting's blocking keys now name the group that stayed.
+    expect(g.blocking.every((b) => b.keys.every((k) => k === one?.key))).toBe(true);
+  });
+
+  it("two employers' questions about themselves stay two", () => {
+    const q = build([
+      job("j1", "Zzyzx Holdings", ["Have you applied to Zzyzx before?"]),
+      job("j2", "Quillon Parts", ["Have you applied to Quillon Parts before?"]),
+    ]);
+    expect(groupQuestionnaire(q).groups.length).toBe(q.groups.length);
+  });
+
+  it("nothing to put together: the questionnaire exactly as built", () => {
+    const q = build([
+      job("j1", "Zzyzx Holdings", [
+        "Are you comfortable working in a cold warehouse?",
+        "Do you have a forklift certification?",
+      ]),
+    ]);
+    expect(groupQuestionnaire(q)).toBe(q);
   });
 });

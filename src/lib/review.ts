@@ -79,6 +79,7 @@ import type { AnswerRow, Group, Kind, WaitingJob } from "./questionnaire.ts";
 import { ageFrom } from "./onboarding.ts";
 import { answerFromGiven, askableOf } from "./knowledge.ts";
 import { MORE_STATEMENT_LABELS } from "./answerpath.ts";
+import { groupQuestionnaire } from "./questiongroups.ts";
 import {
   SELFID,
   SELFID_ASK,
@@ -616,14 +617,18 @@ export function buildReview(input: {
   // The questionnaire as the applier and the database read the record: the
   // held default facts blank, the statements the person answered.
   const qi = forQuestionnaire(profile, marks, now);
-  const q = buildQuestionnaire({
-    jobs: input.jobs,
-    answers,
-    profile: qi.profile,
-    statements: qi.statements,
-    held: qi.held,
-    statementTimes: qi.statementTimes,
-  });
+  // One question per fact, employer, jurisdiction and scope (questiongroups.ts, REC3): wordings one answer settles
+  // are asked once; every group nothing joins is as built.
+  const q = groupQuestionnaire(
+    buildQuestionnaire({
+      jobs: input.jobs,
+      answers,
+      profile: qi.profile,
+      statements: qi.statements,
+      held: qi.held,
+      statementTimes: qi.statementTimes,
+    }),
+  );
   const groupOf = new Map(q.groups.map((g) => [g.key, g]));
   const employerOf = employerIndex([
     ...(input.employers ?? []),
@@ -880,7 +885,7 @@ export function buildReview(input: {
     { ask: NonNullable<ReturnType<typeof askableOf>>; groups: Group[] }
   >();
   for (const g of q.groups) {
-    if (g.onFile || skipped.has(`q:${g.key}`)) continue;
+    if (g.onFile || [g.key, ...(g.absorbed ?? [])].some((k) => skipped.has(`q:${k}`))) continue;
     // Asked above, as the person's standing choice for that category.
     if (intel && SELFID_ITEM_KEYS.has(g.key)) continue;
     if (g.key === "profile:years_experience" && !said.has("years:total")) {
