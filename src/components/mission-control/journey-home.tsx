@@ -34,12 +34,13 @@ export function JourneyHome({ gmailBanner = null }: { gmailBanner?: { ok: boolea
     );
   }
   const hasSent = stats.data ? stats.data.applied + stats.data.interviews + stats.data.offers + stats.data.rejected > 0 : false;
+  // Home is always the redesigned Home (certification, 3 Dec): before the first START the setup steps are the
+  // "Before the first application" list inside the Start card, each linking to where it is done. The older
+  // step-by-step page (Onboarding below) is no longer shown; /onboarding and Settings hold every step.
+  void hasSent;
   return <div className="space-y-6">
-    {q.data.running || hasSent ? (
-      <HomeDashboard journey={q.data} journeyPending={q.isPending} journeyError={q.isError} onRetryJourney={() => void q.refetch()} />
-    ) : (
-      <Onboarding journey={q.data} gmailBanner={gmailBanner} retry={() => void q.refetch()} />
-    )}
+    {gmailBanner ? <p role="status" className={`glass rounded-2xl px-4 py-3 text-sm ${gmailBanner.ok ? "text-success" : "text-warning"}`}>{gmailBanner.text}</p> : null}
+    <HomeDashboard journey={q.data} journeyPending={q.isPending} journeyError={q.isError} onRetryJourney={() => void q.refetch()} />
   </div>;
 }
 
@@ -111,7 +112,7 @@ function Onboarding({ journey, gmailBanner, retry }: { journey: JourneyResult; g
                 <span className="block font-medium">{title}</span>
                 {step?.detail ? <span className="block break-words text-xs font-normal text-muted-foreground">{step.detail}</span> : null}
               </span>
-              {done ? <Check aria-label="done" className="size-4 shrink-0 text-success" /> : null}
+              {done ? <Check aria-label="Done" className="size-4 shrink-0 text-success" /> : null}
             </Button>
             {open ? (
               <div className="min-w-0 space-y-3 border-t border-border p-3">
@@ -188,7 +189,7 @@ function Onboarding({ journey, gmailBanner, retry }: { journey: JourneyResult; g
         <ul className="space-y-2 text-sm">
           {journey.preconditions.map((p) => (
             <li key={p.key} className="flex items-start gap-2">
-              {p.met ? <Check aria-label="ready" className="mt-0.5 size-4 shrink-0 text-success" /> : <X aria-label="not ready" className="mt-0.5 size-4 shrink-0 text-warning" />}
+              {p.met ? <Check aria-label="Ready" className="mt-0.5 size-4 shrink-0 text-success" /> : <X aria-label="Not ready" className="mt-0.5 size-4 shrink-0 text-warning" />}
               <span className="break-words">{p.why}</span>
             </li>
           ))}

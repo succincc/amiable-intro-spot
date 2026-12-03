@@ -53,19 +53,19 @@ export function GmailSettings() {
   return (
     <section aria-label="Gmail connection" className="space-y-3 border-b border-border pb-3 text-xs">
       <h2 className="text-sm">Gmail</h2>
-      {q.isPending ? <Cursor label="checking Gmail connection" /> : q.error ? <ErrorLine error={q.error} onRetry={() => void q.refetch()} /> : q.data?.connected ? (
+      {q.isPending ? <Cursor label="Checking Gmail connection" /> : q.error ? <ErrorLine error={q.error} onRetry={() => void q.refetch()} /> : q.data?.connected ? (
         <>
           <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1">
-            <dt className="text-muted-foreground">connected address</dt><dd className="break-all">{q.data.email ?? "—"}</dd>
-            <dt className="text-muted-foreground">connected at</dt><dd>{stamp(q.data.connected_at)}</dd>
-            <dt className="text-muted-foreground">last sync</dt><dd>{q.data.last_sync_at ? stamp(q.data.last_sync_at) : "never"}</dd>
+            <dt className="text-muted-foreground">Connected address</dt><dd className="break-all">{q.data.email ?? "—"}</dd>
+            <dt className="text-muted-foreground">Connected at</dt><dd>{stamp(q.data.connected_at)}</dd>
+            <dt className="text-muted-foreground">Last sync</dt><dd>{q.data.last_sync_at ? stamp(q.data.last_sync_at) : "never"}</dd>
           </dl>
           {q.data.mismatch ? <p role="alert" className="break-words text-warning">{q.data.mismatch}</p> : null}
           {q.data.last_error ? <p role="alert" className="break-words text-warning">{q.data.last_error}</p> : null}
           <div className="flex flex-wrap gap-2">
-            <Btn variant="primary" disabled={busy !== null} onClick={() => void act("sync")}>{busy === "sync" ? "syncing…" : "SYNC NOW"}</Btn>
+            <Btn variant="primary" disabled={busy !== null} onClick={() => void act("sync")}>{busy === "sync" ? "syncing…" : "Sync now"}</Btn>
             <Btn disabled={busy !== null} onClick={() => void act("catchup")}>{busy === "catchup" ? "reading 60 days…" : "CATCH UP · 60d"}</Btn>
-            <Btn variant="danger" disabled={busy !== null} onClick={() => setConfirmDisconnect(true)}>{busy === "disconnect" ? "disconnecting…" : "DISCONNECT"}</Btn>
+            <Btn variant="danger" disabled={busy !== null} onClick={() => setConfirmDisconnect(true)}>{busy === "disconnect" ? "Disconnecting…" : "Disconnect"}</Btn>
           </div>
           <Dialog open={confirmDisconnect} onOpenChange={setConfirmDisconnect}>
             <DialogContent className="max-h-[90dvh] overflow-y-auto">
@@ -78,7 +78,7 @@ export function GmailSettings() {
             </DialogContent>
           </Dialog>
         </>
-      ) : <Btn variant="primary" disabled={busy !== null} onClick={() => void act("connect")}>{busy === "connect" ? "connecting…" : "CONNECT GMAIL"}</Btn>}
+      ) : <Btn variant="primary" disabled={busy !== null} onClick={() => void act("connect")}>{busy === "connect" ? "Connecting…" : "Connect Gmail"}</Btn>}
       {message ? <p role="status" className={`break-words ${message.ok ? "text-success" : "text-warning"}`}>{message.text}</p> : null}
     </section>
   );

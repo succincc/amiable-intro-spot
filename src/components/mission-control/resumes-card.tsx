@@ -18,9 +18,9 @@ import { Block, Field } from "./settings-primitives";
 
 const CHOICES: Array<{ value: ResumeMode; label: string }> = [
   { value: "original", label: "A — My own resume, unchanged" },
-  { value: "smart", label: "B — Smart Tailoring (free, recommended)" },
+  { value: "smart", label: "B — Smart tailoring (free, recommended)" },
   { value: "connected", label: "C — Advanced AI with a connected subscription" },
-  { value: "premium", label: "D — Maximum Performance with my own OpenAI API key" },
+  { value: "premium", label: "D — Maximum performance with Connected Intelligence (your own AI)" },
 ];
 
 const AI_WORKLOAD_CHOICES: Array<{ value: "answers" | "letters" | "mail"; label: string }> = [
@@ -243,8 +243,9 @@ export const ResumesCard = () => {
           </div>
 
           {mode === "premium" ? (
-            <div className="space-y-3 border border-border p-3">
-              <Field label="OpenAI API key">
+            <div className="space-y-3 rounded-2xl border border-border bg-white/[0.04] p-4">
+              <p className="text-xs text-muted-foreground">Connected Intelligence: your own AI account, used only for your resumes, within the limit you set.</p>
+              <Field label="Your OpenAI key (Connected Intelligence)">
                 {data.keySaved ? <p className="mb-1 text-xs text-success">Key saved</p> : null}
                 <div className="flex flex-wrap gap-2">
                   <Input

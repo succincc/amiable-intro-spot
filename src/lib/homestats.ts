@@ -33,7 +33,9 @@ export type Range = "today" | "7d" | "30d" | "all";
 export const RANGES: readonly Range[] = ["today", "7d", "30d", "all"];
 export const MIN_FOR_RATE = 20;
 
-const SENT = new Set(["applied", "interview", "offer", "rejected"]);
+// needs_help with applied_at: SENT, then held for more information (owner-approved, 3 Dec). It is one
+// application, counted once; appstatus.ts names it "Submitted — additional information needed".
+const SENT = new Set(["applied", "interview", "offer", "rejected", "needs_help"]);
 const NOT_OURS = new Set(["by_hand", "found_applied"]);
 const UNCERTAIN = new Set(["unconfirmed", "interrupted"]);
 
@@ -100,6 +102,8 @@ export type HomeStats = {
     byYou: number;
     /** Found already with the employer when the posting was opened; never in submitted. */
     alreadyThere: number;
+    /** Of submitted: sent, then held for more information (in submitted once, never twice). */
+    moreInfo: number;
   };
   /** NEVER applications; labelled on their own. */
   notApplications: {
@@ -158,6 +162,7 @@ export function computeHomeStats(input: {
   const ours = (j: StatJob) => !NOT_OURS.has(String(j.apply_mode ?? ""));
   const sent = (j: StatJob) => SENT.has(String(j.status ?? "")) && Boolean(j.applied_at);
   let submitted = 0;
+  let moreInfo = 0;
   let byYou = 0;
   let alreadyThere = 0;
   let confirmed = 0;
@@ -184,6 +189,7 @@ export function computeHomeStats(input: {
         else if (status === "offer") outcomes.offer++;
         else if (status === "rejected") outcomes.rejected++;
         else outcomes.noResponse++;
+        if (status === "needs_help") moreInfo++;
       }
     }
     if (ours(j) && inPrev(j.applied_at)) previousSubmitted++;
@@ -223,7 +229,7 @@ export function computeHomeStats(input: {
     since: start === null ? null : new Date(start).toISOString(),
     until: new Date(input.now).toISOString(),
     running: input.running,
-    applications: { submitted, confirmed, byYou, alreadyThere },
+    applications: { submitted, confirmed, byYou, alreadyThere, moreInfo },
     notApplications: { attempts: input.attempts, uncertainNow },
     employer,
     outcomes,

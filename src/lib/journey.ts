@@ -258,7 +258,14 @@ export function journeySteps(f: JourneyFacts): JourneyStep[] {
   return steps.map((s, i) => ({ ...s, current: i === first }));
 }
 
-export type Precondition = { key: StepKey | "aikey"; met: boolean; why: string };
+export type Precondition = {
+  key: StepKey | "aikey";
+  met: boolean;
+  why: string;
+  /** For an unmet one: the step's name and each missing thing on its own, for a short bullet list. */
+  label?: string;
+  missing?: string[];
+};
 
 /**
  * What START is held to, each with why: steps 1 to 5, nothing else. A key
@@ -274,6 +281,7 @@ export function startPreconditions(f: JourneyFacts): Precondition[] {
     key: s.key,
     met: s.done,
     why: s.done ? s.detail : `${s.label}: ${s.missing.join(", ")}`,
+    ...(s.done ? {} : { label: s.label, missing: s.missing }),
   }));
 }
 
@@ -310,6 +318,7 @@ export type FeedKind =
   | "sent"
   | "confirmed"
   | "question"
+  | "more_info"
   | "handoff"
   | "uncertain"
   | "message"
@@ -439,6 +448,8 @@ export const sentBy = (j: { apply_mode?: string | null }): SentBy =>
   j.apply_mode === BY_HAND ? "you" : j.apply_mode === FOUND_APPLIED ? "already" : "applynow";
 /** help_reason values whose posting waits on an answer from the person. */
 export const QUESTION_REASONS = ["incomplete", "unknown_question", "private_detail"] as const;
+/** The owner-approved words for a sent application later held for a question. */
+export const MORE_INFO_LABEL = "Submitted — additional information needed";
 const UNCERTAIN_REASONS = ["unconfirmed", "interrupted"];
 const SENT = new Set(["applied", "interview", "offer", "rejected"]);
 
@@ -522,6 +533,21 @@ export function buildFeed(input: {
         jobId: j.id,
         action: "See the time and the brief",
         link: "/inbox",
+      });
+      continue;
+    }
+    // Owner-approved state (3 Dec): SENT (it has a send time) and later held for a question.
+    // It stays one application (appstatus.ts, homestats.ts) and is listed here once, with this label.
+    if (status === "needs_help" && j.applied_at && (QUESTION_REASONS as readonly string[]).includes(reason)) {
+      items.push({
+        kind: "more_info",
+        needsYou: true,
+        at: j.updated_at,
+        title: `${MORE_INFO_LABEL}: ${role(j)}`,
+        employer: j.company,
+        jobId: j.id,
+        action: "Answer the question so the application can be completed",
+        link: "/review",
       });
       continue;
     }
@@ -701,6 +727,7 @@ export function buildFeed(input: {
     sent: 0,
     confirmed: 0,
     question: 0,
+    more_info: 0,
     handoff: 0,
     uncertain: 0,
     message: 0,
@@ -729,4 +756,43 @@ export function buildFeed(input: {
       String(b.at ?? "9").localeCompare(String(a.at ?? "9")),
   );
   return { counts, others, items: items.slice(0, Math.max(1, input.limit ?? 50)) };
+}
+
+/**
+ * How many things need the person: the ONE definition behind the Home nav badge, the "Needs your
+ * attention" heading and getActivity's needsYou (attention.ts, attention.test.ts). Questions count as the
+ * Questions page's unique questions; every other item counts once.
+ */
+export function needsYouTotal(counts: FeedCounts): number {
+  return (
+    counts.question +
+    counts.more_info +
+    counts.handoff +
+    counts.uncertain +
+    counts.message +
+    counts.assessment +
+    counts.interview +
+    counts.offer
+  );
+}
+
+/**
+ * The same total from the feed's items, as Home lists them: assessment rows read on their own
+ * (openAssessments) replace the feed's assessment items, so nothing is counted twice.
+ */
+export function attentionCount(items: FeedItem[], questions: number, openAssessments: number): number {
+  let n = openAssessments;
+  let questionsCounted = false;
+  for (const i of items) {
+    if (!i.needsYou) continue;
+    if (openAssessments > 0 && i.kind === "assessment") continue;
+    if (i.kind === "question") {
+      // The feed holds one question item; the questions are counted once whatever it holds.
+      if (!questionsCounted) n += questions;
+      questionsCounted = true;
+      continue;
+    }
+    n += 1;
+  }
+  return n;
 }

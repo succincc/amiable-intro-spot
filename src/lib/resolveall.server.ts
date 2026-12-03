@@ -160,7 +160,7 @@ export async function readResolve(db: Db, now: Date = new Date()): Promise<Resol
     .from("jobs")
     .select("id", { count: "exact", head: true })
     .eq("status", "needs_help")
-    .eq("help_reason", "incomplete")
+    .in("help_reason", ["incomplete", "unknown_question", "private_detail"])
     .is("applied_at", null);
   const waitingPostings = parked.error ? 0 : (parked.count ?? 0);
   if (error)

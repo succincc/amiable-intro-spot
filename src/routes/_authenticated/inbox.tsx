@@ -3,6 +3,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useInfiniteQuery, useQuery, useQueryClient, type InfiniteData } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 
+import { PageHeader } from "@/components/mission-control/page-header";
 import { Btn, Cursor, Empty, ErrorLine, inputCls, withQueryTimeout } from "@/components/mission-control/async-state";
 import { supabase } from "@/integrations/supabase/client";
 import { relTime, clockTime, useRealtimeInvalidate } from "@/hooks/use-mission-control";
@@ -104,23 +105,24 @@ function Inbox() {
   }
 
   return (
-    <div className="space-y-3">
-      <div className="flex gap-1 overflow-x-auto pb-1 text-xs">
+    <div className="page-stack">
+      <PageHeader title="Inbox" description="Email from employers, sorted for you: interviews, offers, replies to send and receipts." />
+      <div role="group" aria-label="Show" className="scroll-fade-x -mx-4 flex gap-2 overflow-x-auto px-4 pb-1 pr-10 text-sm">
         {CATS.map((c) => {
           const unread = counts[c.key]?.unread ?? 0;
           return (
-            <button type="button" key={c.key} onClick={() => setCat(cat === c.key ? null : c.key)} className={`min-h-11 whitespace-nowrap border px-3 py-2 ${cat === c.key ? "border-primary text-primary" : "border-border text-muted-foreground"}`}>
-              {c.label}{unread ? <span className="ml-1 text-warning">{unread}{countsCapped ? "+" : ""}</span> : null}
+            <button type="button" key={c.key} onClick={() => setCat(cat === c.key ? null : c.key)} aria-pressed={cat === c.key} className={`min-h-11 shrink-0 whitespace-nowrap rounded-full border px-4 transition-colors duration-200 ${cat === c.key ? "border-primary bg-primary text-primary-foreground" : "border-input bg-muted text-foreground hover:bg-accent"}`}>
+              {c.label}{unread ? <span className={`ml-1.5 font-semibold ${cat === c.key ? "" : "text-warning"}`}>{unread}{countsCapped ? "+" : ""}</span> : null}
             </button>
           );
         })}
       </div>
       {q.isLoading ? <Cursor /> : q.error ? <ErrorLine error={q.error} onRetry={() => void q.refetch()} /> : !displayRows.length ? <Empty>No messages from employers yet.</Empty> : (
         <>
-        <div className="divide-y divide-border border border-border text-xs">
+        <div className="glass divide-y divide-border overflow-hidden rounded-2xl text-sm">
           {displayRows.map((e) => (
             <div key={e.id}>
-              <button type="button" aria-expanded={open === e.id} onClick={() => setOpen(open === e.id ? null : e.id)} className="flex min-h-11 w-full items-center gap-2 px-2 py-2 text-left hover:bg-accent">
+              <button type="button" aria-expanded={open === e.id} onClick={() => setOpen(open === e.id ? null : e.id)} className="flex min-h-14 w-full items-center gap-3 px-4 py-3 text-left hover:bg-accent">
                 <span className={`h-3 w-1.5 ${COLOR[e.category ?? "other"] ?? "bg-muted-foreground"}`} />
                 <span className={`w-32 truncate ${e.is_read ? "text-muted-foreground" : ""}`}>{e.from_addr}</span>
                 <span className={`min-w-0 flex-1 truncate ${e.is_read ? "text-muted-foreground" : ""}`}>
@@ -209,10 +211,10 @@ function InboxMessageDetail({ id, category, onMarkedRead }: { id: string; catego
 }
 
 function ReplyState({ state, at }: { state: string | null; at: string | null }) {
-  if (state === "draft") return <span className="text-warning">drafted</span>;
-  if (state === "approved") return <span className="text-cyan">queued</span>;
-  if (state === "sent") return <span className="text-success">sent {at ? clockTime(at) : ""}</span>;
-  if (state === "failed") return <span className="text-destructive">failed</span>;
+  if (state === "draft") return <span className="text-warning">Drafted</span>;
+  if (state === "approved") return <span className="text-cyan">Queued</span>;
+  if (state === "sent") return <span className="text-success">Sent {at ? clockTime(at) : ""}</span>;
+  if (state === "failed") return <span className="text-destructive">Failed</span>;
   return null;
 }
 

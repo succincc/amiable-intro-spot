@@ -3,6 +3,7 @@ import { ChevronDown } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { Button } from "@/components/ui/button";
+import { getActivity } from "@/lib/journey.functions";
 import { getResolveStatus, resolveAll } from "@/lib/resolveall.functions";
 import type { ResolveItem } from "@/lib/resolveall.server";
 import { clockTime, relTime } from "@/hooks/use-mission-control";
@@ -26,6 +27,10 @@ export function ResolveAllCard({ onOpenItem }: { onOpenItem: (item: ResolveItem)
   const [err, setErr] = useState<string | null>(null);
   const [notStarted, setNotStarted] = useState(false);
 
+  // The question count is the Questions page's and the Home badge's (getActivity counts.question).
+  const loadActivity = useServerFn(getActivity);
+  const activity = useQuery({ queryKey: ["activity"], queryFn: () => loadActivity({ data: { days: 14, limit: 100 } }), refetchInterval: 60_000 });
+  const questions = activity.data ? activity.data.counts.question : null;
   const q = useQuery({
     queryKey: ["resolve-status"],
     queryFn: () => load(),
@@ -98,7 +103,8 @@ export function ResolveAllCard({ onOpenItem }: { onOpenItem: (item: ResolveItem)
         <div className="min-w-0 flex-1 space-y-1">
           <h2 className="type-section">Resolve all</h2>
           <p className="text-xs text-muted-foreground">
-            {data.waitingPostings.toLocaleString()} jobs are waiting on answers. Resolve all answers what your profile and resume
+            {questions === null ? "…" : `${questions.toLocaleString()} question${questions === 1 ? "" : "s"} waiting on you`}
+            {data.waitingPostings > 0 ? `, holding ${data.waitingPostings.toLocaleString()} jobs` : ""}. Resolve all answers what your profile and resume
             support, and never guesses citizenship, work authorization, sponsorship, clearance, disability, veteran, criminal,
             prior employment, termination, conflict, non-compete, SSN or date of birth.
           </p>
@@ -128,7 +134,7 @@ export function ResolveAllCard({ onOpenItem }: { onOpenItem: (item: ResolveItem)
             <div className="rounded-2xl border border-border bg-muted p-3">
               <div className="text-2xl font-medium">{last.resolved}</div>
               <div className="text-xs font-medium">Settled</div>
-              <p className="text-xs text-muted-foreground">questions answered from your record, your confirmed preferences and calculations</p>
+              <p className="text-xs text-muted-foreground">Questions answered from your record, your confirmed preferences and calculations</p>
             </div>
             <div className="rounded-2xl border border-border bg-muted p-3">
               <div className="text-2xl font-medium">{last.released}</div>
@@ -167,7 +173,7 @@ export function ResolveAllCard({ onOpenItem }: { onOpenItem: (item: ResolveItem)
                     </div>
                   </div>
                   {group.layer === "yours" || group.layer === "recognition" ? (
-                    <Button type="button" variant={group.layer === "recognition" ? "link" : "outline"} size="sm" className="min-h-10 shrink-0" onClick={() => onOpenItem(item)}>
+                    <Button type="button" variant={group.layer === "recognition" ? "link" : "outline"} size="sm" className="min-h-11 shrink-0" onClick={() => onOpenItem(item)}>
                       {group.layer === "recognition" ? "Answer it anyway" : "Answer"}
                     </Button>
                   ) : null}

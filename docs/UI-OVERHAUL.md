@@ -1017,3 +1017,17 @@ with shortcuts to Resolve all and Confirm these once (`FoundationCard`, restyled
 "Answering this lets N applications go"). Home's hero says "Let's work"; Start is a darker blue with a neon glow
 (`start-glow`) and stays pressable when setup is incomplete (it leads to what is missing). The resume read-back
 result is no longer shown to members in `JobDetailMeta`.
+
+## 23. Certification pass (cert/ui, 3 Dec 2026)
+
+One definition for what needs the person: `needsYouTotal` and `attentionCount` in `@/lib/journey` give the Home nav
+badge, the "Needs your attention" heading and `getActivity`'s needsYou; questions count as the Questions page's unique
+questions (the same number `ResolveAllCard` and the Questions page show). attention.test.ts feeds one fixture to every
+count. A posting that was sent and later held for a question is "Submitted — additional information needed": one
+application in `@/lib/appstatus` and homestats.ts (`listApplications` has a chip for it), and one item in Needs your
+attention. Home is always the redesigned Home; the setup steps are the "Before the first application" list in the
+Start card, each linked to where it is done. Needs your attention buttons carry a short verb with the explanation
+above. The Questions page has a title and the order Confirm these once, Needs you, Confirmed, Handled by ApplyNow.
+Every older screen follows the design system: sentence case, no all-caps buttons, rounded chips and controls, 44px
+tap targets on phones, styled checkboxes, time inputs and selects, the availability calendar in glass with friendly
+dates and readable time zones, Inbox with a title and rounded filters that fade at the edge.

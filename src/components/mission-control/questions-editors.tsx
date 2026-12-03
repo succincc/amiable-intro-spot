@@ -86,7 +86,7 @@ export function FactItemEditor({
               variant={draft === option ? "default" : "outline"}
               aria-pressed={draft === option}
               disabled={disabled}
-              className="h-auto min-h-10 max-w-full whitespace-normal break-words text-left"
+              className="h-auto min-h-11 max-w-full whitespace-normal break-words text-left"
               onClick={() => {
                 setDraft(option);
                 onSave(option);
@@ -120,7 +120,7 @@ export function FactItemEditor({
             })}
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <Button type="button" size="sm" variant="outline" className="min-h-10" disabled={disabled || !draft.trim()} onClick={() => onSave(draft.trim())}>
+            <Button type="button" size="sm" variant="outline" className="min-h-11" disabled={disabled || !draft.trim()} onClick={() => onSave(draft.trim())}>
               Save answer
             </Button>
             <ItemStatusLine status={status} onRetry={onRetry} />
@@ -136,11 +136,11 @@ export function FactItemEditor({
             autoComplete="off"
             value={draft}
             disabled={disabled}
-            className="min-h-10 sm:max-w-sm"
+            className="min-h-11 sm:max-w-sm"
             onChange={(e) => setDraft(e.target.value)}
           />
           <div className="flex flex-wrap items-center gap-2">
-            <Button type="button" size="sm" variant="outline" className="min-h-10" disabled={disabled || !draft.trim()} onClick={() => onSave(draft.trim())}>
+            <Button type="button" size="sm" variant="outline" className="min-h-11" disabled={disabled || !draft.trim()} onClick={() => onSave(draft.trim())}>
               Save answer
             </Button>
             <ItemStatusLine status={status} onRetry={onRetry} />
@@ -213,15 +213,15 @@ export function StandingItemEditor({
             autoComplete="off"
             value={draft}
             disabled={disabled}
-            className="min-h-10 sm:max-w-sm"
+            className="min-h-11 sm:max-w-sm"
             onChange={(e) => setDraft(e.target.value)}
           />
           <div className="flex flex-wrap items-center gap-2">
-            <Button type="button" size="sm" variant="outline" className="min-h-10" disabled={disabled || !draft.trim()} onClick={() => onSave(draft.trim())}>
+            <Button type="button" size="sm" variant="outline" className="min-h-11" disabled={disabled || !draft.trim()} onClick={() => onSave(draft.trim())}>
               Save answer
             </Button>
             {allowClear && item.value !== null ? (
-              <Button type="button" size="sm" variant="ghost" className="min-h-10" disabled={disabled} onClick={() => { setDraft(""); onSave(null); }}>
+              <Button type="button" size="sm" variant="ghost" className="min-h-11" disabled={disabled} onClick={() => { setDraft(""); onSave(null); }}>
                 Clear
               </Button>
             ) : null}
@@ -238,7 +238,7 @@ export function StandingItemEditor({
                 size="sm"
                 variant={selected === opt ? "default" : "outline"}
                 aria-pressed={selected === opt}
-                className="min-h-10"
+                className="min-h-11"
                 disabled={disabled}
                 onClick={() => setSelected(opt)}
               >
@@ -247,11 +247,11 @@ export function StandingItemEditor({
             ))}
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <Button type="button" size="sm" variant="outline" className="min-h-10" disabled={disabled || !selected} onClick={() => { if (selected) onSave(selected); }}>
+            <Button type="button" size="sm" variant="outline" className="min-h-11" disabled={disabled || !selected} onClick={() => { if (selected) onSave(selected); }}>
               Confirm answer
             </Button>
             {allowClear && item.value !== null ? (
-              <Button type="button" size="sm" variant="ghost" className="min-h-10" disabled={disabled} onClick={() => { setSelected(null); onSave(null); }}>
+              <Button type="button" size="sm" variant="ghost" className="min-h-11" disabled={disabled} onClick={() => { setSelected(null); onSave(null); }}>
                 Clear
               </Button>
             ) : null}
@@ -267,7 +267,7 @@ export function StandingItemEditor({
               size="sm"
               variant={(selected ?? item.value) === opt ? "default" : "outline"}
               aria-pressed={(selected ?? item.value) === opt}
-              className="min-h-10"
+              className="min-h-11"
               disabled={disabled}
               onClick={() => {
                 setSelected(opt);
@@ -278,7 +278,7 @@ export function StandingItemEditor({
             </Button>
           ))}
           {allowClear && item.value !== null ? (
-            <Button type="button" size="sm" variant="ghost" className="min-h-10" disabled={disabled} onClick={() => { setSelected(null); onSave(null); }}>
+            <Button type="button" size="sm" variant="ghost" className="min-h-11" disabled={disabled} onClick={() => { setSelected(null); onSave(null); }}>
               Clear
             </Button>
           ) : null}
@@ -317,7 +317,7 @@ export function ConfirmedRow({
           <span>{value}</span>
           {date ? <span className="ml-2 text-xs text-muted-foreground">{date}</span> : null}
         </div>
-        <button type="button" onClick={onToggleEdit} className="shrink-0 text-xs text-primary underline">
+        <button type="button" onClick={onToggleEdit} className="inline-flex min-h-11 shrink-0 items-center rounded-xl px-3 text-sm font-medium text-primary hover:bg-accent">
           {editing ? "Close" : "Edit"}
         </button>
       </div>

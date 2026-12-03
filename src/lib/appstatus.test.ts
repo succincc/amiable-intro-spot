@@ -17,10 +17,14 @@ const T = "2026-12-01T10:00:00Z";
 
 describe("Applications: only postings actually sent, in plain words", () => {
   it("never lists an attempt or a parked posting as an application", () => {
-    for (const s of ["new", "review", "queued", "applying", "failed", "skipped", "needs_help"]) {
+    for (const s of ["new", "review", "queued", "applying", "failed", "skipped"]) {
       expect(stageOf(j(s))).toBeNull();
       expect(stageOf(j(s, T))).toBeNull();
     }
+    // Parked and never sent: not an application.
+    expect(stageOf(j("needs_help"))).toBeNull();
+    // Sent, then held for a question (owner-approved, 3 Dec): one application with its own words.
+    expect(stageOf(j("needs_help", T))).toBe("more_info");
     // Sent statuses without applied_at were never sent.
     expect(stageOf(j("applied"))).toBeNull();
     expect(stageOf(j("rejected"))).toBeNull();
@@ -28,7 +32,7 @@ describe("Applications: only postings actually sent, in plain words", () => {
   });
   it("has no 'Needs you' stage at all", () => {
     expect(Object.values(STAGE_WORDS)).not.toContain("Needs you");
-    expect(STAGE_ORDER).toEqual(["awaiting", "confirmed", "interview", "offer", "not_selected"]);
+    expect(STAGE_ORDER).toEqual(["awaiting", "confirmed", "more_info", "interview", "offer", "not_selected"]);
   });
   it("keeps sent-awaiting-confirmation apart from confirmed", () => {
     expect(stageOf(j("applied", T))).toBe("awaiting");

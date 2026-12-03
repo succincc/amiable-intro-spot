@@ -197,7 +197,7 @@ function JobsPage() {
                     {!(["applied", "interview", "offer", "rejected"].includes(j.status) || Boolean(j.send_hold) || j.help_reason === "unconfirmed" || j.help_reason === "interrupted") ? (
                       <Btn onClick={() => act(j, "skipped")}>skip</Btn>
                     ) : null}
-                    <a href={j.apply_url ?? j.url} target="_blank" rel="noreferrer" className="flex min-h-9 items-center border border-border px-3 uppercase tracking-widest">open</a>
+                    <a href={j.apply_url ?? j.url} target="_blank" rel="noreferrer" className="flex min-h-11 items-center rounded-xl border border-border px-3">Open</a>
                     <Btn variant="danger" onClick={() => block(j)}>block</Btn>
                   </div>
                 </div>

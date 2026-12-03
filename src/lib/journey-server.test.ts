@@ -69,21 +69,9 @@ function sessionOf(store: Store, me: string, standing: Record<string, string> = 
       neq: (c: string, v: unknown) => (filters.push((r) => r[c] !== v), q),
       in: (c: string, vs: unknown[]) => (filters.push((r) => vs.includes(r[c])), q),
       // PostgREST's or=(a.like.x*,b.eq.y): the forms the Questions page's read uses (questionspage.server.ts).
-      or: (expr: string) => (
-        filters.push((r) =>
-          expr.split(",").some((part) => {
-            const [c = "", op, ...rest] = part.split(".");
-            const v = rest.join(".");
-            const x = String(r[c] ?? "");
-            if (op === "like")
-              return new RegExp(
-                `^${v.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*")}$`,
-              ).test(x);
-            return op === "eq" ? x === v : false;
-          }),
-        ),
-        q
-      ),
+      // PostgREST's or=(…): the forms the panel's reads use (questionspage.server.ts, journey.server.ts),
+      // including in.(…), is.null, not.is.null and nested and(…) groups.
+      or: (expr: string) => (filters.push((r) => pgOr(expr, r)), q),
       gte: (c: string, v: string) => (filters.push((r) => r[c] != null && String(r[c]) >= v), q),
       is: (c: string, v: unknown) => (
         filters.push((r) => (v === null ? r[c] == null : r[c] === v)),
@@ -852,3 +840,46 @@ describe("the journey's rules", () => {
     expect(feed.items.find((i) => i.kind === "assessment")?.link).toBe("/inbox");
   });
 });
+
+/** Top-level comma split that respects brackets. */
+function pgSplit(expr: string): string[] {
+  const out: string[] = [];
+  let depth = 0;
+  let cur = "";
+  for (const ch of expr) {
+    if (ch === "(") depth++;
+    if (ch === ")") depth--;
+    if (ch === "," && depth === 0) {
+      out.push(cur);
+      cur = "";
+    } else cur += ch;
+  }
+  if (cur) out.push(cur);
+  return out;
+}
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function pgTerm(term: string, r: any): boolean {
+  if (term.startsWith("and(")) return pgSplit(term.slice(4, -1)).every((t) => pgTerm(t, r));
+  if (term.startsWith("or(")) return pgSplit(term.slice(3, -1)).some((t) => pgTerm(t, r));
+  const [c = "", ...rest] = term.split(".");
+  let negate = false;
+  if (rest[0] === "not") {
+    negate = true;
+    rest.shift();
+  }
+  const op = rest.shift();
+  const v = rest.join(".");
+  const x = r[c];
+  let hit = false;
+  if (op === "like")
+    hit = new RegExp(`^${v.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*")}$`).test(String(x ?? ""));
+  else if (op === "eq") hit = String(x ?? "") === v;
+  else if (op === "neq") hit = String(x ?? "") !== v;
+  else if (op === "in") hit = v.replace(/^\(|\)$/g, "").split(",").includes(String(x ?? ""));
+  else if (op === "is") hit = v === "null" ? x == null : String(x) === v;
+  return negate ? !hit : hit;
+}
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function pgOr(expr: string, r: any): boolean {
+  return pgSplit(expr).some((t) => pgTerm(t, r));
+}

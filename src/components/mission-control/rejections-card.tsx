@@ -42,23 +42,23 @@ export function RejectionsCard() {
           <div className="grid grid-cols-2 gap-3 text-xs sm:grid-cols-5">
             <div>
               <div className="text-xl font-medium">{d.total}</div>
-              <div className="text-muted-foreground">total</div>
+              <div className="text-muted-foreground">Total</div>
             </div>
             <div>
               <div className="text-xl font-medium">{d.afterInterview}</div>
-              <div className="text-muted-foreground">after an interview</div>
+              <div className="text-muted-foreground">After an interview</div>
             </div>
             <div>
               <div className="text-xl font-medium">{d.positionsClosed}</div>
-              <div className="text-muted-foreground">position withdrawn by the employer</div>
+              <div className="text-muted-foreground">Position withdrawn by the employer</div>
             </div>
             <div>
               <div className="text-xl font-medium">{d.last7}</div>
-              <div className="text-muted-foreground">last 7 days</div>
+              <div className="text-muted-foreground">Last 7 days</div>
             </div>
             <div>
               <div className="text-xl font-medium">{d.last30}</div>
-              <div className="text-muted-foreground">last 30 days</div>
+              <div className="text-muted-foreground">Last 30 days</div>
             </div>
           </div>
 

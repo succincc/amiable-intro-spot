@@ -261,7 +261,7 @@ export function ProfileBlock({ initial, contactOnly = false }: { initial: Profil
   const missingUsAuth = !contactOnly && prov["work_authorized"] === "unknown";
   const missingUsSponsor = !contactOnly && prov["needs_sponsorship"] === "unknown";
   return (
-    <Block title="profile" open={contactOnly}>
+    <Block title="Profile" open={contactOnly}>
       {missingUsAuth || missingUsSponsor ? (
         <WorkAuthQuestions
           showAuthorized={missingUsAuth}
@@ -293,7 +293,7 @@ export function ProfileBlock({ initial, contactOnly = false }: { initial: Profil
             )}
           </Field>
         ))}
-        {!contactOnly ? <><Field label="salary expectation"><input type="number" className={inputCls} value={p.salary_expectation ?? ""} onChange={(e) => set("salary_expectation", e.target.value ? Number(e.target.value) : null)} /></Field>
+        {!contactOnly ? <><Field label="Salary expectation"><input type="number" className={inputCls} value={p.salary_expectation ?? ""} onChange={(e) => set("salary_expectation", e.target.value ? Number(e.target.value) : null)} /></Field>
         {SELECTS.map(([k, label, opts]) => {
           const isSensitive = SENSITIVE_FIELDS.has(k);
           const status = isSensitive ? prov[k] : undefined;
@@ -379,7 +379,7 @@ export function ExperienceBlock() {
       <p className="text-xs text-muted-foreground">every job you have held, not only the ones on your resume. for each application the roles that suit that posting are chosen from here and written onto a one-page resume; the rest are left off. company, title and dates go on the page exactly as you enter them.</p>
       {q.isLoading ? <Cursor /> : q.error ? <ErrorLine error={q.error} onRetry={() => q.refetch()} /> : (
         <div className="space-y-1">
-          {(q.data ?? []).length === 0 ? <Empty>no roles yet. until you add some, resumes are written from the resume above alone.</Empty> : null}
+          {(q.data ?? []).length === 0 ? <Empty>No roles yet. Until you add some, resumes are written from the resume above alone.</Empty> : null}
           {(q.data ?? []).map((r) => (
             <div key={r.id} className="flex items-start justify-between gap-2 border border-border p-2 text-xs">
               <div className="min-w-0">
@@ -387,12 +387,12 @@ export function ExperienceBlock() {
                 <div className="text-muted-foreground">{r.start_date || "?"} – {r.end_date || "present"}{r.location ? ` · ${r.location}` : ""}{r.details ? ` · ${r.details.trim().split(/\s+/).length} words of detail` : " · no detail yet"}</div>
               </div>
               <div className="flex shrink-0 gap-1">
-                <Btn onClick={() => setDraft({ id: r.id, company: r.company, title: r.title, location: r.location ?? "", start_date: r.start_date ?? "", end_date: r.end_date ?? "", details: r.details ?? "" })}>edit</Btn>
+                <Btn onClick={() => setDraft({ id: r.id, company: r.company, title: r.title, location: r.location ?? "", start_date: r.start_date ?? "", end_date: r.end_date ?? "", details: r.details ?? "" })}>Edit</Btn>
                 <Btn onClick={async () => {
                   if (!window.confirm(`remove ${r.title} at ${r.company}?`)) return;
                   const { error } = await db.from("experience").delete().eq("id", r.id);
                   if (error) setErr(error.message); else { if (draft.id === r.id) setDraft(BLANK_ROLE); refresh(); }
-                }}>remove</Btn>
+                }}>Remove</Btn>
               </div>
             </div>
           ))}
@@ -401,19 +401,19 @@ export function ExperienceBlock() {
       <div className="space-y-2 border border-border p-2">
         <div className="text-xs text-muted-foreground">{draft.id ? "edit role" : "add a role"}</div>
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-          <Field label="job title"><input className={inputCls} value={draft.title} onChange={(e) => set("title", e.target.value)} /></Field>
-          <Field label="company"><input className={inputCls} value={draft.company} onChange={(e) => set("company", e.target.value)} /></Field>
-          <Field label="started" note="as it should read: Jul 2024"><input className={inputCls} value={draft.start_date} onChange={(e) => set("start_date", e.target.value)} /></Field>
-          <Field label="ended" note="leave empty if you still work there"><input className={inputCls} value={draft.end_date} onChange={(e) => set("end_date", e.target.value)} /></Field>
-          <Field label="location"><input className={inputCls} value={draft.location} onChange={(e) => set("location", e.target.value)} /></Field>
+          <Field label="Job title"><input className={inputCls} value={draft.title} onChange={(e) => set("title", e.target.value)} /></Field>
+          <Field label="Company"><input className={inputCls} value={draft.company} onChange={(e) => set("company", e.target.value)} /></Field>
+          <Field label="Started" note="As it should read: Jul 2024"><input className={inputCls} value={draft.start_date} onChange={(e) => set("start_date", e.target.value)} /></Field>
+          <Field label="Ended" note="Leave empty if you still work there"><input className={inputCls} value={draft.end_date} onChange={(e) => set("end_date", e.target.value)} /></Field>
+          <Field label="Location"><input className={inputCls} value={draft.location} onChange={(e) => set("location", e.target.value)} /></Field>
         </div>
-        <Field label="what you did there" note="everything worth knowing, in your own words: responsibilities, results, numbers, tools, team size. more is better — only what suits a posting is used.">
+        <Field label="What you did there" note="Everything worth knowing, in your own words: responsibilities, results, numbers, tools, team size. More is better — only what suits a posting is used.">
           <textarea className={`${inputCls} min-h-28`} value={draft.details} onChange={(e) => set("details", e.target.value)} />
         </Field>
         {err ? <ErrorLine error={err} /> : null}
         <div className="flex gap-2">
           <Btn onClick={save}>{busy ? "saving…" : draft.id ? "save changes" : "add role"}</Btn>
-          {draft.id ? <Btn onClick={() => { setDraft(BLANK_ROLE); setErr(null); }}>cancel</Btn> : null}
+          {draft.id ? <Btn onClick={() => { setDraft(BLANK_ROLE); setErr(null); }}>Cancel</Btn> : null}
         </div>
       </div>
     </Block>
@@ -569,7 +569,7 @@ function CompaniesBlock({ isOwner }: { isOwner: boolean }) {
                 </div>
               ) : null}
               {failedByClass["unclassified"] !== undefined ? (
-                <div className="text-muted-foreground">unclassified: {fmtNum(failedByClass["unclassified"])}</div>
+                <div className="text-muted-foreground">Unclassified: {fmtNum(failedByClass["unclassified"])}</div>
               ) : null}
             </div>
           ) : null}
@@ -611,8 +611,8 @@ function CompaniesBlock({ isOwner }: { isOwner: boolean }) {
         <div className="space-y-2">
           <div className="divide-y divide-border border border-border text-xs">
             <div className="flex items-center gap-2 px-2 py-1 text-muted-foreground">
-              <span className="w-3" /><span className="flex-1">company</span><span>portal</span>
-              <span className="w-10 text-right">jobs</span><span className="w-8 text-right">pulled</span><span className="w-3" />
+              <span className="w-3" /><span className="flex-1">Company</span><span>Portal</span>
+              <span className="w-10 text-right">Jobs</span><span className="w-8 text-right">Pulled</span><span className="w-3" />
             </div>
             {q.data?.rows.map((c) => (
               <div key={c.id} className="flex items-center gap-2 px-2 py-1.5">
@@ -628,7 +628,7 @@ function CompaniesBlock({ isOwner }: { isOwner: boolean }) {
                 <span className="text-cyan">{c.ats}</span>
                 <span className="hidden max-w-48 truncate text-muted-foreground sm:block">{c.careers_url ?? ATS_URL[c.ats]?.(c.token) ?? c.token}</span>
                 <span className="w-10 text-right text-muted-foreground">{c.job_count ?? 0}</span>
-                <span className="w-8 text-right text-muted-foreground" title="last pulled">{relTime(c.last_pulled)}</span>
+                <span className="w-8 text-right text-muted-foreground" title="Last pulled">{relTime(c.last_pulled)}</span>
                 <button type="button" aria-label={`Remove ${c.name}`} className="text-destructive" onClick={async () => {
                   if (!confirm(`Remove ${c.name}?`)) return;
                   const { error } = await supabase.from("companies").delete().eq("id", c.id);
@@ -637,7 +637,7 @@ function CompaniesBlock({ isOwner }: { isOwner: boolean }) {
                     return;
                   }
                   refresh();
-                }}>x</button>
+                }}>X</button>
               </div>
             ))}
           </div>
@@ -674,10 +674,10 @@ function CompaniesBlock({ isOwner }: { isOwner: boolean }) {
         finally { setBusy(false); }
       }}>
         <div className="grid gap-2 sm:grid-cols-[1fr_180px_auto]">
-          <Field label="paste a company's careers page URL">
+          <Field label="Paste a company's careers page URL">
             <input className={inputCls} inputMode="url" placeholder="https://company.wd5.myworkdayjobs.com/External" value={url} onChange={(e) => setUrl(e.target.value)} />
           </Field>
-          <Field label="company name (optional)">
+          <Field label="Company name (optional)">
             <input className={inputCls} value={name} onChange={(e) => setName(e.target.value)} />
           </Field>
           <div className="flex items-end"><Btn variant="primary" type="submit" disabled={busy || !url.trim()}>{busy ? "adding…" : "add"}</Btn></div>
@@ -847,6 +847,7 @@ function ApplyingBlock({ initial }: { initial: Profile }) {
         <div className="flex items-start gap-2">
           <Switch
             id="account-recovery"
+            aria-label="Recover employer accounts by email"
             checked={accountRecovery}
             disabled={recoverySaving}
             onCheckedChange={async (value) => {
@@ -883,7 +884,7 @@ function ApplyingBlock({ initial }: { initial: Profile }) {
         ) : accounts.error ? (
           <ErrorLine error={accounts.error} onRetry={() => void accounts.refetch()} />
         ) : !accounts.data?.length ? (
-          <Empty>none yet</Empty>
+          <Empty>None yet</Empty>
         ) : (
           <div className="space-y-2">
             {accounts.data.map((a) => (
@@ -976,7 +977,7 @@ function ApplyingBlock({ initial }: { initial: Profile }) {
           onChange={(e) => setAcctPassword(e.target.value)}
         />
         <Btn variant="primary" disabled={acctBusy} onClick={() => void saveAccount()}>
-          {acctBusy ? "saving…" : "SAVE ACCOUNT"}
+          {acctBusy ? "saving…" : "Save account"}
         </Btn>
         {acctMsg ? (
           <p className={`break-words ${acctMsg.ok ? "text-success" : "text-warning"}`}>
@@ -1020,13 +1021,13 @@ function AgentBlock() {
         Optional. Applying runs on ApplyNow's servers; the extension only helps you with postings you apply to yourself (a human check or a sign-in only you can pass).
       </p>
       <div className="grid grid-cols-2 gap-2 text-xs sm:grid-cols-5">
-        <div><div className="text-muted-foreground">status</div><div className={online ? "text-success" : "text-muted-foreground"}>{online ? "● online" : "○ offline"}</div></div>
-        <div><div className="text-muted-foreground">state</div>{agent?.state ?? "idle"}</div>
-        <div><div className="text-muted-foreground">last seen</div>{relTime(agent?.last_seen)}</div>
-        <div><div className="text-muted-foreground">applied today</div>{agent?.applied_today ?? 0}</div>
-        <div><div className="text-muted-foreground">version</div>{agent?.version ?? "—"}</div>
+        <div><div className="text-muted-foreground">Status</div><div className={online ? "text-success" : "text-muted-foreground"}>{online ? "● online" : "○ offline"}</div></div>
+        <div><div className="text-muted-foreground">State</div>{agent?.state ?? "idle"}</div>
+        <div><div className="text-muted-foreground">Last seen</div>{relTime(agent?.last_seen)}</div>
+        <div><div className="text-muted-foreground">Applied today</div>{agent?.applied_today ?? 0}</div>
+        <div><div className="text-muted-foreground">Version</div>{agent?.version ?? "—"}</div>
       </div>
-      <Btn variant="primary" onClick={download}>download chrome extension</Btn>
+      <Btn variant="primary" onClick={download}>Download chrome extension</Btn>
       {dl ? <ErrorLine error={dl} /> : null}
       <pre className="whitespace-pre-wrap border border-border p-2 text-xs">{`1. unzip applypilot-extension.zip
 2. open chrome://extensions
@@ -1065,7 +1066,7 @@ function InterviewAvailabilityBlock({ initial }: { initial: Profile }) {
         zone={String((initial as Profile & { timezone?: string | null }).timezone ?? "") || "America/New_York"}
       />
       <div className="space-y-1">
-        <label className="block text-xs" htmlFor="availability">when i can interview, in words</label>
+        <label className="block text-xs" htmlFor="availability">When I can interview, in words</label>
         <input
           id="availability"
           className={`${inputCls} min-h-11`}
@@ -1079,7 +1080,7 @@ function InterviewAvailabilityBlock({ initial }: { initial: Profile }) {
             if (error) setSaveErr(error.message); else { setAvailabilitySaved(true); patchSettingsProfile(qc, { availability: availability.trim() || null }); }
           }}
         />
-        <p className="text-xs text-muted-foreground">written once, in your own words. if google calendar access was granted when gmail was connected, replies offer specific free hours inside these times — it sees only when you are busy, never what an event is. otherwise this is offered as it stands. left empty, replies say your schedule is flexible and ask them to name a time.{availabilitySaved ? " saved." : ""}</p>
+        <p className="text-xs text-muted-foreground">Written once, in your own words. If Google Calendar access was granted when Gmail was connected, replies offer specific free hours inside these times — it sees only when you are busy, never what an event is. Otherwise this is offered as it stands. Left empty, replies say your schedule is flexible and ask them to name a time.{availabilitySaved ? " Saved." : ""}</p>
         {saveErr ? <ErrorLine error={saveErr} /> : null}
       </div>
     </Block>
@@ -1104,7 +1105,7 @@ function EmailMeBlock({ initial }: { initial: Profile }) {
           }} />
           email me a summary of each day
         </label>
-        <p className="text-xs text-muted-foreground">off: nothing is sent. on: one email each morning to your own gmail — what was applied to in the last 24 hours, which replies are worth reading, what is stuck and why, and how much is waiting.</p>
+        <p className="text-xs text-muted-foreground">Off: nothing is sent. On: one email each morning to your own gmail — what was applied to in the last 24 hours, which replies are worth reading, what is stuck and why, and how much is waiting.</p>
       </div>
       <div className="space-y-1">
         <label className="flex min-h-11 items-center gap-2 text-xs">
@@ -1129,7 +1130,7 @@ function EmailMeBlock({ initial }: { initial: Profile }) {
           }} />
           email the employer after each application, with my resume attached
         </label>
-        <p className="text-xs text-muted-foreground">off: nothing is sent. on: after an application goes in, a short note written for that role is sent from your gmail to the contact address the employer publishes on its own site. one per employer a month, at most 25 a day, and none where no address is published.</p>
+        <p className="text-xs text-muted-foreground">Off: nothing is sent. On: after an application goes in, a short note written for that role is sent from your gmail to the contact address the employer publishes on its own site. One per employer a month, at most 25 a day, and none where no address is published.</p>
       </div>
       {saveErr ? <ErrorLine error={saveErr} /> : null}
     </Block>
@@ -1155,7 +1156,7 @@ function EmailBlock({ initial, open }: { initial: Profile; open: boolean }) {
   const fresh = !!last && Date.now() - new Date(last).getTime() < 100 * 60_000;
 
   return (
-    <Block title="email" open={open}>
+    <Block title="Email" open={open}>
       <div className="space-y-1" id="email-switches">
         <label className="flex items-center gap-2 text-xs">
           <input type="checkbox" checked={autoReply} onChange={async (e) => {
@@ -1166,20 +1167,20 @@ function EmailBlock({ initial, open }: { initial: Profile; open: boolean }) {
           }} />
           send replies to interview requests without showing me first
         </label>
-        <p className="text-xs text-muted-foreground">off: drafts wait here. on: a reply to a scheduling request goes out within about half an hour. offers and assessments always wait, whatever this is set to.</p>
+        <p className="text-xs text-muted-foreground">Off: drafts wait here. On: a reply to a scheduling request goes out within about half an hour. Offers and assessments always wait, whatever this is set to.</p>
         {saveErr ? <ErrorLine error={saveErr} /> : null}
       </div>
 
       <div className="space-y-1 border border-border p-2 text-xs">
-        <div className="text-muted-foreground">gmail bridge</div>
+        <div className="text-muted-foreground">Gmail bridge</div>
         {sync.isLoading ? <Cursor /> : sync.error ? <ErrorLine error={sync.error} onRetry={() => sync.refetch()} /> : (
           <>
             <div className={fresh ? "text-success" : "text-destructive"}>
               {fresh ? "●" : "○"} last sync: {last ? `${relTime(last)} ago` : "never"}
             </div>
-            {sync.data?.last_status ? <div>status: {sync.data.last_status}</div> : null}
-            {sync.data?.last_error ? <div className="text-destructive">error: {sync.data.last_error}</div> : null}
-            {!fresh ? <div className="text-muted-foreground">a bridge that has stopped looks exactly like an empty inbox. if this is red, check Executions in Apps Script.</div> : null}
+            {sync.data?.last_status ? <div>Status: {sync.data.last_status}</div> : null}
+            {sync.data?.last_error ? <div className="text-destructive">Error: {sync.data.last_error}</div> : null}
+            {!fresh ? <div className="text-muted-foreground">A bridge that has stopped looks exactly like an empty inbox. If this is red, check Executions in Apps Script.</div> : null}
           </>
         )}
       </div>
@@ -1189,7 +1190,7 @@ function EmailBlock({ initial, open }: { initial: Profile; open: boolean }) {
         <Btn onClick={async () => { await navigator.clipboard.writeText(bridgeCode); setCopied(true); setTimeout(() => setCopied(false), 2000); }}>
           {copied ? "copied" : "copy"}
         </Btn>
-        <span className="text-xs text-muted-foreground">gmail-bridge/Code.gs · uses the existing ENGINE_API_KEY</span>
+        <span className="text-xs text-muted-foreground">Gmail-bridge/Code.gs · uses the existing ENGINE_API_KEY</span>
       </div>
       <pre className="max-h-80 overflow-auto border border-border p-2 text-[11px] leading-4">{bridgeCode}</pre>
     </Block>

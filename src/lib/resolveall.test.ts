@@ -17,6 +17,7 @@ function fakeDb(tables: Record<string, Record<string, unknown>[] | null>) {
         const chain = {
           ...result,
           eq: () => chain,
+          in: () => chain,
           is: () => chain,
           limit: () => chain,
           maybeSingle: () =>

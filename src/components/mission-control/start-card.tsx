@@ -85,8 +85,8 @@ export function StartCard() {
     for (const key of ["start", "settings"]) void qc.invalidateQueries({ queryKey: [key] });
   }
 
-  if (q.isLoading) return <Section title="start"><Cursor /></Section>;
-  if (q.error || !q.data) return <Section title="start"><ErrorLine error={q.error ?? "could not read the profile"} onRetry={() => q.refetch()} /></Section>;
+  if (q.isLoading) return <Section title="Start"><Cursor /></Section>;
+  if (q.error || !q.data) return <Section title="Start"><ErrorLine error={q.error ?? "could not read the profile"} onRetry={() => q.refetch()} /></Section>;
 
   const steps = setupSteps({ ...q.data, now: new Date() }).filter((s) => s.key !== "aikey");
   const ready = readyToStart(steps);
@@ -99,26 +99,26 @@ export function StartCard() {
       <div className={`space-y-3 border p-4 ${wrong.length ? "border-destructive/60" : on ? "border-success/50 bg-success/5" : "border-primary/60 bg-card"}`}>
         {wrong.length ? (
           <div className="space-y-1 text-xs text-destructive">
-            <div className="font-medium">needs a look</div>
+            <div className="font-medium">Needs a look</div>
             {wrong.map((w) => <div key={w}>- {w}</div>)}
           </div>
         ) : null}
 
         {on ? (
           <>
-            <p className="text-sm text-success">● on. finding, applying and answering every hour.</p>
+            <p className="text-sm text-success">● on. Finding, applying and answering every hour.</p>
             <p className="text-xs text-muted-foreground">
               you are emailed for three things only: an interview (with the time, a brief and a calendar file), an assessment to take, and an offer. everything else is in the morning summary.
             </p>
             {undone.length ? (
               <div className="space-y-1 text-xs">
-                <div className="text-muted-foreground">would make it ask you less:</div>
+                <div className="text-muted-foreground">Would make it ask you less:</div>
                 {undone.map((s) => (
                   <Link key={s.key} to={s.to} className="block text-warning hover:underline">○ {s.label} <span className="text-muted-foreground">- {s.hint}</span></Link>
                 ))}
               </div>
             ) : null}
-            <Btn disabled={busy} onClick={() => void toggleRunning(false)}>pause</Btn>
+            <Btn disabled={busy} onClick={() => void toggleRunning(false)}>Pause</Btn>
           </>
         ) : (
           <>

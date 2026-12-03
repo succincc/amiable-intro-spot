@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 
 import { supabase } from "@/integrations/supabase/client";
 import { cleanHolds, cleanSlots, clock, KINDS, KIND_LABEL, weekdaysOfMonth, type Hold, type Kind, type Slot } from "@/lib/availability";
@@ -17,6 +18,33 @@ const toMinutes = (hhmm: string) => {
   const [h, m] = hhmm.split(":").map(Number);
   return (h ?? 0) * 60 + (m ?? 0);
 };
+const NAV_BTN = "inline-flex size-11 items-center justify-center rounded-xl border border-border bg-white/[0.04] hover:bg-accent";
+const GHOST_BTN = "inline-flex min-h-11 items-center rounded-xl border border-border bg-white/[0.04] px-4 text-sm hover:bg-accent";
+
+/** "Today, Dec 3", "Tomorrow, Dec 4" or "Friday, Dec 5", from YYYY-MM-DD. */
+export function friendlyDay(key: string, todayKey: string): string {
+  const [y, m, d] = key.split("-").map(Number);
+  const date = new Date(Date.UTC(y ?? 1970, (m ?? 1) - 1, d ?? 1, 12));
+  const md = date.toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+  const [ty, tm, td] = todayKey.split("-").map(Number);
+  const diff = Math.round((date.getTime() - Date.UTC(ty ?? 1970, (tm ?? 1) - 1, td ?? 1, 12)) / 86_400_000);
+  if (diff === 0) return `Today, ${md}`;
+  if (diff === 1) return `Tomorrow, ${md}`;
+  return `${date.toLocaleDateString("en-US", { weekday: "long", timeZone: "UTC" })}, ${md}`;
+}
+
+/** "America/New_York" as people say it: "Eastern Time". */
+export function zoneName(zone: string): string {
+  try {
+    const part = new Intl.DateTimeFormat("en-US", { timeZone: zone, timeZoneName: "longGeneric" })
+      .formatToParts(new Date())
+      .find((p) => p.type === "timeZoneName")?.value;
+    return part ? part.replace(/^(\w+) Standard Time$/, "$1 Time") : zone;
+  } catch {
+    return zone;
+  }
+}
+
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 
 export function InterviewCalendar({ initialSlots, initialHolds, zone }: { initialSlots: unknown; initialHolds: unknown; zone: string }) {
@@ -96,16 +124,16 @@ export function InterviewCalendar({ initialSlots, initialHolds, zone }: { initia
   const pickedHolds = holdsByDay.get(picked) ?? [];
 
   return (
-    <div className="space-y-2 border border-border p-2">
-      <div className="flex items-center justify-between text-xs">
-        <button type="button" className="border border-border px-2 py-1" onClick={() => step(-1)} aria-label="previous month">‹</button>
+    <div className="glass space-y-4 rounded-3xl p-4">
+      <div className="flex items-center justify-between text-sm font-semibold">
+        <button type="button" className={NAV_BTN} onClick={() => step(-1)} aria-label="Previous month"><ChevronLeft className="size-5" aria-hidden="true" /></button>
         <span>{MONTHS[month - 1]} {year}</span>
-        <button type="button" className="border border-border px-2 py-1" onClick={() => step(1)} aria-label="next month">›</button>
+        <button type="button" className={NAV_BTN} onClick={() => step(1)} aria-label="Next month"><ChevronRight className="size-5" aria-hidden="true" /></button>
       </div>
-      <div className="grid grid-cols-7 gap-px text-center text-[10px] text-muted-foreground">
+      <div className="grid grid-cols-7 gap-1 text-center text-xs text-muted-foreground">
         {["S", "M", "T", "W", "T", "F", "S"].map((d, i) => <div key={i}>{d}</div>)}
       </div>
-      <div className="grid grid-cols-7 gap-px">
+      <div className="grid grid-cols-7 gap-1">
         {cells.map((d, i) => {
           if (d === null) return <div key={`b${i}`} />;
           const k = dayKey(year, month, d);
@@ -117,60 +145,62 @@ export function InterviewCalendar({ initialSlots, initialHolds, zone }: { initia
               key={k}
               type="button"
               onClick={() => { setPicked(k); setErr(null); setNote(null); }}
-              className={`aspect-square border text-xs ${picked === k ? "border-primary text-primary" : "border-border"} ${has ? "bg-primary/15" : ""} ${past ? "opacity-40" : ""}`}
+              aria-pressed={picked === k}
+              aria-label={`${friendlyDay(k, todayKey)}${has ? `, ${has} open` : ""}${held ? `, ${held} held` : ""}`}
+              className={`flex aspect-square min-h-11 flex-col items-center justify-center rounded-xl border text-sm transition-colors duration-200 ${picked === k ? "border-primary bg-primary text-primary-foreground" : has ? "border-primary/40 bg-primary/15" : "border-border bg-white/[0.03] hover:bg-accent"} ${past ? "opacity-40" : ""}`}
             >
               <div>{d}</div>
-              <div className="text-[9px] leading-none text-muted-foreground">{has ? `${has} open` : ""}{held ? ` · ${held} held` : ""}</div>
+              <div aria-hidden="true" className="flex h-1.5 gap-0.5">{has ? <span className="size-1.5 rounded-full bg-success" /> : null}{held ? <span className="size-1.5 rounded-full bg-warning" /> : null}</div>
             </button>
           );
         })}
       </div>
 
-      <div className="space-y-2 border-t border-border pt-2 text-xs">
-        <div>{picked}{picked === todayKey ? " (today)" : ""}</div>
+      <div className="space-y-3 border-t border-border pt-3 text-sm">
+        <div className="font-semibold">{friendlyDay(picked, todayKey)}</div>
         {pickedSlots.length ? (
           <ul className="space-y-1">
             {pickedSlots.map((s, i) => (
               <li key={`${s.from}-${s.to}-${i}`} className="flex items-center justify-between gap-2">
                 <span>{clock(s.from)} – {clock(s.to)} · {s.kinds.map((k) => KIND_LABEL[k]).join(", ")}</span>
-                <button type="button" className="border border-border px-2 py-0.5 text-muted-foreground" onClick={() => void save(slots.filter((x) => x !== s), "removed.")}>remove</button>
+                <button type="button" className={GHOST_BTN} onClick={() => void save(slots.filter((x) => x !== s), "Removed.")}>Remove</button>
               </li>
             ))}
           </ul>
-        ) : <div className="text-muted-foreground">nothing marked on this day.</div>}
+        ) : <div className="text-muted-foreground">Nothing marked on this day.</div>}
         {pickedHolds.length ? (
           <ul className="space-y-0.5 text-muted-foreground">
             {pickedHolds.map((h, i) => (
               <li key={i}>
-                {h.state === "booked" ? "booked" : "offered to an employer"}: {new Intl.DateTimeFormat("en-US", { timeZone: zone, hour: "numeric", minute: "2-digit" }).format(new Date(h.start))}
+                {h.state === "booked" ? "Booked" : "Offered to an employer"}: {new Intl.DateTimeFormat("en-US", { timeZone: zone, hour: "numeric", minute: "2-digit" }).format(new Date(h.start))}
                 {h.kind ? ` · ${KIND_LABEL[h.kind]}` : ""}
               </li>
             ))}
           </ul>
         ) : null}
 
-        <div className="flex flex-wrap items-center gap-2">
-          <label className="flex items-center gap-1">from <input type="time" step={1800} className="border border-border bg-background px-1 py-0.5" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
-          <label className="flex items-center gap-1">to <input type="time" step={1800} className="border border-border bg-background px-1 py-0.5" value={to} onChange={(e) => setTo(e.target.value)} /></label>
+        <div className="flex flex-wrap items-center gap-3">
+          <label className="flex items-center gap-2">From <input type="time" step={1800} value={from} onChange={(e) => setFrom(e.target.value)} /></label>
+          <label className="flex items-center gap-2">To <input type="time" step={1800} value={to} onChange={(e) => setTo(e.target.value)} /></label>
         </div>
         <div className="flex flex-wrap gap-3">
           {KINDS.map((k) => (
-            <label key={k} className="flex items-center gap-1">
+            <label key={k} className="flex min-h-11 items-center gap-2 rounded-xl border border-border bg-white/[0.04] px-3">
               <input type="checkbox" checked={kinds.includes(k)} onChange={(e) => setKinds(e.target.checked ? [...kinds, k] : kinds.filter((x) => x !== k))} />
-              {KIND_LABEL[k]}
+              {KIND_LABEL[k].charAt(0).toUpperCase() + KIND_LABEL[k].slice(1)}
             </label>
           ))}
         </div>
         <div className="flex flex-wrap gap-2">
-          <button type="button" className="border border-primary px-2 py-1 text-primary" onClick={() => addTo([picked], "added.")}>add to this day</button>
-          <button type="button" className="border border-border px-2 py-1" onClick={() => addTo(weekdaysOfMonth(year, month).filter((d) => d >= todayKey), "added to {n} weekday(s).")}>add to every weekday left this month</button>
+          <button type="button" className="inline-flex min-h-11 items-center rounded-xl bg-cta px-4 font-medium" onClick={() => addTo([picked], "Added.")}>Add to this day</button>
+          <button type="button" className={GHOST_BTN} onClick={() => addTo(weekdaysOfMonth(year, month).filter((d) => d >= todayKey), "Added to {n} weekday(s).")}>Add to every weekday left this month</button>
           {slots.some((s) => s.day.startsWith(`${year}-${pad(month)}-`)) ? (
-            <button type="button" className="border border-border px-2 py-1 text-muted-foreground" onClick={() => { if (confirm(`Clear every window in ${MONTHS[month - 1]}?`)) void save(slots.filter((s) => !s.day.startsWith(`${year}-${pad(month)}-`)), "month cleared."); }}>clear this month</button>
+            <button type="button" className={GHOST_BTN} onClick={() => { if (confirm(`Clear every window in ${MONTHS[month - 1]}?`)) void save(slots.filter((s) => !s.day.startsWith(`${year}-${pad(month)}-`)), "Month cleared."); }}>Clear this month</button>
           ) : null}
         </div>
         {err ? <div className="text-destructive">{err}</div> : null}
         {note ? <div className="text-success">{note}</div> : null}
-        <p className="text-muted-foreground">times are in {zone}. replies to interview requests offer hour-long times from inside these windows only, for the kind of interview asked for, and never the same hour to two employers. a window can be good for several kinds at once. with nothing marked, the sentence below is used.</p>
+        <p className="text-xs text-muted-foreground">Times are in {zoneName(zone)}. Replies to interview requests offer hour-long times from inside these windows only, for the kind of interview asked for, and never the same hour to two employers. A window can be good for several kinds at once. With nothing marked, the sentence below is used.</p>
       </div>
     </div>
   );

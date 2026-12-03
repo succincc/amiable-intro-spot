@@ -50,6 +50,7 @@ export function narrow(q: any, stage: AppStage | "all"): any {
   const base = q.in("status", [...SENT_STATUSES]).not("applied_at", "is", null);
   if (stage === "awaiting") return base.eq("status", "applied").or(AWAITING);
   const out = base.or(OURS);
+  if (stage === "more_info") return out.eq("status", "needs_help");
   if (stage === "confirmed") return out.eq("status", "applied").eq("confirm_state", "confirmed");
   if (stage === "interview") return out.eq("status", "interview");
   if (stage === "offer") return out.eq("status", "offer");
@@ -70,9 +71,10 @@ export async function readApplications(
   db: Db,
   input: { stage: AppStage | "all"; offset: number; limit: number },
 ): Promise<ApplicationsPage> {
-  const [awaiting, confirmed, interview, offer, not_selected, page] = await Promise.all([
+  const [awaiting, confirmed, more_info, interview, offer, not_selected, page] = await Promise.all([
     countOf(db, "awaiting"),
     countOf(db, "confirmed"),
+    countOf(db, "more_info"),
     countOf(db, "interview"),
     countOf(db, "offer"),
     countOf(db, "not_selected"),
@@ -89,5 +91,5 @@ export async function readApplications(
   const rows = (page.data ?? []) as ApplicationRow[];
   const total = page.count ?? rows.length;
   const next = input.offset + rows.length < total ? input.offset + rows.length : null;
-  return { rows, total, counts: { awaiting, confirmed, interview, offer, not_selected }, next };
+  return { rows, total, counts: { awaiting, confirmed, more_info, interview, offer, not_selected }, next };
 }
