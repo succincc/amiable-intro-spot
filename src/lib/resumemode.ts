@@ -54,3 +54,21 @@ export function premiumProvider(model: string | null | undefined): "anthropic" |
 export function anthropicKeyShape(key: string): boolean {
   return /^sk-ant-[A-Za-z0-9_-]{20,250}$/.test(String(key ?? "").trim());
 }
+
+/** The workloads a member may let their own paid key write when the free models cannot (NEXUS 3). Off unless ticked. */
+export const AI_WORKLOADS = ["answers", "letters", "mail"] as const;
+export type AiWorkload = (typeof AI_WORKLOADS)[number];
+
+/** Pure: the workloads a request may save (unknown names refused, duplicates dropped), or why not. */
+export function validAiWorkloads(
+  list: unknown,
+): { ok: true; workloads: AiWorkload[] } | { ok: false; message: string } {
+  if (!Array.isArray(list)) return { ok: false, message: "Choose from the list." };
+  const out: AiWorkload[] = [];
+  for (const w of list) {
+    if (!(AI_WORKLOADS as readonly string[]).includes(String(w)))
+      return { ok: false, message: "Choose from the list." };
+    if (!out.includes(w as AiWorkload)) out.push(w as AiWorkload);
+  }
+  return { ok: true, workloads: out };
+}

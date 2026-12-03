@@ -30,6 +30,7 @@ import { prepass, plainFetch, orderForResolver, queueNote, adapterQueue, robotsR
 import { readFound, handedRank } from "./monitor.mjs";
 import { knowledgeFromNote, nextKnowledge, worthALook, dueForLook, maskOf } from "./discoknow.mjs";
 import { visitFailedNote, failureClass, netCode } from "./failclass.mjs";
+import * as SHARED from "./sharedintel.mjs"; // NEXUS 3: validated, non-personal employer facts (hints only)
 // Nothing this prints names an employer, a posting or a place: see quiet.mjs.
 guardLogs();
 import { chromium } from "playwright";
@@ -1034,6 +1035,19 @@ if (process.env.RESOLVE_IMPORT_ONLY !== "1") {
       // touch the site (the hiring systems asked by name, and agent U's
       // off-site layers) are still tried below.
       const keepOff = pr?.refused ? pr.refused : pr?.robotsNo && !pr?.careersUrl ? "robots.txt says no" : null;
+      // NEXUS 3 (sharedintel.mjs): a board an earlier round verified from this
+      // employer's own pages, as a hint only. Its own list must still answer for
+      // this employer (bestFeed), exactly as for any other feed; one request.
+      if (!seen) {
+        const dom = SHARED.employerDomain(c.careers_url);
+        const hinted = dom ? SHARED.feedOfFact((await SHARED.readShared(db, "employer", [dom])).get(dom)) : null;
+        const ok = hinted && FEED_NAMES.has(hinted.ats) ? await bestFeed([hinted], c.name).catch(() => null) : null;
+        if (ok) {
+          SHARED.countReused();
+          tally.shared = (tally.shared ?? 0) + 1;
+          seen = { feeds: [ok.feed], others: new Map(), hosts: new Map(), pages: 0, final: c.careers_url, blocked: null, via: "shared" };
+        }
+      }
       // The quick way first: the hiring systems the applier already works
       // on are asked for this employer by name. That is a handful of plain
       // requests against a browser visit of a minute or more, and for a
@@ -1064,6 +1078,11 @@ if (process.env.RESOLVE_IMPORT_ONLY !== "1") {
         if (ok) {
           tally.intel = (tally.intel ?? 0) + 1;
           seen = { feeds: [ok.feed], others: new Map(), hosts: new Map(), pages: 0, final: ev.careersUrl ?? c.careers_url, blocked: null, via: "intel" };
+          // NEXUS 3: learned only where the board was found on the employer's own
+          // pages (never by a guess by name) and its own list answered for them.
+          const dom = SHARED.employerDomain(c.careers_url);
+          const fact = SHARED.boardFact(ok.feed);
+          if (dom && fact && SHARED.OWN_PAGE_LAYERS.has(String(ev.layer ?? "")) && ev.careersUrl) await SHARED.noteShared(db, { kind: "employer", key: dom, value: fact }, ev.careersUrl).catch(() => null);
         } else if (got?.others?.size && [...got.others.keys()].every((k) => /^[a-z0-9 _-]{2,30}$/i.test(k))) {
           tally.intel = (tally.intel ?? 0) + 1;
           seen = { ...got, feeds: [], blocked: null, via: "intel" };
@@ -1237,6 +1256,7 @@ if (process.env.RESOLVE_IMPORT_ONLY !== "1") {
   await browser.close().catch(() => {});
 
   console.log(lines.join("\n"));
+  console.log(SHARED.sharedLine());
   console.log(`result: ${JSON.stringify(tally)} in ${Math.round((Date.now() - started) / 60000)} min`);
   console.log(`now pullable, by system: ${JSON.stringify(byAts)}`);
   console.log(`on systems the applier does not handle yet: ${JSON.stringify(byOther)}`);

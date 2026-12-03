@@ -67,3 +67,16 @@ describe("the member's own Anthropic key (NEXUS)", () => {
     ]).toEqual([true, false, false, false]);
   });
 });
+
+describe("what the member's own paid key may also write (NEXUS 3)", () => {
+  it("keeps only the three workloads, each on its own, and none by default", async () => {
+    const { validAiWorkloads } = await import("./resumemode");
+    expect(validAiWorkloads([])).toEqual({ ok: true, workloads: [] });
+    expect(validAiWorkloads(["answers", "answers", "mail"])).toEqual({
+      ok: true,
+      workloads: ["answers", "mail"],
+    });
+    expect(validAiWorkloads(["resume"]).ok).toBe(false);
+    expect(validAiWorkloads("answers").ok).toBe(false);
+  });
+});

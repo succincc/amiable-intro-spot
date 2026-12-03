@@ -15019,5 +15019,138 @@ if (process.features?.typescript) {
   }
 }
 
+{
+  // NEXUS 3: the router wired at the engine's model boundary (answers.mjs), the member's own paid provider per workload (memberai.mjs), shared intelligence persisted and read (sharedintel.mjs, resolve.mjs).
+  const an = await import("./answers.mjs");
+  const R = await import("./airouter.mjs");
+  const realFetch = globalThis.fetch;
+  const realTimeout = globalThis.setTimeout;
+  const sent = [];
+  let gemini = "ok";
+  globalThis.fetch = async (url, init = {}) => {
+    const u = String(url);
+    if (/\/models\?pageSize/.test(u)) return new Response(JSON.stringify({ models: [] }), { status: 200 });
+    if (/:generateContent/.test(u)) {
+      sent.push(String(init.body ?? ""));
+      if (gemini === "429") return new Response("{}", { status: 429 });
+      return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: "Bachelor's Degree" }] } }] }), { status: 200 });
+    }
+    return new Response("{}", { status: 404 });
+  };
+  globalThis.setTimeout = (f, ms, ...a) => realTimeout(f, Math.min(ms, 5), ...a);
+  let picks, auth, dis, prior;
+  try {
+    an.resetSpent();
+    an.resetBoundary();
+    picks = await an.chooseOptions({ items: [{ question: "Will you now or in the future require visa sponsorship?", options: ["Yes", "No"] }, { question: "Highest level of education?", options: ["High School", "Bachelor's Degree"] }], resume: "B.S. in Business", apiKey: "k" });
+    auth = await an.generateAnswer({ question: "Are you legally authorized to work in the United States? Please explain.", job: {}, resume: "r".repeat(50), apiKey: "k" });
+    prior = await an.chooseOption({ question: "Have you ever worked for Example Corp before?", options: ["Yes", "No"], resume: "r", apiKey: "k" });
+    dis = await an.chooseOption({ question: "Do you have a disability?", options: ["Yes", "No"], resume: "r", apiKey: "k" });
+  } finally {
+    globalThis.setTimeout = realTimeout;
+  }
+  const bc = an.boundaryCounts();
+  check("router boundary: a protected question gets no model pick or prose (sponsorship, work authorization, prior employment), the rest of the page still goes; counted by class, apart from what the sensitive check already refused", [
+    picks, auth, prior, dis, sent.length, sent.some((b) => /sponsorship/i.test(b)), sent.some((b) => /authorized to work/i.test(b)), bc.refused, bc.added, bc.byClass,
+    /^router boundary: refused 4 question\(s\) before any model, by class \{.*\}; of them 3 refused only by the protected-class check$/.test(an.boundaryLine()),
+  ], [[null, "Bachelor's Degree"], null, null, null, 1, false, false, 4, 3, { sponsorship: 1, workauth: 1, prior: 1, selfid: 1 }, true]);
+  const BM = await (await import("./loadtest/heldout/boundary.mjs")).measure();
+  check("router boundary on the 145 masked production wordings (counts only): every refusal is of a protected class; what only the new check refuses, and the most it can change past the applier's own filter (prior employment and work authorization)", BM,
+    { wordings: 145, refused: 86, added: 82, pastCallSite: 27, byClass: { prior: 61, sponsorship: 22, citizenship: 1, workauth: 2 }, pastCallSiteByClass: { prior: 25, workauth: 2 } });
+  // Tier 3 at the boundary: only for a workload the member allowed, only when the free models failed, within their limit.
+  const OKEY = "sk-" + "d".repeat(40);
+  const paidCalls = [];
+  const fOpen = async (url, init = {}) => { paidCalls.push(String(url)); return new Response(JSON.stringify({ output_text: "I led a team of 4 engineers at Example Co and rebuilt the release process.", usage: { input_tokens: 900, output_tokens: 40 } }), { status: 200 }); };
+  const ledgerRows = [];
+  const router = R.makeRouter({ fetchImpl: fOpen, record: async (m, row) => ledgerRows.push(row) });
+  router.connect("m1", { provider: "openai", key: OKEY, model: "gpt-x", limitUsd: 5, priceIn: 1, priceOut: 2, spentUsd: 0 });
+  const resume = "Led a team of 4 engineers at Example Co from 2019 to 2022 and rebuilt the release process.";
+  const ask = () => an.generateAnswer({ question: "Tell us about a team you led.", job: { company: "Example Logistics", title: "Lead", description: "We need a lead." }, resume, apiKey: "k" });
+  globalThis.setTimeout = (f, ms, ...a) => realTimeout(f, Math.min(ms, 5), ...a);
+  let offAll, letterOnly, allowed, guardedPaid;
+  try {
+    gemini = "429";
+    an.resetSpent();
+    an.useMemberRouter(null);
+    offAll = await ask();
+    an.resetSpent();
+    an.useMemberRouter({ router, member: "m1", consent: new Set(["letters"]) });
+    letterOnly = await ask();
+    an.resetSpent();
+    an.useMemberRouter({ router, member: "m1", consent: new Set(["answers"]) });
+    allowed = await ask();
+    guardedPaid = await an.generateAnswer({ question: "Will you require sponsorship? Explain.", job: {}, resume, apiKey: "k" });
+  } finally {
+    globalThis.setTimeout = realTimeout;
+    an.useMemberRouter(null);
+    an.resetSpent();
+    gemini = "ok";
+  }
+  check("member tier at the boundary: nothing paid by default or for a workload not allowed (the resume limit is not consent for answers); allowed, the member's own key answers when the free models cannot, on their ledger; a protected question never reaches it", [
+    offAll, letterOnly, typeof allowed?.answer === "string" ? allowed.answer.includes("4 engineers") : allowed, paidCalls.length, ledgerRows.map((r) => [r.workload, r.provider]), guardedPaid,
+  ], [null, null, true, 1, [["answer", "openai"]], null]);
+  globalThis.fetch = realFetch;
+  // memberai.mjs: off unless the member allowed a workload; then only with their own key.
+  const MA = await import("./memberai.mjs");
+  const dbCalls = [];
+  const noConsent = await MA.useMemberAi(async (p) => { dbCalls.push(p); return []; }, { ai_workloads: [], resume_mode: "premium", premium_model: "gpt-x", premium_cap_usd: 5, premium_price_in: 1, premium_price_out: 2 });
+  const callsWithout = dbCalls.length;
+  const noKey = await MA.useMemberAi(async (p) => { dbCalls.push(p); return [{}]; }, { ai_workloads: ["answers"], premium_model: "claude-test-1", premium_cap_usd: 5, premium_price_in: 1, premium_price_out: 2 });
+  check("memberai: off for every member by default (no key even opened); a ticked workload without the member's own key for the chosen model stays off", [noConsent.on, noConsent.why, callsWithout, noKey.on, noKey.why, [...MA.consentOf({ ai_workloads: ["answers", "resume", "mail"] })], [...MA.consentOf({})]],
+    [false, "no workload allowed", 0, false, "no key of their own saved for the chosen model", ["answers", "mail"], []]);
+  {
+    // The limit is never read below what the run itself spent; a ledger write that failed for another reason is not written twice.
+    const fO = async () => new Response(JSON.stringify({ output_text: "fine", usage: { input_tokens: 1_000_000, output_tokens: 0 } }), { status: 200 });
+    const rr = R.makeRouter({ fetchImpl: fO, record: async () => {} });
+    rr.connect("m9", { provider: "openai", key: OKEY, model: "gpt-x", limitUsd: 1.001, priceIn: 1, priceOut: 1, spentUsd: 0, ledger: async () => 0 });
+    const one = await rr.route({ member: "m9", workload: "research", input: "x", source: "fine" }, {});
+    const two = await rr.route({ member: "m9", workload: "research", input: "x", source: "fine" }, {});
+    const MA2 = await import("./memberai.mjs");
+    const posts = [];
+    let threw = false;
+    try { await MA2.ledgerWriter(async (path, init) => { posts.push(JSON.parse(init.body)); throw new Error("DB 503: busy"); })("m9", { workload: "answer", provider: "openai", model: "gpt-x", input_tokens: 1, output_tokens: 1, cost_usd: 0.1 }); } catch { threw = true; }
+    const old = [];
+    await MA2.ledgerWriter(async (path, init) => { const b = JSON.parse(init.body); old.push(Object.keys(b).includes("workload")); if ("workload" in b) throw new Error("DB 400: PGRST204 Could not find the 'workload' column"); return null; })("m9", { workload: "cover", provider: "anthropic", model: "claude-x", input_tokens: 1, output_tokens: 1, cost_usd: 0.1 });
+    check("member tier: a ledger that reads lower than the run's own spending never lets a call past the limit; a failed ledger write other than a missing column is not retried", [one.tier, two.tier, threw, posts.length, posts[0]?.workload, old], [3, 4, true, 1, "answers", [true, false]]);
+  }
+  // Shared intelligence through the database's two functions only.
+  const S = await import("./sharedintel.mjs");
+  S.resetShared();
+  const rpc = [];
+  const fakeDb = async (path, init) => {
+    const body = JSON.parse(init?.body ?? "{}");
+    rpc.push([path, body.p_kind, body.p_key, body.p_value, typeof body.p_source === "string" && /^([0-9a-f]{64}|https:\/\/)/.test(body.p_source)]);
+    if (path === "rpc/shared_intel_note") return body.p_key === "given name" ? "confirmed" : body.p_kind === "employer" ? "added" : "quarantined";
+    if (path === "rpc/shared_intel_get") return [{ key: "acme.example", value: "ats_board=greenhouse:acme" }];
+    return null;
+  };
+  const dig = await S.sourceDigest("https://jobs.example/1");
+  const n1 = await S.noteShared(fakeDb, { kind: "field", key: "Given Name *", value: "first_name" }, dig);
+  const n2 = await S.noteShared(fakeDb, { kind: "employer", key: "acme.example", value: "ats_board=greenhouse:acme" }, "https://careers.acme.example/jobs");
+  const n3 = await S.noteShared(fakeDb, { kind: "wording", key: "Do you need sponsorship?", value: "no" }, dig);
+  const n4 = await S.noteShared(fakeDb, { kind: "field", key: "Surname", value: "last_name" }, dig);
+  const got = await S.readShared(fakeDb, "employer", ["www.acme.example"]);
+  const off = { calls: 0 };
+  S.resetShared();
+  await S.readShared(async () => { off.calls++; throw new Error("DB 404: PGRST202"); }, "employer", ["a.example"]);
+  await S.noteShared(async () => { off.calls++; return "added"; }, { kind: "field", key: "Given Name", value: "first_name" }, dig);
+  check("shared intelligence: offered through the database's own function only, never an answer or anything personal (refused before it leaves); a source is a digest or the employer's own page; read as hints; a database without the functions turns it off for the run", [
+    n1, n2, n3, n4, rpc.filter((r) => r[0] === "rpc/shared_intel_note").map((r) => [r[1], r[2], r[3], r[4]]), [...got.entries()], off.calls, S.sharedCounts().off, /^shared intelligence: reused 0, added 0, confirmed 0, quarantined 0, refused 0 \(not on this database\)$/.test(S.sharedLine()),
+  ], ["confirmed", "added", "refused", "quarantined", [["field", "given name", "first_name", true], ["employer", "acme.example", "ats_board=greenhouse:acme", true], ["field", "surname", "last_name", true]], [["acme.example", "ats_board=greenhouse:acme"]], 1, true, true]);
+  check("shared intelligence: an employer's own domain (never a hiring system's or a board's host), a verified board as a fact and back, own-page layers only", [
+    S.employerDomain("https://www.acme.example/careers"), S.employerDomain("https://boards.greenhouse.io/acme"), S.employerDomain("https://acme.wd5.myworkdayjobs.com/x"), S.employerDomain("ftp://acme.example"),
+    S.boardFact({ ats: "greenhouse", token: "acme" }), S.boardFact({ ats: "workday", token: "acme", site: "External" }), S.feedOfFact("ats_board=lever:beta-co"), S.feedOfFact("careers_url=https://x"),
+    ["sitemap", "careers_page", "feed", "navigation", "ats_api", "commoncrawl"].map((l) => S.OWN_PAGE_LAYERS.has(l)),
+  ], ["acme.example", null, null, null, "ats_board=greenhouse:acme", null, { ats: "lever", token: "beta-co" }, null, [true, true, true, true, false, false]]);
+  const fsx = await import("node:fs");
+  const rs = fsx.readFileSync(new URL("./resolve.mjs", import.meta.url), "utf8");
+  const ap = fsx.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
+  const hintAt = rs.indexOf('SHARED.readShared(db, "employer"');
+  check("wiring: discovery reads a shared employer fact only as a hint its own check (bestFeed) must accept, learns only from own-page layers, logs counts; the applier sets the member's provider once a round and logs the boundary and shared counts", [
+    hintAt > 0, rs.indexOf("await bestFeed([hinted], c.name)", hintAt) > hintAt, /SHARED\.OWN_PAGE_LAYERS\.has\(String\(ev\.layer/.test(rs), rs.includes("console.log(SHARED.sharedLine())"),
+    ap.includes("await useMemberAi(db, profileRow"), ap.includes("console.log(boundaryLine())"), ap.includes("console.log(sharedLine())"),
+  ], [true, true, true, true, true, true, true]);
+}
+
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

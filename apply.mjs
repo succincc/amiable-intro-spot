@@ -105,6 +105,9 @@ import { ukgStep, ukgAccountsAllowed, ukgTestRecord, THIRD_PARTY, HUMAN_CHECK, u
 import { isSealed } from "./sealed.mjs";
 import { parseRobots, allowed as robotsAllow } from "./robots.mjs";
 import { useOwnKey } from "./ownkey.mjs";
+import { useMemberAi } from "./memberai.mjs"; // NEXUS 3: the member's own paid provider, only where they allowed it (off by default)
+import { boundaryLine } from "./answers.mjs"; // NEXUS 3: counts only
+import { sharedLine } from "./sharedintel.mjs"; // NEXUS 3: counts only
 import { provisionRound } from "./provision.mjs";
 import { sealKeys, sealPasswordsIn, openPasswordsIn } from "./sealed.mjs";
 import { isCoverLetter, writeCoverLetter } from "./coverletter.mjs";
@@ -17578,6 +17581,11 @@ const main = async () => {
   // Once a round, in the lane that always runs.
   // The person's own key to the writing model, where they have saved one.
   if (await useOwnKey(db)) console.log("writing on this person's own key.");
+  // NEXUS 3 (memberai.mjs): their own paid provider, only for what they allowed; off for everyone by default.
+  {
+    const m = await useMemberAi(db, profileRow, { member: memberActAs() || "owner" }).catch(() => null);
+    if (m?.on) console.log(`member's own provider: on for ${m.workloads} workload(s) they allowed, within their monthly limit`);
+  }
   // provision.mjs / deident.mjs: the person's fair share of the shared free
   // models for the day, and their identifiers kept back from every provider.
   {
@@ -18664,6 +18672,8 @@ const main = async () => {
       console.log(`standing: resumes this run — ${TAILORED.already} already written for their posting, ${TAILORED.inhouse ?? 0} tailored in-house first, ${TAILORED.written} written now, ${TAILORED.arranged} arranged for their posting without the model, ${TAILORED.general} sent the general resume`);
       if (FORM_EVIDENCE.kept + FORM_EVIDENCE.skipped + FORM_EVIDENCE.failed) console.log(`application evidence (formstate.mjs): ${FORM_EVIDENCE.kept} kept, ${FORM_EVIDENCE.skipped} not (no table on this database), ${FORM_EVIDENCE.failed} failed to save`);
       if (SUBMITTED.recorded + SUBMITTED.skipped + SUBMITTED.failed) console.log(`resume versions (resumesubmit.mjs): ${SUBMITTED.recorded} recorded, ${SUBMITTED.skipped} not (no table on this database), ${SUBMITTED.failed} failed; ${SUBMITTED.docx} sent as .docx, ${SUBMITTED.docxRefused} .docx not read back whole`);
+      console.log(boundaryLine());
+      console.log(sharedLine());
       if (INHOUSE.composed) console.log(`resume in-house first (inhousefirst.mjs): ${INHOUSE.composed} composed, ${INHOUSE.sentInHouse} kept in-house, model asked ${INHOUSE.modelAsked} (${INHOUSE.modelRequests} request(s)), its page used ${INHOUSE.modelUsed}, not better ${INHOUSE.modelNotBetter}, failed ${INHOUSE.modelFailed}`);
       if (RESUME_CHECK.passed + RESUME_CHECK.failed + RESUME_CHECK.unchecked) console.log(`resume read-back (resumeverify.mjs): ${RESUME_CHECK.passed} passed, ${RESUME_CHECK.failed} failed, ${RESUME_CHECK.unchecked} not checked; ${RESUME_CHECK.repaired} repaired, ${RESUME_CHECK.own} sent as the person's own${TAILORED.premium ? `; ${TAILORED.premium} written on the person's own key` : ""}`);
       if (sameJobSkipped) console.log(`standing: ${sameJobSkipped} posting(s) set aside as a job already applied to under another address`);

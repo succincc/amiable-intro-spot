@@ -9,6 +9,7 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 // browser only ever learns whether one is saved.
 
 import {
+  validAiWorkloads,
   anthropicKeyShape,
   premiumProvider,
   validResumeSettings,
@@ -52,6 +53,9 @@ export const resumeModeStatus = createServerFn({ method: "POST" })
       // The member's own Anthropic Console key (never the key); which one the chosen model is written on.
       anthropicKeySaved: Boolean(ka?.anthropic_key),
       provider: premiumProvider(p?.premium_model as string | null),
+      // NEXUS 3: what the member's own paid key may also write when the free models cannot; none by default.
+      aiWorkloads: (Array.isArray(p?.ai_workloads) ? p.ai_workloads : []) as string[],
+      aiWorkloadsAvailable: Array.isArray(p?.ai_workloads),
       // Off for this service until an officially supported route is confirmed (docs/completion/st-resume.md).
       connectedAvailable: false,
       ledger: !usedError,
@@ -189,6 +193,26 @@ export const clearAnthropicKey = createServerFn({ method: "POST" })
     const { error } = await (context.supabase as any)
       .from("user_keys")
       .update({ anthropic_key: null, updated_at: new Date().toISOString() })
+      .eq("user_id", context.userId);
+    return error ? { ok: false as const, message: error.message } : { ok: true as const };
+  });
+
+/**
+ * What the member's own paid key may also write, each ticked on its own
+ * (answers, letters, mail), when every free model has failed or is spent:
+ * only with their key, model, prices and monthly limit, which the resume
+ * settings hold. Nothing is ticked by default; an empty list turns all off.
+ */
+export const saveAiWorkloads = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: { workloads: string[] }) => d)
+  .handler(async ({ context, data }) => {
+    const v = validAiWorkloads(data.workloads);
+    if (!v.ok) return v;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const { error } = await (context.supabase as any)
+      .from("profile")
+      .update({ ai_workloads: v.workloads })
       .eq("user_id", context.userId);
     return error ? { ok: false as const, message: error.message } : { ok: true as const };
   });
