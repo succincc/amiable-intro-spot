@@ -1109,6 +1109,9 @@ export async function resolvePass(o) {
   }
   const { items: remaining, order } = consolidate(plans.filter(({ job }) => !ready.some((r) => r.job.id === job.id)));
   const out = { resolved: resolvedItems, released, releasable: ready.length, remaining, order, postings: plans.length, items, byCategory, byClass, releasedIds: ready.map(({ job }) => job.id), workLeft, workHeld };
+  // asr/qz (qzero.mjs): the plans and the context, for the diagnostic only; not enumerable, so never kept or serialized.
+  Object.defineProperty(out, "plans", { value: plans, enumerable: false });
+  Object.defineProperty(out, "ctx", { value: ctx, enumerable: false });
   if (o.keep && o.db) await keepPass(o.db, out, o.source ?? "round").catch(() => false);
   return out;
 }
@@ -1325,6 +1328,13 @@ async function pass() {
   console.log(`resolve all: postings read ${r.postings}; questions ${r.items}, settled ${r.resolved}; released ${r.released} of ${r.releasable} releasable; items left for the person ${r.remaining.length}`);
   // asr/rec5: counts only: what kind each item left is, and why a U.S. work question was left (the engine's own words).
   console.log(`resolve all: items left by layer ${JSON.stringify((r.remaining ?? []).reduce((t, e) => ((t[e.layer ?? "yours"] = (t[e.layer ?? "yours"] ?? 0) + 1), t), {}))}; U.S. work questions left to the person, why (counts): ${JSON.stringify(r.workLeft ?? {})}; postings a U.S. work question holds ${r.workHeld?.postings ?? 0}, of them held on nothing else ${r.workHeld?.onlyWork ?? 0}; what else holds them (kinds, counts) ${JSON.stringify(r.workHeld?.others ?? {})}`);
+  // asr/qz: Question Zero, why each item is still open (qzero.mjs; counts and masked wordings only). A failure here never fails the pass.
+  try {
+    const { diagnose, diagnosticLines } = await import("./qzero.mjs");
+    const plans = r.plans ?? [];
+    const d = diagnose(plans, r.ctx ?? {}, { hasResume: Boolean(String(r.ctx?.profile?.resume_text ?? "").trim()) });
+    for (const l of diagnosticLines(d, [...new Set(plans.map(({ job }) => String(job?.company ?? "")).filter(Boolean))])) console.log(l);
+  } catch (e) { console.log(`question zero: not measured (${String(e?.name ?? "error")})`); }
 }
 
 const mode = process.argv[2];
