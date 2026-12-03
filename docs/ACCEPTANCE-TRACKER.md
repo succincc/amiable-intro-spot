@@ -1,7 +1,7 @@
 # ApplyNow master acceptance tracker (Overdrive, 3 Dec 2026)
 
-Release manager: the coordinator. This file is updated as increments land. A row moves only on evidence:
-a run id, a commit, a test name, or a production log line. Source code existing is never "done".
+Release manager: the coordinator. A row moves only on evidence: a run id, a commit, a test name, or a production
+log line. Source code existing is never "done".
 
 Statuses:
 - **PROVEN**: production-proven.
@@ -20,121 +20,114 @@ Agents:
 - **THRU**: throughput.
 - **COORD**: coordinator.
 
-Production state: autopilot is **OFF** (the owner's STOP). It stays off until the owner authorizes live execution, so no
-application can be production-proven tonight as sent. Rehearsals (submit unchecked) and read-only audits are the
-production evidence available.
+Last reconciled: 07:05 UTC. main = bd9328d. Every merge passed checks.yml including gate-env; the last full main run
+was 47045706005 on 1a5f3fc, 8/8.
 
-Last reconciled: 05:20 UTC. main = 2d2766f.
+**Production state:** the owner's autopilot is ON. Lanes print "Autopilot is on" for person 1 (the owner) at 03:00,
+03:52, 04:24 and 04:28 UTC; 10 of 300 sent today at 03:52. The owner was notified (push, 05:50 UTC). The member's
+autopilot is off.
 
 ## A. Discovery and platform expansion
 
 | # | Requirement | Owner | Status | Evidence / next |
 |---|---|---|---|---|
-| A1 | Indeed: real job discovery | COORD | EXTERNAL | No third-party search API. Indeed's connector is for platforms Indeed approves; its terms forbid automated access (docs/BOARDS.md, 29 Nov). Route: a partnership application (owner). |
-| A2 | LinkedIn: real job discovery | COORD | EXTERNAL | Job APIs are partner-only; automation is forbidden by LinkedIn's terms (docs/BOARDS.md). Route: partner program (owner). |
-| A3 | ZipRecruiter: real job discovery | COORD | EXTERNAL (switch) | Official read-only connector (zipmcp.mjs) built and unit-tested. It refused GitHub runners with HTTP 403 on 27 Nov; not re-asked since. Tonight's re-probe was blocked by the session's permission system. Owner: set repo var ZIPRECRUITER=on and tick the source; the next feeds.yml run prints answered/refused. |
-| A4 | Native Easy Apply / Indeed Apply / Quick Apply | COORD | N/A | No apply tool or API is offered to third parties. Automating it is forbidden by each platform's terms and the standing rules. |
-| A5 | External employer application URL resolution and routing | DISC | WIP | Resolver exists (feeds → employer ATS). DISC: external URL resolution and cross-source dedupe. |
-| A6 | No job-alert email ingestion presented as integration | COORD | TESTED | None exists. docs/BOARDS.md states the limits truthfully. |
-| A7 | More free ATS boards and employer career pages | DISC | WIP | Baseline discover 47022107678: employer_site listed 2,816, eligible 7, saved 1. |
-| A8 | Local, regional, small, medium and large employers | DISC | WIP | natcat / catalogue expansion. |
-| A9 | Remote positions | DISC | WIP | Remote for the home state. |
-| A10 | Freshness, title synonyms, deduplication | DISC | WIP | Baseline: median eligible age 551.7 h; 2,289 of 2,816 dropped as "title not wanted". |
-| A11 | Eligibility, salary, distance and type filters preserved | DISC/THRU | WIP | Must be shown unchanged by fixtures in every hand-back. |
-| A12 | Free feed keys (Adzuna, Jooble) | COORD | EXTERNAL | feeds 47008182854: "no key set". Free sign-up by the owner. |
+| A1 | Indeed: real job discovery | COORD | EXTERNAL | No third-party search API. The connector is only for platforms Indeed approves; its terms forbid automation (docs/BOARDS.md). Route: a partnership (owner). |
+| A2 | LinkedIn: real job discovery | COORD | EXTERNAL | Partner-only APIs; automation is forbidden. Route: partner program (owner). |
+| A3 | ZipRecruiter: real job discovery | COORD | EXTERNAL (switch) | Official read-only connector (zipmcp.mjs) built and tested. HTTP 403 to GitHub runners on 27 Nov. Tonight's re-probe was refused by the session's permission system. Owner: repo var ZIPRECRUITER=on, then tick the source. |
+| A4 | Native Easy Apply / Indeed Apply / Quick Apply | COORD | N/A | No apply API is offered to third parties; forbidden by their terms and the standing rules. |
+| A5 | External employer URL resolution and routing | DISC | TESTED | Existing resolver plus samejob mergeSame (the ATS copy is kept first). Unchanged tonight. |
+| A6 | No job-alert email ingestion presented as integration | COORD | TESTED | None exists. |
+| A7 | More free ATS boards and career pages | DISC | TESTED / PROVEN (part) | Phenom sites read every run: discover report 47045724308 read 4–5 lists (baseline 1–2). No new reader was possible: the top unread systems publish no permitted list (Dayforce/Paycom: per-visit token; Taleo Enterprise: session; AppliTrack: script; NEOGOV: terms). |
+| A8 | Local, regional, small, medium and large employers | DISC | WIP | Largest unread class: "own page, no system recognised" (NJ 387, remote 1,678; natcat 47045721364). |
+| A9 | Remote positions | DISC | TESTED | Remote feeds for every member (feeds.mjs forOthers). Production adds nothing today: the only member's autopilot is off. |
+| A10 | Freshness, title synonyms, deduplication | DISC | TESTED / PROVEN (part) | Synonyms: synthetic 104 → 123 kept. Production discover 47045724308: 6 titles kept only under another spelling. Postings their own board no longer lists are closed (delisted.mjs). Workday 429/503 shared pause (80% of Workday requests were refused). |
+| A11 | Filters preserved | DISC/THRU | TESTED | Scorer, radius, salary, type, exclusions unchanged (fixtures). Exclusions also match their abbreviations, which can lower sending; counted in the log. |
+| A12 | Free feed keys (Adzuna, Jooble, USAJOBS) | COORD | EXTERNAL | feeds 47008182854: "no key set". Free sign-up by the owner. |
 
 ## B. Application execution and firepower
 
 | # | Requirement | Owner | Status | Evidence / next |
 |---|---|---|---|---|
-| B1 | About 840 parked postings investigated and recovered where eligible | THRU | WIP | Rounds 47028313677: needs_help 841. Holds audit queued for a production gap. |
-| B2 | Workday 353 parked | THRU | WIP | |
-| B3 | Ashby 166 parked | THRU | WIP | |
-| B4 | Failed Workday lanes repaired | THRU | WIP | Round 47015143821: workday@0of3 and @1of3 failed. |
-| B5 | Stale holds and wasted execution time | THRU | WIP | |
-| B6 | Throughput and form recovery | THRU/EXE | WIP | |
-| B7 | Every existing ATS integration verified | THRU/EXE | WIP | The Greenhouse phone fix and Workday blank door were live before tonight. |
-| B8 | Truthful resume tailoring and ATS optimization | THRU | WIP | Read-back fixed on Node 20 (earlier); "last look" line in rounds. |
-| B9 | Employer accounts and verification codes | THRU/LIFE | WIP | Autonomy audit row. |
-| B10 | Duplicate prevention and accurate submission evidence | THRU | TESTED | submitgate / begin_submit / send_hold unchanged. "Not offered again: 14" in round 47028313677. |
-| B11 | Confirmed / probable / failed / held classification accurate | THRU/LIFE | WIP | |
-| B12 | Greenhouse phone-country verdict (picktaken) | EXE | TESTED | Merged 3fa7515. checks 47021308576 8/8. |
-| B13 | Raw form controls filled, never asked (Paylocity, end-date ids, question_NNN) | EXE/REC | TESTED (EXE part) | EXE ae6a0fd merged: historyaddress.mjs; checks 47031330649 8/8. Paylocity rehearsal 47034309350 running (submit off). REC part (end-date, question_NNN) WIP. |
-| B14 | Form recovery: format refusals retyped in the asked shape | EXE | TESTED | formrecover.mjs, REFIXED format-refusal; selftest 3/3 (before 1/3). |
-| B15 | Human-verification / access-restriction classifications audited: genuine vs misclassified form failure vs expired session vs recoverable error | THRU | WIP | Owner priority, 05:15 UTC. |
-| B16 | Blocked opportunities recovered through authorized alternatives (same vacancy on the employer site or another ATS, employer-direct URL); counts before/after | THRU | WIP | Never bypass a check; otherwise a clear hand-off. |
-| B17 | Original-versus-current comparison (discovery, throughput, automation, reliability, user intervention) | COORD | WIP | Morning report. |
+| B1 | About 840 parked postings investigated | THRU | TESTED (classifier) / WIP (prod counts) | blockclass.mjs: genuine / form failure / session / technical; recoverable ones offered again (at most 3 attempts in all, after 12 h, never if Submit was or may have been pressed). The production audit needs a round gap (watcher armed). |
+| B2 | Workday 353 parked | THRU | TESTED (analysis) | Of 71 visible outcomes, 57 stopped on a required person question (prior employment, age, citizenship). |
+| B3 | Ashby 166 parked | THRU | TESTED (analysis) | Ashby + JazzHR + BambooHR = 194 are the owner's HANDOFF_SYSTEMS setting (class a, by decision). |
+| B4 | Failed Workday lanes | THRU | TESTED | The cause was hidden by logs cut at 64 KiB (15 of 27 lane logs). flushexit.mjs fixes the cut; the cause will be in the next failure's log. |
+| B5 | Stale holds, wasted execution time | THRU | TESTED | The other lane's address step ran its full 8 min in 14 of 14 rounds; now Python 3.12 + wheels (PROVEN: rehearsal 47050247231 printed "Python 3.12.16"). Human-check rests dated from the event log. |
+| B6 | Throughput and form recovery | THRU/EXE | TESTED | Format-refusal recovery (3/3); the claim's pass-over tally printed. |
+| B7 | Existing ATS integrations verified | EXE/THRU | PROVEN (part) | Rehearsals 47034309350 (Paylocity) and 47041739850 (Workday: past role Location typed from the record). |
+| B8 | Truthful tailoring | THRU | TESTED (earlier) | "last look" lines in rounds; unchanged tonight. |
+| B9 | Employer accounts and verification codes | LIFE | TESTED (earlier) | Autonomy audit: runs without the browser. |
+| B10 | Duplicate prevention, submission evidence | THRU | PROVEN | "parked postings not offered again because their record says Submit was or may have been pressed: 14" (round 47028313677). All guards untouched. |
+| B11 | Confirmed/probable/failed/held accuracy | LIFE/THRU | TESTED (earlier) | Unchanged. |
+| B12 | Greenhouse phone-country verdict | EXE | TESTED | 3fa7515. |
+| B13 | Raw form controls never asked of the person | EXE/REC | PROVEN (EXE part) | Rehearsal 47034309350: stops name the items in words; none handed to the person. Work-history date boxes kept off lists (REC, TESTED). |
+| B14 | Format-refusal recovery | EXE | TESTED | formrecover.mjs. |
+| B15 | Human-verification classifications audited | THRU | TESTED | blockclass.mjs. Production sample of 34 rows: person 25, technical 5, form failure 1, session 1, pressed 2, genuine 0 (too few to tell). |
+| B16 | Blocked opportunities recovered via authorized alternatives | THRU | TESTED (bounded) | alternativesFor reports the same vacancy open elsewhere. Structural limit: one row per vacancy, OWN_SITE_HOLD, and no supported integration submits to Ashby/BambooHR/JazzHR. |
+| B17 | Original-versus-current comparison | COORD | WIP | Morning report. |
 
 ## C. Question and recognition intelligence
 
 | # | Requirement | Owner | Status | Evidence / next |
 |---|---|---|---|---|
-| C1 | Sponsorship permanently resolved | REC | WIP | Root cause in progress. Resolve pass 47030796597: both facts confirmed ("needs_sponsorship both"), yet two Workday wordings ("file, transfer and/or sponsor"; "sponsorship for employment visa") are unanswered on 74 stops each. |
-| C2 | Work authorization recognition | REC | WIP | Same trace. |
-| C3 | Compound questions and polarity | REC | WIP | Same trace. |
-| C4 | Automatic employer address discovery | EXE | WIP | The owner's two benchmark employers showed "no published address found". Address evidence migration applied (c9874a5, verification row all true). |
-| C5 | Corporate-family recognition | REC | TESTED | Merged e79aa9d: capacity-only questions are never answered Yes; agencies are told apart. Owner decision pending on group-scope No. |
-| C6 | Explicit answers and consents preserved | REC/LIFE | TESTED | Consents keep an explicit confirm (Lovable 8a7b07e). |
-| C7 | Answers persist across sessions | REC | TESTED | e2e answerpersist (e2e 47024427890): saved, then signed out and in, then read by every path. |
-| C8 | Every engine consumes saved information | REC | TESTED | Same e2e: resolveQuestion, applierAnswer, answerback, resolvePass. readRecord unification is WIP. |
-| C9 | Held applications resume automatically | COORD/REC | TESTED | requestPass on save (a3874a6); resolve pass 47030796597 released 7 of 7 releasable. |
-| C10 | Redundant questions eliminated | REC | WIP | questiongroups module merged, not yet hooked in. |
-| C11 | Questions badge = real outstanding action | REC | WIP | The badge showed 454, about the "453 stopped applications" count, not unique items. |
-| C12 | Answered items never shown as the person's question | COORD | TESTED | a3874a6 answeredSincePass, plus Lovable 8a7b07e three sections. The owner saw the page faster (live). |
-| C13 | Relatives standing answer applied by scope | REC | TESTED | e79aa9d. Owner decision pending on past/friends. |
+| C1 | Sponsorship permanently resolved | REC | WIP (not proven) | Many wordings fixed (TESTED; accuracy 129, 0 wrong). Production resolve 47054551193: the two Workday wordings are still waiting (52 stops) and 13 items are still "no reason". Path-id diagnostics in progress. They hold 34 postings, only 4 on nothing else. |
+| C2 | Work authorization recognition | REC | TESTED / PROVEN (part) | 18 of 20 U.S. wordings answered; the I-9 document questions are named as such (11 in production). |
+| C3 | Compound questions and polarity | REC | TESTED | Authorized + no sponsorship compound; mirrored Yes/No pairs; need/require. |
+| C4 | Employer address discovery | EXE | PROVEN (1 of 2) | Benchmark 9/9, 0 wrong. Production rehearsal 47054285958: public records read; 1 of the owner's 2 benchmark employers resolved automatically from an official page; the other ambiguous-3 (asked). A same-address fix is in progress (EXE). |
+| C5 | Corporate-family recognition | REC | TESTED | e79aa9d. Owner decision pending on group-scope No. |
+| C6 | Explicit answers and consents preserved | REC/LIFE | TESTED | Consents keep an explicit confirm (8a7b07e; oneclick confirm state). |
+| C7 | Answers persist across sessions | REC | TESTED | e2e answerpersist 9/9. |
+| C8 | Every engine consumes saved information | REC | TESTED | Same e2e; answerableBack reads readRecord (H2). |
+| C9 | Held applications resume automatically | COORD/REC/EXE | PROVEN (part) | A save dispatches the resolve event, which runs during rounds (run 47030796597 at 03:51). Address-held postings re-offered once resolved (EXE, TESTED). |
+| C10 | Redundant questions eliminated | REC/LIFE | TESTED | questiongroups on the page (0e0d7ee); 535-set 143 → 123. |
+| C11 | Questions badge = real action | REC | TESTED | Badge = questionsPage section A uniqueQuestions (88f9363). Was 454. |
+| C12 | Answered items never shown as the person's question | COORD | TESTED | answeredSincePass plus the three sections (8a7b07e published). |
+| C13 | Relatives standing answer by scope | REC | TESTED | Owner decision pending on past/friends. |
 
-## D. Complete autonomy
+## D. Complete autonomy (LIFE autonomy audit: `node autonomy.mjs`, 32 steps, 0 needing the extension, 0 problems)
 
 | # | Requirement | Owner | Status | Evidence / next |
 |---|---|---|---|---|
-| D1 | START orchestrates every enabled subsystem | LIFE | WIP | Autonomy audit table. |
-| D2 | All automation works with the website closed | LIFE | WIP | |
-| D3 | Scheduled execution reliable | LIFE/THRU | WIP | watch/tick/apply/mail runs succeed tonight; two workday lanes failed at 01:52. |
-| D4 | Gmail monitoring, classification, correspondence | LIFE | WIP | Tick every ~25 min plus mail.yml catch-up. Last-sync display merged earlier. |
-| D5 | Follow-ups and outreach | LIFE | WIP | OUTREACH_SEND_KEY deliberately unset (standing rule). |
-| D6 | Interview detection, scheduling, preparation | LIFE | WIP | |
-| D7 | Assessment intelligence and permitted automation | LIFE | WIP | |
-| D8 | Conversational calling where enabled | LIFE | WIP | |
-| D9 | Retries, recovery, resumption | THRU/LIFE | WIP | |
-| D10 | Handoffs only where personal participation is required | LIFE/REC | WIP | |
+| D1 | START orchestrates every enabled subsystem | LIFE | TESTED | autonomy.mjs table (docs/completion/asr-life2.md). |
+| D2 | Works with the website closed | LIFE | PROVEN | Rounds, mail, tick and passes all ran tonight from the clock with no browser. |
+| D3 | Scheduled execution reliable | LIFE/THRU | PROVEN (part) | watch, tick, mail and apply succeed; 2 Workday lanes failed at 01:52 (cause hidden by log cut, now fixed). |
+| D4 | Gmail monitoring | LIFE | PROVEN | mail every 25–35 min (tick runs tonight). |
+| D5 | Follow-ups and outreach | LIFE | N/A by decision | Outreach sending is off (OUTREACH_SEND_KEY unset, standing rule). |
+| D6 | Interview detection, scheduling, preparation | LIFE | TESTED (earlier) | autonomy.mjs. |
+| D7 | Assessment intelligence | LIFE | TESTED / N/A | Taking assessments is off by design (personal). |
+| D8 | Conversational calling where enabled | LIFE | TESTED (earlier) | Off unless enabled. |
+| D9 | Retries, recovery, resumption | THRU/LIFE | TESTED | blockclass requeue; refixed backlog retry. |
+| D10 | Handoffs only where personal | LIFE/REC | TESTED | Layers yours / researchable / recognition / form execution / external. |
 
 ## E. Production and membership
 
 | # | Requirement | Owner | Status | Evidence / next |
 |---|---|---|---|---|
-| E1 | Owner and members: equal job-seeking functionality | LIFE | WIP | Review band for every member merged (3fa7515); its migration #26 has not been applied by Lovable. |
-| E2 | Up to 30 users | LIFE | TESTED | Synthetic multi-user harness (earlier sprint). Re-check after tonight's merges. |
-| E3 | Zero mandatory cost | COORD | TESTED | No paid dependency added tonight. |
-| E4 | Dashboard and sign-in performance | COORD | TESTED | buildReview 107,651 ms → about 600 ms (reviewperf.test.ts). The owner reported the site "noticeably faster" (live, qualitative). |
-| E5 | Questions page | COORD | TESTED | Lovable 8a7b07e published; checks run on 8a7b07e pending. |
-| E6 | Accurate application and interview statistics | LIFE | WIP | |
-| E7 | Migrations synchronized | COORD | WIP | 20261212100000 applied (c9874a5). #26 send_review_band pending. 20261212110000 (least privilege) pending LIFE. |
-| E8 | Lovable deployment = integrated release | COORD | WIP | Published a9e9ae0 plus c9874a5 plus 8a7b07e. |
-| E9 | No dead or unintegrated features | LIFE | WIP | Autonomy audit. |
+| E1 | Equal job-seeking functionality, not equal authority | LIFE | TESTED | Review band for every member (code); #26 not applied (Lovable step 3); #29 least privilege (Lovable step 2). |
+| E2 | Up to 30 users | LIFE | TESTED | e2e sizes 2 and 10 (47039189404); earlier sizes to 30. |
+| E3 | Zero mandatory cost | COORD | TESTED | No paid dependency added. Nominatim used within its free usage policy. |
+| E4 | Dashboard performance | COORD | TESTED / PROVEN (qualitative) | buildReview 107,651 → about 600 ms. The owner said "noticeably faster". |
+| E5 | Questions page | COORD/LIFE | PROVEN (published) | 8a7b07e published. Counts/edit prompt in the Lovable handoff step 4. |
+| E6 | Accurate statistics | LIFE | TESTED (earlier) | |
+| E7 | Migrations synchronized | COORD | WIP | #28 applied (verified). #29 and #26 pending (Lovable steps 2 and 3). |
+| E8 | Lovable deployment = integrated release | COORD | WIP | Published a9e9ae0 + 8a7b07e. Step 1: publish latest main. |
+| E9 | No dead or unintegrated features | LIFE | TESTED | autonomy.mjs 0 problems. questionsbadge.server.ts superseded (not called). |
+| E10 | Header status truthful | COORD | NOT (prompt ready) | Lovable step 6: "Stopped" was shown while the journey request had not loaded. |
 
 ## F. Defense and certification
 
 | # | Requirement | Owner | Status | Evidence / next |
 |---|---|---|---|---|
-| F1 | Fresh security assessment of the combined release | LIFE | WIP | |
-| F2 | Authentication, authorization, least privilege | LIFE | TESTED (not applied) | Merged 2d2766f: migration 20261212110000. e2e 47025305717: the owner reads 0 of another person's rows in 42 tables, 0 of 4 credential columns; members refused 7 of 7 admin functions; the owner still approves and revokes. checks 47032730223 8/8; loadtest 47032733576. Lovable must apply it (handoff). |
-| F3 | Tenant isolation, credential protection | LIFE | TESTED | Earlier RLS, sealing and isolation tests. Re-assessed in F1. |
-| F4 | Untrusted posting and email content | LIFE | TESTED | Earlier fencing. Re-assessed in F1. |
-| F5 | START/STOP enforced | COORD | PROVEN | Every lane of rounds 47021696519 and 47028313677 logs "Autopilot is off — nothing will be applied to". |
-| F6 | Regression prevention | COORD | TESTED | The gate-env CI job mirrors production; every merge tonight was green on it. |
-| F7 | Integrated end-to-end testing | COORD | WIP | Final release certification run. |
-| F8 | Production evidence | COORD | WIP | |
-| F9 | Rollback and recovery | COORD | TESTED | Every merge is a merge commit and revertible. Migrations are additive and idempotent. |
-| F10 | Technical and maintenance documentation | COORD | WIP | docs/HANDOFF-2026-12-03.md, at the end. |
-| F12 | Fixtures carry no real address of a person's former employer | COORD | TESTED | 95486b6 replaced every real street, house number and ZIP (unit 1453/1453). Older commits keep them in history (owner decision: rewriting public history is not done). |
-| F11 | Public logs carry no employer names | REC/LIFE | WIP | Defect found tonight: resolve pass 47030796597 prints raw wordings with employer names. |
-
-## Integration log (tonight)
-
-- 3fa7515: asr/perf (dashboard 108 s → 0.6 s; answered items leave the person's list; a save starts the pass) plus asr/exe (picktaken, review band). checks 47026349995: 8/8.
-- e79aa9d / a9e9ae0: asr/rec2 (persistence e2e, relatives by scope, capacity, questiongroups, address columns). checks on c9874a5 (47028041339): 8/8.
-- c9874a5: Lovable applied 20261212100000, verified all true.
-- 8a7b07e: Lovable, three-section Questions page plus one-click saving (no server files touched).
-- ae6a0fd: asr/exe (address controls never person questions; format-refusal recovery). checks 47031330649 8/8.
-- 95486b6: privacy scrub of real addresses in fixtures, plus this tracker.
-- 2d2766f: asr/life3 f0530a5 (least privilege, Settings and Inbox reads small). checks 47032730223 8/8.
+| F1 | Fresh security assessment of the combined release | LIFE | TESTED | docs/completion/asr-life2.md table. SSRF fixed (publichost.mjs); resolve-pass throttle; every server function's auth reviewed. |
+| F2 | Least privilege | LIFE | TESTED (not applied) | #29: the owner reads 0 of another person's rows in 42 tables and 0 of 4 credential columns; members are refused 23/23 owner-only operations. Lovable step 2. |
+| F3 | Tenant isolation, credentials | LIFE | TESTED | |
+| F4 | Untrusted posting and email content | LIFE | TESTED | No model reads employer pages for addresses (structured data and patterns only). |
+| F5 | START/STOP enforced | COORD | PROVEN | "Autopilot is off — nothing will be applied to" for the member (every round). |
+| F6 | Regression prevention | COORD | TESTED | gate-env on every merge. |
+| F7 | Integrated end-to-end testing | COORD | TESTED | e2e 47039189404, 47047432394, 47051787404. |
+| F8 | Production evidence | COORD | PROVEN (part) | Rehearsals, resolve runs and slots listed above. |
+| F9 | Rollback | COORD | TESTED | Merge commits are revertible; migrations are additive and idempotent, each with a rollback. |
+| F10 | Documentation | COORD | TESTED | docs/HANDOFF-2026-12-03.md, docs/LOVABLE-FINAL-HANDOFF.md. |
+| F11 | Public logs carry no employer names | REC/LIFE | PROVEN | Resolve 47046133730 prints employer-xxxxx. One older log (apply 47015143821) has a partial name: owner decision (delete or let expire). |
+| F12 | No real former-employer address in fixtures | COORD | TESTED | 95486b6. Older history keeps them (rewriting public history is not done). |
+| F13 | Low: resolve_passes.requested_at writable by its owner | LIFE | NOT | A column-grant migration would close it. Low risk: it only affects that person's own throttle. |
