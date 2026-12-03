@@ -66,7 +66,6 @@ export function JobDetailMeta({ jobId }: { jobId: string }) {
     else if (lastVersion.mode === "smart-pretailored") resumeParts.push("prepared ahead");
     else if (lastVersion.mode?.startsWith("premium")) resumeParts.push("written by your connected AI");
     else if (lastVersion.mode === "original" || lastVersion.fileKind === "own") resumeParts.push("your own resume");
-    if (lastVersion.readBackOk === true) resumeParts.push("read back: passed");
   }
 
   if (!stage && !lastVersion && !evidence) return null;
@@ -105,12 +104,6 @@ export function JobDetailMeta({ jobId }: { jobId: string }) {
             <span className="text-muted-foreground">Resume sent:</span>
             <span>
               {resumeParts.join(" · ")}
-              {lastVersion.readBackOk === false ? (
-                <>
-                  {resumeParts.length ? " · " : ""}
-                  <span className="text-warning">read back: failed</span>
-                </>
-              ) : null}
             </span>
             {resumeData?.text != null ? (
               <Button type="button" size="sm" variant="outline" className="h-6 px-2 text-xs" onClick={() => setShowText((v) => !v)}>

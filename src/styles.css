@@ -89,25 +89,26 @@
   /* The owner's reference (3 Dec): a smooth diagonal from deep navy at the top left to light
      ocean blue at the bottom right. The far corner stops at #33609E so ice text stays AA. */
   --app-gradient:
-    radial-gradient(70% 60% at 100% 100%, rgb(142 188 238 / 0.22) 0%, rgb(142 188 238 / 0) 70%),
-    linear-gradient(150deg, #0b1e3f 0%, #13294f 25%, #1b3a6b 55%, #2a5189 80%, #33609e 100%);
+    radial-gradient(70% 60% at 100% 100%, rgb(142 188 238 / 0.14) 0%, rgb(142 188 238 / 0) 70%),
+    linear-gradient(150deg, #081833 0%, #0e2244 28%, #15305b 58%, #1f4274 82%, #284f88 100%);
   --page-outside: #040b1a;
 
   /* Glass: translucent white with blur, a light hairline border, a soft shadow. Used sparingly. */
-  --glass-fill: rgb(255 255 255 / 0.08);
-  --glass-fill-strong: rgb(13 31 64 / 0.72);
+  --glass-fill: rgb(255 255 255 / 0.06);
+  --glass-fill-strong: rgb(9 23 48 / 0.82);
   --glass-border: rgb(255 255 255 / 0.16);
   --glass-shadow: 0 1px 0 rgb(255 255 255 / 0.08) inset, 0 16px 40px -20px rgb(2 8 23 / 0.6);
   --glass-blur: 20px;
 
   /* The call to action: a blue gradient with white text (4.5:1 at its lightest). */
-  --cta-from: #3570d8;
-  --cta-to: #2a56c6;
-  --cta-glow: 0 1px 0 rgb(255 255 255 / 0.28) inset, 0 10px 30px -10px rgb(53 112 216 / 0.85);
+  --cta-from: #2c62cc;
+  --cta-to: #1f47b0;
+  --cta-glow: 0 1px 0 rgb(255 255 255 / 0.24) inset, 0 10px 30px -10px rgb(56 120 255 / 0.8);
+  --neon: rgb(64 140 255);
 
   --background: #07152f;
   --foreground: #eaf3ff;
-  --card: rgb(255 255 255 / 0.08);
+  --card: rgb(255 255 255 / 0.06);
   --card-foreground: #eaf3ff;
   --popover: #10264d;
   --popover-foreground: #eaf3ff;
@@ -155,6 +156,7 @@
   }
 
   html {
+    scroll-padding-top: 5rem;
     -webkit-text-size-adjust: 100%;
     text-rendering: optimizeLegibility;
     -webkit-font-smoothing: antialiased;
@@ -257,6 +259,25 @@
   box-shadow: var(--cta-glow);
 }
 
+/* The Start button: a darker blue with a blue neon glow that breathes slowly (still under reduced motion). */
+@utility start-glow {
+  background-image: linear-gradient(180deg, var(--cta-from), var(--cta-to));
+  color: #ffffff;
+  box-shadow:
+    0 1px 0 rgb(255 255 255 / 0.25) inset,
+    0 0 0 1px rgb(120 170 255 / 0.45),
+    0 0 24px 2px rgb(64 140 255 / 0.55),
+    0 0 60px 6px rgb(64 140 255 / 0.28);
+  animation: ap-neon 2.8s ease-in-out infinite;
+}
+
+/* Horizontal chip rows: a soft fade at the edge says there is more to scroll. */
+@utility scroll-fade-x {
+  -webkit-mask-image: linear-gradient(90deg, #000 0, #000 calc(100% - 40px), transparent 100%);
+  mask-image: linear-gradient(90deg, #000 0, #000 calc(100% - 40px), transparent 100%);
+  scrollbar-width: none;
+}
+
 /* Display type: the wordmark and heroes. */
 @utility font-display {
   font-family: var(--font-display);
@@ -270,7 +291,7 @@
   letter-spacing: -0.035em;
 }
 @utility type-stat {
-  font-size: 3rem;
+  font-size: clamp(2rem, 9vw, 3rem);
   line-height: 1;
   font-weight: 300;
   letter-spacing: -0.02em;
@@ -315,6 +336,24 @@
 }
 .ap-cursor {
   animation: ap-blink 1.2s ease-in-out infinite;
+}
+
+@keyframes ap-neon {
+  0%,
+  100% {
+    box-shadow:
+      0 1px 0 rgb(255 255 255 / 0.25) inset,
+      0 0 0 1px rgb(120 170 255 / 0.45),
+      0 0 22px 2px rgb(64 140 255 / 0.5),
+      0 0 54px 4px rgb(64 140 255 / 0.24);
+  }
+  50% {
+    box-shadow:
+      0 1px 0 rgb(255 255 255 / 0.25) inset,
+      0 0 0 1px rgb(140 185 255 / 0.65),
+      0 0 30px 4px rgb(64 140 255 / 0.7),
+      0 0 76px 10px rgb(64 140 255 / 0.34);
+  }
 }
 
 @keyframes ap-float {

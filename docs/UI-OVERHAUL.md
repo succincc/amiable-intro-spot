@@ -1003,3 +1003,17 @@ top three, See all), recent activity in sentences. The signature is the shell's 
 `getConnectedIntelligence`, `saveConnectedIntelligence`, `revokeConnection`). The Beta sheet opens `ReportProblem`
 (`report-problem.tsx`, `submitReport`; the screenshot goes to the member's own folder of the `support` bucket).
 `listMyReports` has no control yet.
+
+## 22. Genesis polish (gen/polish, 3 Dec 2026, after the owner's review of the live preview)
+
+Applications (`/applications`) lists only postings ApplyNow actually sent, the same definition Home counts
+(`@/lib/appstatus`, homestats.ts): Sent, awaiting confirmation; Confirmed; Interview; Offer; Not selected. It
+reads through `listApplications` (`@/lib/applications.functions`: paged on the database with exact per-stage
+counts, never a slice of the latest rows) and its tiles come from `getHomeStats` with the all-time range, so the
+two pages agree. Parked postings that wait on the person are never listed or labelled "Needs you" there: one link
+row says how many jobs wait on answers and leads to Questions. `ResolveAllCard` (`resolveAll`, `getResolveStatus`)
+is back on Applications and reached from Needs your attention on Home, which now sits right below the Start card
+with shortcuts to Resolve all and Confirm these once (`FoundationCard`, restyled in glass, Yes before No, one line
+"Answering this lets N applications go"). Home's hero says "Let's work"; Start is a darker blue with a neon glow
+(`start-glow`) and stays pressable when setup is incomplete (it leads to what is missing). The resume read-back
+result is no longer shown to members in `JobDetailMeta`.

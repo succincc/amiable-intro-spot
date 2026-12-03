@@ -9,6 +9,7 @@ import {
   ClipboardList,
   ExternalLink,
   Mail,
+  ChevronRight,
   MailCheck,
   Play,
   Send,
@@ -187,11 +188,11 @@ export function HomeDashboard({
   return (
     <div className="mx-auto max-w-3xl space-y-6">
       <header className="space-y-2 pt-2">
-        <h1 className="text-4xl font-semibold tracking-tight text-foreground sm:text-5xl">
-          Your career, elevated.
-        </h1>
+        <h1 className="type-hero text-foreground">Let's work</h1>
         <p className="text-base text-muted-foreground sm:text-lg">
-          Your next opportunity is closer than you think.
+          {loaded?.running
+            ? "We're working our magic and currently applying"
+            : "Opportunities are waiting for you. Press start to begin"}
         </p>
       </header>
 
@@ -239,9 +240,18 @@ export function HomeDashboard({
           ) : (
             <Button
               type="button"
-              className="h-16 w-full rounded-2xl bg-gradient-to-b from-primary to-[var(--ocean,var(--primary))] text-lg font-semibold text-primary-foreground shadow-lg shadow-primary/20 hover:brightness-105 motion-reduce:transition-none"
-              disabled={busy || !loaded.canStart}
-              onClick={() => void setOn(true)}
+              className="start-glow h-16 w-full rounded-[20px] text-lg font-semibold hover:brightness-110 motion-reduce:transition-none"
+              disabled={busy}
+              aria-describedby={!loaded.canStart ? "home-setup" : undefined}
+              onClick={() => {
+                // Not ready yet: the button stays pressable and takes the person to what is missing.
+                if (!loaded.canStart) {
+                  document.getElementById("home-setup")?.scrollIntoView({ behavior: "smooth", block: "center" });
+                  document.getElementById("home-setup-continue")?.focus();
+                  return;
+                }
+                void setOn(true);
+              }}
             >
               <Play className="size-6 fill-current" aria-hidden="true" />{" "}
               {busy ? "Starting…" : "Start"}
@@ -257,7 +267,8 @@ export function HomeDashboard({
           We'll take care of the rest, wherever supported.
         </p>
         {loaded && !loaded.running && unmet.length > 0 ? (
-          <div className="space-y-2 border-t border-border pt-3">
+          <div id="home-setup" className="space-y-2 border-t border-border pt-3">
+            <p className="text-sm font-medium">Before the first application:</p>
             <ul className="space-y-1.5 text-sm">
               {unmet.map((p) => (
                 <li key={p.key} className="flex items-start gap-2">
@@ -267,7 +278,7 @@ export function HomeDashboard({
               ))}
             </ul>
             <Button asChild variant="outline" className="min-h-11">
-              <Link to="/settings">Continue setup</Link>
+              <Link id="home-setup-continue" to="/settings">Continue setup</Link>
             </Button>
           </div>
         ) : loaded && toAdd.length > 0 ? (
@@ -314,16 +325,6 @@ export function HomeDashboard({
         </DialogContent>
       </Dialog>
 
-      <HomeTiles stats={stats.data ?? null} />
-      <ProgressCard
-        stats={stats.data ?? null}
-        range={range}
-        onRange={setRange}
-        pending={stats.isPending}
-        error={stats.error}
-        onRetry={() => void stats.refetch()}
-      />
-
       <section aria-labelledby="home-needs" className="space-y-3">
         <div className="flex items-baseline justify-between gap-2">
           <h2 id="home-needs" className="text-lg font-semibold text-foreground">
@@ -340,6 +341,20 @@ export function HomeDashboard({
               {showAllNeeds ? "Show fewer" : "See all"}
             </Button>
           ) : null}
+        </div>
+        <div className="grid gap-2 sm:grid-cols-2">
+          <AttentionLink
+            to="/applications"
+            hash="resolve-all"
+            title="Resolve all"
+            note="Answer what your profile and resume support, then resume applying"
+          />
+          <AttentionLink
+            to="/review"
+            hash="confirm-these-once"
+            title="Confirm these once"
+            note="A few facts only you can confirm; each lets applications go"
+          />
         </div>
         {q.isPending ? (
           <div aria-busy="true" className="space-y-2">
@@ -421,6 +436,16 @@ export function HomeDashboard({
           </div>
         )}
       </section>
+
+      <HomeTiles stats={stats.data ?? null} />
+      <ProgressCard
+        stats={stats.data ?? null}
+        range={range}
+        onRange={setRange}
+        pending={stats.isPending}
+        error={stats.error}
+        onRetry={() => void stats.refetch()}
+      />
 
       <section aria-labelledby="home-activity" className="space-y-3">
         <h2 id="home-activity" className="text-lg font-semibold text-foreground">
@@ -618,5 +643,22 @@ function NeedsItemCard({
         ) : null}
       </div>
     </article>
+  );
+}
+
+/** One shortcut row in Needs your attention. */
+function AttentionLink({ to, hash, title, note }: { to: "/applications" | "/review"; hash: string; title: string; note: string }) {
+  return (
+    <Link
+      to={to}
+      hash={hash}
+      className="glass-card flex min-h-14 items-center gap-3 rounded-2xl px-4 py-3 transition-colors duration-200 hover:bg-accent"
+    >
+      <span className="min-w-0 flex-1">
+        <span className="block text-sm font-semibold">{title}</span>
+        <span className="block text-xs text-muted-foreground">{note}</span>
+      </span>
+      <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+    </Link>
   );
 }
