@@ -211,7 +211,41 @@ stored choice (`search_config.send_review`) and whether it is the owner's round.
 everybody's: it is read inside `sendsReviewBand` (unit: the stop holds whatever is stored and whoever it is). Never
 chosen, or a database without the column: as before. Unit "review band: the applier sends a held band only ...".
 
-## Previous employers' addresses on Workday (REC's request, 00:30 UTC): NOT started
+## Run 3 (EXE3, 3 Dec from 02:35 UTC): increment 1 certified, raw address controls, form recovery
+
+Increment 1: asr/exe 156ec37 certified (checks 47021308576: 8 of 8 jobs, gate-env x3, fixtures = the full
+self-test on GitHub) and merged to main as 3fa7515. The two commits keep the stopped agent's trailer (the
+coordinator accepted them as they are).
+
+| # | Requirement | Acceptance | Status | Evidence |
+|---|---|---|---|---|
+| 2a | A previous employer's address control never reaches the person as a question | the control is recognized by its machine id on Paylocity (`public-candidate-work-history-address-<n>-*`), on Workday (`workExperience-<n>--location`) and in the usual list shapes (`employment[0].address.city`, `work_history_1_zip`, ...); recordUnknowns hands none of them over; the stop note names each in words (`work history address (form block N): a previous employer's ...`; asklayer: researchable) | built, tested (isolated) | `historyaddress.mjs`; unit "history address" x4; selftest `paylocity: work history` (13 of 13 Paylocity cases pass), with new checks: no machine id in the note, nothing handed to the person. Baseline: the note named `address line 1 public-candidate-work-his...` and said "the person's to confirm" (FAIL) |
+| 2b | Filled from the record, part by part, on any system; researched and held otherwise | the role's own town for a location box (the block's title narrows it; a role the person gave as remote is "Remote"), or the employer's typeable stored address (confirmed or researched), part by part; input or native list (exact line only); county felt for (`loadCounties`: a later column); never the home address; nothing on file: `historyAddresses` researches the employer, the box is held and the note says research holds it | built, tested (isolated) | selftest `work history address: workday` x2. Baseline (old code): FAIL x2, Workday **sent the person's home town** in every past role's Location (`["Princeton, NJ","Princeton, NJ"]`). After: each role's own town, sent once; a role with no town and no address held, not sent, nothing asked |
+| 2c | Workday history address shape from a rehearsal | the "labels:" line of the My Experience step | NOT met: rehearsal 47014670782 never reached My Experience (7 "labels:" lines, all My Information). The fixture models the standard block's one Location box. Request below |
+| 3a | Form recovery: repair and retry in the same run | a value refused for its format, where the form's error shows the shape it wants (phone, ZIP, date), is typed again in that shape (the same digits) and the screen pressed again once (a Next; never a final Submit, which the step loop never presses), or the form read back again at the gate before any press; nothing guessed when no shape is shown; a value a mask rewrites is put back | built, tested (isolated) | `formrecover.mjs`; unit "form recovery" x2; selftest `form recovery` x3. Baseline (old code): 2 of 3 FAIL, both set out for the person ("the portal refused to move past this screen over: phone ... as (555) 555-5555"; "Phone (the form refuses what it holds: ...)"); after: 3 of 3 pass, sent once with "(732) 555-0100", the no-shape form still not sent |
+| 3b | REFIXED for every repair | key, fixtures, module accounted | built | `format-refusal` (notes of those two shapes, any system, at ASSURANCE); fixture group "form recovery" and `formrecover.mjs` name it. `historyaddress.mjs` and the group "work history address": none (it withholds a wrong answer; nothing parked waits on a retry) |
+
+Changes that can lower sending, said as the rules ask:
+- 2b: a Workday past role's Location with no town on file for that role and no stored address for the employer was
+  typed with the person's home town and sent; now the posting is held until the address is on file (research, or
+  the person's own town for the role in Settings → experience). The one-time answer that restores it: the role's
+  location in the person's work history.
+
+Review (code-review skill, medium, diff 9437769..c6f9030): 10 findings, all addressed before the next push: held
+label words kept per posting (another posting's "Location" question was dropped); a block's country left to the
+applier's own rules as before; "#" shapes and an error that quotes the refused value; a mask that rewrites the value
+gets the old value back; one repair a screen per visit (was per process); the same refusal after a repair stops the
+screen; a remote role never gets the employer's office town; the note says research only where an address is
+missing; machine-named phone boxes.
+
+Not done:
+- For REC: `backlogclass.mjs layerOf` counts "personal: a previous employer's address" (66 questions on 13 postings in
+  audit 46976333790) as the person's layer, while `asklayer.mjs` says researchable; one line there.
+- Nothing requeues a posting held on a previous employer's address when the research settles it (an
+  `employer_addresses` row turning resolved or confirmed): REC/LIFE (the requeue trigger reads answers and profile
+  facts only).
+
+## Previous employers' addresses on Workday (REC's request, 00:30 UTC): built in run 3 (above), shape unconfirmed
 
 Why not in this run: it must be built on REC's branch once it is on main (c6e8ecc rewrites employerprep.mjs,
 employerresearch.mjs, resolveall.mjs and 197 lines of apply.mjs); and there is no page shape: no Workday form in

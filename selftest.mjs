@@ -160,6 +160,52 @@ const PLAIN_FORM = `<!doctype html><html><head><title>Vendor Coordinator</title>
 </script>
 </body></html>`;
 
+// asr/exe (formrecover.mjs): a form that refuses a phone number for its format, saying the shape it wants. `mode`:
+//   "steps"   two screens: Next refuses "Please enter a valid phone number, as (555) 555-5555" beside the box;
+//   "noshape" the same, its error naming no shape (nothing to type it again as: never guessed);
+//   "blur"    one screen: the box itself marked refused as soon as it is left, before anything is pressed.
+// What was sent, and how many times a screen was refused, told to the test's own server.
+const fmtForm = (mode) => `<!doctype html><html><head><title>Inventory Clerk</title></head><body>
+<h1>Inventory Clerk</h1>
+<form id="f" novalidate>
+ <section id="s1">
+  <p><label for="first_name">First Name *</label><input id="first_name" name="first_name" required></p>
+  <p><label for="last_name">Last Name *</label><input id="last_name" name="last_name" required></p>
+  <p><label for="email">Email *</label><input id="email" name="email" type="email" required></p>
+  <p><label for="phone">Phone *</label><input id="phone" name="phone" type="tel" required aria-describedby="phone-err"><span id="phone-err" class="error"></span></p>
+  <p><label for="resume">Resume *</label><input id="resume" name="resume" type="file"></p>
+  ${mode === "blur" ? '<p><button type="submit">Submit Application</button></p>' : '<p><button type="button" id="next">Next</button></p>'}
+ </section>
+ ${mode === "blur" ? "" : '<section id="s2" hidden><h2>Review</h2><p><button type="submit">Submit Application</button></p></section>'}
+ <div role="alert" id="top" style="display:none"></div>
+</form>
+<script>
+  const MODE = ${JSON.stringify(mode)};
+  let refused = 0;
+  const ph = document.getElementById("phone");
+  const good = () => /^\\(\\d{3}\\) \\d{3}-\\d{4}$/.test(ph.value);
+  const mark = () => {
+    const bad = !good();
+    ph.setAttribute("aria-invalid", bad ? "true" : "false");
+    document.getElementById("phone-err").textContent = bad ? (MODE === "noshape" ? "Please enter a valid phone number." : "Please enter a valid phone number, as (555) 555-5555") : "";
+    return bad;
+  };
+  if (MODE === "blur") for (const ev of ["input", "change", "blur"]) ph.addEventListener(ev, () => { if (ph.value) mark(); });
+  const next = document.getElementById("next");
+  if (next) next.addEventListener("click", () => {
+    if (mark()) { refused++; const t = document.getElementById("top"); t.textContent = "Please correct the errors below."; t.style.display = "block"; fetch("/fmt/refused", { method: "POST" }).catch(() => {}); return; }
+    document.getElementById("top").style.display = "none";
+    document.getElementById("s1").hidden = true; document.getElementById("s2").hidden = false;
+  });
+  document.getElementById("f").addEventListener("submit", (e) => {
+    e.preventDefault();
+    if (mark()) { refused++; fetch("/fmt/refused", { method: "POST" }).catch(() => {}); return; }
+    fetch("/fmt/got", { method: "POST", body: JSON.stringify({ phone: ph.value, first: document.getElementById("first_name").value }) }).catch(() => {});
+    setTimeout(() => { document.body.innerHTML = "<h2>Application submitted</h2><p>Thank you. We have received your application.</p>"; }, 800);
+  });
+</script>
+</body></html>`;
+
 // A form that asks the two questions once answered "Yes" for everybody: does
 // the person meet the posting's minimum qualifications, and is the pay
 // acceptable. What it was given is told to the test's own server.
@@ -1259,8 +1305,10 @@ let lastCodeSent = null;
 const UKG_ON_FILE = /ukgsignin|ukglocked/i;
 const UKGX_SAVED = [];
 let plainGot = null;
+const FMT = { got: [], refused: 0 }; // asr/exe: the format-refusing form (formrecover.mjs)
 let qualsGot = null;
 let wdGot = null;
+const wdLoc = []; // asr/exe: what the work-experience Location boxes held, each time one changed
 let ghBoardSent = 0;
 const wdRefused = [];
 /** Which button of the Workday posting's cookie banner was pressed ("blankdoor"), in order. */
@@ -1352,7 +1400,10 @@ const agentAsked = { agent: 0, other: 0 };
 // Employer-history cases: the person's roles (experience rows) and their stored
 // employer addresses; null addresses = the table is not there yet. Made up.
 const HIST = { experience: [], addresses: [], saved: [] };
-const histReset = (experience = [], addresses = []) => { HIST.experience = experience; HIST.addresses = addresses; HIST.saved = []; };
+const histReset = (experience = [], addresses = []) => { HIST.experience = experience; HIST.addresses = addresses; HIST.saved = []; ASKED.length = 0; };
+// asr/exe: every question handed to the person (POST /rest/v1/answers), its words only, for the cases that must hand none.
+const ASKED = [];
+const askedHistory = () => ASKED.filter((q) => /work.?history|work.?experience|employment|\blocation\b|address|\bcity\b|\bzip\b|\bstate\b/i.test(q));
 const FIXTURE_ROLE = { company: "Fixture Goods LLC", title: "Owner", location: "Toms River, NJ", start_date: "2019", end_date: "2025", details: "" };
 const histRow = (over = {}) => ({ employer_key: "fixture goods", employer: "Fixture Goods LLC", branch_key: "toms river|NJ", role_city: "Toms River", role_state: "NJ", status: "confirmed", street: "200 Fixture Way", street2: null, city: "Toms River", region: "NJ", postal_code: "08753", source: "person", reason: null, options: [], ...over });
 const server = http.createServer((req, res) => {
@@ -1388,6 +1439,14 @@ const server = http.createServer((req, res) => {
     return;
   }
   if (url.pathname === "/stop/pressed") { stopPressed++; res.writeHead(200, { "Content-Type": "application/json" }); return res.end("{}"); }
+  if (url.pathname === "/fmt/job") { res.writeHead(200, { "Content-Type": "text/html" }); return res.end(fmtForm(url.searchParams.get("mode") ?? "steps")); }
+  if (url.pathname === "/fmt/refused") { FMT.refused++; req.resume(); res.writeHead(200, { "Content-Type": "application/json" }); return res.end("{}"); }
+  if (url.pathname === "/fmt/got") {
+    let body = "";
+    req.on("data", (d) => (body += d));
+    req.on("end", () => { try { FMT.got.push(JSON.parse(body)); } catch { FMT.got.push({}); } res.writeHead(200, { "Content-Type": "application/json" }); res.end("{}"); });
+    return;
+  }
   if (url.pathname === "/plain/got") {
     let body = "";
     req.on("data", (d) => (body += d));
@@ -1533,6 +1592,12 @@ const server = http.createServer((req, res) => {
   if (url.pathname === "/ukg/thirdparty") { ukgThirdParty++; res.writeHead(200, { "Content-Type": "text/html" }); return res.end("<p>third party</p>"); }
   if (url.pathname.startsWith("/ukg/u/reset")) { ukgReset++; res.writeHead(200, { "Content-Type": "text/html" }); return res.end('<form><p><label for="e">Email address</label><input id="e" type="email"></p><p><button type="button">Continue</button></p></form>'); }
   if (url.pathname === "/ukg/u/signup" && req.method === "POST") { ukgSignups++; req.resume(); res.writeHead(200, { "Content-Type": "text/html" }); return res.end(UKG_SIGNUP("The user already exists.")); }
+  if (url.pathname === "/wd/loc") {
+    let body = "";
+    req.on("data", (d) => (body += d));
+    req.on("end", () => { try { wdLoc.push(JSON.parse(body)); } catch { /* none */ } res.writeHead(200, { "Content-Type": "application/json" }); res.end("{}"); });
+    return;
+  }
   if (url.pathname === "/wd/got" || url.pathname === "/wd/refused") {
     let body = "";
     req.on("data", (d) => (body += d));
@@ -1709,6 +1774,12 @@ const server = http.createServer((req, res) => {
       return;
     }
     return send("application/json", JSON.stringify(HIST.addresses));
+  }
+  if (url.pathname === "/rest/v1/answers" && req.method === "POST") {
+    let b = "";
+    req.on("data", (d) => (b += d));
+    req.on("end", () => { try { for (const r of [].concat(JSON.parse(b))) ASKED.push(String(r?.question ?? "")); } catch { /* none */ } send("application/json", "[]"); });
+    return;
   }
   if (url.pathname.startsWith("/rest/v1/")) return send("application/json", "[]");
   if (url.pathname.startsWith("/api/")) return send("application/json", "{}");
@@ -2031,6 +2102,36 @@ const cases = [
       : !/_Cover_Letter_/.test(plainGot.letterFile ?? "") ? `the cover letter's upload holds ${plainGot.letterFile ?? "nothing"}`
       : !/^Dear Hiring Manager,/.test(plainGot.letterText ?? "") || !/Sam Fixture\s*$/.test(plainGot.letterText ?? "") ? "the cover letter box was not given a letter"
       : !/vendor relationships, scheduling and inventory/i.test(plainGot.letterText) ? "the letter does not use the resume's own words"
+      : null,
+  },
+  {
+    name: "form recovery: a screen refused over the phone's format ('as (555) 555-5555') — the number on file typed again in that shape and the screen pressed again, once; sent once with the same digits",
+    job: { id: "selftest-fmt-steps", url: `${base}/fmt/job?mode=steps`, apply_url: `${base}/fmt/job?mode=steps`, title: "Inventory Clerk", company: "Format Co", ats: "none", location: "Princeton, NJ", description: "Requirements: inventory counts and receiving." },
+    before: () => { FMT.got.length = 0; FMT.refused = 0; },
+    check: () =>
+      FMT.got.length !== 1 ? `sent ${FMT.got.length} time(s); the screen was refused ${FMT.refused} time(s)`
+      : FMT.got[0].phone !== "(732) 555-0100" ? `sent with the phone ${JSON.stringify(FMT.got[0].phone)}`
+      : FMT.refused !== 1 ? `the screen was refused ${FMT.refused} time(s), not once`
+      : null,
+  },
+  {
+    name: "form recovery: the same refusal naming no shape — nothing to type it again as, so nothing is guessed: pressed again at most once more, never sent, set out with the reason",
+    job: { id: "selftest-fmt-noshape", url: `${base}/fmt/job?mode=noshape`, apply_url: `${base}/fmt/job?mode=noshape`, title: "Inventory Clerk", company: "Format Co", ats: "none", location: "Princeton, NJ", description: "Requirements: inventory counts and receiving." },
+    before: () => { FMT.got.length = 0; FMT.refused = 0; },
+    expect: (o) =>
+      FMT.got.length ? `sent ${FMT.got.length} time(s) with ${JSON.stringify(FMT.got[0].phone)}`
+      : o.status === "applied" ? "filed as applied"
+      : FMT.refused > 3 ? `the screen was pressed ${FMT.refused} times (the retries are bounded)`
+      : null,
+  },
+  {
+    name: "form recovery: a box the form marks refused for its format as soon as it is left (before anything is pressed) — read back at Submit, typed again in the shape its error shows, read back again and sent once",
+    job: { id: "selftest-fmt-blur", url: `${base}/fmt/job?mode=blur`, apply_url: `${base}/fmt/job?mode=blur`, title: "Inventory Clerk", company: "Format Co", ats: "none", location: "Princeton, NJ", description: "Requirements: inventory counts and receiving." },
+    before: () => { FMT.got.length = 0; FMT.refused = 0; },
+    check: () =>
+      FMT.got.length !== 1 ? `sent ${FMT.got.length} time(s); Submit refused ${FMT.refused} time(s)`
+      : FMT.got[0].phone !== "(732) 555-0100" ? `sent with the phone ${JSON.stringify(FMT.got[0].phone)}`
+      : FMT.refused ? `Submit was refused ${FMT.refused} time(s) (pressed before the form held the phone in its shape)`
       : null,
   },
   {
@@ -2820,6 +2921,39 @@ const cases = [
     },
   },
   {
+    // asr/exe (historyaddress.mjs): Workday's work-experience Location box, named only "workExperience-<n>--location".
+    name: "work history address: workday, each block's Location box (named only by its id) takes the town the person gave for that role, never the home town; sent once, nothing asked",
+    job: { id: "selftest-wd-exploc", url: `${WORKDAY}/en-US/External/job/Princeton-NJ/Dock-Lead_R1?mode=experience-location`, apply_url: `${WORKDAY}/en-US/External/job/Princeton-NJ/Dock-Lead_R1?mode=experience-location`, title: "Dock Lead", company: "Example Freight", ats: "workday", location: "Princeton, NJ", description: "Requirements: scheduling, receiving and inventory counts." },
+    profile: { statements: { resume_complete: "Yes" }, citizenship: "United States only", ...DECLINES_ALL, city: "Princeton", state: "NJ",
+      resume_text: "Sam Fixture\nsam.fixture@mail.test\nPrinceton, NJ\nOperations Lead\nCurrent Co\nMar 2021 - Present\nRan the dock schedule for a team of twelve people every week\nDock Associate\nPrior Co\nJun 2016 - Dec 2020\nMoved freight for the team daily across two busy docks\n" },
+    before: () => { wdGot = null; wdRefused.length = 0; wdLoc.length = 0; resetEmployerHistory(); histReset([{ company: "Current Co", title: "Operations Lead", location: "Trenton, NJ", start_date: "2021", end_date: "Present", details: "" }, { company: "Prior Co", title: "Dock Associate", location: "Edison, NJ", start_date: "2016", end_date: "2020", details: "" }], []); },
+    after: () => { resetEmployerHistory(); histReset(); },
+    check: () => {
+      const g = wdGot;
+      return !g ? `the application never reached Submit; the portal refused ${JSON.stringify(wdRefused.slice(-2))}`
+        : g.wx1loc !== "Trenton, NJ" || g.wx2loc !== "Edison, NJ" ? `the blocks' Location boxes hold ${JSON.stringify([g.wx1loc, g.wx2loc])}, not each role's own town (Trenton, NJ; Edison, NJ)`
+        : askedHistory().length ? `handed to the person: ${JSON.stringify(askedHistory().slice(0, 4))}`
+        : null;
+    },
+  },
+  {
+    name: "work history address: workday, a block whose role has no town on file and no stored address: held for the program's research (never the home town, never a question for the person, never the machine id in the note); nothing sent",
+    job: { id: "selftest-wd-exploc-held", url: `${WORKDAY}/en-US/External/job/Princeton-NJ/Dock-Lead_R1?mode=experience-location`, apply_url: `${WORKDAY}/en-US/External/job/Princeton-NJ/Dock-Lead_R1?mode=experience-location`, title: "Dock Lead", company: "Example Freight", ats: "workday", location: "Princeton, NJ", description: "Requirements: scheduling, receiving and inventory counts." },
+    profile: { statements: { resume_complete: "Yes" }, citizenship: "United States only", ...DECLINES_ALL, city: "Princeton", state: "NJ",
+      resume_text: "Sam Fixture\nsam.fixture@mail.test\nPrinceton, NJ\nOperations Lead\nCurrent Co\nMar 2021 - Present\nRan the dock schedule for a team of twelve people every week\nDock Associate\nPrior Co\nJun 2016 - Dec 2020\nMoved freight for the team daily across two busy docks\n" },
+    before: () => { wdGot = null; wdRefused.length = 0; wdLoc.length = 0; resetEmployerHistory(); histReset([{ company: "Current Co", title: "Operations Lead", location: "Trenton, NJ", start_date: "2021", end_date: "Present", details: "" }, { company: "Prior Co", title: "Dock Associate", location: "", start_date: "2016", end_date: "2020", details: "" }], []); },
+    after: () => { resetEmployerHistory(); histReset(); },
+    expect: (o) =>
+      wdGot ? `it was sent with ${JSON.stringify([wdGot.wx1loc, wdGot.wx2loc])}`
+      : o.status !== "needs_help" ? `it ended as ${o.status}/${o.help_reason}: ${String(o.note ?? "").slice(0, 160)}`
+      : /princeton/i.test(JSON.stringify(wdLoc)) || wdRefused.some((r) => /princeton/i.test(JSON.stringify(r.loc ?? []))) ? `the home town was typed: ${JSON.stringify(wdLoc.slice(-2))}`
+      : wdLoc.at(-1)?.[0] !== "Trenton, NJ" || wdLoc.at(-1)?.[1] ? `the Location boxes hold ${JSON.stringify(wdLoc.at(-1) ?? null)}, not the known role's town and nothing for the other`
+      : !/held while the program researches it/i.test(String(o.note ?? "")) ? `the stop note does not say the program holds it for research: ${String(o.note ?? "").slice(0, 300)}`
+      : /workexperience-\d|workExperience-\d/i.test(String(o.note ?? "")) ? `the stop note names a box by its machine id: ${String(o.note ?? "").slice(0, 300)}`
+      : askedHistory().length ? `handed to the person as questions: ${JSON.stringify(askedHistory().slice(0, 4))}`
+      : null,
+  },
+  {
     name: "workday late: Apply, then Apply Manually, and the application step at its own address shows one heading and nothing else until it is loaded again; given its time and a reload, it is drawn and sent once; never filed as a form with no Submit button",
     job: { id: "selftest-wd-late", posted_at: new Date().toISOString(), url: `${WORKDAY}/en-US/External/job/Princeton-NJ/Dock-Lead_R1?mode=latepost`, apply_url: `${WORKDAY}/en-US/External/job/Princeton-NJ/Dock-Lead_R1?mode=latepost`, title: "Dock Lead", company: "Example Freight", ats: "workday", location: "Princeton, NJ", description: "Requirements: scheduling, receiving and inventory counts." },
     profile: { statements: { resume_complete: "Yes" }, citizenship: "United States only", ...DECLINES_ALL },
@@ -3328,6 +3462,9 @@ const cases = [
       : o.status !== "needs_help" ? `it ended as ${o.status}/${o.help_reason}: ${String(o.note ?? "").slice(0, 120)}`
       : !/previous employer's street address/i.test(String(o.note ?? "")) ? `the stop note does not say why: ${String(o.note ?? "").slice(0, 160)}`
       : /12 Harbor|90 Mill/.test(JSON.stringify(PAYLOCITY_SEEN.wh ?? {})) ? "an offered location was typed before the person chose"
+      // asr/exe (historyaddress.mjs): the block's boxes are the program's to type or research, never a question.
+      : /public-candidate|work-history-address/i.test(String(o.note ?? "")) ? `the stop note names a box by its machine id: ${String(o.note ?? "").slice(0, 300)}`
+      : askedHistory().length ? `the block's boxes were handed to the person as questions: ${JSON.stringify(askedHistory().slice(0, 4))}`
       : null,
   },
   {
@@ -3340,6 +3477,10 @@ const cases = [
       : o.status !== "needs_help" ? `it ended as ${o.status}/${o.help_reason}: ${String(o.note ?? "").slice(0, 120)}`
       : /5 Other|Trenton|1 Main|Princeton|08540/.test(JSON.stringify(PAYLOCITY_SEEN.wh ?? {})) ? `the work-history block was given ${JSON.stringify(PAYLOCITY_SEEN.wh)}`
       : !/previous employer's street address/i.test(String(o.note ?? "")) ? `the stop note does not say why: ${String(o.note ?? "").slice(0, 160)}`
+      // asr/exe (historyaddress.mjs): held for the program's research, named as what it is, never asked of the person.
+      : !/held while the program researches it/i.test(String(o.note ?? "")) ? `the stop note does not say the program holds it for research: ${String(o.note ?? "").slice(0, 300)}`
+      : /public-candidate|work-history-address/i.test(String(o.note ?? "")) ? `the stop note names a box by its machine id: ${String(o.note ?? "").slice(0, 300)}`
+      : askedHistory().length ? `the block's boxes were handed to the person as questions: ${JSON.stringify(askedHistory().slice(0, 4))}`
       : null,
   },
   {

@@ -116,11 +116,13 @@ function monthYear(base, v) {
     '<input id="' + base + '-dateSectionMonth-input" data-automation-id="dateSectionMonth-input" role="spinbutton" aria-label="Month" aria-required="true" maxlength="2" size="2" value="' + v[0] + '">/' +
     '<input id="' + base + '-dateSectionYear-input" data-automation-id="dateSectionYear-input" role="spinbutton" aria-label="Year" aria-required="true" maxlength="4" size="4" value="' + v[1] + '"></div>';
 }
-function wexp(n, title, company, from, to) {
+function wexp(n, title, company, from, to, loc = false) {
   const b = "workExperience-" + (40 + n) + "--";
+  // asr/exe "experience-location": the block's one free-text Location box, required, named only by its id.
+  const where = loc ? field("wx" + n + "loc", "Location", '<input id="' + b + 'location" data-automation-id="location" aria-required="true">') : "";
   return '<div data-automation-id="workExperience-' + n + '" role="group" aria-label="Work Experience ' + n + '"><h4>Work Experience ' + n + '</h4>' +
     field("wx" + n + "title", "Job Title", '<input id="' + b + 'jobTitle" data-automation-id="jobTitle" aria-required="true" value="' + title + '">') +
-    field("wx" + n + "company", "Company", '<input id="' + b + 'companyName" data-automation-id="company" value="' + company + '">', false) +
+    field("wx" + n + "company", "Company", '<input id="' + b + 'companyName" data-automation-id="company" value="' + company + '">', false) + where +
     field("wx" + n + "current", "I currently work here", '<span><input type="checkbox" id="' + b + 'currentlyWorkHere" data-automation-id="currentlyWorkHere" data-block="' + n + '"><label for="' + b + 'currentlyWorkHere">I currently work here</label></span>', false) +
     field("wx" + n + "from", "From", monthYear(b + "startDate", from)) +
     '<div id="to-' + n + '">' + field("wx" + n + "to", "To", monthYear(b + "endDate", to)) + '</div></div>';
@@ -150,6 +152,7 @@ function screen() {
     // Two Work Experience blocks as Workday's reading of the resume leaves them: the current role with no To,
     // a past role whose To holds a month and no year (apply 46579476108: "Error-To … Invalid Date: 12/").
     if (MODE === "experience") h += wexp(1, "Operations Lead", "Current Co", ["3", "2021"], ["", ""]) + wexp(2, "Dock Associate", "Prior Co", ["6", "2016"], ["12", ""]);
+    if (MODE === "experience-location") h += wexp(1, "Operations Lead", "Current Co", ["3", "2021"], ["", ""], true) + wexp(2, "Dock Associate", "Prior Co", ["6", "2016"], ["12", "2020"], true);
   } else if (name === "Application Questions") {
     h += pick("q-age", "Are you at least 18 years of age?", ["Yes", "No"]);
     h += pick("q-auth", "Are you legally authorized to work in the United States?", ["Yes", "No"]);
@@ -291,7 +294,7 @@ document.getElementById("next").addEventListener("click", () => {
       const a = f.querySelector("[data-automation-id=inputAlert]"); if (a) { a.textContent = "The field " + labelOf(f) + " is required and must have a value."; a.classList.remove("hidden"); }
       const c = f.querySelector("input, button[aria-haspopup], textarea"); if (c) c.setAttribute("aria-invalid", "true");
     }
-    fetch("/wd/refused", { method: "POST", body: JSON.stringify({ step: STEPS[at], empty: empty.map(labelOf) }) }).catch(() => {});
+    fetch("/wd/refused", { method: "POST", body: JSON.stringify({ step: STEPS[at], empty: empty.map(labelOf), ...(MODE === "experience-location" ? { loc: [got.wx1loc, got.wx2loc] } : {}) }) }).catch(() => {});
     return;
   }
   if (at === STEPS.length - 1) {
@@ -307,6 +310,12 @@ document.getElementById("next").addEventListener("click", () => {
 });
 document.getElementById("back").addEventListener("click", () => { if (at > 0) { at--; screen(); } });
 screen();
+// asr/exe: what the work-experience Location boxes hold whenever one changes (made-up data only), for the cases that stop.
+if (MODE === "experience-location") document.addEventListener("input", (e) => {
+  if (!/--location$/.test(e.target?.id ?? "")) return;
+  const v = (n) => document.getElementById("workExperience-" + (40 + n) + "--location")?.value ?? "";
+  fetch("/wd/loc", { method: "POST", body: JSON.stringify([v(1), v(2)]) }).catch(() => {});
+}, true);
 // closure REL: "late" is Workday's Apply Manually step as production met it (46763564700): one heading and nothing
 // else, the document complete. Its first load never draws the step (a script that failed to start); loaded again,
 // it draws it. Filed on fin/int as "No submit button found after filling 0 fields ... no buttons; 0 box(es)".
