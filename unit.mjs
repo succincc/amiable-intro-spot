@@ -13658,5 +13658,40 @@ if (process.features?.typescript) {
   ], [[["a", 0], ["c", 0], ["b", 10_000]], 1, 1, 1, 10_000, 1, [["a", 0], ["c", 0], ["b", 0]], [["a", 0], ["c", 0], ["b", 0]], 0]);
 }
 
+{
+  // asr/disc: a waiting posting its own board's whole list no longer shows is closed (delisted.mjs); narrow on purpose.
+  const D = await import("./delisted.mjs");
+  const gh = (id) => ({ ref: id, url: `https://job-boards.greenhouse.io/acme/jobs/${id}`, apply_url: `https://job-boards.greenhouse.io/acme/jobs/${id}` });
+  const list = [gh(400001), gh(400002), gh(400003)];
+  const rows = [
+    { id: 1, url: "https://boards.greenhouse.io/acme/jobs/400002" },            // still listed
+    { id: 2, url: "https://boards.greenhouse.io/acme/jobs/399999?gh_src=x" },   // gone
+    { id: 3, url: "https://boards.greenhouse.io/other/jobs/399998" },           // another board
+    { id: 4, url: "https://careers.acme.example/jobs?gh_jid=399997" },          // the employer's own domain: left alone
+    { id: 5, url: "https://jobs.lever.co/acme/0b3f7c1e-1111-4a2b-9c3d-123456789abc" }, // another system
+  ];
+  const lv = (u) => ({ url: `https://jobs.lever.co/acme/${u}`, apply_url: `https://jobs.lever.co/acme/${u}/apply` });
+  const lvRows = [{ id: 7, url: "https://jobs.lever.co/acme/0b3f7c1e-1111-4a2b-9c3d-123456789abc" }, { id: 8, url: "https://jobs.lever.co/ACME/9a9a9a9a-2222-4a2b-9c3d-123456789abc" }];
+  const shapeless = [{ url: "https://careers.acme.example/a" }, { url: "https://careers.acme.example/b" }, gh(400001)];
+  const many = Array.from({ length: 40 }, (_, i) => ({ id: 100 + i, url: `https://boards.greenhouse.io/acme/jobs/${300000 + i}` }));
+  check("delisted: only the board just read, by board and number, only when the list gave its numbers, at most the cap", [
+    D.goneFrom({ ats: "greenhouse", token: "Acme" }, list, rows),
+    D.goneFrom({ ats: "lever", token: "acme" }, [lv("0b3f7c1e-1111-4a2b-9c3d-123456789abc")], lvRows),
+    D.goneFrom({ ats: "greenhouse", token: "acme" }, shapeless, rows),
+    D.goneFrom({ ats: "greenhouse", token: "acme" }, [], rows),
+    D.goneFrom({ ats: "workday", token: "acme" }, list, rows),
+    D.goneFrom({ ats: "greenhouse", token: "acme" }, list, many).length,
+    D.boardIdOf("https://jobs.ashbyhq.com/Acme%20Co/0B3F7C1E-1111-4A2B-9C3D-123456789ABC/application"),
+  ], [[2], [8], [], [], [], 25, { ats: "ashby", board: "acme co", id: "0b3f7c1e-1111-4a2b-9c3d-123456789abc" }]);
+  // The quick reader asks for it only after a whole list answered 200 (not "not modified", not Workday's pages).
+  const qk = await import("./quick.mjs");
+  const seenFull = [];
+  const client = { get: async (u) => (u.includes("boards-api.greenhouse.io/v1/boards/acme/") ? { status: 200, json: { jobs: [{ id: 400001, title: "Analyst", absolute_url: "https://job-boards.greenhouse.io/acme/jobs/400001", location: { name: "Remote" } }] } } : { status: 304, notModified: true }), counts: {} };
+  const emps = [{ key: "greenhouse|acme", ats: "greenhouse", token: "acme", name: "Acme" }, { key: "greenhouse|beta", ats: "greenhouse", token: "beta", name: "Beta" }];
+  const state = { e: {}, c: {}, people: {}, k: {} };
+  await qk.sweepDue({ employers: emps, state, client, now: Date.now(), onFull: async (c, postings) => seenFull.push([c.token, postings.length]), parallel: 1 });
+  check("delisted: the quick reader hands on a whole list just read, and only that", seenFull, [["acme", 1]]);
+}
+
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);
