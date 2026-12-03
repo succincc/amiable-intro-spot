@@ -14569,5 +14569,33 @@ if (process.features?.typescript) {
     ["not the owner's round", null, null, [], ""]]);
 }
 
+{
+  // asr/qz (qzero.mjs): Question Zero, the pass's diagnostic: eight categories, masked wordings, never a protected topic to a model.
+  const Q = await import("./qzero.mjs");
+  const ctx = { facts: { work_authorized: "Yes", needs_sponsorship: "No" }, profile: { city: "Austin" }, answers: [{ question: "Are you willing to work weekends at this location?", answer: "Yes" }] };
+  const item = (question, more = {}) => ({ question, source: "person", ask: `q:${question.toLowerCase()}`, options: [], ...more });
+  const cats = [
+    Q.categoryOf(item("Will you require Acme Widgets to file, transfer, and/or sponsor an immigration case for employment visa status in the United States?"), "Acme Widgets", ctx).cat,
+    Q.categoryOf(item("Have you ever worked for Acme Widgets?"), "Acme Widgets", ctx).cat,
+    Q.categoryOf(item("Are you willing to work weekends at this location?"), "Acme Widgets", ctx).cat,
+    Q.categoryOf(item("Why do you want to join our team?"), "Acme Widgets", ctx).cat,
+    Q.categoryOf(item("Anything", { withheld: "release", path: "pass:release-withheld" }), "Acme Widgets", ctx).cat,
+    Q.categoryOf(item("Have you ever been convicted of a felony?"), "Acme Widgets", ctx).cat,
+    Q.categoryOf(item("Do you have", { cut: true }), "Acme Widgets", ctx).cat,
+  ];
+  check("qzero: categories (sponsorship on record, prior employment, an equivalent on file, prose, withheld, criminal, cut)", cats, [1, 8, 3, 5, 6, 7, 2]);
+  const s = Q.scrubWording("Email jo@x.com about Acme Widgets job 12345 at https://acme.com/jobs/1 by 2026", ["Acme Widgets"]);
+  check("qzero: a public wording names no employer, e-mail, URL or number", [/acme/i.test(s), /@|https?:|\d/.test(s.replace(/employer-[a-z0-9]+/g, "")), /employer-/.test(s)], [false, false, true]);
+  check("qzero: a protected topic is never model-reachable; a plain list is", [
+    Q.modelReachable(item("Are you a veteran?", { options: ["Yes", "No"] }), "", true),
+    Q.modelReachable(item("Have you ever worked for Acme?", { options: ["Yes", "No"] }), "Acme", true),
+    Q.modelReachable(item("Which CRM tools have you used?", { options: ["Salesforce", "HubSpot"] }), "", true),
+  ], [null, null, "list pick"]);
+  const plans = [{ job: { id: 1, company: "Acme Widgets" }, plan: { items: [item("Have you ever worked for Acme Widgets?"), item("Which CRM tools have you used?", { options: ["A", "B"] }), { question: "x", source: "verified" }] } }];
+  const d = Q.diagnose(plans, ctx);
+  const lines = Q.diagnosticLines(d, ["Acme Widgets"]);
+  check("qzero: the diagnostic counts postings by the hardest wait and prints masked items only", [d.waiting, d.postingCats[8], d.items.length, d.model.some, lines.some((l) => /acme/i.test(l)), lines.filter((l) => l.startsWith("question zero item")).length], [1, 1, 2, 1, false, 2]);
+}
+
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

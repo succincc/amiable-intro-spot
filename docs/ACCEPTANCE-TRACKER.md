@@ -131,3 +131,29 @@ autopilot is off.
 | F11 | Public logs carry no employer names | REC/LIFE | PROVEN | Resolve 47046133730 prints employer-xxxxx. One older log (apply 47015143821) has a partial name: owner decision (delete or let expire). |
 | F12 | No real former-employer address in fixtures | COORD | TESTED | 95486b6. Older history keeps them (rewriting public history is not done). |
 | F13 | Low: resolve_passes.requested_at writable by its owner | LIFE | NOT | A column-grant migration would close it. Low risk: it only affects that person's own throttle. |
+
+## G. Final Ascension (3 Dec; core target 23:00 UTC, hard deadline 04:59 UTC on 4 Dec)
+
+Agents (Opus):
+- **QZ**: Question Zero.
+- **UN**: blocked routes, Ashby/JazzHR/BambooHR, START/STOP.
+- **D2**: employer-direct discovery and feeds.
+
+| # | Requirement | Owner | Status | Evidence / next |
+|---|---|---|---|---|
+| G1 | Lovable steps 1–6 reconciled | COORD | PROVEN | bab3aa72: #29 and #26 SQL identical to the repository files (comments aside); header shows "…" / "Status unknown — Retry" / "Stopped" only from loaded data; Inbox/Settings/Questions changes; no server file touched. Lovable reports both migrations applied and 0 basic security findings. |
+| G2 | Autopilot: explicit authorization before live execution | COORD | WIP | The owner chose "Pause until I say" (10:40 UTC). The owner presses STOP; a watcher confirms "Autopilot is off" for person 1 in the next round. |
+| G3 | START/STOP during in-flight submissions | UN | WIP | |
+| G4 | Last sponsorship family from its exact production text | QZ | WIP | Full masked wording diagnostic in the resolve pass (needs no round gap). |
+| G5 | Resolve-pass starvation | QZ | WIP | pass=true skips while any round runs; rounds overlap almost continuously. |
+| G6 | 605 waiting on the person, in 8 categories; categories 1–6 resolved automatically | QZ | WIP | |
+| G7 | Background resolver and live applier with the same answering capabilities (grounded, free-model fallback, verified) | QZ | WIP | |
+| G8 | Meaning-based equivalence (a new wording is not a new question) | QZ | WIP | |
+| G9 | Ashby/JazzHR/BambooHR: real execution capability; automated where legitimate | UN | WIP | 1,480 queued + 180 parked held by the owner's HANDOFF/HOLD setting. |
+| G10 | 253 restricted: external vs configuration vs incomplete integration vs over-conservative | UN | WIP | |
+| G11 | 45 recoverable + 35 other holds | UN | WIP | |
+| G12 | Unread own career pages (NJ 387, remote 1,678) | D2 | WIP | |
+| G13 | Feed enable instructions (ZipRecruiter, Adzuna, Jooble, USAJOBS) | D2 | WIP | docs/FEEDS-ENABLE.md |
+| G14 | Scoped service identity instead of owner + act-as | COORD | EXTERNAL (owner step) | Built (enginecreds.mjs; #23 applied). Production rounds show no "engine login" line, so they still use the owner's login with act-as. Owner: create the engine user, insert it into engine_identity, add ENGINE_EMAIL/ENGINE_PASSWORD secrets (docs/ENGINE-CREDENTIALS.md §4). Removing the owner's act-as follows one clean day (§5), by design after today. |
+| G15 | Feature lifecycle audit (built/enabled/tested/deployed/proven) | COORD | WIP | Final report. |
+| G16 | Original-vs-current comparison with comparable measures | COORD | WIP | Final report. |
