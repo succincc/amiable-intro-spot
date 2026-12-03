@@ -60,3 +60,15 @@ for each (unit 1505/1505).
 | natcat "own page, no system recognised" (NJ; remote) | | | 387 of 671 unsupported; 1,732 of 2,117 (47086194735, `apply=false cold_in=true`, main d0bcca9) | after merge, same inputs; moves only once handed-on boards are read and the resolver's notes change |
 | discover employer_site, person 1 / person 2 | | | sites "nothing listed" 24 / 48; "its address not on the page" 1 / 0; postings read 54 / 81; eligible 2 / 10; qualified 2 / 5; additional and eligible 1 / 0; would hand on 1 / 0 (47086199185, `mode=report`) | after merge: same, plus the `employer-direct:` line |
 | jobposting | | | 108 sites, JobPosting on 2, wanted 0 and 1, saved 0, 45 needed a browser (47086203249, `apply=false`) | after merge: same, plus `employer-direct by method:` (robots forbade R, microdata, widgets) |
+
+## Platforms and reference repositories (assigned 3 Dec, ~10:55)
+
+| # | Item | Acceptance | Status | Evidence |
+|---|---|---|---|---|
+| 5 | Indeed, ZipRecruiter official MCP: may the backend call it? | official docs and terms read and quoted; build only if permitted | done (research) | docs/PLATFORMS-2026-12-03.md. Indeed: "available only for Claude Connector" (docs.indeed.com/mcp, indexed); not buildable. ZipRecruiter: no end-user OAuth (indexed); already built as zipmcp.mjs, off by owner switch |
+| 6 | LinkedIn, Monster authorized discovery | any authorized source | done (research): none open | LinkedIn Job Posting API "not accepting new partnerships"; Monster search API partner-only |
+| 7 | Eight reference repositories | license, reusable parts, what was taken | done (research) | table in docs/PLATFORMS-2026-12-03.md; nothing copied; openapply boards.json (MIT, 8,712 boards) proposed for an owner decision; Ashby form notes relayed to UNLOCK via the coordinator |
+
+Official pages could not be fetched from this session (hosts outside the
+allowed network): quotes are marked as search-engine-indexed text, never
+as read pages.
