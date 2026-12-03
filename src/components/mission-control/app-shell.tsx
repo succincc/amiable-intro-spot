@@ -131,7 +131,7 @@ export function AppShell({
       <aside className="glass fixed inset-y-6 left-6 z-20 hidden w-[232px] flex-col rounded-3xl md:flex">
         <div className="space-y-3 px-5 pb-4 pt-5">
           <div className="flex items-center gap-2">
-            <Link to="/dashboard" aria-label="ApplyNow home" className="rounded-xl">
+            <Link to="/dashboard" aria-label="ApplyNow home" className="inline-flex min-h-11 items-center rounded-xl">
               <Wordmark />
             </Link>
             <BetaPill />
@@ -184,7 +184,7 @@ export function AppShell({
       {/* Mobile header */}
       <header className="sticky top-0 z-30 flex min-h-16 items-center justify-between gap-3 border-b border-white/10 bg-background/85 px-4 pt-[env(safe-area-inset-top)] backdrop-blur-xl md:hidden">
         <div className="flex items-center gap-2">
-          <Link to="/dashboard" aria-label="ApplyNow home">
+          <Link to="/dashboard" aria-label="ApplyNow home" className="inline-flex min-h-11 items-center rounded-xl">
             <Wordmark />
           </Link>
           <BetaPill />

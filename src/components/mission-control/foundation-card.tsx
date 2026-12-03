@@ -11,12 +11,22 @@ import { setStanding } from "@/lib/resolveall.functions";
 import { listReview, saveReview } from "@/lib/review.functions";
 import type { ReviewItem } from "@/lib/review";
 import { STANDING, type StandingKey } from "@/lib/standing";
+import { SELFID, SELFID_DECLINE, type SelfIdCategory } from "@/lib/selfid";
+import { supabase } from "@/integrations/supabase/client";
 import { AvailabilityCard } from "./availability-card";
 import { FactItemEditor, ItemStatusLine, StandingItemEditor } from "./questions-editors";
 import { RelativesCard } from "./relatives-card";
 import type { ItemSaveStatus } from "./review-answer-state";
 
+// Asked on most applications whatever the posting: worth answering even when nothing waits on it today.
+const UNIVERSAL = /^(standing|selfid|profile|availability):/;
+const LIST_KEYS = new Set(["relative_employers", "relative_former_employers", "contact_employers"]);
+/** An item is shown when answering it lets something go, or when it is asked everywhere. */
+const shown = (item: FoundationItem) =>
+  item.releases > 0 || (item as { universal?: boolean }).universal === true || UNIVERSAL.test(item.ask);
+
 function releasesText(item: FoundationItem): string {
+  if (item.releases <= 0) return "Helps future applications";
   const n = item.atLeast || !item.measured ? `at least ${item.releases.toLocaleString()}` : item.releases.toLocaleString();
   return `Answering this lets ${n} application${item.releases === 1 ? "" : "s"} go`;
 }
@@ -111,6 +121,18 @@ export function FoundationCard() {
 
   const [statusByAsk, setStatusByAsk] = useState<Record<string, ItemSaveStatus>>({});
   const [savedLocally, setSavedLocally] = useState<Record<string, boolean>>({});
+  // Why a save failed, in the server's own plain words (never a bare "Couldn't save").
+  const [reasonByAsk, setReasonByAsk] = useState<Record<string, string>>({});
+  const fail = (ask: string, why: unknown) => {
+    const text =
+      typeof why === "string" && why.trim()
+        ? why.trim()
+        : why instanceof Error && why.message
+          ? why.message
+          : "The answer did not reach ApplyNow. Check your connection and try again.";
+    setReasonByAsk((c) => ({ ...c, [ask]: text }));
+    setStatusByAsk((c) => ({ ...c, [ask]: "failed" }));
+  };
   const retryRef = useRef<Record<string, () => void>>({});
 
   if (items.length === 0) return null;
@@ -139,14 +161,34 @@ export function FoundationCard() {
     try {
       const res = await saveStandingFn({ data: { answers: { [key]: trimmed } } });
       if (!res.ok) {
-        setStatusByAsk((c) => ({ ...c, [ask]: "failed" }));
+        fail(ask, res.error);
         return;
       }
       setStatusByAsk((c) => ({ ...c, [ask]: "saved" }));
       setSavedLocally((c) => ({ ...c, [ask]: true }));
       await invalidateAfterSave();
-    } catch {
-      setStatusByAsk((c) => ({ ...c, [ask]: "failed" }));
+    } catch (e) {
+      fail(ask, e);
+    }
+  }
+
+  /** A profile field saved through the profile itself (as Settings does), then confirmed as theirs. */
+  async function handleProfile(ask: string, field: "citizenship" | "date_of_birth", value: string) {
+    const v = value.trim();
+    if (statusByAsk[ask] === "saving" || !v) return;
+    retryRef.current[ask] = () => void handleProfile(ask, field, v);
+    setStatusByAsk((c) => ({ ...c, [ask]: "saving" }));
+    try {
+      const { error } = await supabase.from("profile").update(field === "citizenship" ? { citizenship: v } : { date_of_birth: v }).eq("id", 1);
+      if (error) {
+        fail(ask, error.message);
+        return;
+      }
+      setStatusByAsk((c) => ({ ...c, [ask]: "saved" }));
+      setSavedLocally((c) => ({ ...c, [ask]: true }));
+      await invalidateAfterSave();
+    } catch (e) {
+      fail(ask, e);
     }
   }
 
@@ -158,14 +200,14 @@ export function FoundationCard() {
     try {
       const res = await saveOneReview({ data: skip ? { key: ask, skip: true } : { key: ask, answer: trimmed } });
       if (!res.ok) {
-        setStatusByAsk((c) => ({ ...c, [ask]: "failed" }));
+        fail(ask, "message" in res ? res.message : undefined);
         return;
       }
       setStatusByAsk((c) => ({ ...c, [ask]: "saved" }));
       if (!skip) setSavedLocally((c) => ({ ...c, [ask]: true }));
       await invalidateAfterSave();
-    } catch {
-      setStatusByAsk((c) => ({ ...c, [ask]: "failed" }));
+    } catch (e) {
+      fail(ask, e);
     }
   }
 
@@ -176,13 +218,18 @@ export function FoundationCard() {
         <p className="text-sm text-muted-foreground">Each is asked once. ApplyNow never guesses these for you.</p>
       </div>
       <div className="space-y-3">
-        {items.map((item) => {
+        {items.filter(shown).map((item) => {
           const answered = item.answeredSincePass || Boolean(savedLocally[item.ask]);
           const status = statusByAsk[item.ask] ?? "idle";
           const onRetry = () => retryRef.current[item.ask]?.();
 
           return (
-            <div key={item.ask} className="min-w-0 space-y-3 rounded-2xl border border-border bg-white/[0.04] p-4">
+            <div key={item.ask} className="flex min-w-0 flex-col gap-3 rounded-2xl border border-border bg-white/[0.04] p-4">
+              {status === "failed" && reasonByAsk[item.ask] ? (
+                <p role="alert" className="order-last text-sm text-destructive">
+                  Not saved: {reasonByAsk[item.ask]}
+                </p>
+              ) : null}
               <div className="space-y-0.5">
                 <p className="break-words text-base font-medium leading-snug">{item.label}</p>
                 <p className="text-sm text-primary">{releasesText(item)}</p>
@@ -193,14 +240,23 @@ export function FoundationCard() {
               ) : item.ask.startsWith("standing:") ? (
                 (() => {
                   const key = item.ask.slice("standing:".length);
-                  if (key === "relative_employers") {
+                  if (LIST_KEYS.has(key)) {
+                    // A list (employers), not a yes/no: chips, "None that I know of" and "Not sure".
                     return (
                       <RelativesCard
                         hideId
+                        heading={null}
+                        listLabel={
+                          key === "contact_employers"
+                            ? "Employers where your friends or contacts work, one per line"
+                            : key === "relative_former_employers"
+                              ? "Employers where a relative or a member of your household worked in the past, one per line"
+                              : "Employers where a relative or a member of your household works, one per line"
+                        }
                         value={null}
                         ready
                         onSave={async (text) => {
-                          const res = await saveStandingFn({ data: { answers: { relative_employers: text } } });
+                          const res = await saveStandingFn({ data: { answers: { [key]: text } } });
                           if (!res.ok) throw new Error(res.error ?? "Could not save answer.");
                           setSavedLocally((c) => ({ ...c, [item.ask]: true }));
                           await invalidateAfterSave();
@@ -227,6 +283,19 @@ export function FoundationCard() {
                     />
                   );
                 })()
+              ) : item.ask.startsWith("selfid:") && SELFID[item.ask.slice("selfid:".length) as SelfIdCategory] ? (
+                <ChoiceRow
+                  label={item.label}
+                  choices={[...SELFID[item.ask.slice("selfid:".length) as SelfIdCategory].choices, SELFID_DECLINE]}
+                  display={(c) => (c === SELFID_DECLINE ? "I don't wish to answer" : c)}
+                  status={status}
+                  onPick={(c) => void handleReview(item.ask, c)}
+                  onRetry={onRetry}
+                />
+              ) : item.ask === "profile:citizenship" ? (
+                <CitizenshipEditor status={status} onSave={(v) => void handleProfile(item.ask, "citizenship", v)} onRetry={onRetry} />
+              ) : item.ask === "profile:date_of_birth" ? (
+                <DateOfBirthEditor status={status} onSave={(v) => void handleProfile(item.ask, "date_of_birth", v)} onRetry={onRetry} />
               ) : item.ask.startsWith("statement:") || item.ask.startsWith("fact:") || item.ask.startsWith("selfid:") ? (
                 (() => {
                   const reviewItem = reviewByKey.get(item.ask);
@@ -263,7 +332,7 @@ export function FoundationCard() {
                 />
               ) : item.ask.startsWith("profile:") ? (
                 <Button asChild variant="outline" size="sm" className="min-h-11">
-                  <Link to="/settings">Update in Settings</Link>
+                  <Link to="/profile" hash="contact">Update in your profile</Link>
                 </Button>
               ) : null}
             </div>
@@ -271,5 +340,100 @@ export function FoundationCard() {
         })}
       </div>
     </section>
+  );
+}
+/** Selectable answers, one tap each; never free text. */
+function ChoiceRow({
+  label,
+  choices,
+  display = (c) => c,
+  status,
+  onPick,
+  onRetry,
+}: {
+  label: string;
+  choices: string[];
+  display?: (c: string) => string;
+  status: ItemSaveStatus;
+  onPick: (c: string) => void;
+  onRetry: () => void;
+}) {
+  const [picked, setPicked] = useState<string | null>(null);
+  return (
+    <div className="space-y-2">
+      <div role="group" aria-label={label} className="flex flex-wrap gap-2">
+        {choices.map((c) => (
+          <Button
+            key={c}
+            type="button"
+            variant={picked === c ? "default" : "outline"}
+            aria-pressed={picked === c}
+            disabled={status === "saving"}
+            className="h-auto min-h-11 whitespace-normal rounded-full text-left"
+            onClick={() => {
+              setPicked(c);
+              onPick(c);
+            }}
+          >
+            {display(c)}
+          </Button>
+        ))}
+      </div>
+      <ItemStatusLine status={status} onRetry={onRetry} />
+    </div>
+  );
+}
+
+/** Citizenship as choices. Saved as the country, the way applications read it. */
+function CitizenshipEditor({ status, onSave, onRetry }: { status: ItemSaveStatus; onSave: (v: string) => void; onRetry: () => void }) {
+  const [other, setOther] = useState(false);
+  const [country, setCountry] = useState("");
+  const [declined, setDeclined] = useState(false);
+  if (declined)
+    return <p className="text-sm text-muted-foreground">Not answered. ApplyNow will ask you when an application needs it.</p>;
+  return (
+    <div className="space-y-2">
+      <div role="group" aria-label="Citizenship" className="flex flex-wrap gap-2">
+        <Button type="button" variant="outline" className="min-h-11 rounded-full" disabled={status === "saving"} onClick={() => onSave("United States")}>
+          U.S. citizen
+        </Button>
+        <Button type="button" variant={other ? "default" : "outline"} className="min-h-11 rounded-full" onClick={() => setOther(true)}>
+          Lawful permanent resident or other
+        </Button>
+        <Button type="button" variant="outline" className="min-h-11 rounded-full" onClick={() => setDeclined(true)}>
+          I don't wish to answer
+        </Button>
+      </div>
+      {other ? (
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+          <Input aria-label="Country of citizenship" placeholder="Country of citizenship" value={country} onChange={(e) => setCountry(e.target.value)} className="sm:max-w-sm" />
+          <Button type="button" variant="outline" disabled={status === "saving" || !country.trim()} onClick={() => onSave(country.trim())}>
+            Save
+          </Button>
+        </div>
+      ) : null}
+      <ItemStatusLine status={status} onRetry={onRetry} />
+    </div>
+  );
+}
+
+/** Date of birth as a date, kept as MM/DD/YYYY (the profile's form). Never typed into an application. */
+function DateOfBirthEditor({ status, onSave, onRetry }: { status: ItemSaveStatus; onSave: (v: string) => void; onRetry: () => void }) {
+  const [iso, setIso] = useState("");
+  const asProfile = (v: string) => {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(v);
+    return m ? `${m[2]}/${m[3]}/${m[1]}` : "";
+  };
+  return (
+    <div className="space-y-2">
+      <p className="text-xs text-muted-foreground">Kept private and never typed into an application: used only to answer age questions such as "Are you 18 or older?".</p>
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+        <input type="date" aria-label="Date of birth" value={iso} max={new Date().toISOString().slice(0, 10)} onChange={(e) => setIso(e.target.value)} />
+        <Button type="button" variant="outline" disabled={status === "saving" || !asProfile(iso)} onClick={() => onSave(asProfile(iso))}>
+          Save
+        </Button>
+      </div>
+      <ItemStatusLine status={status} onRetry={onRetry} />
+    </div>
   );
 }

@@ -342,6 +342,16 @@ export function HomeDashboard({
         </DialogContent>
       </Dialog>
 
+      <HomeTiles stats={stats.data ?? null} />
+      <ProgressCard
+        stats={stats.data ?? null}
+        range={range}
+        onRange={setRange}
+        pending={stats.isPending}
+        error={stats.error}
+        onRetry={() => void stats.refetch()}
+      />
+
       <section aria-labelledby="home-needs" className="space-y-3">
         <div className="flex items-baseline justify-between gap-2">
           <h2 id="home-needs" className="text-lg font-semibold text-foreground">
@@ -453,16 +463,6 @@ export function HomeDashboard({
           </div>
         )}
       </section>
-
-      <HomeTiles stats={stats.data ?? null} />
-      <ProgressCard
-        stats={stats.data ?? null}
-        range={range}
-        onRange={setRange}
-        pending={stats.isPending}
-        error={stats.error}
-        onRetry={() => void stats.refetch()}
-      />
 
       <section aria-labelledby="home-activity" className="space-y-3">
         <h2 id="home-activity" className="text-lg font-semibold text-foreground">
@@ -696,7 +696,7 @@ function AttentionLink({ to, hash, title, note }: { to: "/applications" | "/revi
 function StepLink({ to, children }: { to: string | undefined; children: React.ReactNode }) {
   if (!to || !to.startsWith("/") || to === "/dashboard") return <>{children}</>;
   return (
-    <a href={to} className="underline decoration-white/30 underline-offset-4 hover:decoration-current">
+    <a href={to} className="inline-flex min-h-11 items-center underline decoration-white/30 underline-offset-4 hover:decoration-current">
       {children}
     </a>
   );

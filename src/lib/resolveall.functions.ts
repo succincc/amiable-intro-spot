@@ -54,9 +54,10 @@ export const setStanding = createServerFn({ method: "POST" })
     const { saveStanding, requestPass } = await import("@/lib/resolveall.server");
     const r = await saveStanding(context.supabase, data);
     // A saved answer is applied without a press of Resolve All (P0, 3 Dec).
+    // Best effort: the answer is saved; starting the pass that applies it may fail without undoing that.
     if (r.ok)
       await requestPass(context.supabase, (context as { claims?: unknown }).claims, {
         fromSave: true,
-      });
+      }).catch(() => false);
     return r;
   });

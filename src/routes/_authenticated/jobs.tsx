@@ -142,7 +142,7 @@ function JobsPage() {
       <div className="flex gap-1 overflow-x-auto pb-1 text-xs">
         {[undefined, ...STATUSES].map((s) => (
           <button key={s ?? "all"} onClick={() => { setPage(0); void navigate({ search: { status: s } }); }}
-            className={`whitespace-nowrap border px-2 py-1 ${status === s ? "border-primary text-primary" : "border-border text-muted-foreground"}`}>
+            className={`inline-flex min-h-11 items-center whitespace-nowrap rounded-full border px-3 ${status === s ? "border-primary text-primary" : "border-border text-muted-foreground"}`}>
             {s ? (STATUS_LABELS[s] ?? s) : "All"}
           </button>
         ))}

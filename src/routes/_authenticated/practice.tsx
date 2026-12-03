@@ -140,12 +140,12 @@ function Practice() {
             pick the job. it asks out loud, from that posting and your resume; you answer by speaking or typing; it tells you what each answer had and what it was missing. nothing leaves this page.
           </p>
           <label className="flex items-center gap-2 text-xs">
-            <input type="checkbox" checked={timed} onChange={(e) => setTimed(e.target.checked)} /> timed, like a recorded interview: two minutes an answer
+            <input type="checkbox" checked={timed} onChange={(e) => setTimed(e.target.checked)} /> Timed, like a recorded interview: two minutes an answer
           </label>
           {!q.data?.jobs.length ? <Empty>Nothing applied to yet.</Empty> : (
             <div className="divide-y divide-border border border-border">
               {q.data.jobs.map((j) => (
-                <button key={j.id} onClick={() => start(j.id)} className="flex w-full items-center gap-2 px-2 py-2 text-left text-xs hover:bg-accent">
+                <button key={j.id} onClick={() => start(j.id)} className="flex min-h-11 w-full items-center gap-2 px-3 py-2 text-left text-sm hover:bg-accent">
                   <span className={j.status === "interview" ? "text-success" : "text-muted-foreground"}>{j.status === "interview" ? "●" : "○"}</span>
                   <span className="min-w-0 flex-1 truncate">{j.title} <span className="text-muted-foreground">- {j.company}</span></span>
                   <span className="text-muted-foreground">{j.status}</span>

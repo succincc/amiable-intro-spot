@@ -376,7 +376,7 @@ export function ExperienceBlock() {
 
   return (
     <Block title={`experience (${q.data?.length ?? 0})`}>
-      <p className="text-xs text-muted-foreground">every job you have held, not only the ones on your resume. for each application the roles that suit that posting are chosen from here and written onto a one-page resume; the rest are left off. company, title and dates go on the page exactly as you enter them.</p>
+      <p className="text-xs text-muted-foreground">Every job you have held, not only the ones on your resume. For each application the roles that suit that posting are chosen from here and written onto a one-page resume; the rest are left off. Company, title and dates go on the page exactly as you enter them.</p>
       {q.isLoading ? <Cursor /> : q.error ? <ErrorLine error={q.error} onRetry={() => q.refetch()} /> : (
         <div className="space-y-1">
           {(q.data ?? []).length === 0 ? <Empty>No roles yet. Until you add some, resumes are written from the resume above alone.</Empty> : null}
@@ -513,10 +513,10 @@ function CompaniesBlock({ isOwner }: { isOwner: boolean }) {
       {mine ? (
         <div className="space-y-0.5 text-xs">
           <div>
-            monitored {fmtNum(mine.monitored)} · hiring {fmtNum(mine.hiring)} · eligible vacancies {fmtNum(mine.eligible_vacancies)} · applications submitted {fmtNum(mine.applications_submitted)}
+            Monitored {fmtNum(mine.monitored)} · hiring {fmtNum(mine.hiring)} · eligible vacancies {fmtNum(mine.eligible_vacancies)} · applications submitted {fmtNum(mine.applications_submitted)}
           </div>
           <div className="text-muted-foreground">
-            as of {mine.as_of ? relTime(mine.as_of) : "—"} · {mine.source}
+            As of {mine.as_of ? relTime(mine.as_of) : "—"} · {mine.source}
           </div>
         </div>
       ) : summaryQ.error ? (
@@ -532,7 +532,7 @@ function CompaniesBlock({ isOwner }: { isOwner: boolean }) {
                 Cold-tier employers: {fmtNum(cold["east_coast"] ?? cold["total"])} East Coast · {fmtNum(cold["nj"])} NJ · {fmtNum(cold["with_website"])} with a website
               </div>
               <div className="text-muted-foreground">
-                published-release manifest{typeof cold["as_of"] === "string" ? ` · ${relTime(cold["as_of"])}` : ""} — Cold records are candidates: not verified employers, not actively hiring.
+                Published-release manifest{typeof cold["as_of"] === "string" ? ` · ${relTime(cold["as_of"])}` : ""} — Cold records are candidates: not verified employers, not actively hiring.
               </div>
             </div>
           ) : null}
@@ -684,7 +684,7 @@ function CompaniesBlock({ isOwner }: { isOwner: boolean }) {
         </div>
         {msg ? <div className={`text-xs ${msg.ok ? "text-success" : "text-destructive"}`}>{msg.t}</div> : null}
         <p className="text-xs text-muted-foreground">
-          find a company you want to work for, open its jobs page, and paste the address. works with Workday, Greenhouse, Lever, Ashby, Workable and SmartRecruiters — which covers most large employers.
+          Find a company you want to work for, open its jobs page, and paste the address. Works with Workday, Greenhouse, Lever, Ashby, Workable and SmartRecruiters — which covers most large employers.
         </p>
       </form>
     </Block>
@@ -832,10 +832,10 @@ function ApplyingBlock({ initial }: { initial: Profile }) {
               }
             }}
           />
-          register an account when a portal demands one
+          Register an account when a portal demands one
         </label>
         <p className="text-xs text-muted-foreground">
-          off: a posting behind a sign-in is parked for you to do by hand. on: the applier registers
+          Off: a posting behind a sign-in is parked for you to do by hand. On: the applier registers
           with your email and a password generated for that one employer — never the password you use
           here, so a portal being breached costs exactly that portal. Workday requires an account
           before it will show a form, and Workday is most of the Fortune 500.
@@ -947,7 +947,7 @@ function ApplyingBlock({ initial }: { initial: Profile }) {
 
       <div className="space-y-2 border border-border p-2 text-xs">
         <div className="text-muted-foreground">
-          add an account you made yourself
+          Add an account you made yourself
         </div>
         <p className="text-muted-foreground">
           Registered on a portal by hand? Put it here and the applier signs in with it instead of
@@ -1103,9 +1103,9 @@ function EmailMeBlock({ initial }: { initial: Profile }) {
             const { error } = await supabase.from("profile").update({ daily_summary: v }).eq("id", 1);
             if (error) { setDailySummary(!v); setSaveErr(error.message); } else patchSettingsProfile(qc, { daily_summary: v });
           }} />
-          email me a summary of each day
+          Email me a summary of each day
         </label>
-        <p className="text-xs text-muted-foreground">Off: nothing is sent. On: one email each morning to your own gmail — what was applied to in the last 24 hours, which replies are worth reading, what is stuck and why, and how much is waiting.</p>
+        <p className="text-xs text-muted-foreground">Off: nothing is sent. On: one email each morning to your own Gmail — what was applied to in the last 24 hours, which replies are worth reading, what is stuck and why, and how much is waiting.</p>
       </div>
       <div className="space-y-1">
         <label className="flex min-h-11 items-center gap-2 text-xs">
@@ -1116,9 +1116,9 @@ function EmailMeBlock({ initial }: { initial: Profile }) {
             const { error } = await (supabase.from("profile") as any).update({ notify_moments: v }).eq("id", 1);
             if (error) { setNotify(!v); setSaveErr(error.message); } else { patchSettingsProfile(qc, { notify_moments: v }); void qc.invalidateQueries({ queryKey: ["notices"] }); }
           }} />
-          email me when an interview is booked, an assessment arrives, or an offer comes
+          Email me when an interview is booked, an assessment arrives, or an offer comes
         </label>
-        <p className="text-xs text-muted-foreground">on: one email to your own gmail for each. an interview comes with its time, how to join, a calendar file, and what the posting asks for beside your resume; a link to pick a time, an assessment and an offer are passed on as they are. also one if the system itself stops working. off: interviews are still marked on your calendar of windows, quietly.</p>
+        <p className="text-xs text-muted-foreground">On: one email to your own Gmail for each. An interview comes with its time, how to join, a calendar file, and what the posting asks for beside your resume; a link to pick a time, an assessment and an offer are passed on as they are. Also one if the system itself stops working. Off: interviews are still marked on your calendar of windows, quietly.</p>
       </div>
       <div className="space-y-1">
         <label className="flex min-h-11 items-center gap-2 text-xs">
@@ -1128,7 +1128,7 @@ function EmailMeBlock({ initial }: { initial: Profile }) {
             const { error } = await supabase.from("profile").update({ follow_up: v }).eq("id", 1);
             if (error) { setFollowUp(!v); setSaveErr(error.message); } else patchSettingsProfile(qc, { follow_up: v });
           }} />
-          email the employer after each application, with my resume attached
+          Email the employer after each application, with my resume attached
         </label>
         <p className="text-xs text-muted-foreground">Off: nothing is sent. On: after an application goes in, a short note written for that role is sent from your gmail to the contact address the employer publishes on its own site. One per employer a month, at most 25 a day, and none where no address is published.</p>
       </div>
@@ -1165,7 +1165,7 @@ function EmailBlock({ initial, open }: { initial: Profile; open: boolean }) {
             const { error } = await supabase.from("profile").update({ auto_reply: v }).eq("id", 1);
             if (error) { setAutoReply(!v); setSaveErr(error.message); } else patchSettingsProfile(qc, { auto_reply: v });
           }} />
-          send replies to interview requests without showing me first
+          Send replies to interview requests without showing me first
         </label>
         <p className="text-xs text-muted-foreground">Off: drafts wait here. On: a reply to a scheduling request goes out within about half an hour. Offers and assessments always wait, whatever this is set to.</p>
         {saveErr ? <ErrorLine error={saveErr} /> : null}

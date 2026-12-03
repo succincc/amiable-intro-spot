@@ -53,7 +53,7 @@ export const confirmWorkAuthorization = createServerFn({ method: "POST" })
     }
     // A saved answer is applied without a press of Resolve All (P0, 3 Dec).
     const { requestPass } = await import("@/lib/resolveall.server");
-    await requestPass(sb, (context as { claims?: unknown }).claims, { fromSave: true });
+    await requestPass(sb, (context as { claims?: unknown }).claims, { fromSave: true }).catch(() => false);
     return { ok: true as const, saved: pairs.length };
   });
 
