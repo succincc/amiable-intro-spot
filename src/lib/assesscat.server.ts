@@ -27,7 +27,8 @@ const SELECTS = [
 ];
 const DAY = 86_400_000;
 
-export type CategorizedItem = Item & { what: string };
+/** `employer` and `role` from the posting where one is on record (null otherwise); `what` is the one-line fallback. */
+export type CategorizedItem = Item & { what: string; employer: string | null; role: string | null };
 export type AssessmentCategories = {
   ready: boolean;
   counts: Record<Category, number>;
@@ -37,6 +38,7 @@ export type AssessmentCategories = {
 
 /** Everything read and categorized. `db` is a supabase client already scoped to the one person. */
 export async function readAssessmentCategories(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- a supabase client or forUser's scoped proxy
   db: any,
   now = Date.now(),
 ): Promise<AssessmentCategories> {
@@ -97,7 +99,14 @@ export async function readAssessmentCategories(
   ]);
   const tasks = (taskR?.data ?? []) as TaskJob[];
   const named = new Map<string, { title?: string | null; company?: string | null }>(
-    [...((namedR?.data ?? []) as any[]), ...parked].map((j: any) => [j.id, j]),
+    [
+      ...((namedR?.data ?? []) as Array<{
+        id: string;
+        title?: string | null;
+        company?: string | null;
+      }>),
+      ...parked,
+    ].map((j) => [j.id, j] as const),
   );
   const { items, counts } = categorize({ assessments, parked, mails, tasks, now });
   const subjectOf = new Map(mails.map((m, i) => [mailRef(m, i), m.subject ?? null]));
@@ -111,7 +120,12 @@ export async function readAssessmentCategories(
               ? `${i.provider.replace(/_/g, " ")} ${i.nature.replace(/_/g, " ")}`
               : i.nature.replace(/_/g, " ")),
         );
-    return { ...i, what: what.slice(0, 120) };
+    return {
+      ...i,
+      what: what.slice(0, 120),
+      employer: j?.company ? String(j.company).slice(0, 80) : null,
+      role: j?.title ? String(j.title).slice(0, 100) : null,
+    };
   });
   return {
     ready: ready || parked.length > 0 || mails.length > 0,
