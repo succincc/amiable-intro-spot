@@ -165,7 +165,7 @@ export function mergeSame(postings) {
 //
 // jobKey above is strict on purpose: it decides what is never applied to
 // twice, and what is one row. A job board dresses a title and a place its
-// own way ("Asst. Store Mgr (Part-Time) - Hazlet, NJ 07730" for the
+// own way ("Asst. Store Mgr (Part-Time) - Hazlet, NJ 07999" for the
 // employer's "Assistant Store Manager"), so a board posting is matched to
 // the employer's own posting by a wider reading (boardroute.mjs): the same
 // words of the role in any order, short forms written out, a place or a
@@ -356,7 +356,7 @@ const PLACE_SHORT = { st: "saint", ft: "fort", mt: "mount", twp: "township", hts
 
 /**
  * The places a listing names, each as { town, state, remote }: "Hazlet, NJ
- * 07730", "Greater Hazlet Area", "Hazlet, New Jersey (On-site)" and
+ * 07999", "Greater Hazlet Area", "Hazlet, New Jersey (On-site)" and
  * "US-NJ-Hazlet" are one town; "Hazlet, NJ; Freehold, NJ" is two; "Remote"
  * names none. An empty list for a place that says nothing.
  */
