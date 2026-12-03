@@ -771,13 +771,17 @@ const BOARD_FORM = `<!doctype html><html><head><title>Account Coordinator</title
   <div><label for="c779ac6e-f4fe-4dfe-9dfa-acd7e2823ba7">Where have you most recently worked?</label><input id="c779ac6e-f4fe-4dfe-9dfa-acd7e2823ba7" type="text" placeholder="Type here..." required></div>
   <fieldset id="tools"><legend>Which of these have you worked with? (check all that apply)</legend>
     <label><input type="checkbox" name="tools[]" value="k"> Kubernetes clusters</label>
-    <label><input type="checkbox" name="tools[]" value="v"> Vendor scheduling</label>
+    <label><input type="checkbox" name="tools[]" value="v"> Vendor relationships</label>
     <label><input type="checkbox" name="tools[]" value="n"> None of the above</label>
   </fieldset>
-  <fieldset id="book"><legend>How many accounts were in your most recent book? *</legend>
-    <label><input type="radio" name="question_31[]" value="a" required> Under 50</label>
-    <label><input type="radio" name="question_31[]" value="b"> 50 to 150</label>
-    <label><input type="radio" name="question_31[]" value="c"> 150 to 300</label>
+  <!-- asr/rec (REC's hunk, 3 Dec 2026): the two lists ask what one line of the fixture resume STATES ("Owner, Fixture Goods
+       LLC"; "Managed vendor relationships"). They used to ask a count nothing on file gives ("accounts in your most recent
+       book", answered by the smallest line) and a pair of words from two parts of a line ("Vendor scheduling"): both were
+       assumed answers, and no experience claim is assumed any more (resumeclaims.mjs). The form's mechanics are as before. -->
+  <fieldset id="book"><legend>Which best describes your most recent role? *</legend>
+    <label><input type="radio" name="question_31[]" value="a" required> Owner</label>
+    <label><input type="radio" name="question_31[]" value="b"> Contractor</label>
+    <label><input type="radio" name="question_31[]" value="c"> Intern</label>
   </fieldset>
   <p id="err" role="alert" style="display:none"></p>
   <p><button type="submit">Submit Application</button></p>
