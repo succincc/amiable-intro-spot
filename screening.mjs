@@ -102,6 +102,8 @@ const ONE_CONDITION = [
   [/\bbackground (check|screen|screening|investigation)s? and (a |any )?(pre employment )?drug (test|screen|screening|testing)s?\b/g, "background check"],
   [/\bdrug (test|screen|screening|testing)s? and (a |any )?background (check|screen|screening|investigation)s?\b/g, "background check"],
   [/\b(willing and able|able and willing)\b/g, "able"],
+  // asr/rec8: one act said by a list of verbs ("file, transfer, and sponsor an employment-based visa petition"): one condition.
+  [/\b(?:file|transfer|sponsor|process|submit|support|renew|extend|obtain|maintain)(?: (?:file|transfer|sponsor|process|submit|support|renew|extend|obtain|maintain))* (?:and|or) (?:file|transfer|sponsor|process|submit|support|renew|extend|obtain|maintain)\b(?= (?:an? |the |your |my )?(?:employment based |employment |immigration |work |h ?1 ?b |visa )*(?:visa|petition|immigration case|case|sponsorship|work authorization|status|green card)\b)/g, "sponsor"],
   [/\band or\b/g, "or"],
   [/\b(and )?without (any )?restrictions?\b/g, " "],
 ];
