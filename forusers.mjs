@@ -23,6 +23,7 @@ import os from "node:os";
 // nets in quiet.mjs. The job is started with them already in place, so a
 // script that forgot to ask for them has them all the same.
 import { secret } from "./quiet.mjs";
+import { exitFlushed } from "./flushexit.mjs";
 import { handoffOf } from "./session.mjs";
 import { isTestEmail } from "./testfence.mjs";
 // fc-resilience: the database breaker, budgets and timing (docs/RESILIENCE.md).
@@ -513,7 +514,8 @@ if (process.env.FORUSERS_IMPORT_ONLY !== "1") {
     }); });
     const bad = codes.filter((c) => c !== 0).length;
     console.log(`\n${people.length} people's rounds done; ${bad} ended in an error.${pressure.stopped ? ` ${pressure.stopped} not started (backpressure).` : ""}`);
-    process.exit(roundEnd(ownerHere && codes[0] !== 0 ? codes[0] : bad ? 1 : 0));
+    // asr/thru (flushexit.mjs): the round's last lines reach the log before the exit; past 64 KiB they were lost.
+    await exitFlushed(roundEnd(ownerHere && codes[0] !== 0 ? codes[0] : bad ? 1 : 0));
   }
 
   // The owner's round first, as it has always run.
@@ -529,5 +531,5 @@ if (process.env.FORUSERS_IMPORT_ONLY !== "1") {
     if ((await run(rest[i])) !== 0) failed++;
   }
   if (rest.length) console.log(`\n${rest.length + before} people's rounds done; ${failed + (first !== 0 ? 1 : 0)} ended in an error.${pressure.stopped ? ` ${pressure.stopped} not started (backpressure).` : ""}`);
-  process.exit(roundEnd(first !== 0 ? first : failed ? 1 : 0));
+  await exitFlushed(roundEnd(first !== 0 ? first : failed ? 1 : 0));
 }

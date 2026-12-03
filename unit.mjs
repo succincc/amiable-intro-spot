@@ -10206,7 +10206,7 @@ if (process.features?.typescript) {
     const ap = fsx.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
     const mail = fsx.readFileSync(new URL("./.github/workflows/mail.yml", import.meta.url), "utf8");
     check("resilience: wiring (forusers guard and round verdict, the applier's suspend and claim gate, mail never green on a failed reading)",
-      [/\["--import", QUIET, \.\.\.\(GUARD_ENV\.AP_DB_GUARD === "1" \? \["--import", BUDGET\] : \[\]\), "--import", DBUSE, "--import", SESSION_MOD, script, \.\.\.args\]/.test(fu) && (fu.match(/NODE_ARGS\(script, args\)/g) ?? []).length === 2, /process\.exit\(roundEnd\(/.test(fu), /process\.exit\(SUSPENDED_EXIT\)/.test(fu),
+      [/\["--import", QUIET, \.\.\.\(GUARD_ENV\.AP_DB_GUARD === "1" \? \["--import", BUDGET\] : \[\]\), "--import", DBUSE, "--import", SESSION_MOD, script, \.\.\.args\]/.test(fu) && (fu.match(/NODE_ARGS\(script, args\)/g) ?? []).length === 2, (fu.match(/await exitFlushed\(roundEnd\(/g) ?? []).length === 2, /process\.exit\(SUSPENDED_EXIT\)/.test(fu),
         /await claimGate\(/.test(ap), /process\.exit\(SUSPENDED_EXIT\);\n\}\);/.test(ap), /jq -e '\(\.ok == true\)/.test(mail)],
       [true, true, true, true, true, true]);
   }
@@ -13585,6 +13585,36 @@ if (process.features?.typescript) {
     v("Have you ever been employed by Acme Parts?"), v("Have you previously worked for Acme Parts (including as a contractor or intern)?"), v("Have you previously been employed by Acme Parts or engaged as a contingent resource?"),
     v("Have you ever been employed by, worked as a contingent worker, contractor, intern, or otherwise provided services to Acme Parts?"), v("Have you ever worked for Acme Parts in any capacity?"),
   ], ["capacity", "capacity", "capacity", "any", "capacity", "any", "any", "any"]);
+}
+
+
+{
+  // asr/thru (flushexit.mjs): a round's last lines reach the log. Before: a process that printed more than the pipe holds
+  // (64 KiB) and then called process.exit lost the rest (15 of 27 production lane logs of 3 Dec end at 65,536 bytes,
+  // without their verdict or the "round degraded" reason). The same child, read slowly, with and without the flush.
+  const { spawn } = await import("node:child_process");
+  const { fileURLToPath } = await import("node:url");
+  const fx = await import("./flushexit.mjs");
+  const mod = new URL("./flushexit.mjs", import.meta.url).href;
+  const run = (flush) => new Promise((resolve) => {
+    const code = `const big = Buffer.from(("x".repeat(99) + "\\n").repeat(3000)); process.stdout.write(big); console.log("LAST LINE");` +
+      (flush ? `import(${JSON.stringify(mod)}).then((m) => m.exitFlushed(3));` : `process.exit(3);`);
+    const child = spawn(process.execPath, ["--input-type=module", "-e", code], { stdio: ["ignore", "pipe", "ignore"], cwd: fileURLToPath(new URL(".", import.meta.url)) });
+    const parts = [];
+    child.stdout.pause();
+    setTimeout(() => child.stdout.resume(), 400);
+    child.stdout.on("data", (d) => parts.push(d));
+    child.on("close", (c) => { const out = Buffer.concat(parts).toString("utf8"); resolve([out.length, out.endsWith("LAST LINE\n"), c]); });
+  });
+  const before = await run(false);
+  const after = await run(true);
+  let waited = 0;
+  const fake = { writableLength: 10, destroyed: false };
+  const bounded = await fx.drained({ streams: [fake], maxMs: 50, stepMs: 10, sleep: async () => { waited++; } , now: (() => { let t = 0; return () => (t += 20); })() });
+  check("thru: the round's last lines reach the log before the exit (flushexit.mjs), exit code unchanged, the wait bounded", [
+    before[1], before[0] < 300010, after, fx.pendingOutput([{ writableLength: 5 }, { writableLength: 7, destroyed: true }, null]), bounded, waited > 0,
+    await fx.exitFlushed(75, { exit: (c) => c, streams: [] }),
+  ], [false, true, [300010, true, 3], 5, false, true, 75]);
 }
 
 

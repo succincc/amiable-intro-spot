@@ -34,6 +34,7 @@ import { countyOf } from "./geo.mjs";
 import { signInStepShape, readSignInStep } from "./signinstep.mjs";
 import { FIELD_SELECTOR, refusalNames, unanswered as unansweredOf, questionOf, confirmationAddress } from "./formkit.mjs";
 import { signInWithRetry, retrying, SUSPENDED_EXIT } from "./signinretry.mjs";
+import { exitFlushed } from "./flushexit.mjs"; // asr/thru
 import { claimGate } from "./budget.mjs"; // fc-resilience: backpressure and the breaker at each claim
 import { secondPassAfterSignIn, secondPassOutcome, SECOND_PASS_WALL } from "./signinagain.mjs";
 import { discoveryOf, howHeardWant, sourcePrefsFor, cleanLabel, notApplicationField, termsAuthorized } from "./formintel.mjs";
@@ -18273,6 +18274,9 @@ const main = async () => {
           (DRY_RUN ? " (a rehearsal: nothing is ever sent)" : "") +
           (tried === 0 ? nothingTriedTail({ ...PASSED.counts(), "own site or system held by name": HELD_OWN.size }) : tally.applied === tried ? "" : ` - did not go: ${why || "not recorded"}`),
       );
+      // asr/thru: also when something was tried, what the claim's rules left queued (counts by rule), so a lane that
+      // says "No queued other jobs left" beside 102 queued SmartRecruiters postings says which rule held them.
+      if (tried > 0 && PASSED.total()) console.log(`  - passed over by the claim's rules, left queued: ${PASSED.total()} ${JSON.stringify(PASSED.counts())}`);
     }
     if (HELD_OWN.size) {
       console.log(`held, not opened: ${HELD_OWN.size} posting(s) on an employer's own site, an unknown system${HOLD_SYSTEMS.size ? ` or a system held by name (${[...HOLD_SYSTEMS].join(", ")})` : ""} (OWN_SITE_HOLD, HOLD_SYSTEMS)`);
@@ -18399,7 +18403,8 @@ const main = async () => {
   // than a fixed timeout somewhere. Eight scheduled runs a day were each
   // paying six idle minutes for it.
   // A round whose queue could not be read is not a success (QUEUE_READ above).
-  process.exit(QUEUE_READ.failed ? (QUEUE_READ.ok ? SUSPENDED_EXIT : 1) : 0);
+  // asr/thru (flushexit.mjs): the last lines (verdict, what was spent) reach the log before the exit.
+  await exitFlushed(QUEUE_READ.failed ? (QUEUE_READ.ok ? SUSPENDED_EXIT : 1) : 0);
 };
 
 // The self-test imports this file to run applyToJob against fixture pages,
