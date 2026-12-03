@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { getQueueWatch } from "@/lib/opswatch.functions";
+import { getOwnerDiagnostics } from "@/lib/ownerdiag.functions";
 import type { Json } from "@/lib/opswatch";
 import { ErrorLine } from "./async-state";
 
@@ -16,11 +17,18 @@ function fmtVal(v: Json | undefined): string {
   return JSON.stringify(v);
 }
 
-export function QueueWatchCard() {
+// GENESIS (GEN-PANEL): the technical diagnostics are the owner's, in Admin
+// (source "owner": getOwnerDiagnostics, refused on the server to anyone else).
+export function QueueWatchCard({ source = "member" }: { source?: "member" | "owner" }) {
   const load = useServerFn(getQueueWatch);
+  const loadOwner = useServerFn(getOwnerDiagnostics);
   const q = useQuery({
-    queryKey: ["queueWatch"],
-    queryFn: () => load(),
+    queryKey: ["queueWatch", source],
+    queryFn: async () => {
+      if (source !== "owner") return load();
+      const r = await loadOwner();
+      return r.ok ? r.diagnostics : null;
+    },
     refetchInterval: 600_000,
     refetchOnWindowFocus: false,
   });
@@ -33,6 +41,7 @@ export function QueueWatchCard() {
       </section>
     );
   }
+  if (source === "owner" && !q.error && q.data === null) return null;
   if (q.error || !q.data) {
     return (
       <section className="border border-border bg-card p-4">

@@ -9,7 +9,7 @@ import { EmploymentTypeTags } from "@/components/mission-control/employment-type
 import { StartCard } from "@/components/mission-control/start-card";
 import { RecordCard } from "@/components/mission-control/record-card";
 import { CallSheet } from "@/components/mission-control/call-sheet";
-import { AssessmentsCard } from "@/components/mission-control/assessments-card";
+import { AssessmentsView } from "@/components/mission-control/assessments-view";
 import { QuestionnaireCard } from "@/components/mission-control/questionnaire-card";
 import { JobReview } from "@/components/mission-control/job-review";
 import { ReconsiderControl } from "@/components/mission-control/reconsider-control";
@@ -158,7 +158,7 @@ export function DashboardDiagnostics() {
       <DiagnosticsSection title="Your record"><RecordCard /></DiagnosticsSection>
       <DiagnosticsSection title="Questions holding up applications"><QuestionnaireCard /></DiagnosticsSection>
       <DiagnosticsSection title="Postings held for your yes"><JobReview /></DiagnosticsSection>
-      <DiagnosticsSection title="Assessments"><AssessmentsCard /></DiagnosticsSection>
+      <DiagnosticsSection title="Assessments"><AssessmentsView /></DiagnosticsSection>
       <DiagnosticsSection title="Review past applications"><PastApplicationsCard /></DiagnosticsSection>
 
       <DiagnosticsSection title="Pipeline">

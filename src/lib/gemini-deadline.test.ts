@@ -14,7 +14,7 @@ describe("a model call with a deadline is never held past it", () => {
     });
     const t0 = Date.now();
     await expect(
-      callGemini({ prompt: "x", apiKey: "k", deadline: Date.now() + 30_000 }),
+      callGemini({ workload: "ranking", prompt: "x", apiKey: "k", deadline: Date.now() + 30_000 }),
     ).rejects.toMatchObject({ kind: "rate_limit" });
     // No 12 s back-off: one request and the model check, in well under a second.
     expect(Date.now() - t0).toBeLessThan(2_000);
@@ -33,7 +33,7 @@ describe("a model call with a deadline is never held past it", () => {
     );
     const t0 = Date.now();
     await expect(
-      callGemini({ prompt: "x", apiKey: "k", deadline: Date.now() + 1_500 }),
+      callGemini({ workload: "ranking", prompt: "x", apiKey: "k", deadline: Date.now() + 1_500 }),
     ).rejects.toMatchObject({ status: 0 });
     expect(Date.now() - t0).toBeLessThan(4_000);
   });

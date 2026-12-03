@@ -4,6 +4,8 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 
 import { Btn, ErrorLine } from "@/components/mission-control/async-state";
+import { BetaReportsCard } from "@/components/mission-control/beta-reports-card";
+import { QueueWatchCard } from "@/components/mission-control/queue-watch-card";
 import { supabase } from "@/integrations/supabase/client";
 import { FILTERS, ago, missing, narrow, totals, type Filter, type Person, type Sort } from "@/lib/admin";
 import { decideMember, removeMember } from "@/lib/members.functions";
@@ -200,6 +202,10 @@ function Admin() {
       </div>
 
       <AiCapacityCard />
+
+      {/* GENESIS (GEN-PANEL): the technical diagnostics moved from Home, and the Beta problem reports; owner only, on the server. */}
+      <QueueWatchCard source="owner" />
+      <BetaReportsCard />
 
       <div className="flex flex-wrap items-center gap-2">
         <input className="w-56 border border-border bg-background px-2 py-1" placeholder="search name or email" value={words} onChange={(e) => setWords(e.target.value)} />

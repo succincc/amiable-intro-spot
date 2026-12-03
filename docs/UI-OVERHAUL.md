@@ -461,7 +461,7 @@ keeps its current behaviour and backend exactly.
 | Your record | `RecordCard` | `onboardingStatus()` |
 | Questions holding up applications | `QuestionnaireCard` | `listQuestionnaire()`, `saveQuestionnaireAnswer({ key, answer })` |
 | Postings held for your yes | `JobReview` (moved from `/review`) | Section 5 |
-| Assessments | `AssessmentsCard`, `AssessmentDetails` | `listAssessments()` |
+| Assessments | `AssessmentsView` (`assessments-view.tsx`, gen/assess: six categories; replaces `AssessmentsCard`) | `listAssessmentCategories()`, `setAssessmentDone({ id, what })` |
 | Review past applications | `PastApplicationsCard` | `listPastApplications()`, `markPastApplicationReviewed({ jobId, reviewed })` |
 | Pipeline | the grid of counts | `v_stats` |
 | Confirmation gap | `ConfirmationCard` | `v_email_stats.applications_sent`, `applications_confirmed` |
@@ -639,7 +639,7 @@ stays where it is, restyled. "Move" = same control and backend, new place.
 | `RecordCard` | `onboardingStatus()` | Keep |
 | `QuestionnaireCard` rows, "Save answer" | `listQuestionnaire()`, `saveQuestionnaireAnswer()` | Keep (the same questions are on the Questions page through `ReviewCard`) |
 | `CallSheet`: number link, "what to say", five outcome buttons, note | `jobs.phone`, `call_state`, `call_note`, `call_at` | Keep |
-| `AssessmentsCard`: open link, details, practice reveal | `listAssessments()` | Keep |
+| `AssessmentsView`: six categories, prep brief and direct link for the personal ones, I've done it / Not needed | `listAssessmentCategories()`, `setAssessmentDone()` | Replaced `AssessmentsCard` (gen/assess) |
 | `AutopilotCard`: checkbox, daily cap | `profile.autopilot`, `search_config.daily_cap`, `applications_today()` | Keep; checkbox through `setAutopilotRunning` (13.2) |
 | `ApplyYourselfCard` (second copy) | as above | Merge: remove this copy; the one on Home (4.6) is the list |
 | `PastApplicationsCard`: "Show answers", "Mark as looked at" | `listPastApplications()`, `markPastApplicationReviewed()` | Keep |
@@ -703,6 +703,7 @@ stays where it is, restyled. "Move" = same control and backend, new place.
 | `aiKeyStatus`, `saveAiKey`, `clearAiKey`, `saveBackupKey`, `clearBackupKey` | `@/lib/aikey.functions` | none; `{ key }`; none; `{ key }`; none | section 3, step 4c |
 | `getCommunication`, `setCommunication` | `@/lib/communication.functions` | none; `{ kind, on }` | section 8 |
 | `listAssessments`, `setAssessmentDone` | `@/lib/assessments.functions` | none; `{ id, what: "done" \| "not_needed" }` | `{ rows: AssessmentRow[] }`; `{ ok, said }` (`docs/LOVABLE-COMMS.md` prompt 5) |
+| `listAssessmentCategories` | `@/lib/assesscat.functions` | none | `{ ready, counts, labels, items[] }`: six categories (auto_completed, auto_processing, waiting_employer, personal, technical_failure, expired_duplicate); each item `{ ref, what, nature, category, why, provider, kind, due_at, destination: { url, from }, duplicate_of, prep[] }` (`docs/genesis/assess-lovable.md`) |
 | `getNotices`, `setNoticePrefs`, `setNoticeHandled` | `@/lib/notices.functions` | none; any of `immediate`, `reminders` (0 to 2), `quiet_from`, `quiet_to`, `assessment_reminders`; `{ id, how: "done" \| "dismiss" }` | `{ ready, live, emails, prefs, says, open[] }`; `{ ok, error? }`; `{ ok, said }` (section 8) |
 | `getRejections` | `@/lib/rejections.functions` | none | `{ total, afterInterview, positionsClosed, last7, last30, unplaced, medianDaysAfterApplying, byWeek[], recent[] }` (`docs/completion/fc-mail.md` section 6: the dashboard's Rejections card, the jobs page's rejection date, the inbox's kind labels) |
 | `getVisibility`, `setVisibility`, `publishVisibility`, `revokeVisibility`, `authorizeIntroduction`, `getPublicPortfolio` | `@/lib/visibility.functions` | none; any of `enabled`, `fields` (`{ key: true \| false }`), `public_page`, `contact_opt_in`, `portfolio_url`; none; none; `{ draftHash, domain }`; `{ slug }` | `{ ready, pagesOn, enabled, fields, publicPage, slug, published, publishedAt, contactOptIn, portfolioUrl, keywords, revokedAt, choices, never }`; `{ ok, error? }`; `{ ok, error?, published? }`; `{ ok, error? }`; `{ ok, error? }`; `{ page }` (inbound recruiter visibility, all off by default: `docs/completion/fc-mail2.md` Workstream 10 and its Lovable prompt) |
@@ -730,6 +731,11 @@ stays where it is, restyled. "Move" = same control and backend, new place.
 | `resumeSent` | `@/lib/resumesent.functions` | `{ jobId }` | `{ ok: true, recorded, versions: [{ at, fileKind, bytes, mode, generator, modelRequests, textSha256, fileSha256, readBackOk, claimsFound, essentialShown }], text }` (the exact resume sent with one application, the last version; `recorded: false` before migration 20261204130000) or `{ ok: false, message }`; the application's detail (docs/completion/fc-resume3.md) |
 | `applicationEvidence` | `@/lib/appevidence.functions` | `{ jobId }` | `{ ok: true, recorded, presses: [{ at, stage, fieldCount, fields: [{ label, value, kind }], withheld }] }` (what the application form held when Submit was pressed, oldest press first, the person's own rows only; secrets dropped again by `@/lib/appevidence`; `recorded: false` before migration 20261205120000 or when nothing was kept) or `{ ok: false, message }`; read-only, in the application's detail under "Resume sent" (docs/LOVABLE-APEX.md step 1) |
 | `exportMyData` | `@/lib/myexport.functions` | none | `{ made_at, note, tables: { <table>: rows }, cut_short, not_read }`: the person's own records (row-level security, their own session) with every column that may hold a secret taken out and the secret-only tables never read (`@/lib/myexport`); for a "Download my data" button on the privacy card (docs/LOVABLE-APEX.md step 12) |
+
+| `getHomeStats` | `@/lib/homestats.functions` | `{ range: "today" \| "7d" \| "30d" \| "all", tzOffsetMinutes? }` | `{ range, since, until, running, applications: { submitted, confirmed, byYou, alreadyThere }, notApplications: { attempts, uncertainNow }, employer: { interviews, offers, rejections }, outcomes, rates: { confirmed, response, interview, offer } (each { of, count, rate, interval, tooFewToTell }), series: [{ day, submitted, confirmed, interviews, offers, rejections }], trend, needsYou: { total, questions, assessments, signIns, humanChecks, uncertain }, notes }`: the Home dashboard, the member's own records only; attempts and uncertain sends are never applications (`@/lib/homestats`, docs/genesis/panel.md) |
+| `getConnectedIntelligence`, `saveConnectedIntelligence`, `revokeConnection` | `@/lib/connected.functions` | none; `{ workloads?, mode?, scope?, capUsd?, model?, priceIn?, priceOut? }`; `{ provider: "gemini" \| "groq" \| "openai" \| "anthropic" \| "all_paid" \| "all" }` | `{ ok: true, view: { providers, paidProvider, model, prices, limit, usage, workloads, workloadsAvailable, resume } }` (never a key); `{ ok, message? }`; `{ ok, removed? }`. The Settings "Connected Intelligence" section; keys are saved with `saveAiKey`, `saveBackupKey`, `saveOpenAiKey`, `saveAnthropicKey` (`@/lib/connected`, docs/genesis/panel.md) |
+| `submitReport`, `listMyReports`, `listReports`, `setReportStatus` | `@/lib/support.functions` | `{ page, appVersion, description, screenshotPath?, diag? }`; none; `{ status?, limit? }` (owner only); `{ id, status }` (owner only) | `{ ok: true, id, notified }` or `{ ok: false, message }`; `{ ok, reports }`; `{ ok, reports }` with a ten-minute `screenshotUrl` each; `{ ok, message? }`. Beta "Report a Problem" (migration 20261213140000, `@/lib/support`, docs/genesis/panel.md) |
+| `getOwnerDiagnostics` | `@/lib/ownerdiag.functions` | none | `{ ok: true, diagnostics: { ready, owner, watchdog, daily, maintenance, note } }` for the owner only, `{ ok: false, message }` for anyone else: the technical diagnostics moved from Home to owner administration (docs/genesis/panel.md) |
 
 Only `removeSiteAccount` has no control today (13.4 gives it one).
 
@@ -943,3 +949,16 @@ Pages:
 Layout: the signed-in layout sends a person whose setup is unfinished to `/onboarding` once per browser session (`OnboardingRedirect`). "Save and exit" means not again in that session.
 
 Settings: "Help → Show the introduction again" (`IntroAgain`, `setIntroSeen`).
+
+## GENESIS: Home, Connected Intelligence, Report a Problem (GEN-PANEL, 3 Dec 2026)
+
+Built in GitHub (the owner's change of 3 Dec: the interface is ours; Lovable applies migrations and publishes).
+Home (`/dashboard`, `journey-home.tsx`): once started, `HomeDashboard` (`home-dashboard.tsx`): START/STOP with the
+status in words, setup readiness, Needs your attention (the top three, then the rest), `HomeStatsSection`
+(`home-stats.tsx`: `RangeFilter`, `HomeTiles`, `HomeCharts`, from `getHomeStats`), interviews booked, recent
+activity in sentences, and `HomeFooter` (the signature and a link to About ApplyNow). The queue watch moved to Admin
+(`QueueWatchCard` with source owner, `getOwnerDiagnostics`), beside `BetaReportsCard` (`beta-reports-card.tsx`,
+`listReports`, `setReportStatus`). Settings: `ConnectedIntelligence` (`connected-intelligence.tsx`,
+`getConnectedIntelligence`, `saveConnectedIntelligence`, `revokeConnection`). The Beta sheet opens `ReportProblem`
+(`report-problem.tsx`, `submitReport`; the screenshot goes to the member's own folder of the `support` bucket).
+`listMyReports` has no control yet.

@@ -48,7 +48,20 @@ export const looksLikeSecondKey = (key: unknown): key is string => /^gsk_[A-Za-z
  * Ask the second model. Null where it has nothing to say; never throws.
  * What it is sent is de-identified first and put back after (deident.ts).
  */
-export async function callSecond(opts: { prompt: string; apiKey: string; maxTokens?: number; temperature?: number; timeoutMs?: number; personal?: unknown }): Promise<string | null> {
+export async function callSecond(opts: { prompt: string; apiKey: string; maxTokens?: number; temperature?: number; timeoutMs?: number; personal?: unknown; workload: import("@/lib/airouter").WorkloadName; questions?: readonly unknown[]; company?: string }): Promise<string | null> {
+  // GENESIS (GEN-PANEL): the router's gate (airouter.ts), as callGemini. A
+  // refused request is null here (this function never throws), with the
+  // reason kept for secondRefusal().
+  const { panelGate, GuardedRequest } = await import("@/lib/airouter");
+  try {
+    panelGate({ workload: opts.workload, ...(opts.questions ? { questions: opts.questions } : {}), ...(opts.company ? { company: opts.company } : {}), tier: 2 });
+  } catch (e) {
+    if (e instanceof GuardedRequest) {
+      lastRefusal = `refused by the router: ${e.kind}`;
+      return null;
+    }
+    throw e;
+  }
   const { deidentify, reidentify, personalFacts, PLACEHOLDER_RULE } = await import("@/lib/deident");
   const d = deidentify(opts.prompt, personalFacts(opts.personal));
   const prompt = d.replaced ? `${PLACEHOLDER_RULE}\n\n${d.text}` : d.text;
