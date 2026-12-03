@@ -378,6 +378,10 @@ jobs:
           # Inbound recruiter visibility (20261204151000): off by default, own rows only; idempotent.
           psql -U postgres -d apn_visibility -v ON_ERROR_STOP=1 -qtA -f loadtest/visibility.test.sql
           psql -U postgres -d apn_visibility -q -v ON_ERROR_STOP=1 -f supabase/migrations/20261204151000_recruiter_visibility.sql
+          # Genesis GEN-ROLES (20261213140000): member_setup, own row only, three modes, nothing to anon; applied twice.
+          psql -U postgres -d apn_visibility -q -v ON_ERROR_STOP=1 -f supabase/migrations/20261213140000_member_setup.sql
+          psql -U postgres -d apn_visibility -q -v ON_ERROR_STOP=1 -f supabase/migrations/20261213140000_member_setup.sql
+          psql -U postgres -d apn_visibility -v ON_ERROR_STOP=1 -qtA -f loadtest/member-setup.test.sql
       # Database efficiency (fc/dbeff, migrations 20261204100000/100500): the batch fit write and the
       # text stamps reach only the caller's own postings; nobody else's, never pressed, never anonymous.
       - name: The batch fit write and the text stamps keep every person to their own postings
@@ -458,7 +462,7 @@ jobs:
               for m in $REMAINING; do psql -U postgres -d $db -q -v ON_ERROR_STOP=1 -f "supabase/migrations/$m"; done
             done
           done
-          psql -U postgres -d apn_part -v ON_ERROR_STOP=1 -qtA -c "do \$\$ begin if exists (select 1 from pg_constraint k where k.contype = 'f' and k.confrelid = 'auth.users'::regclass and k.conrelid::regclass::text in ('panel_summary','employer_addresses','resolve_passes','recruiter_visibility','recruiter_intro_auth','resume_submissions','employer_places','question_key_memo','application_evidence')) then raise exception 'FAILED: a new table references the managed users table'; end if; if exists (select 1 from information_schema.role_table_grants where grantee in ('anon','PUBLIC') and table_schema = 'public' and table_name in ('panel_summary','employer_addresses','resolve_passes','recruiter_visibility','recruiter_intro_auth','resume_submissions','employer_places','question_key_memo','application_evidence')) then raise exception 'FAILED: a new table is granted to anonymous'; end if; end \$\$"
+          psql -U postgres -d apn_part -v ON_ERROR_STOP=1 -qtA -c "do \$\$ begin if exists (select 1 from pg_constraint k where k.contype = 'f' and k.confrelid = 'auth.users'::regclass and k.conrelid::regclass::text in ('panel_summary','employer_addresses','resolve_passes','recruiter_visibility','recruiter_intro_auth','resume_submissions','employer_places','question_key_memo','application_evidence','member_setup')) then raise exception 'FAILED: a new table references the managed users table'; end if; if exists (select 1 from information_schema.role_table_grants where grantee in ('anon','PUBLIC') and table_schema = 'public' and table_name in ('panel_summary','employer_addresses','resolve_passes','recruiter_visibility','recruiter_intro_auth','resume_submissions','employer_places','question_key_memo','application_evidence','member_setup')) then raise exception 'FAILED: a new table is granted to anonymous'; end if; end \$\$"
           psql -U postgres -d apn_part -v ON_ERROR_STOP=1 -qtA -f loadtest/sec-isolation.test.sql 2>&1 | grep -E "ok:|FAILED|sec-isolation"
           psql -U postgres -d apn_part -v ON_ERROR_STOP=1 -qtA -f loadtest/engine-identity.test.sql 2>&1 | grep -E "ok: list empty: [0-9]|FAILED|engine-identity"
           psql -U postgres -d apn_part_rm -v ON_ERROR_STOP=1 -qtA -f loadtest/removal.test.sql 2>&1 | grep -E "NOTICE|FAIL"
