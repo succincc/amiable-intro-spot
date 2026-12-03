@@ -122,17 +122,23 @@ async function features(page) {
   check("Questions: Resolve all is offered or a pass is already running", (await page.getByRole("button", { name: /^Resolve all|^Starting/ }).count()) > 0 || /Resolve|sweep|pass/i.test(qText));
   check("Questions: Confirm these once present (employment history first-class)", /Confirm these once/i.test(qText));
   const before = fn.length;
-  const pressed = page.locator('[role="group"] button[aria-pressed="true"], li button[aria-pressed="true"]');
-  const n = Math.min(await pressed.count(), 4);
   let clicked = 0;
-  for (let i = 0; i < n; i++) {
-    const b = pressed.nth(i);
-    if (!(await b.isEnabled().catch(() => false))) continue;
-    const label = (await b.innerText().catch(() => "")).trim();
-    if (!label || /^(all|clear)$/i.test(label)) continue;
-    await b.click().catch(() => {});
-    clicked++;
-    await page.waitForTimeout(3000);
+  // Confirmed answers open with "Edit" (UI only); inside, the already-chosen option is pressed again: the same value.
+  for (let i = 0; i < 3; i++) {
+    const edit = page.getByRole("button", { name: "Edit", exact: true }).first();
+    if (!(await edit.count())) break;
+    await edit.click().catch(() => {});
+    await page.waitForTimeout(800);
+    const row = edit.locator('xpath=ancestor::*[.//button[@aria-pressed="true"]][1]');
+    const b = row.locator('button[aria-pressed="true"]').first();
+    if ((await b.count()) && (await b.isEnabled().catch(() => false))) {
+      await b.click().catch(() => {});
+      clicked++;
+      await page.waitForTimeout(3000);
+    }
+    const close = page.getByRole("button", { name: "Close", exact: true }).first();
+    if (await close.count()) await close.click().catch(() => {});
+    await page.waitForTimeout(500);
   }
   const saves = fn.slice(before);
   const after = await text();
@@ -149,7 +155,7 @@ async function features(page) {
   check("Eligible Roles: catalog renders", /role/i.test(await text()) && (await page.getByRole("button").count()) > 2);
 
   // Settings: "Never show me assessments" switch present and labelled (state read, never changed).
-  await go("/settings");
+  await go("/settings?section=search");
   const sw = page.locator("#assess-never-show");
   const swOk = (await sw.count()) > 0;
   const lab = swOk ? await page.locator('label[for="assess-never-show"]').innerText().catch(() => "") : "";
