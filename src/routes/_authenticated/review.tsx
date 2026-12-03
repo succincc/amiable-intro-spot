@@ -7,6 +7,7 @@ import { AvailabilityCard } from "@/components/mission-control/availability-card
 import { EmployerAddressesCard } from "@/components/mission-control/employer-addresses-card";
 import { Cursor } from "@/components/mission-control/async-state";
 import { FoundationCard } from "@/components/mission-control/foundation-card";
+import { PageHeader } from "@/components/mission-control/page-header";
 import { ConfirmedRow, FactItemEditor, StandingItemEditor } from "@/components/mission-control/questions-editors";
 import { RelativesCard } from "@/components/mission-control/relatives-card";
 import {
@@ -352,28 +353,32 @@ function Review() {
     : resolveQ.data?.stalled
       ? "No result after 30 minutes: press again"
       : resolveQ.data?.last
-        ? `Last check ${clockTime(resolveQ.data.last.at)}: ${resolveQ.data.last.resolved} answered, ${resolveQ.data.last.released} sent back`
+        ? `Last check ${clockTime(resolveQ.data.last.at)}: ${resolveQ.data.last.resolved} settled, ${resolveQ.data.last.released} back in line to send`
         : null;
 
   return (
-    <div className="space-y-6">
+    <div className="page-stack">
+      <PageHeader
+        title="Questions"
+        description="Answers only you can give. Each is asked once; ApplyNow reuses your answers and never guesses personal or legal ones."
+      />
       <FoundationCard />
 
       {/* A. Needs your attention (always open) */}
-      <section className="glass-card space-y-4 p-5" aria-labelledby="needs-attention-title">
+      <section className="glass space-y-4 rounded-3xl p-5" aria-labelledby="needs-attention-title">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="space-y-1">
-            <h1 id="needs-attention-title" className="text-base font-medium">Needs your attention</h1>
+            <h2 id="needs-attention-title" className="type-section">Needs you</h2>
             {pageCounts ? (
               pageCounts.uniqueQuestions === 0 ? (
                 <p className="text-sm text-muted-foreground">Nothing needs you right now. ApplyNow keeps applying.</p>
               ) : (
                 <>
                   <p className="text-sm text-muted-foreground">
-                    {`${pageCounts.uniqueQuestions} questions need you (${pageCounts.facts} about you, ${pageCounts.questions} others) · ${pageCounts.applications.waiting} applications waiting`}
+                    {`${plural(pageCounts.uniqueQuestions, "question")} need${pageCounts.uniqueQuestions === 1 ? "s" : ""} you: ${pageCounts.facts} about you and ${pageCounts.questions} about the jobs · ${plural(pageCounts.applications.waiting, "application")} waiting`}
                   </p>
                   <p className="text-xs text-muted-foreground">
-                    {`Answering everything shown sends ${pageCounts.applications.sentWhenShownAnswered}. ${pageCounts.applications.waitingOnReadBack} wait on ApplyNow reading a form again; ${pageCounts.applications.waitingOnOther} wait on something else.`}
+                    {`Answering everything shown lets ${pageCounts.applications.sentWhenShownAnswered} go. ${pageCounts.applications.waitingOnReadBack} wait on ApplyNow reading a form again; ${pageCounts.applications.waitingOnOther} wait on something else.`}
                   </p>
                 </>
               )
@@ -381,7 +386,7 @@ function Review() {
               <p className="text-sm text-muted-foreground">
                 {needsCount === 0 && !loadingAny
                   ? "Nothing needs you right now. ApplyNow keeps applying."
-                  : `${needsCount} questions need you · ${waitingApps} applications waiting`}
+                  : `${plural(needsCount, "question")} need${needsCount === 1 ? "s" : ""} you · ${plural(waitingApps, "application")} waiting`}
               </p>
             )}
             {resolveStatusText ? <p role="status" className="text-xs text-muted-foreground">{resolveStatusText}</p> : null}
@@ -408,7 +413,7 @@ function Review() {
         {resolveQ.error ? <PartError error={resolveQ.error} onRetry={() => void resolveQ.refetch()} /> : null}
 
         {needsResolve.length > 0 ? (
-          <ul className="divide-y divide-border border border-border">
+          <ul className="divide-y divide-border overflow-hidden rounded-2xl border border-border">
             {needsResolve.map((item) => (
               <li key={item.ask} className="flex flex-col gap-2 p-3 sm:flex-row sm:items-center sm:justify-between">
                 <div className="min-w-0 space-y-0.5">
@@ -419,7 +424,7 @@ function Review() {
                       : `On ${item.postings} application${item.postings === 1 ? "" : "s"}`}
                   </div>
                 </div>
-                <Button type="button" variant="outline" size="sm" className="min-h-10 shrink-0" onClick={() => openItem(item)}>
+                <Button type="button" variant="outline" size="sm" className="min-h-11 shrink-0" onClick={() => openItem(item)}>
                   Answer
                 </Button>
               </li>
@@ -491,10 +496,10 @@ function Review() {
         id="confirmed-information-section"
         open={confirmedOpen}
         onToggle={(e) => setConfirmedOpen(e.currentTarget.open)}
-        className="border border-border bg-card"
+        className="glass overflow-hidden rounded-3xl"
       >
-        <summary className="flex min-h-12 cursor-pointer items-center justify-between px-4 py-3 text-sm font-medium">
-          <span>Confirmed information ({confirmedCount})</span>
+        <summary className="flex min-h-14 cursor-pointer items-center justify-between px-5 py-3 text-base font-semibold">
+          <span>Confirmed ({confirmedCount})</span>
         </summary>
         <div className="divide-y divide-border border-t border-border">
           {confirmedCount === 0 ? (
@@ -633,7 +638,7 @@ function Review() {
                 type="button"
                 size="sm"
                 variant="outline"
-                className="min-h-10"
+                className="min-h-11"
                 disabled={sectionBQ.isFetchingNextPage}
                 onClick={() => void sectionBQ.fetchNextPage()}
               >
@@ -669,10 +674,10 @@ function Review() {
         id="applynow-handling-section"
         open={handlingOpen}
         onToggle={(e) => setHandlingOpen(e.currentTarget.open)}
-        className="border border-border bg-card"
+        className="glass overflow-hidden rounded-3xl"
       >
-        <summary className="flex min-h-12 cursor-pointer items-center justify-between px-4 py-3 text-sm font-medium">
-          <span>ApplyNow is handling ({handlingResolve.length})</span>
+        <summary className="flex min-h-14 cursor-pointer items-center justify-between px-5 py-3 text-base font-semibold">
+          <span>Handled by ApplyNow ({handlingResolve.length})</span>
         </summary>
         <div className="border-t border-border">
           {handlingResolve.length === 0 ? (
@@ -777,7 +782,7 @@ function StructuredConfirmedRow({
                 variant={draft === opt ? "default" : "outline"}
                 aria-pressed={draft === opt}
                 disabled={saving}
-                className="h-auto min-h-10 max-w-full whitespace-normal break-words text-left"
+                className="h-auto min-h-11 max-w-full whitespace-normal break-words text-left"
                 onClick={() => {
                   setDraft(opt);
                   void submit(opt);
@@ -794,14 +799,14 @@ function StructuredConfirmedRow({
               value={draft}
               disabled={saving}
               aria-label={item.question}
-              className="min-h-10 sm:max-w-sm"
+              className="min-h-11 sm:max-w-sm"
               onChange={(e) => setDraft(e.target.value)}
             />
             <Button
               type="button"
               size="sm"
               variant="outline"
-              className="min-h-10"
+              className="min-h-11"
               disabled={saving || !draft.trim()}
               onClick={() => void submit(draft)}
             >
@@ -820,7 +825,7 @@ function StructuredConfirmedRow({
               type="button"
               size="sm"
               variant="default"
-              className="min-h-10"
+              className="min-h-11"
               disabled={saving}
               onClick={() => void submit(result.value, true, result.version)}
             >
@@ -835,7 +840,7 @@ function StructuredConfirmedRow({
                   type="button"
                   size="sm"
                   variant="outline"
-                  className="min-h-9"
+                  className="min-h-11 md:min-h-9"
                   disabled={saving}
                   onClick={() => void submit(pendingAnswer, false, result.version)}
                 >
@@ -863,4 +868,8 @@ function StructuredConfirmedRow({
       </div>
     </ConfirmedRow>
   );
+}
+
+function plural(n: number, word: string): string {
+  return `${n.toLocaleString()} ${word}${n === 1 ? "" : "s"}`;
 }

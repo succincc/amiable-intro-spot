@@ -218,7 +218,7 @@ function ReviewRow({ item, ready, onSaved }: { item: ReviewItem; ready: boolean;
           {(item.employer || item.frees > 0) ? (
             <div className="flex flex-wrap items-center gap-2">
               {item.employer ? <span className="inline-block max-w-full break-words border border-cyan/40 px-2 py-1 text-xs text-cyan">{item.employer}</span> : null}
-              {item.frees > 0 ? <span className="inline-block border border-border px-2 py-0.5 text-xs text-muted-foreground">frees {item.frees}</span> : null}
+              {item.frees > 0 ? <span className="inline-block border border-border px-2 py-0.5 text-xs text-muted-foreground">Frees {item.frees}</span> : null}
             </div>
           ) : null}
           <h4 id={`${id}-question`} className="break-words text-sm font-medium">{item.question}</h4>
@@ -226,7 +226,7 @@ function ReviewRow({ item, ready, onSaved }: { item: ReviewItem; ready: boolean;
           {item.sensitive === true ? <p className="break-words text-xs text-muted-foreground">Only you can answer this; ApplyNow never guesses it.</p> : null}
           {showOnFile ? <p className="break-words text-sm text-muted-foreground">{item.source === "fact" ? "On file, not sent until you confirm" : "Currently sent"}: {item.onFile}</p> : null}
           {(item.source === "fact" || item.source === "statement" || isSelfId) && item.blocks > 0 ? <p className="text-xs text-muted-foreground">Holding up {item.blocks} application(s); answering frees {item.frees}</p> : null}
-          {item.source === "question" ? <p className="text-xs text-muted-foreground">frees {item.frees} of {item.blocks}</p> : null}
+          {item.source === "question" ? <p className="text-xs text-muted-foreground">Frees {item.frees} of {item.blocks}</p> : null}
         </div>
         {choices ? (
           <div role="group" aria-labelledby={`${id}-question`} className="flex flex-wrap gap-2">

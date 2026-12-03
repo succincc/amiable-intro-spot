@@ -19,10 +19,10 @@ function Tags({ value, onChange, placeholder }: { value: string[]; onChange: (v:
   };
   return (
     <div className="space-y-1">
-      <div className="flex flex-wrap gap-1">
+      <div className="flex flex-wrap gap-2">
         {value.map((t) => (
-          <button type="button" key={t} onClick={() => onChange(value.filter((x) => x !== t))} className="border border-border px-1.5 py-0.5 text-xs hover:border-destructive">
-            {t} <span className="text-muted-foreground">x</span>
+          <button type="button" key={t} onClick={() => onChange(value.filter((x) => x !== t))} aria-label={`Remove ${t}`} className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-border bg-white/[0.06] px-3 text-sm hover:border-destructive md:min-h-9">
+            {t} <span aria-hidden="true" className="text-muted-foreground">×</span>
           </button>
         ))}
       </div>
@@ -90,9 +90,10 @@ export function SearchEssentials({ initial, profile, open = false, technical = f
         <Switch
           id={onboarding ? "remote-only-onboarding" : technical ? "remote-only-tech" : "remote-only-settings"}
           checked={remoteOnly}
+          aria-label="I only want remote jobs"
           onCheckedChange={(checked) => set("remote_only", checked)}
         />
-        <label htmlFor={onboarding ? "remote-only-onboarding" : technical ? "remote-only-tech" : "remote-only-settings"} className="text-xs">
+        <label htmlFor={onboarding ? "remote-only-onboarding" : technical ? "remote-only-tech" : "remote-only-settings"} className="flex min-h-11 items-center text-sm">
           I only want remote jobs
         </label>
       </div>
@@ -101,7 +102,7 @@ export function SearchEssentials({ initial, profile, open = false, technical = f
   const homeCityField = (
     <div className="space-y-2">
       <Field
-        label="home city"
+        label="Home city"
         note={
           remoteOnly
             ? "Only remote postings are applied to while this is on. Turn it off to include on-site jobs near your home city."
@@ -114,7 +115,7 @@ export function SearchEssentials({ initial, profile, open = false, technical = f
     </div>
   );
   const titlesField = (
-    <Field label="job titles to search" note="leave empty to let scoring judge everything — it costs more AI quota.">
+    <Field label="Job titles to search" note="Leave empty to consider every job; titles keep the search focused.">
       {showResumeTitlesBanner ? (
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs">
           <span className="text-muted-foreground">
@@ -132,13 +133,13 @@ export function SearchEssentials({ initial, profile, open = false, technical = f
           set("titles", r.titles);
           void qc.invalidateQueries({ queryKey: ["title-suggestions"] });
           setEligible(r.added ? `added ${r.added} roles your resume shows you could be hired for. remove any you do not want.` : "every role your resume shows is already on the list.");
-        }}>+ ADD ELIGIBLE ROLES</Btn>
-        <span className="text-muted-foreground">{eligibleNote ?? "reads your resume and adds every role you could be hired for"}</span>
+        }}>Add eligible roles</Btn>
+        <span className="text-muted-foreground">{eligibleNote ?? "Reads your resume and adds every role you could be hired for"}</span>
       </div>
       {suggestedTitles.length > 0 ? (
         <div className="mt-2 space-y-1.5">
           <div className="text-xs text-muted-foreground">More titles that match your resume</div>
-          <div className="flex flex-wrap gap-1.5">
+          <div className="flex flex-wrap gap-2">
             {suggestedTitles.map((t) => (
               <button
                 key={t}
@@ -165,7 +166,7 @@ export function SearchEssentials({ initial, profile, open = false, technical = f
                     setAddingTitle(null);
                   }
                 }}
-                className="border border-border px-2 py-0.5 text-xs hover:border-primary"
+                className="inline-flex min-h-11 items-center rounded-full border border-border bg-white/[0.06] px-3 text-sm hover:border-primary hover:bg-accent md:min-h-9"
               >
                 + {t}
               </button>
@@ -194,7 +195,7 @@ export function SearchEssentials({ initial, profile, open = false, technical = f
           {homeCityField}
         </>
       )}
-      <Field label={`search radius: ${radius === 0 ? "no limit" : `${radius} mi`}`} {...(stats.isPending ? {} : { note: `${stats.data?.within_25mi ?? 0} jobs within 25 mi · ${stats.data?.within_40mi ?? 0} within 40 mi · 0 means no distance limit` })}>
+      <Field label={`Search radius: ${radius === 0 ? "no limit" : `${radius} mi`}`} {...(stats.isPending ? {} : { note: `${stats.data?.within_25mi ?? 0} jobs within 25 mi · ${stats.data?.within_40mi ?? 0} within 40 mi · 0 means no distance limit.` })}>
         <input type="range" min={0} max={100} className="w-full accent-primary" value={radius} onChange={(e) => set("radius_miles", Number(e.target.value))} />
       </Field>
       {!onboarding ? remoteOnlySwitch : null}
@@ -203,24 +204,24 @@ export function SearchEssentials({ initial, profile, open = false, technical = f
           <input type="checkbox" checked={s.same_state_only ?? false} onChange={(e) => set("same_state_only", e.target.checked)} />
           same state only{homeState ? ` (${homeState})` : ""}
         </label>
-        <p className="text-xs text-muted-foreground">a radius is a circle and crosses state lines. this keeps on-site jobs to your home state, whichever state your home city is in. remote jobs are not held to it.</p>
+        <p className="text-xs text-muted-foreground">A radius is a circle and crosses state lines. This keeps on-site jobs to your home state, whichever state your home city is in. Remote jobs are not held to it.</p>
       </div>
       <div className="space-y-1">
         <label className="flex items-center gap-2 text-xs">
           <input type="checkbox" checked={s.same_country_only ?? true} onChange={(e) => set("same_country_only", e.target.checked)} />
           only jobs in my country
         </label>
-        <p className="text-xs text-muted-foreground">on unless you turn it off. remote jobs are held to it too: a remote role advertised abroad usually cannot be worked from here. built for the united states.</p>
+        <p className="text-xs text-muted-foreground">On unless you turn it off. Remote jobs are held to it too: a remote role advertised abroad usually cannot be worked from here. Built for the united states.</p>
       </div>
       </> : null}
-      <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={s.include_remote ?? true} onChange={(e) => set("include_remote", e.target.checked)} /> always include remote jobs</label>
+      <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={s.include_remote ?? true} onChange={(e) => set("include_remote", e.target.checked)} /> Always include remote jobs</label>
       {technical ? <>
       <div className="space-y-1">
-        <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={s.include_unknown_location ?? true} onChange={(e) => set("include_unknown_location", e.target.checked)} /> keep jobs whose location can't be determined</label>
-        <p className="text-xs text-muted-foreground">many postings say 'Multiple Locations' or nothing at all. Turning this off discards them.</p>
+        <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={s.include_unknown_location ?? true} onChange={(e) => set("include_unknown_location", e.target.checked)} /> Keep jobs whose location can't be determined</label>
+        <p className="text-xs text-muted-foreground">Many postings say 'Multiple Locations' or nothing at all. Turning this off discards them.</p>
       </div>
-      <Field label="locations"><Tags value={locs} onChange={(v) => set("locations", v)} placeholder="city and state · Remote" /></Field>
-      <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={s.remote_ok ?? true} onChange={(e) => set("remote_ok", e.target.checked)} /> remote ok</label>
+      <Field label="Locations"><Tags value={locs} onChange={(v) => set("locations", v)} placeholder="city and state · Remote" /></Field>
+      <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={s.remote_ok ?? true} onChange={(e) => set("remote_ok", e.target.checked)} /> Remote ok</label>
       </> : null}
       <EmploymentTypesField
         value={s.employment_types}
@@ -231,7 +232,7 @@ export function SearchEssentials({ initial, profile, open = false, technical = f
       {technical ? <><div className="grid gap-3 sm:grid-cols-2">
         <Field label={`salary floor${Number(s.salary_floor) > 0 ? ` (about $${(Number(s.salary_floor) / 2080).toFixed(2)} an hour)` : ""}`}><input type="number" className={inputCls} value={s.salary_floor ?? 0} onChange={(e) => set("salary_floor", Number(e.target.value))} /></Field>
         <div className="space-y-1.5 text-xs">
-          <span className="text-muted-foreground">daily cap</span>
+          <span className="text-muted-foreground">Daily cap</span>
           <div className="space-y-1">
             <label className="flex items-center gap-2">
               <input
@@ -322,11 +323,11 @@ export function SearchEssentials({ initial, profile, open = false, technical = f
           <input type="range" min={10} max={100} step={10} className="w-full accent-primary" value={reviewPct} onChange={(e) => set("review_score", percentToScore(Number(e.target.value)))} />
         </Field>
       </div>
-      <Field label="exclude titles"><Tags value={s.exclude_titles ?? []} onChange={(v) => set("exclude_titles", v)} /></Field>
-      <Field label="exclude companies"><Tags value={s.exclude_companies ?? []} onChange={(v) => set("exclude_companies", v)} /></Field>
-      <Field label="no-go patterns"><Tags value={s.no_go_patterns ?? []} onChange={(v) => set("no_go_patterns", v)} /></Field>
+      <Field label="Exclude titles"><Tags value={s.exclude_titles ?? []} onChange={(v) => set("exclude_titles", v)} /></Field>
+      <Field label="Exclude companies"><Tags value={s.exclude_companies ?? []} onChange={(v) => set("exclude_companies", v)} /></Field>
+      <Field label="No-go patterns"><Tags value={s.no_go_patterns ?? []} onChange={(v) => set("no_go_patterns", v)} /></Field>
       </> : null}
-      {technical ? <Field label="sources">
+      {technical ? <Field label="Sources">
         <div className="flex flex-wrap gap-3">
           {SOURCES.map((src) => (
             <label key={src} className="flex items-center gap-1">

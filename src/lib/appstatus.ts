@@ -10,9 +10,10 @@
 // your attention and Questions instead. "Sent, awaiting confirmation" and
 // "Confirmed" are kept apart: only a receipt the mailbox reader matched
 // (confirm_state = 'confirmed') is called confirmed. No application is ever
-// labelled "Needs you".
+// labelled "Needs you". One exception is named on its own: a posting that was SENT (applied_at) and later
+// held for a question is "Submitted — additional information needed": one application, counted once.
 
-export type AppStage = "awaiting" | "confirmed" | "interview" | "offer" | "not_selected";
+export type AppStage = "awaiting" | "confirmed" | "more_info" | "interview" | "offer" | "not_selected";
 
 export type AppJob = {
   status: string | null;
@@ -21,12 +22,14 @@ export type AppJob = {
   apply_mode?: string | null;
 };
 
-export const SENT_STATUSES = ["applied", "interview", "offer", "rejected"] as const;
+// needs_help counts only with applied_at: SENT, then held for more information (owner-approved, 3 Dec).
+export const SENT_STATUSES = ["applied", "interview", "offer", "rejected", "needs_help"] as const;
 export const NOT_OURS = ["by_hand", "found_applied"] as const;
 
 export const STAGE_WORDS: Record<AppStage, string> = {
   awaiting: "Sent, awaiting confirmation",
   confirmed: "Confirmed",
+  more_info: "Submitted — additional information needed",
   interview: "Interview",
   offer: "Offer",
   not_selected: "Not selected",
@@ -36,6 +39,7 @@ export const STAGE_WORDS: Record<AppStage, string> = {
 export const STAGE_ORDER: readonly AppStage[] = [
   "awaiting",
   "confirmed",
+  "more_info",
   "interview",
   "offer",
   "not_selected",
@@ -57,6 +61,7 @@ export function stageOf(j: AppJob): AppStage | null {
   if (status === "offer") return "offer";
   if (status === "interview") return "interview";
   if (status === "rejected") return "not_selected";
+  if (status === "needs_help") return "more_info";
   return j.confirm_state === "confirmed" ? "confirmed" : "awaiting";
 }
 

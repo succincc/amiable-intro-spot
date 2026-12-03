@@ -57,7 +57,7 @@ export function JobReview() {
 
   if (q.isLoading) return <Cursor />;
   if (q.error) return <ErrorLine error={q.error} onRetry={() => q.refetch()} />;
-  if (!job) return <Empty>nothing to review.</Empty>;
+  if (!job) return <Empty>Nothing to review.</Empty>;
 
   const description = job.full_description ?? job.description ?? "";
   const lines = description.split("\n");
@@ -86,8 +86,8 @@ export function JobReview() {
         {lines.length > 40 ? <button type="button" className="min-h-11 text-xs text-primary" onClick={() => setExpanded(!expanded)}>{expanded ? "collapse" : "expand"}</button> : null}
       </div>
       <div className="grid grid-cols-2 gap-2">
-        <Btn className="min-h-14" onClick={() => void decide("skipped")}>PASS</Btn>
-        <Btn className="min-h-14" variant="primary" onClick={() => void decide("queued")}>QUEUE IT</Btn>
+        <Btn className="min-h-14" onClick={() => void decide("skipped")}>Pass</Btn>
+        <Btn className="min-h-14" variant="primary" onClick={() => void decide("queued")}>Queue it</Btn>
       </div>
       <Dialog open={warning !== null} onOpenChange={(open) => { if (!open) setWarning(null); }}>
         <DialogContent className="max-h-[90dvh] overflow-y-auto">

@@ -54,7 +54,7 @@ export function CallRehearsal({ jobs, me }: { jobs: J[]; me: Me }) {
   }
 
   return (
-    <Section title="call rehearsal">
+    <Section title="Call rehearsal">
       <p className="text-xs text-muted-foreground">
         the assistant that would phone a place you applied to. it opens by saying it is an AI assistant calling for you, asks for the hiring manager, and makes your case from your resume. here you play the store. nothing is dialled.
       </p>
@@ -76,11 +76,11 @@ export function CallRehearsal({ jobs, me }: { jobs: J[]; me: Me }) {
           ))}
           {call.stage === "done" ? (
             <div className="space-y-2">
-              <div className="text-success">call ended: {call.outcome}</div>
+              <div className="text-success">Call ended: {call.outcome}</div>
               <div className="flex flex-wrap gap-2">
-                <Btn onClick={() => void keep()}>keep this transcript</Btn>
-                <Btn onClick={() => begin(job)}>again</Btn>
-                <Btn variant="ghost" onClick={() => { setJob(null); setCall(null); }}>another job</Btn>
+                <Btn onClick={() => void keep()}>Keep this transcript</Btn>
+                <Btn onClick={() => begin(job)}>Again</Btn>
+                <Btn variant="ghost" onClick={() => { setJob(null); setCall(null); }}>Another job</Btn>
               </div>
               {saved ? <div className="text-muted-foreground">{saved}</div> : null}
             </div>
@@ -93,8 +93,8 @@ export function CallRehearsal({ jobs, me }: { jobs: J[]; me: Me }) {
                 onChange={(e) => setHeard(e.target.value)}
                 onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); send(); } }}
               />
-              <Btn variant="primary" onClick={send}>say it</Btn>
-              <Btn variant="ghost" onClick={() => { setJob(null); setCall(null); }}>hang up</Btn>
+              <Btn variant="primary" onClick={send}>Say it</Btn>
+              <Btn variant="ghost" onClick={() => { setJob(null); setCall(null); }}>Hang up</Btn>
             </div>
           )}
         </div>

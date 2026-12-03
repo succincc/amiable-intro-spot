@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { getScheduling, setScheduling } from "@/lib/scheduling.functions";
 import { Cursor, ErrorLine, Section, inputCls } from "./async-state";
+import { zoneName } from "./interview-calendar";
 
 type DayKey = "sun" | "mon" | "tue" | "wed" | "thu" | "fri" | "sat";
 const DAYS: Array<{ key: DayKey; label: string }> = [
@@ -231,15 +232,15 @@ export function SchedulingCard() {
                 <select aria-label="Time zone" className={`${inputCls} min-h-11`} disabled={busy}
                   value={q.data.prefs.timezone ?? ""}
                   onChange={(e) => void updateField({ timezone: e.target.value ? e.target.value : null })}>
-                  <option value="">Same as my profile ({q.data.zone})</option>
-                  {zones.map((z) => <option key={z} value={z}>{z}</option>)}
+                  <option value="">Same as my profile ({zoneName(q.data.zone)})</option>
+                  {zones.map((z) => <option key={z} value={z}>{zoneName(z)} ({z.split("/").pop()?.replace(/_/g, " ")})</option>)}
                 </select>
               </label>
               <p className="text-xs text-muted-foreground">Times offered to employers and shown to you are read in this zone.</p>
             </div>
           </div>
 
-          <p className="text-xs text-muted-foreground">Times are read in {q.data.zone}.</p>
+          <p className="text-xs text-muted-foreground">Times are read in {zoneName(q.data.zone)}.</p>
         </div>
       )}
     </Section>

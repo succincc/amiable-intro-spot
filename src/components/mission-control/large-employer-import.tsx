@@ -139,13 +139,13 @@ export function LargeEmployerImport({ canManage = true }: { canManage?: boolean 
       <Btn variant="primary" disabled={busy || stats.isLoading || !!stats.error || stats.data?.pending === 0} onClick={() => void start()}>
         <span className="flex items-center gap-2">
           {busy ? <LoaderCircle className="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden="true" /> : null}
-          {busy && !retrying ? "IMPORTING LARGE EMPLOYERS…" : "IMPORT LARGE EMPLOYERS"}
+          {busy && !retrying ? "IMPORTING LARGE EMPLOYERS…" : "Import large employers"}
         </span>
       </Btn>
       <Btn disabled={busy || stats.isLoading || !!stats.error || !stats.data?.failed} onClick={() => void start(true)}>
         <span className="flex items-center gap-2">
           {busy && retrying ? <LoaderCircle className="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden="true" /> : null}
-          {busy && retrying ? "RETRYING FAILED…" : "RETRY FAILED"}
+          {busy && retrying ? "RETRYING FAILED…" : "Retry failed"}
         </span>
       </Btn>
       </div>

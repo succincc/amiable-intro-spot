@@ -135,14 +135,14 @@ function Practice() {
   if (!jobId) {
     return (
       <div className="space-y-6">
-        <Section title="practice interview">
+        <Section title="Practice interview">
           <p className="text-xs text-muted-foreground">
             pick the job. it asks out loud, from that posting and your resume; you answer by speaking or typing; it tells you what each answer had and what it was missing. nothing leaves this page.
           </p>
           <label className="flex items-center gap-2 text-xs">
             <input type="checkbox" checked={timed} onChange={(e) => setTimed(e.target.checked)} /> timed, like a recorded interview: two minutes an answer
           </label>
-          {!q.data?.jobs.length ? <Empty>nothing applied to yet.</Empty> : (
+          {!q.data?.jobs.length ? <Empty>Nothing applied to yet.</Empty> : (
             <div className="divide-y divide-border border border-border">
               {q.data.jobs.map((j) => (
                 <button key={j.id} onClick={() => start(j.id)} className="flex w-full items-center gap-2 px-2 py-2 text-left text-xs hover:bg-accent">
@@ -161,10 +161,10 @@ function Practice() {
 
   return (
     <div className="space-y-6">
-      <Section title={`practice: ${job?.title ?? ""}`} right={<Btn variant="ghost" onClick={() => setJobId("")}>change job</Btn>}>
+      <Section title={`practice: ${job?.title ?? ""}`} right={<Btn variant="ghost" onClick={() => setJobId("")}>Change job</Btn>}>
         {current ? (
           <div className="space-y-3 border border-border bg-card p-4">
-            <div className="text-[10px] text-muted-foreground">question {at + 1} of {questions.length}{timed ? ` - ${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")} left` : ""}</div>
+            <div className="text-[10px] text-muted-foreground">Question {at + 1} of {questions.length}{timed ? ` - ${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")} left` : ""}</div>
             <p className="text-sm">{current.ask}</p>
             <textarea
               className="h-36 w-full border border-border bg-background p-2 text-xs"
@@ -174,17 +174,17 @@ function Practice() {
             />
             <div className="flex flex-wrap gap-2">
               {speechIn ? <Btn variant={listening ? "danger" : "primary"} onClick={listen}>{listening ? "stop" : "speak"}</Btn> : null}
-              <Btn onClick={() => say(current.ask)}>hear it again</Btn>
+              <Btn onClick={() => say(current.ask)}>Hear it again</Btn>
               <Btn variant="primary" onClick={next}>{at + 1 === questions.length ? "finish" : "next question"}</Btn>
             </div>
           </div>
         ) : (
-          <p className="border border-success/50 bg-success/5 p-3 text-sm text-success">that is the interview. read each answer below, then run it again: the second pass is where it gets better.</p>
+          <p className="border border-success/50 bg-success/5 p-3 text-sm text-success">That is the interview. Read each answer below, then run it again: the second pass is where it gets better.</p>
         )}
       </Section>
 
       {done.length ? (
-        <Section title="your answers">
+        <Section title="Your answers">
           <div className="space-y-3">
             {done.map((d, i) => (
               <div key={i} className="space-y-1 border border-border p-3 text-xs">
@@ -195,7 +195,7 @@ function Practice() {
               </div>
             ))}
           </div>
-          {!current ? <Btn variant="primary" onClick={() => start(jobId)}>run it again</Btn> : null}
+          {!current ? <Btn variant="primary" onClick={() => start(jobId)}>Run it again</Btn> : null}
         </Section>
       ) : null}
     </div>

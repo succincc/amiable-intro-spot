@@ -46,15 +46,15 @@ export function CallingExtra({ initial }: { initial: Record<string, unknown> }) 
   return (
     <div className="space-y-3 text-xs">
       <p className="text-muted-foreground">
-        optional, and not part of the free service. an assistant phones a place you applied to, says it is an AI assistant calling about your application, asks for the hiring manager and makes your case in your own recorded voice. you connect your own accounts and those services bill you directly: a voice service (about $5 to $22 a month) and a phone number (about $1 to $2 a month, plus a few cents a minute). rehearse it free on the <a className="underline" href="/practice">practice page</a> first.
+        optional, and not part of the free service. an assistant phones a place you applied to, says it is an AI assistant calling about your application, asks for the hiring manager and makes your case in your own recorded voice. you connect your own accounts and those services bill you directly: a voice service (about $5 to $22 a month) and a phone number (about $1 to $2 a month, plus a few cents a minute). rehearse it free on the <a className="underline" href="/practice">Practice page</a> first.
       </p>
       <ol className="list-decimal space-y-1 pl-4 text-muted-foreground">
-        <li><b>voice.</b> open an account at <a className="underline" href="https://elevenlabs.io/app/sign-up" target="_blank" rel="noreferrer">elevenlabs.io</a> and choose a paid plan (the smallest one includes cloning your voice). go to <a className="underline" href="https://elevenlabs.io/app/voice-lab" target="_blank" rel="noreferrer">Voices</a>, add a voice, choose Instant Voice Clone, and record or upload about a minute of yourself talking normally. open the new voice and copy its Voice ID into "your cloned voice's id".</li>
-        <li><b>voice key.</b> open <a className="underline" href="https://elevenlabs.io/app/settings/api-keys" target="_blank" rel="noreferrer">API Keys at elevenlabs.io</a> (under Developers, or your profile), and create a key. paste it into "voice service key".</li>
-        <li><b>phone.</b> open an account at <a className="underline" href="https://www.twilio.com/try-twilio" target="_blank" rel="noreferrer">twilio.com</a> and upgrade it by adding credit ($20 is the usual minimum); a trial account can only ring your own phone. under <a className="underline" href="https://console.twilio.com/us1/develop/phone-numbers/manage/search" target="_blank" rel="noreferrer">Phone Numbers</a>, buy one local number with Voice.</li>
-        <li><b>phone keys.</b> on the <a className="underline" href="https://console.twilio.com/" target="_blank" rel="noreferrer">Twilio console</a>'s first page, copy Account SID into "phone account id" and Auth Token into "phone account token". put the number you bought into "your number there", like +17325550100.</li>
-        <li><b>save, then switch calls on.</b> nothing else to set up: the panel creates the assistant and attaches the number in your voice account on the first call. calls go out on weekdays, 10 to 12 and 2 to 4, one per place, a dozen a day at most. each conversation is filed beside its application and an agreed time is emailed to you with a calendar entry.</li>
-        <li><b>to stop,</b> switch calls off, or press disconnect to remove your keys. both services bill you directly and can be cancelled there at any time.</li>
+        <li><b>Voice.</b> Open an account at <a className="underline" href="https://elevenlabs.io/app/sign-up" target="_blank" rel="noreferrer">elevenlabs.io</a> and choose a paid plan (the smallest one includes cloning your voice). go to <a className="underline" href="https://elevenlabs.io/app/voice-lab" target="_blank" rel="noreferrer">Voices</a>, add a voice, choose Instant Voice Clone, and record or upload about a minute of yourself talking normally. Open the new voice and copy its Voice ID into "your cloned voice's id".</li>
+        <li><b>Voice key.</b> Open <a className="underline" href="https://elevenlabs.io/app/settings/api-keys" target="_blank" rel="noreferrer">API Keys at elevenlabs.io</a> (under Developers, or your profile), and create a key. paste it into "voice service key".</li>
+        <li><b>Phone.</b> Open an account at <a className="underline" href="https://www.twilio.com/try-twilio" target="_blank" rel="noreferrer">twilio.com</a> and upgrade it by adding credit ($20 is the usual minimum); a trial account can only ring your own phone. under <a className="underline" href="https://console.twilio.com/us1/develop/phone-numbers/manage/search" target="_blank" rel="noreferrer">Phone Numbers</a>, buy one local number with Voice.</li>
+        <li><b>Phone keys.</b> On the <a className="underline" href="https://console.twilio.com/" target="_blank" rel="noreferrer">Twilio console</a>'s first page, copy Account SID into "phone account id" and Auth Token into "phone account token". Put the number you bought into "your number there", like +17325550100.</li>
+        <li><b>Save, then switch calls on.</b> Nothing else to set up: the panel creates the assistant and attaches the number in your voice account on the first call. Calls go out on weekdays, 10 to 12 and 2 to 4, one per place, a dozen a day at most. Each conversation is filed beside its application and an agreed time is emailed to you with a calendar entry.</li>
+        <li><b>To stop,</b> Switch calls off, or press disconnect to remove your keys. Both services bill you directly and can be cancelled there at any time.</li>
       </ol>
       <div className={connected ? "text-success" : "text-muted-foreground"}>{connected ? `● connected, calling from ${q.data?.ok ? q.data.number : ""}` : "○ not connected"}</div>
       <div className="grid gap-2 sm:grid-cols-2">
@@ -80,8 +80,8 @@ export function CallingExtra({ initial }: { initial: Record<string, unknown> }) 
           setKeys({ voice_key: "", voice_id: "", phone_sid: "", phone_token: "", phone_number: "" });
           setMsg(r.saved ? "saved" : "nothing to save");
           void q.refetch();
-        }}>save keys</Btn>
-        <Btn variant="danger" onClick={async () => { setErr(null); const r = await clear(); if (!r.ok) setErr(r.message); else { setMsg("disconnected"); setOn(false); void rule({ calls_enabled: false }); void q.refetch(); } }}>disconnect</Btn>
+        }}>Save keys</Btn>
+        <Btn variant="danger" onClick={async () => { setErr(null); const r = await clear(); if (!r.ok) setErr(r.message); else { setMsg("disconnected"); setOn(false); void rule({ calls_enabled: false }); void q.refetch(); } }}>Disconnect</Btn>
         {msg ? <span className="self-center text-muted-foreground">{msg}</span> : null}
       </div>
 
@@ -99,7 +99,7 @@ export function CallingExtra({ initial }: { initial: Record<string, unknown> }) 
         <input type="checkbox" checked={targets} onChange={(e) => { setTargets(e.target.checked); void rule({ calls_targets_only: e.target.checked }); }} />
         only for my target titles
       </label>
-      <p className="text-muted-foreground">calls are made on weekdays between 10 and 12 or 2 and 4, to the location's own published number, once per application. every call is kept as a transcript beside the job.</p>
+      <p className="text-muted-foreground">Calls are made on weekdays between 10 and 12 or 2 and 4, to the location's own published number, once per application. Every call is kept as a transcript beside the job.</p>
       {err ? <ErrorLine error={err} /> : null}
     </div>
   );

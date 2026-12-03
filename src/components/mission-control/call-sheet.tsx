@@ -53,7 +53,7 @@ export function CallSheet() {
     void qc.invalidateQueries({ queryKey: ["calls"] });
   }
 
-  if (q.isLoading) return <Section title="calls to make"><Cursor /></Section>;
+  if (q.isLoading) return <Section title="Calls to make"><Cursor /></Section>;
   // Before the columns exist there is nothing to show and nothing wrong.
   if (q.error || !q.data) return null;
 
@@ -86,9 +86,9 @@ export function CallSheet() {
               </div>
               {open === j.id ? (
                 <div className="space-y-2 border-l-2 border-border pl-2">
-                  <div><span className="text-muted-foreground">to whoever answers: </span>{p.ask}</div>
-                  <div><span className="text-muted-foreground">to the manager: </span>{p.pitch}</div>
-                  <div><span className="text-muted-foreground">to finish: </span>{p.close}</div>
+                  <div><span className="text-muted-foreground">To whoever answers: </span>{p.ask}</div>
+                  <div><span className="text-muted-foreground">To the manager: </span>{p.pitch}</div>
+                  <div><span className="text-muted-foreground">To finish: </span>{p.close}</div>
                   <input className="w-full border border-border bg-background px-2 py-1" placeholder="what happened, who you spoke to (optional)" maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} />
                   <div className="flex flex-wrap gap-2">
                     {OUTCOMES.map(([k, label]) => <Btn key={k} variant={k === "spoke" ? "primary" : "default"} onClick={() => void record(j.id, k)}>{label}</Btn>)}
@@ -101,7 +101,7 @@ export function CallSheet() {
       </div>
       {made.length ? (
         <div className="space-y-1 border border-border p-2 text-xs">
-          <div className="text-muted-foreground">calls made</div>
+          <div className="text-muted-foreground">Calls made</div>
           {made.slice(0, 12).map((j) => (
             <div key={j.id}>
               <span className={j.call_state === "spoke" ? "text-success" : "text-muted-foreground"}>{OUTCOMES.find(([k]) => k === j.call_state)?.[1] ?? j.call_state}</span>

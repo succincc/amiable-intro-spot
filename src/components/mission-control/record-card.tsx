@@ -20,7 +20,7 @@ export function RecordCard() {
   if (q.isLoading) return null;
   if (q.error) {
     return (
-      <Section title="your record">
+      <Section title="Your record">
         <ErrorLine error={q.error} onRetry={() => q.refetch()} />
       </Section>
     );
@@ -29,7 +29,7 @@ export function RecordCard() {
   if (!data || !data.ready) return null;
 
   return (
-    <Section title="your record">
+    <Section title="Your record">
       <div className="space-y-3 border border-border bg-card p-3 text-xs">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <div className="text-sm font-medium">
@@ -42,7 +42,7 @@ export function RecordCard() {
 
         {data.blank.length ? (
           <div className="space-y-1">
-            <div className="text-muted-foreground">still blank</div>
+            <div className="text-muted-foreground">Still blank</div>
             <ul className="space-y-1">
               {data.blank.map((field) => (
                 <li key={field}>

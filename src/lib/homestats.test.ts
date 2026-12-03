@@ -46,7 +46,7 @@ const EVENTS = [
 describe("the Home dashboard's numbers", () => {
   it("counts only sent applications; attempts and uncertain sends are labelled on their own", () => {
     const s = computeHomeStats({ range: "7d", now: NOW, jobs: JOBS, events: EVENTS.filter((e) => e.kind !== "attempted"), attempts: 2, running: true, needs: { questions: 3, assessments: 1, signIns: 1, humanChecks: 1 } });
-    expect(s.applications).toEqual({ submitted: 4, confirmed: 3, byYou: 1, alreadyThere: 1 });
+    expect(s.applications).toEqual({ submitted: 4, confirmed: 3, byYou: 1, alreadyThere: 1, moreInfo: 0 });
     expect(s.notApplications).toEqual({ attempts: 2, uncertainNow: 3 });
     expect(s.employer).toEqual({ interviews: 1, offers: 1, rejections: 1 });
     expect(s.outcomes).toEqual({ submitted: 4, confirmed: 2, interview: 1, offer: 1, rejected: 1, noResponse: 1 });

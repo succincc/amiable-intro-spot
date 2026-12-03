@@ -15,6 +15,8 @@ import {
 import { supabase } from "@/integrations/supabase/client";
 import { useEmailStats, useStats } from "@/hooks/use-mission-control";
 import { getActivity, getJourney } from "@/lib/journey.functions";
+import { attentionCount } from "@/lib/journey";
+import { listAssessments } from "@/lib/assessments.functions";
 import { cn } from "@/lib/utils";
 import { AvatarButton, BetaPill, PoweredBy, Wordmark } from "./brand";
 
@@ -69,7 +71,11 @@ export function AppShell({
   });
   const { data: emailStats } = useEmailStats();
   const { data: stats } = useStats();
-  const questionCount = activity.data?.counts.question ?? 0;
+  const loadAssessments = useServerFn(listAssessments);
+  const assessments = useQuery({ queryKey: ["assessments"], queryFn: () => loadAssessments(), refetchInterval: 60_000 });
+  const openAssessments = (assessments.data?.rows ?? []).filter((r) => r.status === "invited" || r.status === "reminded").length;
+  // The Home badge is the "Needs your attention" count: one definition (journey.ts attentionCount).
+  const questionCount = attentionCount(activity.data?.items ?? [], activity.data?.counts.question ?? 0, openAssessments);
   const unread = emailStats?.unread ?? 0;
   const loadedJourney = journey.isPending || journey.isError ? undefined : journey.data;
   const running = loadedJourney?.running === true;
@@ -98,7 +104,7 @@ export function AppShell({
       )}
     >
       <StatusDot tone={running ? "on" : "off"} />
-      {running ? "Running" : hasSent ? "Stopped" : "Not started"}
+      {running ? "Running" : hasSent || loadedJourney.canStart ? "Stopped" : "Not started"}
     </span>
   );
 

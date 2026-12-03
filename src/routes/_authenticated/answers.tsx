@@ -57,8 +57,8 @@ function Answers() {
     <div className="space-y-3">
       <p className="text-xs text-muted-foreground">ApplyNow answers from this list first. Questions it couldn't answer appear here; answer once and it's reused.</p>
       <div className="flex gap-1 text-xs">
-        <button onClick={() => setTab("need")} className={`border px-2 py-1 ${tab === "need" ? "border-primary text-primary" : "border-border text-muted-foreground"}`}>needs answer {needCount}</button>
-        <button onClick={() => setTab("saved")} className={`border px-2 py-1 ${tab === "saved" ? "border-primary text-primary" : "border-border text-muted-foreground"}`}>saved</button>
+        <button onClick={() => setTab("need")} className={`border px-2 py-1 ${tab === "need" ? "border-primary text-primary" : "border-border text-muted-foreground"}`}>Needs answer {needCount}</button>
+        <button onClick={() => setTab("saved")} className={`border px-2 py-1 ${tab === "saved" ? "border-primary text-primary" : "border-border text-muted-foreground"}`}>Saved</button>
       </div>
       {tab === "saved" ? <input className={inputCls} placeholder="search" value={filter} onChange={(e) => setFilter(e.target.value)} /> : null}
       {q.isLoading ? <Cursor /> : q.error ? <ErrorLine error={q.error} /> : !rows.length ? (
@@ -119,8 +119,8 @@ function Row({ a, onSave, onDelete }: { a: Answer; onSave: (a: Answer, v: string
           onChange={(e) => setV(e.target.value)}
           placeholder={options.length ? "or type it" : undefined}
         />
-        <Btn variant="primary" onClick={() => keep(v)}>save</Btn>
-        {a.confirmed ? <Btn variant="danger" onClick={() => onDelete(a)}>del</Btn> : null}
+        <Btn variant="primary" onClick={() => keep(v)}>Save</Btn>
+        {a.confirmed ? <Btn variant="danger" onClick={() => onDelete(a)}>Del</Btn> : null}
       </div>
       <div className="text-muted-foreground">
         {a.field_type} · used {a.times_used ?? 0}× · last {relTime(a.last_used)} {msg ? <span className="text-success">· {msg}</span> : null}

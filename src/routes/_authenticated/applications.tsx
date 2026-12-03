@@ -53,6 +53,7 @@ const PAGE = 50;
 const TONE: Record<AppStage, string> = {
   awaiting: "border-border bg-muted text-foreground",
   confirmed: "border-primary/50 bg-accent text-primary",
+  more_info: "border-warning/60 bg-warning/15 text-warning",
   interview: "border-success/50 bg-success/15 text-success",
   offer: "border-success/50 bg-success/15 text-success",
   not_selected: "border-border bg-muted text-muted-foreground",

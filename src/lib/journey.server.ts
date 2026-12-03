@@ -20,6 +20,7 @@ import {
   HANDOFF_REASONS,
   journeySteps,
   QUESTION_REASONS,
+  needsYouTotal,
   START_SAYS,
   startPreconditions,
   STOP_SAYS,
@@ -317,6 +318,10 @@ export type ActivityResult = {
   items: FeedItem[];
 };
 
+// Postings waiting on the person outside the Questions page: hand-offs, uncertain sends, assessments, and
+// applications already SENT and later held for a question ("Submitted — additional information needed").
+const WAITING_FILTER = `help_reason.in.(${[...HANDOFF_REASONS, "unconfirmed", "interrupted", "assessment"].join(",")}),and(help_reason.in.(${QUESTION_REASONS.join(",")}),applied_at.not.is.null)`;
+
 const JOB_COLUMNS =
   "id,title,company,status,help_reason,apply_mode,applied_at,confirm_state,confirmed_at,updated_at,url,apply_url";
 
@@ -403,7 +408,7 @@ export async function readActivity(db: JourneyDb, days = 14, limit = 50): Promis
         .from("jobs")
         .select(withHold)
         .eq("status", "needs_help")
-        .in("help_reason", [...HANDOFF_REASONS, "unconfirmed", "interrupted", "assessment"])
+        .or(WAITING_FILTER)
         .order("updated_at", { ascending: false })
         .limit(100),
       () =>
@@ -411,7 +416,7 @@ export async function readActivity(db: JourneyDb, days = 14, limit = 50): Promis
           .from("jobs")
           .select(JOB_COLUMNS)
           .eq("status", "needs_help")
-          .in("help_reason", [...HANDOFF_REASONS, "unconfirmed", "interrupted", "assessment"])
+          .or(WAITING_FILTER)
           .order("updated_at", { ascending: false })
           .limit(100),
     ),
@@ -551,14 +556,7 @@ export async function readActivity(db: JourneyDb, days = 14, limit = 50): Promis
     alreadyThere: byYou.alreadyThere,
     applyYourself,
     booked,
-    needsYou:
-      counts.question +
-      counts.handoff +
-      counts.uncertain +
-      counts.message +
-      counts.assessment +
-      counts.interview +
-      counts.offer,
+    needsYou: needsYouTotal(counts),
     items: feed.items,
   };
 }

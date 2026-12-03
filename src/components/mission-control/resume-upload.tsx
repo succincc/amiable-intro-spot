@@ -90,10 +90,10 @@ export function ResumeUpload({ initial, open = false, onUploaded }: { initial: P
   }
 
   return (
-    <Block title="resume" open={open}>
+    <Block title="Resume" open={open}>
       <div className="flex flex-wrap items-center gap-3 text-xs">
-        <Btn variant="primary" className="px-4 py-2" onClick={() => picker.current?.click()}>UPLOAD RESUME</Btn>
-        <span className="text-muted-foreground">.pdf, .docx or .txt — or paste it into the box below</span>
+        <Btn variant="primary" className="px-4 py-2" onClick={() => picker.current?.click()}>Upload resume</Btn>
+        <span className="text-muted-foreground">PDF, Word (.docx) or text, or paste it into the box below</span>
         <input ref={picker} type="file" hidden accept=".pdf,.docx,.txt,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain"
           onChange={(e) => { const f = e.target.files?.[0]; if (f) void upload(f); e.target.value = ""; }} />
       </div>
@@ -107,11 +107,11 @@ export function ResumeUpload({ initial, open = false, onUploaded }: { initial: P
           const { error } = await (supabase.from("profile") as any).update({ tailor_resumes: !v }).eq("id", 1);
           if (error) setOwnOnly(!v);
         }} />
-        <span>send my own resume exactly as uploaded<span className="block text-muted-foreground">off (the default): a resume is written for each posting from yours, in the employer's own wording for what you have done. on: nothing is rewritten and your uploaded file is what every employer gets.</span></span>
+        <span>Send my own resume exactly as uploaded<span className="block text-muted-foreground">Off (the default): a resume is written for each posting from yours, in the employer's own wording for what you have done. On: nothing is rewritten and your uploaded file is what every employer gets.</span></span>
       </label>
       <textarea
         rows={20}
-        className={`${inputCls} font-mono`}
+        className={`${inputCls} min-h-40 py-2 leading-relaxed`}
         value={text}
         onChange={(e) => { setDirty(true); setText(e.target.value); }}
         onDragOver={(e) => e.preventDefault()}
@@ -120,10 +120,10 @@ export function ResumeUpload({ initial, open = false, onUploaded }: { initial: P
           const f = e.dataTransfer.files[0];
           if (f) void upload(f);
         }}
-        placeholder="paste your full resume, or drop a .pdf / .docx / .txt file here"
+        placeholder="Paste your full resume, or drop a PDF, Word or text file here"
       />
-      <div className="text-xs text-muted-foreground">{words} words · this exact text is what gets rewritten for each job. paste your full resume.</div>
-      {!text.trim() ? <div className="text-xs text-warning">no resume — scoring and tailoring will not run.</div> : null}
+      <div className="text-xs text-muted-foreground">{words} words · This exact text is what gets tailored for each job. Paste your full resume.</div>
+      {!text.trim() ? <div className="text-xs text-warning">No resume — scoring and tailoring will not run.</div> : null}
       <SaveLine onSave={async () => {
         // Pasted text is tidied the same way an uploaded file's is.
         const tidy = cleanResumeText(text);

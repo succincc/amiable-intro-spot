@@ -56,7 +56,7 @@ function FallbackReviewConfirm({
           ))}
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Button type="button" size="sm" variant="outline" className="min-h-10" disabled={busy || !choice} onClick={() => onSave(choice)}>
+          <Button type="button" size="sm" variant="outline" className="min-h-11" disabled={busy || !choice} onClick={() => onSave(choice)}>
             Save answer
           </Button>
           <ItemStatusLine status={status} onRetry={onRetry} />
@@ -73,11 +73,11 @@ function FallbackReviewConfirm({
         autoComplete="off"
         value={choice}
         disabled={busy}
-        className="min-h-10 sm:max-w-sm"
+        className="min-h-11 sm:max-w-sm"
         onChange={(e) => setChoice(e.target.value)}
       />
       <div className="flex flex-wrap items-center gap-2">
-        <Button type="button" size="sm" variant="outline" className="min-h-10" disabled={busy || !choice.trim()} onClick={() => onSave(choice.trim())}>
+        <Button type="button" size="sm" variant="outline" className="min-h-11" disabled={busy || !choice.trim()} onClick={() => onSave(choice.trim())}>
           Save answer
         </Button>
         <ItemStatusLine status={status} onRetry={onRetry} />
@@ -189,7 +189,7 @@ export function FoundationCard() {
               </div>
 
               {answered ? (
-                <p role="status" className="text-xs text-success">Saved, applying on the next pass</p>
+                <p role="status" className="text-xs text-success">Saved. ApplyNow will use this on its next check</p>
               ) : item.ask.startsWith("standing:") ? (
                 (() => {
                   const key = item.ask.slice("standing:".length);
@@ -262,7 +262,7 @@ export function FoundationCard() {
                   }}
                 />
               ) : item.ask.startsWith("profile:") ? (
-                <Button asChild variant="outline" size="sm" className="min-h-10">
+                <Button asChild variant="outline" size="sm" className="min-h-11">
                   <Link to="/settings">Update in Settings</Link>
                 </Button>
               ) : null}

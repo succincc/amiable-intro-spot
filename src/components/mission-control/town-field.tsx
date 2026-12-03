@@ -62,7 +62,7 @@ export function TownField(props: {
         className={props.className}
         value={props.value}
         autoComplete="off"
-        placeholder="start typing your town"
+        placeholder="Start typing your town"
         onChange={(e) => { typed.current = true; setChoices([]); props.onType(e.target.value); }}
         onFocus={() => towns.length && setOpen(true)}
         onBlur={() => setTimeout(() => setOpen(false), 150)}
@@ -74,12 +74,12 @@ export function TownField(props: {
               {t.label}
             </button>
           ))}
-          {!towns.length && busy ? <div className="px-2 py-1.5 text-muted-foreground">looking…</div> : null}
+          {!towns.length && busy ? <div className="px-2 py-1.5 text-muted-foreground">Looking…</div> : null}
         </div>
       ) : null}
       {choices.length > 1 ? (
         <div className="mt-1 flex flex-wrap items-center gap-1 text-xs">
-          <span className="text-muted-foreground">this town has {choices.length} postal codes; pick yours:</span>
+          <span className="text-muted-foreground">This town has {choices.length} postal codes; pick yours:</span>
           {choices.slice(0, 24).map((z) => (
             <button key={z} type="button" className="border border-border px-1.5 py-0.5 hover:border-primary" onClick={() => { props.onChoose({ city: townName(props.value), state: "", country: "United States", postal_code: z }); setChoices([]); }}>
               {z}

@@ -215,6 +215,42 @@
     color: var(--ice);
   }
 
+  /* Form controls in the design system, wherever a feature component used a bare element. */
+  input[type="checkbox"],
+  input[type="radio"] {
+    width: 1.25rem;
+    height: 1.25rem;
+    flex-shrink: 0;
+    accent-color: var(--primary);
+    cursor: pointer;
+  }
+  label:has(> input[type="checkbox"]),
+  label:has(> input[type="radio"]),
+  div:has(> button[role="switch"]) > label {
+    min-height: 2.75rem;
+    cursor: pointer;
+  }
+  /* A row with a switch toggles from anywhere on its label: the label fills the row. */
+  div:has(> button[role="switch"]) > label {
+    display: flex;
+    flex: 1 1 auto;
+    align-items: center;
+  }
+  input[type="time"],
+  input[type="date"],
+  input[type="number"],
+  select {
+    min-height: 2.75rem;
+    border-radius: 0.75rem;
+    border: 1px solid var(--input);
+    background-color: var(--muted);
+    color: var(--foreground);
+    padding-inline: 0.75rem;
+    color-scheme: dark;
+  }
+  textarea {
+    border-radius: 0.75rem;
+  }
   select option {
     background-color: var(--popover);
     color: var(--popover-foreground);
@@ -415,5 +451,9 @@
   }
   :where(input, select, textarea).border {
     border-radius: calc(var(--radius) - 4px);
+  }
+  /* Bordered controls and tags drawn by older components: rounded too (UI-SHELL certification). */
+  :where(button, a, label, span, dd, dt).border {
+    border-radius: 0.75rem;
   }
 }

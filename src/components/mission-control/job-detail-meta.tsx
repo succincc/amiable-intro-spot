@@ -106,7 +106,7 @@ export function JobDetailMeta({ jobId }: { jobId: string }) {
               {resumeParts.join(" · ")}
             </span>
             {resumeData?.text != null ? (
-              <Button type="button" size="sm" variant="outline" className="h-6 px-2 text-xs" onClick={() => setShowText((v) => !v)}>
+              <Button type="button" size="sm" variant="outline" className="min-h-11 px-3 text-xs md:min-h-8" onClick={() => setShowText((v) => !v)}>
                 {showText ? "Hide" : "View"}
               </Button>
             ) : null}

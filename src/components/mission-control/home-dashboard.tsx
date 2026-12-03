@@ -18,6 +18,7 @@ import {
   X,
 } from "lucide-react";
 import { toast } from "sonner";
+import { attentionCount } from "@/lib/journey";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { getActivity, recordHandledMyself, setAutopilotRunning } from "@/lib/journey.functions";
@@ -43,6 +44,7 @@ const ICONS = {
   sent: Send,
   confirmed: MailCheck,
   question: CircleHelp,
+  more_info: CircleHelp,
   handoff: ExternalLink,
   uncertain: TriangleAlert,
   message: Mail,
@@ -178,8 +180,10 @@ export function HomeDashboard({
   const activityItems = (q.data?.items ?? []).filter((item) => !item.needsYou);
   const loaded = !journeyPending && !journeyError ? journey : undefined;
   const unmet = (loaded?.preconditions ?? []).filter((p) => !p.met);
+  const stepTo = new Map((loaded?.steps ?? []).map((s) => [s.key as string, s.to]));
   const toAdd = loaded?.stillToAdd ?? [];
-  const needsCount = needsItems.length + openAssessments.length;
+  // One definition with the nav badge (journey.ts attentionCount): questions count as the Questions page's.
+  const needsCount = attentionCount(q.data?.items ?? [], q.data?.counts.question ?? 0, openAssessments.length);
   const shownNeeds = showAllNeeds ? needsItems : needsItems.slice(0, TOP);
   const shownAssessments = showAllNeeds
     ? openAssessments
@@ -272,13 +276,26 @@ export function HomeDashboard({
             <ul className="space-y-1.5 text-sm">
               {unmet.map((p) => (
                 <li key={p.key} className="flex items-start gap-2">
-                  <X aria-label="not ready" className="mt-0.5 size-4 shrink-0 text-warning" />
-                  <span className="break-words">{p.why}</span>
+                  <X aria-label="Not ready" className="mt-0.5 size-4 shrink-0 text-warning" />
+                  {p.label && p.missing && p.missing.length > 1 ? (
+                    <span className="min-w-0 break-words">
+                      <StepLink to={stepTo.get(p.key)}>{p.label}</StepLink>
+                      <ul className="mt-1 list-disc space-y-0.5 pl-5 text-muted-foreground">
+                        {p.missing.map((m) => (
+                          <li key={m}>{m.charAt(0).toUpperCase() + m.slice(1)}</li>
+                        ))}
+                      </ul>
+                    </span>
+                  ) : (
+                    <span className="break-words">
+                      <StepLink to={stepTo.get(p.key)}>{p.why}</StepLink>
+                    </span>
+                  )}
                 </li>
               ))}
             </ul>
             <Button asChild variant="outline" className="min-h-11">
-              <Link id="home-setup-continue" to="/settings">Continue setup</Link>
+              <Link id="home-setup-continue" to="/onboarding">Continue setup</Link>
             </Button>
           </div>
         ) : loaded && toAdd.length > 0 ? (
@@ -531,6 +548,15 @@ function NeedsItemCard({
   onNotice: (id: string, how: "done" | "dismiss") => Promise<void>;
 }) {
   const Icon = ICONS[item.kind];
+  // A short verb on the button; the explanation is the line above it.
+  const verb =
+    item.kind === "question" || item.kind === "more_info"
+      ? "Answer"
+      : item.kind === "message"
+        ? "Reply"
+        : item.kind === "interview"
+          ? "Prepare"
+          : "Open";
   const external = Boolean(item.link && /^https:\/\//i.test(item.link));
   const urgent = item.urgent === true;
   const action = (label: string, to: "/inbox" | "/review") => (
@@ -567,27 +593,30 @@ function NeedsItemCard({
         ) : null}
         {item.at ? <p className="text-xs text-muted-foreground">{relTime(item.at)} ago</p> : null}
         {item.action ? (
+          <p className="break-words text-xs text-muted-foreground">{item.action}</p>
+        ) : null}
+        {item.action ? (
           <div className="flex flex-wrap gap-2">
             {urgent ? (
               external && item.link ? (
-                outside(item.action, item.link)
+                outside(verb, item.link)
               ) : (
-                action(item.action, "/inbox")
+                action(verb, "/inbox")
               )
             ) : item.kind === "uncertain" && item.jobId ? (
-              <ReconsiderControl jobId={item.jobId} label={item.action} />
-            ) : item.kind === "question" ? (
-              action(item.action, "/review")
+              <ReconsiderControl jobId={item.jobId} label="Check" />
+            ) : item.kind === "question" || item.kind === "more_info" ? (
+              action(verb, "/review")
             ) : item.kind === "message" || item.kind === "interview" || item.kind === "offer" ? (
-              action(item.action, "/inbox")
+              action(verb, "/inbox")
             ) : item.kind === "assessment" ? (
               external && item.link ? (
-                outside(item.action, item.link)
+                outside(verb, item.link)
               ) : item.link === "/inbox" ? (
-                action(item.action, "/inbox")
+                action(verb, "/inbox")
               ) : null
             ) : external && item.link ? (
-              outside(item.action, item.link)
+              outside(verb, item.link)
             ) : null}
             {item.kind === "interview" ? (
               <Button asChild variant="outline" className="min-h-11">
@@ -660,5 +689,15 @@ function AttentionLink({ to, hash, title, note }: { to: "/applications" | "/revi
       </span>
       <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
     </Link>
+  );
+}
+
+/** A setup step, linked to where it is done (a panel page) when there is one. */
+function StepLink({ to, children }: { to: string | undefined; children: React.ReactNode }) {
+  if (!to || !to.startsWith("/") || to === "/dashboard") return <>{children}</>;
+  return (
+    <a href={to} className="underline decoration-white/30 underline-offset-4 hover:decoration-current">
+      {children}
+    </a>
   );
 }

@@ -49,7 +49,7 @@ export async function readHomeStats(db: JourneyDb, range: Range, opts: { now?: n
   const from = start === null ? null : new Date(start - (now - start)).toISOString();
   const since = start === null ? null : new Date(start).toISOString();
   const notes: string[] = [];
-  const SENT = ["applied", "interview", "offer", "rejected"];
+  const SENT = ["applied", "interview", "offer", "rejected", "needs_help"];
   const JOB = "id,status,apply_mode,applied_at,confirm_state,confirmed_at";
 
   const sentJobs = allRows<StatJob>(

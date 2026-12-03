@@ -74,7 +74,7 @@ export function EmploymentTypesField({
                 disabled={disabled}
                 aria-pressed={active}
                 onClick={() => onChange(toggleEmploymentType(value, t.code))}
-                className={`border px-2 py-1 transition-colors disabled:opacity-40 ${
+                className={`min-h-11 rounded-full border px-3 text-sm transition-colors md:min-h-9 disabled:opacity-40 ${
                   active
                     ? "border-primary bg-primary/15 text-primary"
                     : "border-border text-muted-foreground hover:text-foreground"
