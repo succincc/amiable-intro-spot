@@ -1,0 +1,102 @@
+/**
+ * foundation.mjs: the foundational facts (Operation Assurance, agent QZERO, owner's directive of 3 Dec 2026).
+ *
+ * A one-time statement, fact, standing answer, preference or profile entry the person has not given generates the
+ * same question on many postings. This lists, per person, every such item the Resolve All pass still waits on, with:
+ *   postings     the parked postings it is on
+ *   alone        those it alone holds (answering it releases them, nothing else asked)
+ *   inOrder      answered in the greedy order (consolidate), the postings it frees at its turn
+ *   hypothesis   where a likely answer can be tried without asking (a statement's usual word, a held fact's former
+ *                default, a standing answer's "Yes"): the pass read again with it, counted only: items it would
+ *                settle, postings then wholly settled, and those the release guards would let go. NEVER written,
+ *                never an answer: the person's own word is what is used, whichever it is.
+ * Universal: it is computed from each person's own pass, for every approved member. Pure.
+ */
+import { FACT_DEFAULTS, STATEMENTS } from "./factgate.mjs";
+import { STANDING } from "./standing.mjs";
+import { whatIf } from "./qzero.mjs";
+
+export const ONE_TIME = /^(statement|fact|standing|selfid|profile|availability):[a-z_0-9]+$/;
+
+const STATEMENT_LABEL = {
+  resume_complete: "My work history lists every employer I have worked for (as an employee, contractor, consultant, temporary or contingent worker, or intern)",
+  relatives: "Relatives or household members at employers, as far as I know",
+  other_citizenship: "Citizenship of other countries",
+  licences_complete: "My licences and certifications are all on my profile",
+};
+
+/** The person's label for a one-time item (never a wording of any employer's). */
+export function foundationLabel(ask) {
+  const [kind, id] = String(ask ?? "").split(":");
+  if (kind === "statement") return STATEMENTS[id]?.label ?? STATEMENT_LABEL[id] ?? id.replace(/_/g, " ");
+  if (kind === "standing") return STANDING[id]?.label ?? id.replace(/_/g, " ");
+  if (kind === "fact") return `Confirm: ${id.replace(/_/g, " ")}`;
+  if (kind === "availability") return "When can you work? (days, times, hours a week, weekends, travel)";
+  if (kind === "selfid") return `Voluntary self-identification: ${id.replace(/_/g, " ")}`;
+  if (kind === "profile") return `Profile: ${id.replace(/_/g, " ")}`;
+  return ask;
+}
+
+/**
+ * The value tried for an item without asking, and how it is put into the pass's context; null where none is tried
+ * (a text, a profile entry, citizenship, availability, self-identification). Counted only.
+ */
+export function hypothesisFor(ask) {
+  const [kind, id] = String(ask ?? "").split(":");
+  const now = new Date().toISOString();
+  if (kind === "statement") {
+    const value = id === "resume_complete" || id === "licences_complete" ? "Yes" : "No";
+    return { value, patch: (ctx) => ({ ...ctx, profile: { ...(ctx.profile ?? {}), statements: { ...(ctx.profile?.statements ?? {}), [id]: value } }, at: { ...(ctx.at ?? {}), [id]: now } }) };
+  }
+  if (kind === "fact" && Object.hasOwn(FACT_DEFAULTS, id)) {
+    const value = FACT_DEFAULTS[id];
+    return { value, patch: (ctx) => ({ ...ctx, profile: { ...(ctx.profile ?? {}), [id]: value }, facts: { ...(ctx.facts ?? {}), [id]: value } }) };
+  }
+  if (kind === "standing" && STANDING[id]) {
+    const k = STANDING[id].kind;
+    const value = k === "yesno" || k === "ack" ? "Yes" : k === "number" ? "50" : null;
+    if (!value) return null;
+    return { value, patch: (ctx) => ({ ...ctx, profile: { ...(ctx.profile ?? {}), standing_answers: { ...(ctx.profile?.standing_answers ?? {}), [id]: { value, at: now } } } }) };
+  }
+  return null;
+}
+
+/**
+ * The foundational items of one pass. `remaining` and `order`: consolidate's. With `plans`, `ctx`, `resolvePosting`
+ * and `mayRelease` (the pass's own), each hypothesis is tried on the postings that wait on that item, within
+ * `budgetMs` in all. Sorted by the postings it would release (hypothesis, else alone), then by postings. Pure.
+ */
+export function foundation(remaining = [], order = [], o = {}) {
+  const at = new Map((order ?? []).map((x, i) => [x.ask, { i, frees: x.frees }]));
+  const t0 = Date.now();
+  const budget = o.budgetMs ?? 60_000;
+  const out = [];
+  for (const e of remaining ?? []) {
+    if (!ONE_TIME.test(String(e.ask ?? ""))) continue;
+    const f = { ask: e.ask, label: foundationLabel(e.ask), postings: e.postings ?? 0, alone: e.freesAlone ?? 0, inOrder: at.get(e.ask)?.frees ?? 0, hypothesis: null };
+    const h = hypothesisFor(e.ask);
+    if (h && o.plans && o.resolvePosting && o.mayRelease && Date.now() - t0 < budget) {
+      const on = new Set(e.jobIds ?? []);
+      const mine = o.plans.filter(({ job, plan }) => on.has(job.id) || (plan?.items ?? []).some((i) => i.source === "person" && i.ask === e.ask));
+      const w = whatIf(mine, o.ctx ?? {}, h.patch, o.resolvePosting, o.mayRelease, Math.max(0, budget - (Date.now() - t0)));
+      f.hypothesis = { value: h.value, items: w.items, settled: w.settled, releasable: w.releasable, partial: w.read < w.postings };
+    }
+    out.push(f);
+  }
+  const rank = (f) => f.hypothesis?.releasable ?? f.alone;
+  return out.sort((a, b) => rank(b) - rank(a) || b.postings - a.postings);
+}
+
+/** The log's lines for one person (counts and the engine's own labels of one-time items only). */
+export function foundationLines(list = [], cap = 25) {
+  const out = [`question zero foundation: one-time items the pass waits on ${list.length}; tried without asking (counted only, never written) ${list.filter((f) => f.hypothesis).length}`];
+  list.slice(0, cap).forEach((f, n) => {
+    const h = f.hypothesis;
+    out.push(`question zero foundation ${n + 1}: ${f.ask} on ${f.postings} posting(s); releases alone ${f.alone}, in order ${f.inOrder}${h ? `; if answered "${h.value}": items settled ${h.items}, postings wholly settled ${h.settled}, releasable ${h.releasable}${h.partial ? " (partly read: time budget)" : ""}` : "; no answer tried (the person's word only)"}`);
+  });
+  return out;
+}
+
+/** The pass's stored copy (resolve_passes.detail.foundation): short, the panel's list. */
+// (resolve_passes.detail is held to 16 kB: twenty items, labels cut at 160 characters.)
+export const foundationKept = (list = []) => list.slice(0, 20).map((f) => ({ ask: f.ask, label: String(f.label).slice(0, 160), postings: f.postings, alone: f.alone, in_order: f.inOrder, value: f.hypothesis?.value ?? null, releasable: f.hypothesis?.releasable ?? null, settled: f.hypothesis?.settled ?? null }));

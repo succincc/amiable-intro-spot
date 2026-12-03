@@ -110,6 +110,9 @@ export function fieldAnswer(question, lines = [], p = {}, facts = {}) {
   }
   if (/^(zip|zip code|postal code|zip postal code|postcode)$/.test(k)) return L.length ? null : free(text(p.postal_code), "the postal code on the person's profile", []);
   if (/^(country|country region|country of residence)$/.test(k)) return free(text(p.country), "the country on the person's profile", L);
+  // asr/qz: the person's own links, as the applier types them (apply.mjs fromProfile); only where one is on the profile.
+  if (/^(your )?(github|github gitlab|github or gitlab)( profile)?( url| link)?$/.test(k) && /^https?:\/\//i.test(text(p.github_url))) return L.length ? null : free(text(p.github_url), "the GitHub link on the person's profile", []);
+  if (/^(your )?linkedin( profile)?( url| link)?$/.test(k) && /^https?:\/\//i.test(text(p.linkedin_url))) return L.length ? null : free(text(p.linkedin_url), "the LinkedIn link on the person's profile", []);
   if (/^where do you (currently )?(reside|live)$|^(current )?(city and state|location) of residence$|^what is your current (location|city and state)$/.test(k)) {
     const c = text(p.city);
     const s = stateOf(p ?? {});

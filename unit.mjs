@@ -14561,7 +14561,8 @@ if (process.features?.typescript) {
   check("fieldanswer: the person's own address parts; never a bare or a work history's address", [
     F.fieldAnswer("Legal Address - Country", [], p)?.answer ?? null, F.fieldAnswer("Home Address - City", [], p)?.answer ?? null,
     F.fieldAnswer("Address - Country", [], p), F.fieldAnswer("Work History Address - Country", [], p), F.fieldAnswer("What is your current location?", [], p)?.answer ?? null,
-  ], ["United States", "Trenton", null, null, "Trenton, NJ"]);
+    F.fieldAnswer("GitHub profile URL", [], { github_url: "https://github.com/x" })?.answer ?? null, F.fieldAnswer("GitHub profile URL", [], {}), F.fieldAnswer("GitHub stars", [], { github_url: "https://github.com/x" }),
+  ], ["United States", "Trenton", null, null, "Trenton, NJ", "https://github.com/x", null, null]);
 }
 
 {
@@ -14597,6 +14598,30 @@ if (process.features?.typescript) {
     ans(Q1, ctx("Trenton, NJ")), ans(Q2, ctx("Trenton, NJ")), ans(Q1, ctx("Toronto, ON, Canada")), ans(Q2, ctx("Toronto, ON, Canada")), ans(Q1, ctx("")), ans(Q1, ctx("Trenton, NJ", { work_authorized: null, needs_sponsorship: null })),
     J.jobCountryUS("Do you like the country where this job is based?", { location: "London, United Kingdom" }),
   ], ["Yes", "Yes", null, null, null, null, "Do you like the country where this job is based?"]);
+}
+
+{
+  // asr/qz (foundation.mjs): the one-time items a pass waits on, each tried without asking (counted only, never written).
+  process.env.RESOLVEALL_IMPORT_ONLY = "1";
+  const ra = await import("./resolveall.mjs");
+  const F = await import("./foundation.mjs");
+  const roles = [{ company: "Northwind Traders", title: "Store Manager", start_date: "2021-01", end_date: "" }];
+  const ctx = { profile: { full_name: "Pat Example", country: "United States", resume_text: "PAT EXAMPLE\nStore Manager | Northwind Traders | 2021 - Present\n", statements: {} }, roles, at: {}, facts: {}, answers: [], selfid: {} };
+  const note = (q) => `Filled 9 fields, but 1 required items are still empty. Stopped before clicking: ${q}`;
+  const jobs = [
+    { id: 1, company: "Globex", status: "needs_help", help_reason: "incomplete", last_error: note("Have you previously worked for Globex?") },
+    { id: 2, company: "Initech", status: "needs_help", help_reason: "incomplete", last_error: note("Have you ever been employed by Initech?; Are you willing to take a pre-employment drug screen?") },
+    { id: 3, company: "Umbrella", status: "needs_help", help_reason: "incomplete", last_error: note("Are you willing to take a pre-employment drug screen?") },
+  ];
+  const plans = jobs.map((job) => ({ job, plan: ra.resolvePosting(job, ctx) }));
+  const { items, order } = ra.consolidate(plans);
+  const list = F.foundation(items, order, { plans, ctx, resolvePosting: ra.resolvePosting, mayRelease: ra.mayRelease });
+  const kept = F.foundationKept(list);
+  check("foundation: each one-time item with its postings, what it alone releases, and what an answer tried without asking would release; the context unchanged; kept short for the panel", [
+    list.map((f) => [f.ask, f.postings, f.alone, f.hypothesis?.value, f.hypothesis?.releasable]), ctx.profile.statements, ctx.profile.standing_answers ?? null,
+    kept.map((k) => Object.keys(k).join(",")), F.hypothesisFor("profile:citizenship"), F.hypothesisFor("standing:how_heard"),
+  ], [[["statement:resume_complete", 2, 1, "Yes", 1], ["standing:drug_screen", 2, 1, "Yes", 1]], {}, null,
+    ["ask,label,postings,alone,in_order,value,releasable,settled", "ask,label,postings,alone,in_order,value,releasable,settled"], null, null]);
 }
 
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);

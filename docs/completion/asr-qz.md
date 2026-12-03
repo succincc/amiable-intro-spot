@@ -159,3 +159,20 @@ Local after Q6–Q8: unit 1507 of 1507; accuracy 154 cases, 0 wrong, pass and ap
 held-out 200 of 200; defects 0 of 25; production benchmark 44 of 145, 0 wrong; vitest labelagain, questionnaire,
 questiongroups 172 of 172.
 | Q9 | "the country where this job is based / located" (production item 9) | done (isolated) | `jobcountry.mjs`: the United States only for a posting plainly there (", NJ", "United States"); a posting plainly elsewhere is now never answered from the U.S. facts (main answered "authorized to work in the country where this job is located without sponsorship?" Yes for a Toronto posting: a pre-existing wrong, outside the person's geography); unit "job country" |
+| Q10 | Foundational-facts inventory, per person, universal | done (isolated) | `foundation.mjs`: every one-time item (statement, fact, standing answer, availability, self-identification, profile entry) the pass waits on, with postings, what it alone releases, its greedy-order release, and, where an answer can be tried (a statement's usual word, a held fact's former default, a standing answer's "Yes"/50), the pass read again with it on that item's postings only: items settled, postings wholly settled, releasable under the guards. Counted only, never written (unit "foundation": the context unchanged). 60 s budget in the pass; printed per person ("question zero foundation N: ...") and kept in `resolve_passes.detail.foundation` (20 items, labels 160 chars; worst case 6.9 kB of the 16 kB check; a refused row is kept without it) |
+| Q11 | Server side for the panel | done (isolated) | `src/lib/foundation.server.ts readFoundation`, `src/lib/foundation.functions.ts getFoundation` (listed in docs/UI-OVERHAUL.md 15.1); `foundation.test.ts` 3 of 3, sync-scripts inventory green |
+| Q12 | GitHub / LinkedIn profile links ("GitHub profile URL", 4 postings) where on the profile, as the applier types them | done (isolated) | `fieldanswer.mjs`; unit |
+
+### Lovable prompt (Confirm these once)
+
+> On the Questions page, above everything else, add a card titled "Confirm these once". Load it with
+> `getFoundation()` from `@/lib/foundation.functions` (no arguments). Show each item of `items` in the order given:
+> its `label`, and "releases N applications" with N = `releases` (when `measured` is false write "at least N").
+> If `answeredSincePass` is true, show "Saved, applying on the next pass" instead of the answer controls. Answer
+> each with the save that already exists for its kind, keeping that control's own confirm step and wording:
+> `standing:<key>` with `setStanding` (as the standing answers section does), `statement:<id>` and `fact:<field>`
+> with the review confirm used on the Review page (consents and legal statements keep their explicit confirm, never
+> pre-selected), `availability:profile` with `setWorkAvailability`, `profile:<field>` by linking to the profile field.
+> Never pre-fill an answer. Hide the card when `items` is empty. In onboarding, before the START step, show the same
+> card (same function, same saves) so a new member confirms these facts once before applying begins. Do not change
+> any other page, server function or table.

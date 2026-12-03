@@ -72,6 +72,7 @@ import { onceAsked } from "./labelagain.mjs";
 import { fillBlankFirm, blankFirmOn } from "./blankfirm.mjs";
 import { i9Ability, i9AbilityOn } from "./i9ability.mjs";
 import { jobCountryUS, jobCountryElsewhere } from "./jobcountry.mjs";
+import { foundationKept } from "./foundation.mjs";
 import { mustRead, notThere, RecordReadError, readFailedLine } from "./recordread.mjs";
 import { usableAnswers } from "./recordanswers.mjs";
 import { workFactAsk } from "./workask.mjs";
@@ -1126,6 +1127,15 @@ export async function resolvePass(o) {
   }
   const { items: remaining, order } = consolidate(plans.filter(({ job }) => !ready.some((r) => r.job.id === job.id)));
   const out = { resolved: resolvedItems, released, releasable: ready.length, remaining, order, postings: plans.length, items, byCategory, byClass, releasedIds: ready.map(({ job }) => job.id), workLeft, workHeld };
+  // asr/qz (foundation.mjs): the one-time items this person's pass waits on, each tried without asking (counted only,
+  // never written), for the log and the panel's "confirm these once" list. Only where asked for (the pass's own run).
+  if (o.foundation) {
+    try {
+      const { foundation } = await import("./foundation.mjs");
+      const readyIds = new Set(ready.map(({ job }) => job.id));
+      out.foundation = foundation(remaining, order, { plans: plans.filter(({ job }) => !readyIds.has(job.id)), ctx, resolvePosting, mayRelease, budgetMs: o.foundationBudgetMs ?? 60_000 });
+    } catch { out.foundation = null; }
+  }
   // asr/qz (qzero.mjs): the plans and the context, for the diagnostic only; not enumerable, so never kept or serialized.
   Object.defineProperty(out, "plans", { value: plans, enumerable: false });
   Object.defineProperty(out, "ctx", { value: ctx, enumerable: false });
@@ -1147,11 +1157,16 @@ export function orderedRemaining(remaining = [], order = []) {
 
 /** The pass's own record for the panel (migration 20261203130000): counts and the consolidated items; feature-detected. */
 export async function keepPass(db, r, source = "round") {
+  // asr/qz: the foundational list rides in detail; a row the database refuses with it is kept without it, never lost.
+  if (Array.isArray(r?.foundation)) { const ok = await keepPass0(db, r, source); return ok ? ok : keepPass0(db, { ...r, foundation: null }, source); }
+  return keepPass0(db, r, source);
+}
+async function keepPass0(db, r, source = "round") {
   const remaining = orderedRemaining(r.remaining, r.order).slice(0, 60).map((e) => ({ ask: e.ask, kind: e.kind, layer: e.layer ?? "yours", label: String(e.label ?? "").slice(0, 300), options: (e.options ?? []).slice(0, 30), postings: e.postings, frees_alone: e.freesAlone, frees_in_order: e.freesInOrder, freed_so_far: e.freedSoFar, cut: Boolean(e.cut), job_ids: e.jobIds.slice(0, 200) }));
   return db("resolve_passes?on_conflict=user_id,source", {
     method: "POST",
     headers: { Prefer: "resolution=merge-duplicates,return=minimal" },
-    body: JSON.stringify([{ source, at: new Date().toISOString(), resolved: r.resolved, released: r.released, remaining_count: r.remaining.length, remaining, detail: { byLayer: (r.remaining ?? []).reduce((t, e) => { const k = e.layer ?? "yours"; t[k] = (t[k] ?? 0) + 1; return t; }, {}), postings: r.postings, items: r.items, releasable: r.releasable, byCategory: r.byCategory, byClass: r.byClass } }]),
+    body: JSON.stringify([{ source, at: new Date().toISOString(), resolved: r.resolved, released: r.released, remaining_count: r.remaining.length, remaining, detail: { byLayer: (r.remaining ?? []).reduce((t, e) => { const k = e.layer ?? "yours"; t[k] = (t[k] ?? 0) + 1; return t; }, {}), postings: r.postings, items: r.items, releasable: r.releasable, byCategory: r.byCategory, byClass: r.byClass, ...(Array.isArray(r.foundation) ? { foundation: foundationKept(r.foundation), foundationAt: new Date().toISOString() } : {}) } }]),
   }).then(() => true, () => false);
 }
 
@@ -1336,7 +1351,7 @@ async function pass() {
   const rules = await ruleHeldOf(db);
   let r;
   try {
-    r = await resolvePass({ db, ruleHeld: rules?.fixed ?? null, keep: true, source: process.env.RESOLVE_SOURCE === "button" ? "button" : "round" });
+    r = await resolvePass({ db, ruleHeld: rules?.fixed ?? null, keep: true, foundation: true, source: process.env.RESOLVE_SOURCE === "button" ? "button" : "round" });
   } catch (e) {
     // A failed read: nothing released, nothing called the person's, and the last pass on record left as it is.
     if (e instanceof RecordReadError) { console.log(readFailedLine(e.what, "nothing is released and the last pass on record is kept")); return; }
@@ -1351,11 +1366,11 @@ async function pass() {
     const plans = r.plans ?? [];
     const d = diagnose(plans, r.ctx ?? {}, { hasResume: Boolean(String(r.ctx?.profile?.resume_text ?? "").trim()) });
     for (const l of diagnosticLines(d, [...new Set(plans.map(({ job }) => String(job?.company ?? "")).filter(Boolean))])) console.log(l);
-    // What the one owner statement "my work history lists every employer" would settle (a hypothesis, counted only).
-    const { whatIf, historyComplete } = await import("./qzero.mjs");
+    // The one-time items (foundation.mjs, computed in the pass and kept for the panel): each person's list, counts only.
     const said = r.ctx?.profile?.statements?.resume_complete ?? null;
-    const w = whatIf(plans, r.ctx ?? {}, historyComplete, resolvePosting, mayRelease);
-    console.log(`question zero: employment history confirmed complete (statement:resume_complete) ${said ? `answered ${said}` : "not answered"}${r.ctx?.at?.resume_complete ? ` at ${String(r.ctx.at.resume_complete).slice(0, 10)}` : ""}; if confirmed Yes now: open items settled ${w.items}; waiting postings then wholly settled ${w.settled} of ${w.postings}${w.read < w.postings ? ` (only ${w.read} read within the time budget)` : ""}, releasable under the guards ${w.releasable}`);
+    console.log(`question zero: employment history confirmed complete (statement:resume_complete) ${said ? `answered ${said}` : "not answered"}${r.ctx?.at?.resume_complete ? ` at ${String(r.ctx.at.resume_complete).slice(0, 10)}` : ""}; statements answered ${Object.keys(r.ctx?.profile?.statements ?? {}).sort().join(", ") || "none"}`);
+    const { foundationLines } = await import("./foundation.mjs");
+    for (const l of foundationLines(r.foundation ?? [])) console.log(l);
   } catch (e) { console.log(`question zero: not measured (${String(e?.name ?? "error")})`); }
 }
 
