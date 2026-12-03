@@ -13654,5 +13654,21 @@ if (process.features?.typescript) {
   ], ["No - I will not require sponsorship", "No, I will not require visa sponsorship now or in the future", "I do not require sponsorship", "I require sponsorship", "I can work without sponsorship", null, null, "Do not require sponsorship", null]);
 }
 
+{
+  // asr/rec3 (privacy; production log of 3 Dec 2026 printed "relatives currently working for <employer>" in a public
+  // log): a wording printed by the Answers page names its employer only as employer-xxxxx, in any case, whole or by its
+  // first distinctive word; an ordinary word that is not the name stays.
+  const WM = await import("./wordmask.mjs");
+  const { aliasFor } = await import("./quiet.mjs");
+  const fs = await import("node:fs");
+  const a = aliasFor("Quillon Parts, Inc.");
+  check("wordmask: the posting's employer printed masked, in any case and form", [
+    WM.maskWording("[2] do you have relatives currently working for quillon parts?", ["Quillon Parts, Inc."]),
+    WM.maskWording("Have you worked at or for QUILLON? quillon's subsidiaries", ["Quillon Parts, Inc."]),
+    WM.maskWording("are you willing to lift 50 pounds of parts?", ["Quillon Parts, Inc."]),
+    /maskWording\(plain, await heldCompanies\(\)\)/.test(fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8")),
+  ], [`[2] do you have relatives currently working for ${a}?`, `Have you worked at or for ${a}? ${a} subsidiaries`, "are you willing to lift 50 pounds of parts?", true]);
+}
+
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

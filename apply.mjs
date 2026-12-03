@@ -48,6 +48,7 @@ import { outboundHosts } from "./outbound.mjs";
 import { educationOf, eduDateBox, eduDateValue, blockKindInPage, schoolOf } from "./edublock.mjs";
 import { wholeItem, missingNote, refusedNote, fitNote, ITEM_MAX, NOTE_MAX } from "./stopwords.mjs";
 import { allRows } from "./pages.mjs";
+import { maskWording } from "./wordmask.mjs"; // asr/rec3: employers masked in a printed wording
 import fs from "node:fs";
 import os from "node:os";
 import nodePath from "node:path";
@@ -16352,6 +16353,14 @@ const ANSWER_SAVES = { refused: 0, skipped: 0 };
 export function answerSaveRefused(e) {
   return /^DB 5\d\d\b|fetch failed|57014|statement timeout/i.test(String(e?.message ?? e ?? ""));
 }
+// asr/rec3 (REC's hunk): the employers of the person's postings that wait (any reason), read once a run, for masking.
+let HELD_COMPANIES = null;
+async function heldCompanies() {
+  if (HELD_COMPANIES) return HELD_COMPANIES;
+  const rows = (await allRows(db, "jobs?status=eq.needs_help&select=company&order=id.asc", 4000).catch(() => [])) ?? [];
+  HELD_COMPANIES = [...new Set(rows.map((r) => String(r.company ?? "").trim()).filter(Boolean))];
+  return HELD_COMPANIES;
+}
 async function refreshAnswers(profile) {
   const flat = (t) => String(t ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
   // Each write below says who it is (a rule's or an assumption), so the
@@ -16459,7 +16468,10 @@ async function refreshAnswers(profile) {
       }
     }
     if (!want) {
-      leftSaid.push({ n: unblocks.get(row.id) ?? 0, line: `${options.length ? `[${options.length}] ` : ""}${plain.slice(0, 70)}` });
+      // asr/rec3 (REC's hunk; wordmask.mjs): a public log names no employer: each employer of a parked or stopped
+      // posting is printed as its alias in the wording, in any case; a wording no stopped application names is not printed.
+      const n0 = unblocks.get(row.id) ?? 0;
+      leftSaid.push({ n: n0, line: `${options.length ? `[${options.length}] ` : ""}${n0 ? maskWording(plain, await heldCompanies()).slice(0, 70) : "(a wording no stopped application names)"}` });
       const kind = /disabilit|veteran|\brace\b|ethnic|hispanic|gender|\bsex\b|orientation/i.test(plain) ? "about the person, no decline offered"
         : /sponsorship|\bvisa\b|authori[sz]ed to work/i.test(plain) ? "work status"
         : /salary|compensation|pay\b|rate\b/i.test(plain) ? "pay"
