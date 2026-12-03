@@ -23,6 +23,12 @@
 export const AFFILIATIONS_KEY = "relative_employers";
 
 const clean = (s) => String(s ?? "").replace(/[\u0000-\u001f<>{}]/g, " ").replace(/\s+/g, " ").trim();
+const SUFFIX_RE = /\b(incorporated|inc|llc|l\.l\.c|corp|corporation|ltd|limited|co|company|holdings?|group|technologies|technology|services|solutions|systems|global|international|north america|usa|u\.s\.a\.|us)\b/gi;
+
+/** Canonical employer alias for harmless suffix/punctuation variations. */
+export function normalizeEmployerAlias(name) {
+  return clean(name).toLowerCase().replace(SUFFIX_RE, " ").replace(/[^a-z0-9]+/g, " ").trim();
+}
 
 /** The standing text as { employers, others: "none" | "unsure" }, or null where nothing readable was said. */
 export function affiliationsOf(text) {
@@ -50,7 +56,12 @@ export function affiliationsText({ employers = [], others = "unsure" } = {}) {
 export function relativeAt(company, aff, same) {
   const name = clean(company);
   if (!aff || !name) return null;
-  const on = aff.employers.some((e) => { try { return same(e, name); } catch { return false; } });
+  const normName = normalizeEmployerAlias(name);
+  const on = aff.employers.some((e) => {
+    try { if (typeof same === "function" && same(e, name)) return true; } catch { /* fallback below */ }
+    const normE = normalizeEmployerAlias(e);
+    return Boolean(normE && normName && normE.length >= 3 && (normE === normName || normE.includes(normName) || normName.includes(normE)));
+  });
   if (on) return { answer: "Yes", why: "the person listed this employer among those where a relative or household member works" };
   if (aff.others === "none") return { answer: "No", why: "the person said they know of no relative or household member at an employer they did not list" };
   return null;

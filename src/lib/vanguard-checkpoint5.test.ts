@@ -120,17 +120,60 @@ describe("Checkpoint 5: Existing Engine End-to-End Compatibility (Question Zero 
   it("runs Vanguard-discovered jobs through real knowledge.mjs / qzero.mjs, backlog prioritization, recovery classification, and evidence-backed funnel", async () => {
     const knowledge = await importEngine("../../knowledge.mjs");
     const qzero = await importEngine("../../qzero.mjs");
+    const resolveall = await importEngine("../../resolveall.mjs");
+    const affiliations = await importEngine("../../affiliations.mjs");
     const act = await importEngine("../../activation.mjs");
 
-    // Real Question Zero 2.0 / knowledge.mjs resolution on verified member profile & answers
+    // 1. Evidence-backed professional competency inference from documented duties (never fabricated)
+    const roles = [
+      {
+        title: "Assistant Store Manager",
+        company: "Metro Retail",
+        start_date: "2021-01",
+        end_date: "2023-12",
+        description: "Supervised staff of 14 associates, ran daily store operations, employee training, and Power BI weekly reporting.",
+      },
+      {
+        title: "Business Owner",
+        company: "Summit Consulting",
+        start_date: "2024-01",
+        end_date: "Present",
+        description: "Led client acquisition, customer acquisition, and B2B sales growth.",
+      },
+      {
+        title: "Volunteer Advisor",
+        company: "Local Chamber",
+        start_date: null,
+        end_date: null,
+        description: "Community mentorship.",
+      },
+    ];
     const ctx = {
-      profile: { city: "Newark", state: "NJ", work_authorized: "Yes", needs_sponsorship: "No" },
-      facts: { work_authorized: "Yes", needs_sponsorship: "No" },
+      profile: { city: "Newark", state: "NJ", resume_text: "Experienced operations and sales leader." },
+      roles,
       answers: [{ question: "Are you willing to work weekends at this location?", answer: "Yes" }],
-      roles: [{ title: "Operations Manager", company: "Prior Logistics", start: "2020-01", end: "present" }],
     };
-    const authAns = knowledge.knowledgeAnswer("Are you legally authorized to work in the United States?", ["Yes", "No"], ctx);
-    expect(authAns?.answer).toBe("Yes");
+    expect(knowledge.knowledgeAnswer("Do you have leadership experience?", ["Yes", "No"], ctx)?.answer).toBe("Yes");
+    expect(knowledge.knowledgeAnswer("Do you have business development experience?", ["Yes", "No"], ctx)?.answer).toBe("Yes");
+    expect(knowledge.knowledgeAnswer("Do you have store operations experience?", ["Yes", "No"], ctx)?.answer).toBe("Yes");
+    expect(knowledge.knowledgeAnswer("Do you have employee training and coaching experience?", ["Yes", "No"], ctx)?.answer).toBe("Yes");
+    expect(knowledge.knowledgeAnswer("Do you have sales experience?", ["Yes", "No"], ctx)?.answer).toBe("Yes");
+    expect(knowledge.knowledgeAnswer("Do you have Power BI and analytical reporting experience?", ["Yes", "No"], ctx)?.answer).toBe("Yes");
+    // Never fabricates unsupported credentials
+    expect(knowledge.knowledgeAnswer("Do you have an active CPA license?", ["Yes", "No"], ctx)?.answer).toBeNull();
+
+    // 2. Management experience calculation: Assistant Store Manager with supervisory duties + Business Owner counted;
+    //    undated unrelated role does NOT discard valid dated employment history!
+    const mgmt = resolveall.roleYears({ kind: "management" }, roles, {}, new Date("2026-12-03T00:00:00Z"));
+    expect(mgmt).not.toBeNull();
+    expect(mgmt.lo).toBeGreaterThanOrEqual(5);
+
+    // 3. Employer-relative affiliation resolution with harmless company alias suffixes
+    const aff = affiliations.affiliationsOf("none other: Acme Holdings Inc.");
+    expect(affiliations.relativeAt("Acme Corporation", aff)?.answer).toBe("Yes");
+    expect(affiliations.relativeAt("Unrelated Logistics LLC", aff)?.answer).toBe("No");
+
+    // 4. Question Zero equivalent-on-file matching
     const equiv = qzero.equivalentOnFile("Are you willing to work weekends at this location?", "Acme Corp", ctx.answers);
     expect(equiv).toBeTruthy();
 

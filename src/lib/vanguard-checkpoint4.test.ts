@@ -162,8 +162,8 @@ describe("Checkpoint 4: Employer Activation, Failure Recovery & Conversion Intel
       { status: "queued", help_reason: null },
       { status: "needs_help", help_reason: "incomplete" },
       { status: "needs_help", help_reason: "unconfirmed" },
-      { status: "applied", help_reason: null },
-    ]);
+      { id: "j-applied", status: "applied", help_reason: null },
+    ], { evidenceJobIds: ["j-applied"] });
     expect(funnel.discovered).toBe(5);
     expect(funnel.qualified).toBe(4);
     expect(funnel.submission_attempted).toBe(2);

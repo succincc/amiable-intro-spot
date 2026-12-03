@@ -403,11 +403,87 @@ export function buildKnowledge({ profile = {}, roles = [], answers = [], stateme
 
   const years = blank(p.years_experience) || !Number.isFinite(Number(String(p.years_experience).replace(/\+$/, ""))) ? null : Number(String(p.years_experience).replace(/\+$/, ""));
   const age = ageFrom(p.date_of_birth, now);
+  const competencies = inferCompetencies(rows, resume);
   return {
     version: KNOWLEDGE_VERSION, now, nowM, profile: p, statements: said, search: search ?? null,
     employment, history, education, own: { level: ownLevel && LEVELS.includes(ownLevel) ? ownLevel : null, text: own || null, inProgress: ownProgress },
-    certifications, skills, stated, person, years, age, resume,
+    certifications, skills, stated, person, years, age, resume, competencies,
   };
+}
+
+const COMPETENCY_RULES = [
+  {
+    key: "leadership",
+    asks: /\b(leadership|leading (?:a )?(?:team|teams|staff|employees|others)|people management|supervisory|supervising (?:a )?(?:team|staff|employees))\b/i,
+    evidence: /\b(supervis(?:ed|ing|ion)\s+(?:staff|team|employees|associates|\d+)|managed\s+(?:a\s+)?(?:team|staff|employees|associates|store|shift|crew)|led\s+(?:a\s+)?(?:team|staff|employees|associates)|direct reports|store manager|assistant store manager|general manager|business owner|founder)\b/i,
+    label: "documented staff supervision / leadership",
+  },
+  {
+    key: "business_development",
+    asks: /\b(business development|client acquisition|new business|account growth|partnerships?)\b/i,
+    evidence: /\b(business owner|founder|co-?founder|client acquisition|customer acquisition|new business|prospecting|partnerships?|grew\s+(?:client|customer|revenue|accounts?)|b2b\s+sales)\b/i,
+    label: "documented business ownership / client acquisition",
+  },
+  {
+    key: "operations",
+    asks: /\b(operations?|store operations?|retail operations?|day-to-day operations?|inventory management|logistics)\b/i,
+    evidence: /\b(store operations?|retail operations?|daily operations?|inventory|opening\s*(?:and|&|\/)\s*closing|merchandising|warehouse|logistics|supply chain|p&l|scheduling|vendor management)\b/i,
+    label: "documented store / business operations",
+  },
+  {
+    key: "coaching",
+    asks: /\b(coaching|mentoring|employee training|training (?:staff|employees|new hires|team members)|onboarding)\b/i,
+    evidence: /\b(train(?:ed|ing)\s+(?:staff|employees|new hires|associates|team)|employee training|onboard(?:ed|ing)|coach(?:ed|ing)|mentor(?:ed|ing))\b/i,
+    label: "documented employee training / coaching",
+  },
+  {
+    key: "sales",
+    asks: /\b(sales|customer acquisition|revenue generation|upselling|closing deals|inside sales|outside sales)\b/i,
+    evidence: /\b(customer acquisition|client acquisition|sales\s+(?:targets?|goals?|quota|revenue|growth|rep|representative|manager)|upsell(?:ed|ing)|cross-?sell|closed\s+deals|generated\s+revenue)\b/i,
+    label: "documented customer acquisition / sales",
+  },
+  {
+    key: "analytics",
+    asks: /\b(analytical|data analysis|reporting|business intelligence|bi\s+tools?|power\s*bi|kpi\s+reporting|dashboards?)\b/i,
+    evidence: /\b(power\s*bi|tableau|sql|kpi\s+(?:reporting|dashboards?|tracking)|data analysis|analytical\s+reporting|financial\s+reporting|weekly\s+reporting|monthly\s+reporting|dashboards?|pivot\s+tables?)\b/i,
+    label: "documented reporting / analytical tools",
+  },
+];
+
+/**
+ * Extract evidence-backed professional competencies from documented roles & resume text.
+ * Computed once per profile/resume revision inside `buildKnowledge`. Never fabricates duties.
+ */
+export function inferCompetencies(roles = [], resumeText = "") {
+  const corpus = [
+    ...(roles ?? []).map((r) => [r?.title, r?.company, r?.description, r?.summary, Array.isArray(r?.bullets) ? r.bullets.join(" ") : r?.bullets].filter(Boolean).join(" ")),
+    String(resumeText ?? ""),
+  ].join("\n");
+  const found = {};
+  if (!corpus.trim()) return found;
+  for (const rule of COMPETENCY_RULES) {
+    const m = corpus.match(rule.evidence);
+    if (m) {
+      found[rule.key] = { supported: true, matched: m[0], label: rule.label };
+    }
+  }
+  return found;
+}
+
+function competencyAnswer(kb, question, lines) {
+  const q = String(question ?? "");
+  if (!/\b(do you have|have you|experience|background|familiar|proficient|comfortable)\b/i.test(q)) return null;
+  if (/\b(how many years|years of|how long|number of years)\b/i.test(q)) return null;
+  const comps = kb?.competencies ?? {};
+  for (const rule of COMPETENCY_RULES) {
+    if (!rule.asks.test(q)) continue;
+    const hit = comps[rule.key];
+    if (!hit?.supported) continue;
+    const yesLine = (lines ?? []).find((l) => /^yes\b/i.test(String(l).trim()));
+    const val = yesLine ?? "Yes";
+    return out(val, "derived", [`${hit.label} ("${hit.matched}")`], "evidence-backed professional competency inference");
+  }
+  return null;
 }
 
 /** The highest finished level of education: { level, class, evidence } or null. */
@@ -1278,7 +1354,11 @@ export function knowledgeAnswer(question, options = [], context = {}) {
   if (query?.type === "never") return done(unknown("never answered from the record (a date of birth or a social security number is never typed)"), query);
   const two = answerCompound(kb, q, ctx);
   if (two) return done(two, null);
-  if (!query) return done(unknown("not a question about the record"));
+  if (!query) {
+    const inferred = competencyAnswer(kb, q, lines);
+    if (inferred) return done(inferred, null);
+    return done(unknown("not a question about the record"));
+  }
   return done(single(kb, q, query, lines, ctx), query);
 }
 

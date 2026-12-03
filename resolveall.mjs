@@ -237,8 +237,9 @@ export function proseSupported(question, resume = "") {
 // counted twice): management, and "as a <title>"
 // ---------------------------------------------------------------------------
 const MGMT_ASKS = /\b(management|managerial|supervisory|people management|managing (people|staff|a team|teams|employees|others)|supervising (people|staff|a team|teams|employees|others)|as an? (manager|supervisor))\b/;
-const MGMT_TITLE = /\b(manager|supervisor|director|head of|superintendent|foreman|forewoman|chief|vice president|vp|president|general manager)\b/i;
+const MGMT_TITLE = /\b(manager|supervisor|director|head of|superintendent|foreman|forewoman|chief|vice president|vp|president|general manager|business owner|owner|co-?founder|founder|proprietor|managing partner)\b/i;
 const MGMT_MAYBE = /\b(assistant|associate|deputy|lead|team lead|coordinator|shift lead|crew lead)\b/i;
+const MGMT_DUTIES = /\b(supervis(?:ed|ing|ion)|managed\s+(?:a\s+)?(?:team|staff|employees|associates|store|shift|crew|department)|led\s+(?:a\s+)?(?:team|staff|employees|associates)|direct reports|hiring|scheduling|payroll|performance reviews?|coaching\s+(?:staff|employees|team|associates))\b/i;
 const NOT_A_TITLE = /\b(experience|role|position|capacity|field|industry|setting|environment|similar|related|relevant|equivalent)\b/;
 /** What kind of role a question asks years of: { kind: "management" } | { kind: "title", words } | null. On a questionKey. */
 export function roleYearsAsked(k) {
@@ -256,17 +257,28 @@ const months = (spans) => { const set = new Set(); for (const [a, b] of spans) f
  */
 export function roleYears(asked, roles = [], p = {}, now = new Date()) {
   const rows = (roles ?? []).filter((r) => r && r.title).map((r) => ({ r, st: stretch(r.start_date, r.end_date, now) }));
-  if (!rows.length || rows.some((x) => !x.st)) return null;
+  const dated = rows.filter((x) => x.st);
+  const hasUndated = rows.some((x) => !x.st);
+  if (!dated.length) return null;
   const title = (r) => questionKey(r.title ?? "");
-  const sure = (r) => asked.kind === "management" ? MGMT_TITLE.test(r.title) && !MGMT_MAYBE.test(r.title) : asked.words.every((w) => title(r).split(" ").includes(w));
+  const dutiesOf = (r) => [r.description, r.summary, Array.isArray(r.bullets) ? r.bullets.join(" ") : r.bullets, Array.isArray(r.responsibilities) ? r.responsibilities.join(" ") : r.responsibilities].filter(Boolean).join(" ");
+  const hasSupervisoryDuties = (r) => MGMT_DUTIES.test(dutiesOf(r));
+  const sure = (r) => {
+    if (asked.kind === "management") {
+      if (MGMT_TITLE.test(r.title) && !MGMT_MAYBE.test(r.title)) return true;
+      if ((MGMT_TITLE.test(r.title) || MGMT_MAYBE.test(r.title)) && hasSupervisoryDuties(r)) return true;
+      return false;
+    }
+    return asked.words.every((w) => title(r).split(" ").includes(w));
+  };
   const maybe = (r) => asked.kind === "management" ? MGMT_TITLE.test(r.title) || MGMT_MAYBE.test(r.title) : sure(r);
-  const yes = rows.filter((x) => sure(x.r));
+  const yes = dated.filter((x) => sure(x.r));
   const lo = months(yes.map((x) => x.st.lo)) / 12;
   const complete = p?.statements?.resume_complete === "Yes";
   // An upper bound only for a job title ("as a nurse") over a history the
   // person confirmed complete; management can be part of any job's duties,
   // so its titles never prove a No.
-  const hi = complete && asked.kind === "title" ? months(rows.filter((x) => maybe(x.r)).map((x) => x.st.hi)) / 12 : Infinity;
+  const hi = complete && !hasUndated && asked.kind === "title" ? months(dated.filter((x) => maybe(x.r)).map((x) => x.st.hi)) / 12 : Infinity;
   if (!yes.length && hi === Infinity) return null;
   return { lo, hi, evidence: yes.map((x) => `${x.r.title}, ${x.r.company ?? ""} (${x.r.start_date} - ${x.r.end_date || "Present"})`) };
 }
