@@ -5,6 +5,12 @@
 - [x] Publish requested with marker 2026-12-03-2294aaf36e9e.
 - [ ] Verify the published marker.
 
+# Genesis support-reports completion
+- [x] Create the private support screenshot bucket using the supported Storage API.
+- [x] Apply the existing support-reports SQL unchanged except the separately performed bucket insert; mirrored as Drizzle 0128.
+- [x] Verify both Genesis schemas, private storage, no anonymous access, member isolation, and owner-only administration; rolled-back report checks and live screenshot-policy checks passed. Inherited authenticated table grants also permit owner edits beyond status; SQL left unchanged as requested.
+- [x] Preserve all source files and publish the existing latest implementation; applynow.lol's exact marker matches 2026-12-03-0effaf28dfbd and www redirects correctly. Ten existing tests passed; basic security scan clear; schema 0 errors/1 behind because existing generated types were preserved under the no-source-change instruction.
+
 # OVERDRIVE ordered rollout
 - [x] Confirm cc81c03 ancestry and apply migrations 1–5 with Drizzle mirrors (0095–0100, including exact replay 0098 after a transcription correction; no affected confirmed disability facts found).
 - [ ] Apply migrations 6–16: blocked on engineer-supplied Cloud-compatible new-table migrations; 6, 10, 12, 14 and 16 reference managed auth users, and table grants follow RLS instead of preceding it.
