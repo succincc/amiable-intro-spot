@@ -20,14 +20,23 @@
 
 import { framesOf } from "./formverify.mjs";
 
-const PHONE_EX = /(?:\+?1[\s.-]?)?(?:\(\s*[0-9x#_]{3}\s*\)|[0-9x#_]{3})[\s.-]?[0-9x#_]{3}[\s.-]?[0-9x#_]{4}\b/i;
-const ZIP_EX = /\b(?:[0-9x#]{5}-[0-9x#]{4}|[0-9#]{5})\b/i;
-const DATE_EX = /\b(?:(?:mm|dd|\d{1,2})[/.-](?:mm|dd|\d{1,2})[/.-](?:yyyy|yy|\d{4})|(?:yyyy|\d{4})[/.-](?:mm|\d{1,2})[/.-](?:dd|\d{1,2}))\b/i;
+// Edges by lookaround, not \b: a shape written with "#" ("###-###-####") has no word edge beside its "#".
+const PHONE_EX = /(?<![0-9a-z#_])(?:\+?1[\s.-]?)?(?:\(\s*[0-9x#_]{3}\s*\)|[0-9x#_]{3})[\s.-]?[0-9x#_]{3}[\s.-]?[0-9x#_]{4}(?![0-9a-z#_])/gi;
+const ZIP_EX = /(?<![0-9a-z#])(?:[0-9x#]{5}-[0-9x#]{4}|[0-9#]{5})(?![0-9a-z#-])/gi;
+const DATE_EX = /(?<![0-9a-z])(?:(?:mm|dd|\d{1,2})[/.-](?:mm|dd|\d{1,2})[/.-](?:yyyy|yy|\d{4})|(?:yyyy|\d{4})[/.-](?:mm|\d{1,2})[/.-](?:dd|\d{1,2}))(?![0-9a-z])/gi;
+// A placeholder shape ("(555) 555-5555", "###", "x", "MM/DD/YYYY") is the example; a number that is none of these may
+// be the refused value quoted back.
+const isPlaceholder = (m) => /[x#_]|mm|dd|yy/i.test(m) || /^(?:1?5{10}|5{5}|5{9}|12345|123456789)$/.test(m.replace(/\D/g, ""));
 
-/** The example shape an error's words show, by the kind asked for; "" where none. */
-export function exampleIn(text, kind = null) {
+/**
+ * The example shape an error's words show, by the kind asked for; "" where none. Never the refused value itself where
+ * the error quotes it ("12/31/2024 is not valid, use YYYY-MM-DD"): a placeholder shape first, then the last other one.
+ */
+export function exampleIn(text, kind = null, value = "") {
   const s = String(text ?? "").slice(0, 400);
-  const pick = (re) => (s.match(re)?.[0] ?? "").trim();
+  const own = String(value ?? "").replace(/\D/g, "");
+  const all = (re) => [...s.matchAll(re)].map((m) => m[0].trim()).filter((m) => !own || m.replace(/\D/g, "") !== own || isPlaceholder(m));
+  const pick = (re) => { const m = all(re); return m.find(isPlaceholder) ?? m.at(-1) ?? ""; };
   if (kind === "phone") return pick(PHONE_EX);
   if (kind === "zip") return pick(ZIP_EX);
   if (kind === "date") return pick(DATE_EX);
@@ -36,7 +45,8 @@ export function exampleIn(text, kind = null) {
 
 /** What kind of value a box holds, by its label and its value: a phone, a ZIP code, a date; null otherwise. */
 export function kindOf(label, value) {
-  const l = String(label ?? "").toLowerCase();
+  // A box named only by its machine name ("phoneNumber", "candidate_phone") read as words.
+  const l = String(label ?? "").replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase().replace(/[_.-]+/g, " ");
   const v = String(value ?? "").trim();
   if (/\b(phone|mobile|cell|telephone|tel)\b/.test(l) && v.replace(/\D/g, "").length >= 10) return "phone";
   if (/\b(zip|postal)\b/.test(l) && /^\d{5}(?:-?\d{4})?$/.test(v)) return "zip";
@@ -132,13 +142,16 @@ export async function repairFormats(frame, note = async () => {}) {
     if (!read) continue;
     const kind = kindOf(read.label, read.value);
     if (!kind) continue;
-    const want = reshape(kind, read.value, exampleIn(read.error, kind));
+    const want = reshape(kind, read.value, exampleIn(read.error, kind, read.value));
     if (!want) continue;
-    await el.fill("", { timeout: 3000 }).catch(() => {});
+    const cleared = await el.fill("", { timeout: 3000 }).then(() => true).catch(() => false);
+    if (!cleared) continue;
     await el.type(want, { delay: 20 }).catch(() => {});
     await el.evaluate((n) => { n.dispatchEvent(new Event("change", { bubbles: true })); n.blur(); }).catch(() => {});
     const kept = String(await el.inputValue().catch(() => "")).trim();
-    if (kept === want) { fixed++; await note(el, want).catch(() => {}); }
+    if (kept === want) { fixed++; await note(el, want).catch(() => {}); continue; }
+    // Not kept as typed (a mask that rewrote it): the value it held is put back as it was, never left mangled.
+    await el.fill(read.value, { timeout: 3000 }).catch(() => {});
   }
   return fixed;
 }

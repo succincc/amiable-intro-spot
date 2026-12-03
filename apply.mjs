@@ -95,7 +95,7 @@ import { drawnOptions, listStandIn } from "./drawnpick.mjs";
 import { isPaylocityHost, homeBox, fillHomeBox, paylocityChosen, fillBox, addressKind, historyBlockOf, historyEntryShapes, fillHowHeard, isHowHeardBox } from "./paylocity.mjs";
 import { rolesFrom, loadStored, enrich, addressFor, employerTag, employerKey } from "./employerhistory.mjs";
 import { repairFormats, repairFormatsIn } from "./formrecover.mjs"; // asr/exe: a value refused for its format typed again in the form's own shape, before anything is sent
-import { historyAddressControl, historyAddressItem, partValue, heldNotAsked, holdLabel, loadCounties, countyFor, exactLine } from "./historyaddress.mjs"; // asr/exe: a previous employer's address control, never a question
+import { historyAddressControl, historyAddressItem, partValue, heldNotAsked, holdLabel, beginHeld, loadCounties, countyFor, exactLine } from "./historyaddress.mjs"; // asr/exe: a previous employer's address control, never a question
 import { ukgStep, ukgAccountsAllowed, ukgTestRecord, THIRD_PARTY, HUMAN_CHECK, ukgStopNote } from "./ukgflow.mjs";
 import { isSealed } from "./sealed.mjs";
 import { parseRobots, allowed as robotsAllow } from "./robots.mjs";
@@ -472,9 +472,6 @@ const READ_ON = { frames: new Map(), recordOnly: new Set() };
  * The form read back before the press (formverify.mjs): `on` is the form's frame(s) or page(s) where the
  * caller has them, else every page of this posting (outbound.mjs). { ok } or { ok: false, outcome }.
  */
-// asr/exe (formrecover.mjs): values typed again in a form's own shape this run, and the screens pressed again after.
-const RECOVERED = { formats: 0, screens: 0, tried: new Set() };
-
 async function formReadBack(job, on = null) {
   const where = on ?? [...(outboundState(job)?.pages ?? [])];
   let v = await verifyForm(where);
@@ -498,7 +495,7 @@ async function formReadBack(job, on = null) {
   READBACK.held++;
   used("application held at Submit: the form read back does not hold every required answer");
   const empty = (v.problems ?? []).filter((p) => p.why === "empty" && p.field?.intent == null).map((p) => ({ question: String(p.label).slice(0, 300), type: p.field?.kind === "select" || p.field?.kind === "combo" ? "select" : "text" }));
-  if (empty.length) await recordUnknowns(empty).catch(notWritten(used, "a question for the person"));
+  if (empty.length) await recordUnknowns(empty, job?.id).catch(notWritten(used, "a question for the person"));
   const items = v.items?.length ? v.items : ["the form could not be read back before Submit"];
   console.log(`    not pressed: ${items.length} item(s) the form does not hold; set out for the person, nothing written down as pressed`);
   return {
@@ -510,6 +507,17 @@ async function formReadBack(job, on = null) {
       note: missingNote(v.fields ?? 0, items, []).replace(/^Filled \d+ fields/, `Read back ${v.fields ?? 0} fields`),
     },
   };
+}
+
+// asr/exe (formrecover.mjs): values typed again in a form's own shape this run, the screens pressed again after, and
+// the screens of the posting being applied for already tried (once a screen a visit).
+const RECOVERED = { formats: 0, screens: 0, tried: new Map() };
+function recoveryTried(jobId, step) {
+  if (!RECOVERED.tried.has(jobId)) RECOVERED.tried.set(jobId, new Set());
+  const set = RECOVERED.tried.get(jobId);
+  if (set.has(step)) return true;
+  set.add(step);
+  return false;
 }
 
 /**
@@ -9433,8 +9441,10 @@ async function fillHistoryBox(page, el, block, label, profile, job) {
   const got = addressFor(h.rows, h.roles, block.employer, kind === "city" ? "" : block.city, { home: { street: profile?.address, city: profile?.city, zip: profile?.postal_code } });
   if (!got.address) return wait(got.why);
   const a = got.address;
-  const want = { line: a.street, line2: a.street2, city: a.city, zip: a.zip, pick: a.state }[kind];
-  if (!want) return { ok: false, how: "nothing on file for this box" };
+  // asr/exe (historyaddress.mjs): the county where a later column holds it (felt for once a round).
+  if (kind === "county" && HISTORY.counties === undefined) HISTORY.counties = await loadCounties(db).catch(() => null);
+  const want = { line: a.street, line2: a.street2, city: a.city, zip: a.zip, pick: a.state, county: kind === "county" ? countyFor(HISTORY.counties, employerKey(block.employer), a) : "" }[kind];
+  if (!want) return kind === "county" ? wait("no county on file for this employer's address") : { ok: false, how: "nothing on file for this box" };
   if (kind === "pick") return fillBox(page, el, "pick", want);
   await el.fill("", { timeout: 3000 }).catch(lost("box"));
   return fillBox(page, el, "line", want);
@@ -9447,10 +9457,12 @@ async function fillHistoryBox(page, el, block, label, profile, job) {
  */
 function historyWaitNote(set) {
   const whys = [...(set ?? [])];
-  const choice = whys.some((w) => /waiting for the person to confirm/.test(w));
-  return choice
-    ? `A previous employer's street address is the person's to choose among the employer's published addresses (${whys.slice(0, 2).join("; ")}). `
-    : `A previous employer's street address is not on file yet; held while the program researches it (${whys.slice(0, 2).join("; ")}). `;
+  const said = whys.slice(0, 2).join("; ");
+  if (whys.some((w) => /waiting for the person to confirm/.test(w))) return `A previous employer's street address is the person's to choose among the employer's published addresses (${said}). `;
+  // Only a missing address is research's to find; any other hold (the home address on file, two branches and nothing
+  // on the form says which, a list with no exact line) is said as it is.
+  if (whys.every((w) => /no confirmed address|not on file|on file for this employer's address|no employer named|history does not name/.test(w))) return `A previous employer's street address is not on file yet; held while the program researches it (${said}). `;
+  return `A previous employer's street address is held, not typed (${said}). `;
 }
 
 /**
@@ -9460,7 +9472,8 @@ function historyWaitNote(set) {
 async function historyControlHere(page, el, label, existing, profile, job) {
   if (await onPaylocity(page)) return null;
   const hctl = historyAddressControl(`${(await el.getAttribute("id").catch(() => null)) ?? ""} ${(await el.getAttribute("name").catch(() => null)) ?? ""}`);
-  if (!hctl) return null;
+  // A block's country is answered by the applier's own rules, as before (the stored addresses are all U.S. ones).
+  if (!hctl || hctl.part === "country") return null;
   if (existing && String(existing).trim()) return { prefilled: true };
   const wb = await experienceBlockOf(el);
   const employer = wb?.company || (await historyBlockOf(el))?.employer || "";
@@ -9498,8 +9511,12 @@ async function fillHistoryControl(page, el, ctl, employer, label, profile, job, 
   if (ctl.part === "location") {
     const flatTitle = (t) => String(t ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
     const titled = blockTitle ? mine.filter((r) => flatTitle(r.title) === flatTitle(blockTitle)) : [];
-    const placed = (titled.length ? titled : mine).filter((r) => r.city && r.state && !r.remote);
+    const these = titled.length ? titled : mine;
+    const placed = these.filter((r) => r.city && r.state && !r.remote);
     if (placed.length && new Set(placed.map((r) => `${r.city.toLowerCase()}|${r.state}`)).size === 1) want = partValue("location", null, placed[0]);
+    // A role the person gave as remote: their own word for it, never the employer's office town.
+    else if (!placed.length && these.length && these.every((r) => r.remote)) want = "Remote";
+    else if (these.some((r) => r.remote)) return wait("a remote role: the employer's office is not where the person worked");
   }
   if (!want) {
     // Otherwise the employer is researched once a round (its own site, bounded in time) before its rows are read.
@@ -11756,6 +11773,8 @@ async function handOff(job, profile, answers, landedOn = null) {
 }
 
 async function applyToJobOnce(context, job, profile, answers) {
+  beginHeld(job.id); // asr/exe (historyaddress.mjs): nothing of this visit held yet
+  RECOVERED.tried.delete(job.id); // asr/exe (formrecover.mjs): each visit may repair each screen once
   AVAIL.now = workAvailability(profile); // fc-thru2: decision 1, availability only as the person confirmed it
   // fc-int2: how this posting was found, from its record (formintel.mjs). claim_next_job returns no `source`,
   // so a claimed posting's own row is read for it once (own rows; a failed read leaves it unknown, never guessed).
@@ -14611,15 +14630,15 @@ async function applyToJobOnce(context, job, profile, answers) {
       // asr/exe (formrecover.mjs): a screen refused over the format of a value already typed (a phone "as (555)
       // 555-5555", a ZIP code, a date) is repaired in the form's own shape and pressed again, once a screen. A Next or
       // Continue only: the final Submit is never pressed here (findSubmit ends this loop before any press).
-      if ((moved.rejected ?? []).length && !RECOVERED.tried.has(`${job.id}|${step}`)) {
-        RECOVERED.tried.add(`${job.id}|${step}`);
+      if ((moved.rejected ?? []).length && !recoveryTried(job.id, step)) {
         const fixed = await repairFormats(form, noteIntent).catch(() => 0);
         if (fixed) {
           RECOVERED.formats += fixed;
           RECOVERED.screens++;
           used("form recovery: a value refused for its format typed again in the form's own shape", fixed);
           console.log(`    step ${step + 1}: refused over the format of ${fixed} value(s) on file; typed again in the shape the form's error shows, pressing again`);
-          lastRefusal = null;
+          // The same refusal after the repair is the same refusal: it stops the screen as before.
+          lastRefusal = JSON.stringify(moved.rejected ?? []);
           step--;
           continue;
         }
@@ -14653,7 +14672,7 @@ async function applyToJobOnce(context, job, profile, answers) {
     if (hidden.length) console.log(`    skipped as invisible: ${JSON.stringify(hidden)}`);
     if (unanswered.length) console.log(`    required but no answer: ${JSON.stringify(unanswered)}`);
 
-    if (unknown.length) await recordUnknowns(unknown);
+    if (unknown.length) await recordUnknowns(unknown, job.id);
 
     // Oracle draws its address boxes after the country is chosen, which is
     // after the pass above has already looked at the page.
@@ -15023,7 +15042,7 @@ async function applyToJobOnce(context, job, profile, answers) {
       if (blockedBy.length) {
         // The questions the portal's own error list cut short, read whole from the page and kept for the person (wording.mjs).
         const whole = await wholeRefused(form, refusalNames(blockedBy), [...unknown, ...unanswered.map(String)]).catch(() => []);
-        if (whole.length) await recordUnknowns(whole).catch(notWritten(used, "a question for the person"));
+        if (whole.length) await recordUnknowns(whole, job.id).catch(notWritten(used, "a question for the person"));
         return refusedScreen(filled, blockedBy, [...unknown, ...unanswered.map(String), ...whole]);
       }
       // Workday draws a screen of questions with buttons that open lists and
@@ -15214,7 +15233,7 @@ async function applyToJobOnce(context, job, profile, answers) {
       if (blockedBy.length) {
         // The questions the portal's own error list cut short, read whole from the page and kept for the person (wording.mjs).
         const whole = await wholeRefused(form, refusalNames(blockedBy), [...unknown, ...unanswered.map(String)]).catch(() => []);
-        if (whole.length) await recordUnknowns(whole).catch(notWritten(used, "a question for the person"));
+        if (whole.length) await recordUnknowns(whole, job.id).catch(notWritten(used, "a question for the person"));
         return refusedScreen(filled, blockedBy, [...unknown, ...unanswered.map(String), ...whole]);
       }
       // Say what there is to press. "No submit button" on a form that took
@@ -16742,7 +16761,7 @@ function requeueForAnswers() {
   console.log("Answers page: postings waiting on these answers are sent back by the database, each only once nothing it waits on is left.");
 }
 
-async function recordUnknowns(all) {
+async function recordUnknowns(all, jobId = null) {
   // Never asked, because never answered by this system: any part of a social
   // security number, a date of birth. Nor the honorific and the name suffix,
   // which are left alone on every form.
@@ -16760,7 +16779,7 @@ async function recordUnknowns(all) {
   // address-1", "workExperience-41--location", or the words of one this visit held): the program types it from the
   // record or researches it and holds the posting; it is never the person's question.
   {
-    const split = heldNotAsked(unknowns);
+    const split = heldNotAsked(unknowns, jobId);
     if (split.held.length) {
       used("a previous employer's address control held for research, never asked of the person", split.held.length);
       console.log(`    ${split.held.length} previous employer's address control(s) held for research, not handed to the person`);

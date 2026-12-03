@@ -13597,11 +13597,15 @@ if (process.features?.typescript) {
   const src = fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
   const c = (t) => { const x = H.historyAddressControl(t); return x ? `${x.part}@${x.entry}/${x.system}` : null; };
   H.resetHeld();
+  H.beginHeld("job-1");
   H.holdLabel("job-1", "location workexperience-42--location");
-  const split = H.heldNotAsked([{ question: "address line 1 public-candidate-work-history-address-0-address-1" }, { question: "Location" }, { question: "Are you at least 18 years of age?" }, { question: "employment[1].address.zip" }]);
-  const heldBefore = H.heldLabel("Location");
+  const split = H.heldNotAsked([{ question: "address line 1 public-candidate-work-history-address-0-address-1" }, { question: "Location" }, { question: "Are you at least 18 years of age?" }, { question: "employment[1].address.zip" }], "job-1");
+  const heldBefore = H.heldLabel("Location", "job-1");
   H.holdLabel("job-2", "city public-candidate-work-history-address-0-city");
-  const heldAfter = [H.heldLabel("Location"), H.heldLabel("City")];
+  // another posting's words are its own; a question recorded with no posting named is held by machine names only
+  const heldAfter = [H.heldLabel("Location", "job-2"), H.heldLabel("City", "job-2"), H.heldNotAsked([{ question: "Location" }], "job-2").held.length, H.heldNotAsked([{ question: "Location" }]).held.length];
+  H.beginHeld("job-1");
+  heldAfter.push(H.heldLabel("Location", "job-1"));
   H.resetHeld();
   check("history address: a previous employer's address control is recognised by its machine id on Paylocity, Workday and the common list shapes; the home block, education, references, a question in words and a block's other boxes never are; the stop note's item names it in words (layer: researchable), the person is handed none of them, and a held box's label is held only for its own posting", [
     ["address line 1 public-candidate-work-history-address-0-address-1", "public-candidate-work-history-address-2-us-state", "zip code public-candidate-work-history-address-0-zip", "public-candidate-work-history-address-1-county", "workExperience-41--location", "employment[0].address.city", "work_history_1_zip", "employers[2].companyAddress", "employmentHistory_3_state", "previousEmployers[1].postalCode", "WorkHistory_0_Country", "experience-1-address-line-2"].map(c),
@@ -13614,7 +13618,7 @@ if (process.features?.typescript) {
     [null, null, null, null, null, null, null, null, null, null, null],
     "work history address (form block 0): a previous employer's ZIP code at employer-ab12c, held for the program's research",
     "researchable",
-    [["Are you at least 18 years of age?"], 3, true, [false, true]],
+    [["Are you at least 18 years of age?"], 3, true, [false, true, 0, 0, false]],
   ]);
   const addr = { street: "200 Fixture Way", street2: "", city: "Toms River", state: "NJ", zip: "08753", country: "US", county: "Ocean" };
   check("history address: each part from the typeable address on file, a location box from the person's own town for the role first; nothing where nothing is on file; a native list only by its exact line (a state also by its full name)", [
@@ -13640,7 +13644,7 @@ if (process.features?.typescript) {
   check("history address: the applier types or holds such a control on any system (input and native list), hands none to the person, names it in words in the stop note, and says the hold is the program's research", [
     /async function historyControlHere\(page, el, label, existing, profile, job\) \{\s*if \(await onPaylocity\(page\)\) return null;/.test(src),
     (src.match(/await historyControlHere\(page, el, label, /g) ?? []).length,
-    /const split = heldNotAsked\(unknowns\);/.test(src),
+    /const split = heldNotAsked\(unknowns, jobId\);/.test(src) && /beginHeld\(job\.id\);/.test(src),
     /if \(hctl\) missing\.push\(historyAddressItem\(hctl\)\);\s*else missing\.push\(wholeItem\(label\)\);/.test(src),
     /held while the program researches it/.test(src),
     /home: \{ street: profile\?\.address, city: profile\?\.city, zip: profile\?\.postal_code \}/.test(src.slice(src.indexOf("async function fillHistoryControl"))),
@@ -13660,16 +13664,19 @@ if (process.features?.typescript) {
     [r("phone", "7325550100", "Please enter a valid phone number, as (555) 555-5555"), r("phone", "732-555-0100", "Phone must be in the format 555.555.5555"), r("phone", "17325550100", "Enter as +1 555 555 5555"), r("phone", "(732) 555-0100", "Use xxx-xxx-xxxx")],
     [r("zip", "08753-1234", "Enter a ZIP code, e.g. 12345"), r("zip", "087531234", "ZIP must be 12345-6789"), r("date", "12/08/2026", "Date must be YYYY-MM-DD"), r("date", "2026-12-08", "Use MM/DD/YYYY"), r("date", "12/8/2026", "Use MM/DD/YYYY"), r("date", "12/08/2026", "e.g. 31/12/2024")],
     [r("phone", "7325550100", "Please enter a valid phone number"), r("phone", "732555010", "as (555) 555-5555"), r("zip", "08753", "ZIP must be 12345-6789"), r("date", "12/08/2026", "e.g. 12/31/2024"), r("phone", "(732) 555-0100", "as (555) 555-5555")],
-    [F.kindOf("Phone *", "7325550100"), F.kindOf("Postal Code", "08753"), F.kindOf("Available start date", "12/08/2026"), F.kindOf("First Name", "Sam"), F.kindOf("Phone", "")],
+    // a shape written with "#"; the refused value quoted back before the example is never taken for it
+    [r("phone", "7325550100", "Enter phone as ###-###-####"), r("phone", "7325550100", "(###) ###-####"), r("zip", "08753-1234", "Use format #####"), F.reshape("date", "12/31/2024", F.exampleIn("12/31/2024 is not a valid date. Use YYYY-MM-DD", "date", "12/31/2024")), F.reshape("phone", "7325550100", F.exampleIn("7325550100 is invalid; format (555) 555-5555", "phone", "7325550100"))],
+    [F.kindOf("Phone *", "7325550100"), F.kindOf("Postal Code", "08753"), F.kindOf("Available start date", "12/08/2026"), F.kindOf("First Name", "Sam"), F.kindOf("Phone", ""), F.kindOf("phoneNumber", "7325550100"), F.kindOf("candidate_zip", "08753")],
   ], [
     ["(732) 555-0100", "732.555.0100", "+1 732 555 0100", "732-555-0100"],
     ["08753", "08753-1234", "2026-12-08", "12/08/2026", "12/08/2026", "08/12/2026"],
     [null, null, null, null, null],
-    ["phone", "zip", "date", null, null],
+    ["732-555-0100", "(732) 555-0100", "08753", "2024-12-31", "(732) 555-0100"],
+    ["phone", "zip", "date", null, null, "phone", "zip"],
   ]);
   const fx = R.REFIXED.find((f) => f.key === "format-refusal");
   check("form recovery: wired once a screen in the step loop (a Next, never the final Submit) and once in the read-back before Submit (read again before any press); its stops offered once (REFIXED format-refusal); the module loads where nothing is installed", [
-    /if \(\(moved\.rejected \?\? \[\]\)\.length && !RECOVERED\.tried\.has\(`\$\{job\.id\}\|\$\{step\}`\)\) \{\s*RECOVERED\.tried\.add/.test(src),
+    /if \(\(moved\.rejected \?\? \[\]\)\.length && !recoveryTried\(job\.id, step\)\) \{/.test(src) && /RECOVERED\.tried\.delete\(job\.id\);/.test(src) && /lastRefusal = JSON\.stringify\(moved\.rejected \?\? \[\]\);\s*step--;/.test(src),
     /const fixed = await repairFormatsIn\(where, noteIntent\)\.catch\(\(\) => 0\);\s*if \(fixed\) \{[\s\S]{0,400}v = await verifyForm\(where\);/.test(src),
     // the step loop ends before any Submit is pressed: the repair's press is the step's own advance
     /const submit = await findSubmit\(page, form\);\s*if \(submit\) break;/.test(src),

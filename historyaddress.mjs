@@ -15,7 +15,8 @@
  *                                   answer pass and its layers read it as the researchable item it is)
  *   partValue(part, address, role) -> what one box takes, or "" (never the home address: addressFor already refuses it)
  *   heldNotAsked(items)          -> { ask, held }: the person's questions, and the controls held for research instead
- *                                   (by their machine names, or by the words of a label held this visit: holdLabel)
+ *                                   (by their machine names, or for one posting by the words of a label held on it
+ *                                   this visit: holdLabel; a visit begins with beginHeld)
  *   loadCounties(db)             -> Map(employer_key|town -> county), or null where the column is not there
  *   countyFor(map, key, address) -> the county on file for that employer's address in its town, or ""
  *
@@ -129,11 +130,14 @@ export function partValue(part, address, role = null) {
   }
 }
 
-/** Unknown questions split: the person's ({ question }), and the previous employers' address controls held instead. */
-export function heldNotAsked(items) {
+/**
+ * Unknown questions split: the person's ({ question }), and the previous employers' address controls held instead:
+ * by their machine names, or (for the posting `jobId` only) by the words of a box held on it this visit.
+ */
+export function heldNotAsked(items, jobId = null) {
   const ask = [];
   const held = [];
-  for (const u of items ?? []) (historyAddressHeld(u?.question) || heldLabel(u?.question) ? held : ask).push(u);
+  for (const u of items ?? []) (historyAddressHeld(u?.question) || (jobId != null && heldLabel(u?.question, jobId)) ? held : ask).push(u);
   return { ask, held };
 }
 
@@ -170,23 +174,28 @@ export function countyFor(map, employerKey, address) {
 // The words a person reads in a label, without the box's machine names ("location workexperience-42--location" ->
 // "location"): how a portal's own refusal ("Error-Location") names a box this visit held.
 const labelKey = (label) => String(label ?? "").toLowerCase().split(/\s+/).filter((t) => t && !/[-_.[\]:/#]|\d/.test(t)).join(" ").replace(/[^a-z ]+/g, "").trim();
-const HELD = { job: null, labels: new Set() };
+// Per posting (lanes may apply for several at once); a visit starts with none (beginHeld).
+const HELD = new Map();
 
-/** A box held this visit for research: its label's words, kept for the posting being applied (one at a time). */
+/** A posting's visit begins: nothing of it held yet. */
+export function beginHeld(jobId) { HELD.delete(jobId); }
+
+/** A box held this visit for research: its label's words, kept for that posting alone. */
 export function holdLabel(jobId, label) {
-  if (HELD.job !== jobId) { HELD.job = jobId; HELD.labels = new Set(); }
   const k = labelKey(label);
-  if (k) HELD.labels.add(k);
+  if (!k || jobId == null) return;
+  if (!HELD.has(jobId)) HELD.set(jobId, new Set());
+  HELD.get(jobId).add(k);
 }
 
-/** Whether a question about to be recorded names a box held for research on the posting being applied for. */
-export function heldLabel(question) {
+/** Whether a question about to be recorded for `jobId` names a box held for research on that posting this visit. */
+export function heldLabel(question, jobId) {
   const k = labelKey(question);
-  return !!k && HELD.labels.has(k);
+  return !!k && !!HELD.get(jobId)?.has(k);
 }
 
 /** For the self-test and the unit checks: nothing held. */
-export function resetHeld() { HELD.job = null; HELD.labels = new Set(); }
+export function resetHeld() { HELD.clear(); }
 
 /**
  * The one line of a native list that is exactly the value ({ text, value } lines): its words or its value the same,
