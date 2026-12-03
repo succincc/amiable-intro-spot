@@ -123,6 +123,9 @@ async function features(page) {
   check("Questions: Confirm these once present (employment history first-class)", /Confirm these once/i.test(qText));
   const before = fn.length;
   let clicked = 0;
+  // The Confirmed section is collapsed by default: open it (UI only).
+  await page.locator("#confirmed-information-section > summary").click().catch(() => {});
+  await page.waitForTimeout(1500);
   // Confirmed answers open with "Edit" (UI only); inside, the already-chosen option is pressed again: the same value.
   for (let i = 0; i < 3; i++) {
     const edit = page.getByRole("button", { name: "Edit", exact: true }).first();
