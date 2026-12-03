@@ -37,9 +37,11 @@ export function layerOfAsk(item = {}, company = "") {
   if (ONE_TIME.test(ask)) return "yours";
   if (/free model allowance|every free model/i.test(why)) return "external";
   if (item.onFile || /did not take the answer on file|not a line of this list|verification refused/i.test(why)) return "form execution";
-  if (!q || q.length < 3 || notApplicationField(q) || MACHINE.test(q.toLowerCase())) return "recognition";
+  if (!q || q.length < 3 || notApplicationField(q)) return "recognition";
   if (protectedAsk(q, company)) return "yours";
   if (writtenQuestion(q)) return "yours";
+  // A field's own machine name, where the label asks nothing (a question with "day-to-day" in it is still a question).
+  if (!q.includes("?") && MACHINE.test(q.toLowerCase())) return "recognition";
   let kind = "other";
   try { kind = leftKind(q, company, false) ?? "other"; } catch { kind = "other"; }
   // A kind a person answers (a licence, pay, a start, availability, travel, people they know, an acknowledgement, a yes

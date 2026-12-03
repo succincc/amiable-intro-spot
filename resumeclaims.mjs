@@ -22,8 +22,8 @@
  */
 const words = (t) => String(t ?? "").toLowerCase().replace(/['’]/g, "").split(/[^a-z0-9+#]+/).filter(Boolean);
 const STOP = new Set(["with", "from", "that", "this", "have", "been", "work", "worked", "working", "experience", "year", "years", "other", "some", "none", "above", "following", "and", "or", "such", "like", "using", "including", "general", "basic", "related", "the", "a", "an", "of", "in", "on", "to", "for", "at", "by", "as", "my", "i", "only", "both", "either", "any", "all", "yes", "no"]);
-/** One word in its plain form: a plural's or an "-ing"'s ending off, so "partners" is "partner" and "selling" is "sell". */
-const stem = (w) => (w.length > 4 ? w.replace(/(ing|es|s)$/, "") : w);
+/** One word in its plain form: a plural's ending off, so "partners" is "partner". Never an "-ing" ("accounting" is not "accounts", "marketing" is not "markets"). */
+const stem = (w) => (w.length > 4 && !/(ss|us|is)$/.test(w) ? w.replace(/(?<=[a-z]{3})s$/, "") : w);
 
 /** The resume's lines, as word lists (each a statement the person wrote). */
 export function resumeLines(resume) {

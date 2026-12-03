@@ -13162,7 +13162,8 @@ if (process.features?.typescript) {
     R.yearsOption("How many accounts were in your most recent book?", ["Under 50", "50 to 150", "300+"], { years_experience: 7 }),
     R.licenceStated("real estate salesperson", resume), R.licenceStated("real estate broker", resume), R.licenceStated("accounts", resume),
     R.experienceStated("b2b saas or enterprise accounts", resume), R.experienceStated("salesforce and hubspot", resume), R.experienceStated("salesforce and excel", resume), R.experienceStated("direct sales", resume), R.stated("channel partners", resume),
-  ], ["6+", null, null, true, false, false, "enterprise accounts", null, "salesforce and excel", null, false]);
+    R.stated("accounting", resume), R.stated("enterprise account", resume), R.stated("reselling", resume),
+  ], ["6+", null, null, true, false, false, "enterprise accounts", null, "salesforce and excel", null, false, false, true, false]);
   const src = fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
   const fn = (name) => { const a = src.indexOf(`function ${name}(`); return src.slice(a, src.indexOf("\n}\n", a)); };
   check("no assumed answer reaches a form: the applier logs and enters none; its list readers are the resume's own statement or nothing; None of the above is the person's saved answer or left", [
@@ -13209,6 +13210,13 @@ if (process.features?.typescript) {
   const asked = [];
   // A page not among these: its host no longer exists (gone for certain); "refuses" stands for a site that answers 403.
   const fetchText = (extra = {}) => async (url) => { asked.push(url); const text = { ...pages, ...extra }[url]; return text === "refuses" ? { status: 403, text: "" } : text ? { status: 200, url, text } : { status: 0, text: "", gone: !url.includes("web.archive.org") }; };
+  {
+    const fs = await import("node:fs");
+    const py = fs.readFileSync(new URL("./employerplaces.py", import.meta.url), "utf8").match(/GENERIC = \{([^}]*)\}/)?.[1] ?? "";
+    const js = fs.readFileSync(new URL("./employerresearch.mjs", import.meta.url), "utf8").match(/const GENERIC = new Set\(\[([^\]]*)\]\)/)?.[1] ?? "";
+    const words = (t) => [...t.matchAll(/"([a-z]+)"/g)].map((m) => m[1]).sort();
+    check("employer research: the reader of public records and the engine hold one list of the generic words a record adds to a name", [words(py).length > 10, words(py)], [true, words(js)]);
+  }
   check("employer research: the record's name is the employer's in another spelling, never another employer's; a region as a state; a place's own page with its tracking off, never a social network's", [
     ER.sameEmployer("St. Example School", "St Example School"), ER.sameEmployer("Saint Example School", "St. Example School"), ER.sameEmployer("St. Example School", "St. Example Roman Catholic Church"), ER.sameEmployer("Corner Drug", "Corner Drug Pharmacy"),
     ER.sameEmployer("Gearhouse", "Gearhouse Mill Elementary"), ER.sameEmployer("Gearhouse", "Gear"), ER.regionCode("US-NJ"), ER.regionCode("New Jersey"), ER.regionCode("ON"),
@@ -13329,8 +13337,9 @@ if (process.features?.typescript) {
     L({ ask: "q:x", sample: "Work History Address Line 1" }), L({ ask: "q:x", sample: "ai policy for application ai policy for" }), L({ ask: "q:x", sample: "question_35522267003 input_question" }), L({ ask: "q:x", sample: "" }),
     L({ ask: "q:x", sample: "Are you willing to relocate for", cut: true }), L({ ask: "q:x", sample: "What is your desired pay?", why: "the employer's list did not take the answer on file" }), L({ ask: "q:x", sample: "Have you worked for Acme Parts?", withheld: "release" }),
     L({ ask: "q:x", sample: "Why do you want this role?", why: "waiting on the free model allowance" }), L({ ask: "q:x", sample: "Why do you want this role?" }),
+    L({ ask: "q:x", sample: "Are you comfortable with day-to-day travel between sites?" }),
     AL.LAYERS,
-  ], ["yours", "yours", "yours", "yours", "yours", "yours", "researchable", "recognition", "recognition", "recognition", "form execution", "form execution", "form execution", "external", "yours",
+  ], ["yours", "yours", "yours", "yours", "yours", "yours", "researchable", "recognition", "recognition", "recognition", "form execution", "form execution", "form execution", "external", "yours", "yours",
     ["yours", "researchable", "recognition", "form execution", "external"]]);
   const plans = [{ job: { id: 1, company: "Acme Parts" }, plan: { asks: ["fact:over_18", "q:ai policy"], items: [{ source: "person", ask: "fact:over_18", question: "Are you 18 or older?" }, { source: "person", ask: "q:ai policy", question: "ai policy for application ai policy for" }] } }];
   const con = ra.consolidate(plans);

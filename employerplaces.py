@@ -27,6 +27,9 @@ ATTRIBUTION = "Contains data from the Overture Maps Foundation (overturemaps.org
 LEGAL = re.compile(r"\b(inc|incorporated|llc|l\.l\.c|llp|lp|ltd|limited|corp|corporation|co|company|plc|pc|pllc|the|holdings?|group)\b\.?")
 
 
+GENERIC = {"pharmacy", "store", "stores", "supermarket", "market", "restaurant", "cafe", "shop", "office", "branch", "center", "centre", "location", "inc", "llc", "co", "company", "corp", "corporation", "usa", "us"}
+
+
 def key_of(name):
     """employerhistory.mjs employerKey, the same way."""
     s = str(name or "").lower().replace("&", " and ").replace("’", "").replace("'", "")
@@ -103,7 +106,16 @@ def main():
         k = key_of(name)
         # The employer's own name, or its name with words after it or left off it ("rite aid pharmacy"): the caller
         # decides which of these is the employer (employerresearch.mjs sameEmployer); another name is never kept.
-        own = alias.get(k) or next((alias[a] for a in alias if k.startswith(a + " ") or a.startswith(k + " ")), None)
+        own = alias.get(k)
+        if own is None:
+            # Words added after the name, or left off it: only the generic ones a record adds to a brand
+            # (employerresearch.mjs GENERIC, the same list), so another business that starts with the name
+            # ("... Mill Elementary") is never kept, and never counts against the limit below.
+            for a in alias:
+                longer, shorter = (k, a) if len(k) >= len(a) else (a, k)
+                if longer.startswith(shorter + " ") and all(w in GENERIC for w in longer[len(shorter):].split()):
+                    own = alias[a]
+                    break
         if own is None:
             continue
         street = street_of(address)
@@ -112,8 +124,13 @@ def main():
         if not street or not city or not re.match(r"^[A-Z]{2}$", st):
             continue
         z = re.match(r"^\d{5}(-\d{4})?", str(postcode or ""))
+        # Only the states the person's roles are in (the box read is wider than a state), so a neighbouring state's
+        # branches never crowd out the one looked for; and a limit no brand reaches in one state.
+        mine = keys[own].get("states") or []
+        if mine and st not in mine:
+            continue
         got = out["places"].setdefault(own, [])
-        if len(got) >= 600:
+        if len(got) >= 3000:
             continue
         got.append({
             "street": street[:120], "city": str(city)[:60], "state": st, "zip": z.group(0) if z else "",
