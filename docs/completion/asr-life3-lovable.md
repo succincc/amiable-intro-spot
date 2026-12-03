@@ -1,13 +1,13 @@
 # asr/life3: every Lovable and database step, in order (3 Dec 2026)
 
-Branch `asr/life3` (rebased on main `070e15f`). Nothing below is applied by us; each step is a prompt to paste into
+Branch `asr/life3`; its first part (f0530a5) is on main as 2d2766f. Nothing below is applied by us; each step is a prompt to paste into
 Lovable, after the branch is merged to main. Do not apply `20261201150000_urgent_notices_live` at any step.
 Migration numbering follows docs/LOVABLE-ACTIVATION.md: #26 (send_review_band, on main, NOT yet applied: the
 generated types have no `send_review`), #29 (owner least privilege, this branch).
 
 | Order | Step | Kind | Needs |
 |---|---|---|---|
-| 1 | Publish main with this branch merged | publish | the merge (archive.mjs names the person it reads for before #29 is applied) |
+| 1 | Publish main (2d2766f or later: it holds archive.mjs `actingFor`, merged from this branch) | publish | nothing |
 | 2 | Migration #29 owner least privilege | database | step 1 |
 | 3 | Migration #26 and the held band's switch | database + interface | nothing (inert until the person picks) |
 | 4 | Questions page: reconciled counts, safe edits of confirmed information | interface | step 1 (the two server functions) |
