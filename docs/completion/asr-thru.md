@@ -89,3 +89,48 @@ query and counting, through PostgREST:
 - B2: read the run page's step summary of 47015143821 lanes `workday@0of3` / `workday@1of3`
   ("**Round degraded:** ...") in the browser; after T1 the reason is in the log.
 - B7/B8/B9 belong to the person's answers and to REC3/EXE3.
+
+## 6. Added scope (owner, 3 Dec): blocked applications by what really blocked them
+
+Built: `blockclass.mjs` (pure classifier, bounded re-offer, same-vacancy routing, read-only report);
+one call in `apply.mjs` after `requeueStaleParked` (leading lane, never in a rehearsal); `audit.yml`
+holds mode also runs `node forusers.mjs blockclass.mjs`. It reads the notes the existing classifiers
+write (`humangate.mjs holdClass` for captcha rows, which already separates rendered / false / rule /
+setting / rate limit; `ruleheld.mjs`; `signinrest.mjs`), so nothing is re-judged twice.
+
+| Class | What | Production evidence available now | Automatic action |
+|---|---|---|---|
+| (a) genuine | a challenge rendered on the posting; a system the owner hands over (HANDOFF_SYSTEMS: ashby 166, jazzhr 18, bamboohr 10 = 194 of 841 needs_help, 47028313677); a sign-in/account only the person holds (ADP "account already exists": 17 adp parked, 7 set out in 47015143821's other lane); a job board's own-site application | per-system totals only; 3 "a human check, seen on the page" (verdict lines, 2 lanes) | none (never bypassed). The same vacancy open under another address of the person's record is reported (`alternativesFor`); otherwise the parked posting is the hand-off (link and note on the review page) |
+| (b) form failure filed as verification | captcha with nothing rendered (invisible field, refusal with nothing shown, words only), a rule's own set-out, an email step refused "and showed no human check" | 1 of 34 recap rows readable in the 13 untruncated lane logs | offered again, bounded |
+| (c) session | the portal signed out / session expired; "never tried: an earlier posting's sign-in refused this run"; a saved sign-in the portal refused (counted, **never** re-offered from here: lock-out risk) | 1 of 34 (a saved sign-in refused) | expired/never-tried: offered again, bounded; refused credential: person/portal reset |
+| (d) technical | timeouts, closed/detached frames, blank or redrawn pages, failed navigation ("Never reached an application form", "No submit button found after filling 0 fields"), busy servers, rate limits | 5 of 34 (4 no form, 1 no submit after 0 fields) | offered again, bounded |
+
+Bounds of the automatic offer (`recoverableOffers`): status needs_help; class b, c (not a refused
+credential) or d; `attempts` below 3 and **kept** (the claim's own `attempts=lt.3` stops it at three
+opens in all); parked 12 h or more; never `applied_at`, `confirm_state`, `confirmed_at`,
+`submitted_at`, `send_hold` (feature-detected), help_reason unconfirmed/interrupted/submitting, a
+note saying Submit was pressed, or anything `submitgate.mjs sentPerhaps`/`mayOfferAgain` refuses;
+the PATCH repeats those conditions. A check met again is held again; an employer resting after three
+checks stays resting at the claim (T4 dates that rest). Nothing can lower sending.
+
+Measured (isolated, unit fixture of 19 notes production writes): classes a 4, b 3, c 2, d 7, person 1,
+pressed 2; offered now b 3, c 1, d 5 (the rest: under 12 h, at 3 attempts, or a refused sign-in);
+dry run writes 0; every write carries status, attempts<3 and submitted_at guards and never resets
+attempts. Production stock per class and per system: **not measured** (no production read is
+allowed to agents): slot S3 below. From the evidence readable today (34 recap rows of untruncated
+lanes, 3 rounds): person 25, d 5, b 1, c 1, pressed 2, a 0: too few to tell for the stock.
+
+Alternatives for (a), structurally: discovery merges the same vacancy from several sources into one
+row kept under the employer's own address (`samejob.mjs mergeSame`), so a second row of the same
+vacancy is rare; the employer-direct route is held in timed rounds by `OWN_SITE_HOLD=1` (until the
+engine's own pages have outbound protection, apply.yml); no supported integration submits for
+Ashby/BambooHR/JazzHR without the employer's own key. Expected recovery through routing: small;
+S3 gives the count (`genuine (a) N: the same vacancy open under another address M`).
+
+Production slot S3 (after merge; read-only): `audit.yml` on main, `only=holds`. About 20 minutes;
+reads each person's needs_help postings and the open/sent postings (titles, employers, places for
+the same-vacancy key, never printed); writes nothing. Expected lines: `blocked applications: N
+parked; by class {...}; offered again now {...}; ...; genuine (a) N: the same vacancy open under
+another address M, already sent there K, the person's hand-off H` and the per-system breakdown.
+After: the next timed round's leading lane (workday@0of3) prints `offered again automatically, a
+block that was not the employer's requirement ...: N {"d/workday": ...}`.
