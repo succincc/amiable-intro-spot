@@ -1,6 +1,6 @@
 # Discovery expansion (asr/disc): completion tracker
 
-Branch `asr/disc` from main 070e15f. Status words: built / tested (isolated) /
+Branch `asr/disc` from main 070e15f; 1d6e101 merged into main by the coordinator; main merged back at 8f8422d. Status words: built / tested (isolated) /
 on main / published / proven in production. Production numbers are public
 Actions logs (counts only). Synthetic is never production. No migration.
 
@@ -120,6 +120,22 @@ re-judged; over 25 gone a board wait.
    not wanted 70 and 2,289 of 247 and 2,816 listed. After: the same
    counts and the new line "titles wanted only under another spelling:
    N; set aside only by an exclusion's other spelling: M".
+
+4. Qualified postings, before/after (the measure that matters):
+   `verify.yml`, ref main, no inputs, twice: once now as the baseline
+   (no verify run is left in the history to compare with: the workflow's
+   run list is empty), and once 24 h after the code above is on main. About
+   10 min each. Reads each person's queue, rounds and catalogue rows; writes
+   nothing (reporters). Compare, per person: coverage.mjs "tier n, <system>:
+   found, tried, sent" (30 days; workday, greenhouse, lever, ashby) and
+   discoreport "additional ... against the person's bar" (qualified = at or
+   above the bar) per kind. Too few days for a cause: a difference over one
+   day is reported with its interval, or "too few to tell".
+   Running baselines that need no slot: quick.yml's scheduled runs
+   (47031860793 newest; relevant/saved per run 8 to 57 over 47031860793,
+   47025439449, 47018727079, 47011685638, 47004751326, 46997672677,
+   46989912049, 46981449273) and measure.yml's "fresh qualified posting(s)
+   waiting" (47033005600: 11).
 
 The sweep's part (`src/lib/discover.server.ts`) takes effect only once
 Lovable publishes main; then `sweep.yml`'s scheduled runs show "title not
