@@ -100,6 +100,20 @@ jobs:
         run: |
           set -o pipefail
           node agentbench.mjs 2>&1 | grep -E "^(held |WRONG|hostile|  refused|  WRONG|stand-in)" | cut -c1-600
+      # asr/thru: the other lane's address step (apply.yml) installs duckdb on this
+      # runner's own Python. With duckdb 1.4.1 and no wheel for that Python, pip
+      # compiled it and the step ran out its 8 minutes in every round of 2-3 Dec.
+      # Said here: the Python, whether each pin has a wheel, and whether the
+      # install the step runs works (a report: it never fails this job).
+      - name: duckdb installs from a wheel on this runner (the address step)
+        continue-on-error: true
+        timeout-minutes: 5
+        run: |
+          python3 --version
+          for v in 1.4.1 1.4.4; do
+            if python3 -m pip download -q --only-binary=:all: --no-deps -d "$RUNNER_TEMP/ddb-$v" "duckdb==$v" >/dev/null 2>&1; then echo "duckdb $v: a wheel for this Python"; else echo "duckdb $v: no wheel for this Python (pip would compile it)"; fi
+          done
+          python3 -m pip install -q --only-binary=:all: duckdb==1.4.4 && python3 -I -c "import duckdb; print('duckdb', duckdb.__version__, 'installed and imported')"
 
   # Certification runs what production runs (gateenv.mjs). A production round's
   # gate (apply.yml job "gate") parses every script and runs the unit checks on
