@@ -32,3 +32,4 @@ LOVABLE (all UI).
 | GN18 | Comprehensive smoke test | COORD | WIP (after Lovable) | |
 | GN19 | Security, RLS, isolation, performance, deployment verification | COORD | WIP | |
 | GN20 | Final power report and recommendation | COORD | WIP | |
+| GN21 | Optional: AI-assistant read access (Lovable Agent Integrations, MCP) | COORD→LOVABLE | DESIGNED | docs/genesis/AGENT-INTEGRATIONS.md: 6 member read-only tools + 2 owner tools on existing functions; no write tools; review before publication. Lovable's page not readable from this session (host blocked) |
