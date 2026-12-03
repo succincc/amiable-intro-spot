@@ -114,7 +114,10 @@ export async function prepare({ db, fetchText, overture, siteOf = async () => nu
   let note = "nothing to look up";
   if (fresh.length && left() > 45_000) {
     const want = fresh.map((k) => { const mine = work.filter((t) => t.role.key === k).map((t) => t.role); return { key: k, name: mine[0].employer, aliases: aliasKeys(mine[0].employer), states: [...new Set(mine.filter((r) => r.state).map((r) => r.state))] }; });
-    const got = await Promise.resolve(overture(want, Math.max(20, Math.min(120, Math.floor((left() - 30_000) / 1000))))).catch(() => ({ places: {}, note: "not read" }));
+    // asr/exe: twenty seconds a role (three at most) kept back for discovery (employerfind.mjs), which proves an address on
+    // the employer's own pages; Overture's read takes what is left, as before.
+    const keep = 20_000 * Math.min(3, work.length);
+    const got = await Promise.resolve(overture(want, Math.max(20, Math.min(120, Math.floor((left() - 30_000 - keep) / 1000))))).catch(() => ({ places: {}, note: "not read" }));
     records = got?.places ?? {};
     note = got?.note ?? "read";
   }
