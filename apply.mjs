@@ -16986,13 +16986,9 @@ const main = async () => {
     if (profileRow.autopilot !== true && rehearsal) {
       console.log("Autopilot is off — this is a rehearsal: forms are filled and nothing is sent.");
     } else if (profileRow.autopilot !== true) {
-      // The checkbox is on the DASHBOARD, under "autopilot", and reads
-      // "apply automatically every 3 hours". This said Settings, which is
-      // where it is not, and sent someone looking for it twice.
-      console.log(
-        "Autopilot is off — nothing will be applied to. The switch is on the " +
-          "dashboard, under autopilot: \"apply automatically every 3 hours\".",
-      );
+      // Genesis: the switch is the START button on Home (the old "apply automatically every 3 hours" checkbox is gone).
+      // The opening words are what the round watchers match; keep them.
+      console.log("Autopilot is off — nothing will be applied to. Press START on Home to begin.");
       process.exit(0);
     }
     if (profileRow.autopilot === true) {
