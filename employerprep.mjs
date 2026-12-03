@@ -26,6 +26,7 @@ import { aliasKeys, recordPlaces, verifyPlaces, resolveResearched, streetKey } f
 export { placesFromCache };
 import { vendorHost } from "./outbound.mjs";
 import { parseRobots, allowed as robotsAllow } from "./robots.mjs";
+import { discover, politeNominatim, withoutEchoes } from "./employerfind.mjs";
 guardLogs();
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -54,11 +55,18 @@ export function overturePlaces(want, { run = spawnSync, seconds = 200 } = {}) {
   }
 }
 
-/** A stored row the research may look at again: asked, and not by this research within the last 30 days. Never one the person confirmed or declined, nor one resolved. */
+/** What this research writes after the date of an asked row: the second method (employerfind.mjs discovery). */
+export const RESEARCH_MARK = "(2)";
+
+/**
+ * A stored row the research may look at again: asked, and not by this research within the last 30 days. Never one the
+ * person confirmed or declined, nor one resolved. A row asked by the first method (no discovery: no record's website,
+ * no store locator, no address pages) is looked at again at once.
+ */
 export function mayRevisit(row, now = new Date()) {
   if (!row || row.status !== "asked") return false;
-  const m = String(row.reason ?? "").match(/^researched (\d{4}-\d{2}-\d{2})/);
-  return !m || now.getTime() - Date.parse(m[1]) > 30 * 86400_000;
+  const m = String(row.reason ?? "").match(/^researched (\d{4}-\d{2}-\d{2})( \(2\))?/);
+  return !m || !m[2] || now.getTime() - Date.parse(m[1]) > 30 * 86400_000;
 }
 
 /**
@@ -71,10 +79,10 @@ export function mayRevisit(row, now = new Date()) {
  *      while it is still "asked" (never a row the person confirmed or declined, never one already resolved).
  * A remote role is left as it is. `db(path, init)` as the engine's; counts only are returned.
  */
-export async function prepare({ db, fetchText, overture, siteOf = async () => null, now = new Date(), budgetMs = 150_000, maxRoles = 24 }) {
+export async function prepare({ db, fetchText, overture, siteOf = async () => null, nominatim = async () => null, now = new Date(), budgetMs = 150_000, maxRoles = 24 }) {
   const until = Date.now() + budgetMs;
   const left = () => until - Date.now();
-  const counts = { roles: 0, remote: 0, todo: 0, revisited: 0, cached: 0, overtureFound: 0, pagesRead: 0, shown: 0, archived: 0, sitesRead: 0, cacheAdded: 0, resolved: 0, asked: 0, outOfTime: 0 };
+  const counts = { roles: 0, remote: 0, todo: 0, revisited: 0, cached: 0, overtureFound: 0, pagesRead: 0, shown: 0, archived: 0, sitesRead: 0, discovered: 0, osmFound: 0, locatorRead: 0, cacheAdded: 0, resolved: 0, asked: 0, outOfTime: 0 };
   const stored = await loadStored(db).catch(() => null);
   if (stored === null) return { counts, note: "the private address tables are not there yet; nothing done" };
   const roleRows = (await db("experience?select=company,title,location,start_date,end_date,details&limit=40").catch(() => [])) ?? [];
@@ -106,7 +114,10 @@ export async function prepare({ db, fetchText, overture, siteOf = async () => nu
   let note = "nothing to look up";
   if (fresh.length && left() > 45_000) {
     const want = fresh.map((k) => { const mine = work.filter((t) => t.role.key === k).map((t) => t.role); return { key: k, name: mine[0].employer, aliases: aliasKeys(mine[0].employer), states: [...new Set(mine.filter((r) => r.state).map((r) => r.state))] }; });
-    const got = await Promise.resolve(overture(want, Math.max(20, Math.min(120, Math.floor((left() - 30_000) / 1000))))).catch(() => ({ places: {}, note: "not read" }));
+    // asr/exe: twenty seconds a role (three at most) kept back for discovery (employerfind.mjs), which proves an address on
+    // the employer's own pages; Overture's read takes what is left, as before.
+    const keep = 20_000 * Math.min(3, work.length);
+    const got = await Promise.resolve(overture(want, Math.max(20, Math.min(120, Math.floor((left() - 30_000 - keep) / 1000))))).catch(() => ({ places: {}, note: "not read" }));
     records = got?.places ?? {};
     note = got?.note ?? "read";
   }
@@ -136,6 +147,19 @@ export async function prepare({ db, fetchText, overture, siteOf = async () => nu
         res = resolveResearched(role, places, { now });
       }
     }
+    // asr/exe (employerfind.mjs): still open: the public record's own website, the employer's address pages and a
+    // chain's store locator, each address proven on an official page of the role's own town.
+    let looked = res.status === "resolved";
+    if (res.status !== "resolved" && left() > 20_000) {
+      looked = true;
+      const d = await discover(role, { fetchText, nominatim, siteOf, until: until - 8_000, now });
+      counts.pagesRead += d.counts.pagesRead; counts.osmFound += d.counts.osmFound; counts.locatorRead += d.counts.locator;
+      if (d.counts.sites) counts.sitesRead += d.counts.sites;
+      const proven = d.places.filter((p) => p.verified);
+      counts.discovered += proven.length;
+      places = withoutEchoes(dedupe([...proven, ...places, ...d.places.filter((p) => !p.verified)]));
+      res = resolveResearched(role, places, { now });
+    }
     // The shared cache: what was read for this employer, once its pages were tried (so a place is never cached unverified before its page was asked).
     const isNew = (p) => !cache.some((c) => c.employer_key === role.key && streetKey(c.street) === streetKey(p.street) && String(c.city).toLowerCase() === p.city.toLowerCase() && c.region === p.state);
     const add = places.filter((p) => isNew(p) && (p.sources ?? []).some((x) => x === "employer_site" || x === "overture")).flatMap((p) => {
@@ -146,7 +170,7 @@ export async function prepare({ db, fetchText, overture, siteOf = async () => nu
       await db("employer_places?on_conflict=employer_key,street,city,region", { method: "POST", headers: { Prefer: "resolution=ignore-duplicates,return=minimal" }, body: JSON.stringify(add) }).then(() => { counts.cacheAdded += add.length; cache.push(...add); }).catch(() => {});
     }
     // 4. The person's own row.
-    const next = rowFor(role, res.status === "resolved" ? res : { ...res, reason: `researched ${now.toISOString().slice(0, 10)}: ${res.reason}`.slice(0, 200) }, { now });
+    const next = rowFor(role, res.status === "resolved" ? res : { ...res, reason: `researched ${now.toISOString().slice(0, 10)}${looked ? ` ${RESEARCH_MARK}` : ""}: ${res.reason}`.slice(0, 200) }, { now });
     if (!row) {
       await db("employer_addresses?on_conflict=user_id,employer_key,branch_key", { method: "POST", headers: { Prefer: "resolution=ignore-duplicates,return=minimal" }, body: JSON.stringify(next) }).catch(() => {});
     } else {
@@ -202,8 +226,17 @@ if (process.env.EMPLOYERPREP_IMPORT_ONLY !== "1") {
   };
   // The step this runs in is given eight minutes for everybody (apply.yml): each person's share of it, never more than 150 seconds.
   const budgetMs = Math.max(30, Math.min(150, Number(process.env.EMPLOYERPREP_SECONDS) || 100)) * 1000;
+  // asr/exe (apply 47034309350: the step timed out after 8 minutes having printed nothing): said at the start, and
+  // ended at its own share whatever is still waiting (each row is saved as it is settled, so nothing done is lost).
+  console.log(`employer history: research started, ${Math.round(budgetMs / 1000)} s for this person`);
+  setTimeout(() => { console.log("employer history: this person's share of the step is used; ended here (rows settled so far are saved)"); process.exit(0); }, budgetMs + 25_000).unref();
   const overture = async (want, seconds) => overturePlaces(want, { seconds: Math.min(seconds, Number(process.env.OVERTURE_SECONDS || 200)) });
-  const { counts, note } = await prepare({ db, fetchText, overture, siteOf, budgetMs });
+  // OpenStreetMap Nominatim, by its usage policy: one request a second, an identifying agent, answers kept for the run.
+  const nominatim = politeNominatim(async (url, headers) => {
+    const r = await fetch(url, { headers, signal: AbortSignal.timeout(8000) }).catch(() => null);
+    return r && r.ok ? r.json().catch(() => null) : null;
+  });
+  const { counts, note } = await prepare({ db, fetchText, overture, siteOf, nominatim, budgetMs });
   console.log(`employer history: public records ${note}`);
   console.log(`employer history: ${JSON.stringify(counts)}`);
   process.exit(0);

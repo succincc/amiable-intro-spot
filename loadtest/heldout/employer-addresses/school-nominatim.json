@@ -1,0 +1,6 @@
+[{"place_id":1,"osm_type":"way","osm_id":1001,"lat":"40.1","lon":"-74.1","category":"amenity","type":"school","name":"St. Fixture Interparochial School",
+  "display_name":"St. Fixture Interparochial School, Fixture Lane, Lakeview Township, Middle County, New Jersey, 07999, United States",
+  "address":{"amenity":"St. Fixture Interparochial School","road":"Fixture Lane","town":"Lakeview Township","county":"Middle County","state":"New Jersey","ISO3166-2-lvl4":"US-NJ","postcode":"07999","country":"United States","country_code":"us"},
+  "extratags":{"website":"https://www.stfixtureschool.test/?utm_source=osm","religion":"christian"},"namedetails":{"name":"St. Fixture Interparochial School"}},
+ {"place_id":2,"osm_type":"node","osm_id":1002,"lat":"40.1","lon":"-74.1","category":"amenity","type":"place_of_worship","name":"St. Fixture Church",
+  "address":{"house_number":"12","road":"Church Street","town":"Hillcrest","state":"New Jersey","ISO3166-2-lvl4":"US-NJ","postcode":"07998","country_code":"us"},"extratags":{},"namedetails":{"name":"St. Fixture Church"}}]

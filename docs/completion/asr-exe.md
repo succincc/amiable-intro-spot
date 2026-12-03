@@ -245,6 +245,52 @@ Not done:
   `employer_addresses` row turning resolved or confirmed): REC/LIFE (the requeue trigger reads answers and profile
   facts only).
 
+## P0 (coordinator, 3 Dec ~04:00 UTC): employer address discovery
+
+Production: the panel says "no published address found" for two former employers whose own sites print the address
+(a parish school: in no catalogue, so no site was read; a national chain's store: the catalogue knows the careers
+host, the store is on the chain's public store locator, which nothing read). Before: `prepare` read Overture (when
+its 200-second read worked) and the catalogue's site (JSON-LD on five fixed pages).
+
+| # | Requirement | Status | Evidence |
+|---|---|---|---|
+| P0a | Discovery from free public sources | built, tested (isolated) | `employerfind.mjs discover`: Nominatim by name in the role's town (usage policy: 1 request a second, `ApplyNow-employer-address-lookup/1.0 (+https://applynow.lol)`, answers kept for the run; the query carries the employer, the town and the state only), for the place's own website; the employer's own site (catalogue host, record website, or the brand's own domain only where the page names itself as the employer); the home page's links to directions/contact/location pages; a chain's store locator `stores.<domain>/<st>/<town>` (and `locations.`) and the store pages it links there |
+| P0b | Parsers | built, tested | JSON-LD (as before), microdata (store locators), a full written address with its ZIP in the page's text; the page is data (a fixture carries an instruction in its text: never followed, never stored) |
+| P0c | Branch, head office, other | built, tested | an official page's address in the role's own town and state (townships folded) is verified with its evidence; the organisation's address elsewhere is offered as hq; others offered; a public record alone is offered, never resolved; echoes of a proven branch in a record ("2210 NJ 9") are not a second location |
+| P0d | Resolve only a unique evidenced match; store with evidence | built, tested | `resolveResearched` as before (one verified branch in the town; several: the person chooses); `rowFor` writes street/city/state/postal/country, `source_url`, `provenance` researched, `verified_at`, `evidence`, `research_method` (place_page) where the columns exist (20261212100000, applied); verified places go to the shared cache `employer_places` (employer_site); a declined or confirmed row is never touched; every member (forusers.mjs) |
+| P0e | Rows the first method asked are looked at again | built, tested | `mayRevisit`: an asked row without the "(2)" mark is revisited at once; this method's asked rows after 30 days |
+| P0f | Benchmark | built | `node employerbench.mjs`: 6 of 6 as expected, wrong addresses 0; the two resolvable employers: before 0 of 2 (the old method on the same fixtures), now 2 of 2. Fixtures `loadtest/heldout/employer-addresses/` with made-up names, towns and streets |
+| P0g | Live read-only probe of the two real pages | NOT run: this sandbox's network refuses both sites and Nominatim (agent proxy 403; Node's fetch ENOTFOUND); the environment that allows Nominatim cannot be switched to from this session. The probe is ready: `node employerbench.mjs live "<employer>" "<town>" <ST> [catalogue host]` (refused on CI: public logs) |
+
+Review (code-review, medium, on the discovery diff): 10 findings, all fixed in d852f97: each locator address read
+in its own element (a second store had taken the first's ZIP); "Union City" is not "Union"; a shared host (k12.nj.us,
+site builders) is nobody's domain and links are followed on the same host only; a written address counts only with
+the employer's name beside it (never a footer's web designer); "St" never matches the start of "Stelton"; a record is
+an echo of a proven branch only on the same road; a guessed domain is accepted only by the organisation's own
+structured-data name, title, heading or site name; one site per host, the guessed brand domain given its turn; the
+"(2)" mark only where discovery ran. c90fb03: twenty seconds a role (three at most) kept back from Overture's read.
+
+Paylocity rehearsal 47034309350 (main 95486b6 with increment 2, Submit off), read from the lane's log:
+- the raw-control fix holds live: both stops name "work history address (form block 0): a previous employer's ...,
+  held for the program's research"; no "asking the panel" line names a work-history box; the machine id appears only
+  in the shape line the applier logs (2), never in a note;
+- the research step itself ("Previous employers' addresses (before the round)") **timed out after 8 minutes having
+  printed nothing**: the root of "no published address found" is that the research does not run at all in a round.
+  45da70b bounds it: duckdb from wheels only (two minutes at most each, else the employers' own pages alone), a
+  share of six minutes a person (30 to 150 s, forusers.mjs), a start line and its own end per person. Which part
+  hung (the install or the research) is not shown by that log; the next rehearsal's lines will say.
+
+Production slot (after merge): `apply.yml` on main, `ats=paylocity`, `max_jobs=1`, `submit` unchecked, `quick=true`.
+Its step "Previous employers' addresses (before the round)" runs `forusers.mjs employerprep.mjs` for every member
+(8 minutes at most, 100 seconds a person). Writes: `employer_addresses` rows (a new row, or an asked row of the first
+method updated while still asked), `employer_places` cache rows (verified official-site places). Read in its log:
+`employer history: {"roles":..,"discovered":..,"osmFound":..,"locatorRead":..,"resolved":..,"asked":..}`. Then the
+panel's Review page for the two employers.
+
+Not proven: today's HTML of the two real pages (the fixtures model a directions page with the address written out
+and a Yext-style locator with microdata and JSON-LD). If the chain's locator draws its town page by script only, the
+store page's JSON-LD still carries it; if robots.txt refuses the locator, nothing is read (kept to).
+
 ## Previous employers' addresses on Workday (REC's request, 00:30 UTC): built in run 3 (above), shape unconfirmed
 
 Why not in this run: it must be built on REC's branch once it is on main (c6e8ecc rewrites employerprep.mjs,
