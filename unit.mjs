@@ -13689,5 +13689,14 @@ if (process.features?.typescript) {
   ], ["fact:needs_sponsorship", "fact:work_authorized", "fact:needs_sponsorship", null, null, null, null, null]);
 }
 
+{
+  // asr/rec3: a work history's date controls ("end date year end-date-year-0") are the applier's form to fill, never a
+  // question on the person's list (EXE owns the filling).
+  const AP = await import("./answerpath.mjs");
+  check("a work history's date controls are not the person's question", [
+    AP.stopsOf("Filled 3 fields, but 3 required items are still empty. Each item is named whole. Stopped before clicking: end date year end-date-year-0; end date month end-date-month-0; Do you have a forklift certification?").map((s) => s.item ?? s),
+  ], [["Do you have a forklift certification?"]]);
+}
+
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);
