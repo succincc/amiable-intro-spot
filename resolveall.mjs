@@ -71,6 +71,7 @@ import { withoutMachineTail } from "./labeltail.mjs";
 import { onceAsked } from "./labelagain.mjs";
 import { fillBlankFirm, blankFirmOn } from "./blankfirm.mjs";
 import { i9Ability, i9AbilityOn } from "./i9ability.mjs";
+import { jobCountryUS, jobCountryElsewhere } from "./jobcountry.mjs";
 import { mustRead, notThere, RecordReadError, readFailedLine } from "./recordread.mjs";
 import { usableAnswers } from "./recordanswers.mjs";
 import { workFactAsk } from "./workask.mjs";
@@ -695,7 +696,8 @@ function resolveLayers(question0, options = [], ctx0 = {}) {
     try { t0 = topicOf(question, company); } catch { t0 = "other"; }
     if (legalTopic(question, company) === "workauth" && !["workauth", "sponsorship", "citizenship"].includes(t0) && !(r.source === "verified" && /own answer/i.test(String(r.why ?? "")))) {
       const facts = ctx.facts ?? { work_authorized: p.work_authorized ?? null, needs_sponsorship: p.needs_sponsorship ?? null };
-      const w = workAuthFromFacts(question, facts, company);
+      // asr/qz (jobcountry.mjs): "the country where this job is based" of a posting plainly in the U.S. is the United States.
+      const w = workAuthFromFacts(jobCountryUS(question, ctx.posting ?? null), facts, company);
       // asr/rec6: a Yes line that says no more than the two U.S. facts ("... for any employer") where none is a bare Yes.
       const pick = w ? (lines.length ? fitAnswer(w.answer, lines, question) ?? (w.answer === "Yes" ? authorizedLine(lines, question, facts.needs_sponsorship) : null) : w.answer) : null;
       // asr/rec3: the fact is the item only while the person has not said it; said and still open (another country,
@@ -830,6 +832,13 @@ function resolveLayers(question0, options = [], ctx0 = {}) {
     } catch { /* the person, below */ }
   }
   if (open(r)) return done({ path: r.path ?? "resolve:open", source: "person", answer: null, ask: askFor(question, company, p, base), modelCalls: 0, why: r.why ?? null, verified: false });
+  // asr/qz (jobcountry.mjs): the person's U.S. work facts never answer for "the country where this job is based" when the
+  // posting is plainly in another country.
+  {
+    let lt = null;
+    try { lt = legalTopic(question, company); } catch { lt = null; }
+    if ((lt === "workauth" || lt === "sponsorship") && jobCountryElsewhere(question, ctx.posting ?? null)) return done({ path: "resolve:workauth/job-country-elsewhere", source: "person", answer: null, ask: askFor(question, company, p, base), modelCalls: 0, why: "work authorization asked of the posting's country, which is not the United States", verified: false });
+  }
   // 5: checked again.
   const v = verifyAnswer(question, lines, r, { ...ctx, profile: p });
   if (!v.ok) return done({ path: "resolve:verify-refused", source: "person", answer: null, ask: askFor(question, company, p, base), modelCalls: 0, why: `verification refused: ${v.why}`, verified: false, refused: true });

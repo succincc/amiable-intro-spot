@@ -14583,5 +14583,21 @@ if (process.features?.typescript) {
     "are you not able to perform the essential functions are you able to perform the essential functions"]);
 }
 
+{
+  // asr/qz (jobcountry.mjs): "the country where this job is based" is the United States only for a posting plainly there; elsewhere the U.S. facts never answer.
+  process.env.RESOLVEALL_IMPORT_ONLY = "1";
+  const ra = await import("./resolveall.mjs");
+  const J = await import("./jobcountry.mjs");
+  const facts = { work_authorized: "Yes", needs_sponsorship: "No" };
+  const ctx = (location, f = facts) => ({ profile: { country: "United States", ...f, statements: {} }, facts: f, roles: [], answers: [], at: {}, selfid: {}, posting: { company: "Globex", location } });
+  const ans = (q, c) => { const r = ra.resolveQuestion(q, ["Yes", "No"], c); return r.source === "person" ? null : r.answer; };
+  const Q1 = "Are you legally eligible for employment in the country where this job is based?";
+  const Q2 = "Are you legally authorized to work in the country where this job is located without sponsorship?";
+  check("job country: a U.S. posting reads as the United States; a posting elsewhere, none, or no facts stays the person's", [
+    ans(Q1, ctx("Trenton, NJ")), ans(Q2, ctx("Trenton, NJ")), ans(Q1, ctx("Toronto, ON, Canada")), ans(Q2, ctx("Toronto, ON, Canada")), ans(Q1, ctx("")), ans(Q1, ctx("Trenton, NJ", { work_authorized: null, needs_sponsorship: null })),
+    J.jobCountryUS("Do you like the country where this job is based?", { location: "London, United Kingdom" }),
+  ], ["Yes", "Yes", null, null, null, null, "Do you like the country where this job is based?"]);
+}
+
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

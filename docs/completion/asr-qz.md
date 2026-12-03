@@ -158,3 +158,4 @@ Accuracy 146 cases 0 wrong; parity 48 of 48; unit 1503 of 1503.
 Local after Q6–Q8: unit 1507 of 1507; accuracy 154 cases, 0 wrong, pass and applier agree on 154; parity 48 of 48;
 held-out 200 of 200; defects 0 of 25; production benchmark 44 of 145, 0 wrong; vitest labelagain, questionnaire,
 questiongroups 172 of 172.
+| Q9 | "the country where this job is based / located" (production item 9) | done (isolated) | `jobcountry.mjs`: the United States only for a posting plainly there (", NJ", "United States"); a posting plainly elsewhere is now never answered from the U.S. facts (main answered "authorized to work in the country where this job is located without sponsorship?" Yes for a Toronto posting: a pre-existing wrong, outside the person's geography); unit "job country" |
