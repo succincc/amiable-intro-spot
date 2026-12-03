@@ -8,7 +8,12 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 // and a monthly limit above zero. The key is sealed (sealed.ts) and the
 // browser only ever learns whether one is saved.
 
-import { validResumeSettings, type ResumeMode } from "@/lib/resumemode";
+import {
+  anthropicKeyShape,
+  premiumProvider,
+  validResumeSettings,
+  type ResumeMode,
+} from "@/lib/resumemode";
 
 /** The person's settings, whether a key is saved (never the key), and this month's premium spend. */
 export const resumeModeStatus = createServerFn({ method: "POST" })
@@ -20,6 +25,8 @@ export const resumeModeStatus = createServerFn({ method: "POST" })
     const { data: p, error } = await sb.from("profile").select("*").limit(1).maybeSingle();
     if (error) return { ok: false as const, message: error.message };
     const { data: k } = await sb.from("user_keys").select("openai_key").limit(1).maybeSingle();
+    // Newer column (migration 20261213100000): asked on its own, so a database without it still answers.
+    const { data: ka } = await sb.from("user_keys").select("anthropic_key").limit(1).maybeSingle();
     const start = new Date();
     start.setUTCDate(1);
     start.setUTCHours(0, 0, 0, 0);
@@ -42,6 +49,9 @@ export const resumeModeStatus = createServerFn({ method: "POST" })
       priceIn: Number(p?.premium_price_in ?? 0),
       priceOut: Number(p?.premium_price_out ?? 0),
       keySaved: Boolean(k?.openai_key),
+      // The member's own Anthropic Console key (never the key); which one the chosen model is written on.
+      anthropicKeySaved: Boolean(ka?.anthropic_key),
+      provider: premiumProvider(p?.premium_model as string | null),
       // Off for this service until an officially supported route is confirmed (docs/completion/st-resume.md).
       connectedAvailable: false,
       ledger: !usedError,
@@ -126,6 +136,59 @@ export const clearOpenAiKey = createServerFn({ method: "POST" })
     const { error } = await (context.supabase as any)
       .from("user_keys")
       .update({ openai_key: null, updated_at: new Date().toISOString() })
+      .eq("user_id", context.userId);
+    return error ? { ok: false as const, message: error.message } : { ok: true as const };
+  });
+
+/**
+ * Save the person's own Anthropic Console key (a Developer API key, billed to
+ * them), once Anthropic has seen it to be one: asked which models it may use,
+ * which spends nothing. Claude.ai sign-in is never asked for (NEXUS).
+ */
+export const saveAnthropicKey = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: { key: string }) => d)
+  .handler(async ({ context, data }) => {
+    const key = String(data.key ?? "").trim();
+    if (!anthropicKeyShape(key))
+      return {
+        ok: false as const,
+        message:
+          "That does not look like an Anthropic API key. It starts with sk-ant- — copy the whole key from the API keys page of the Claude Console (platform.claude.com).",
+      };
+    try {
+      const res = await fetch("https://api.anthropic.com/v1/models", {
+        headers: { "x-api-key": key, "anthropic-version": "2023-06-01" },
+        signal: AbortSignal.timeout(10_000),
+      });
+      if (res.status === 401 || res.status === 403)
+        return {
+          ok: false as const,
+          message: "Anthropic did not accept that key. Make a new one and paste it whole.",
+        };
+    } catch {
+      /* Anthropic not answering is no reason to turn a key away */
+    }
+    const { seal } = await import("@/lib/sealed");
+    const sealed = await seal(key, "user_keys.anthropic_key");
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const { error } = await (context.supabase as any)
+      .from("user_keys")
+      .upsert(
+        { user_id: context.userId, anthropic_key: sealed, updated_at: new Date().toISOString() },
+        { onConflict: "user_id" },
+      );
+    return error ? { ok: false as const, message: error.message } : { ok: true as const };
+  });
+
+/** Take the Anthropic key away; the free method is used from then on. */
+export const clearAnthropicKey = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const { error } = await (context.supabase as any)
+      .from("user_keys")
+      .update({ anthropic_key: null, updated_at: new Date().toISOString() })
       .eq("user_id", context.userId);
     return error ? { ok: false as const, message: error.message } : { ok: true as const };
   });

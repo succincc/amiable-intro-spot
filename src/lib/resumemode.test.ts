@@ -45,3 +45,25 @@ describe("resume settings", () => {
     });
   });
 });
+
+describe("the member's own Anthropic key (NEXUS)", () => {
+  it("writes a Claude model on the Anthropic key and anything else on the OpenAI key", async () => {
+    const { premiumProvider } = await import("./resumemode");
+    expect([
+      premiumProvider("claude-sonnet-x"),
+      premiumProvider("Claude.next"),
+      premiumProvider("gpt-x"),
+      premiumProvider(""),
+      premiumProvider(null),
+    ]).toEqual(["anthropic", "anthropic", "openai", "openai", "openai"]);
+  });
+  it("accepts only a Console key's shape", async () => {
+    const { anthropicKeyShape } = await import("./resumemode");
+    expect([
+      anthropicKeyShape("sk-ant-" + "a".repeat(40)),
+      anthropicKeyShape("sk-" + "a".repeat(40)),
+      anthropicKeyShape("sk-ant-short"),
+      anthropicKeyShape("sk-ant-" + "a".repeat(40) + " x"),
+    ]).toEqual([true, false, false, false]);
+  });
+});
