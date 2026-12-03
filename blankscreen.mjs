@@ -107,14 +107,22 @@ export async function giveScreenTime(page, where = page, { wait = 25_000, after 
  * and loaded again once BEFORE the way in is looked for, so the banner, Apply and the sign-in follow in their order.
  */
 
-/** Runs in the page: how many things are shown that a person could press, follow or type into. */
+/**
+ * Runs in a frame: how many things are shown that a person could press, follow or type into. The page's own
+ * document counts its links too; a frame inside it counts only boxes and buttons (a human check's badge, a consent
+ * or analytics frame carry links and nothing of the posting), and a frame's own box is never counted for it.
+ */
 export function doorCountInPage() {
   const shown = (e) => {
     const r = e.getBoundingClientRect();
     const s = getComputedStyle(e);
     return r.width > 0 && r.height > 0 && s.visibility !== "hidden" && s.display !== "none";
   };
-  return Array.from(document.querySelectorAll("a[href], button, [role=button], [role=link], input:not([type=hidden]), textarea, select, [role=combobox], iframe, sdf-button")).filter(shown).length;
+  const own = window.top === window;
+  const sel = own
+    ? "a[href], button, [role=button], [role=link], input:not([type=hidden]), textarea, select, [role=combobox], sdf-button"
+    : "button, input:not([type=hidden]):not([type=checkbox]), textarea, select, [role=combobox], sdf-button";
+  return Array.from(document.querySelectorAll(sel)).filter(shown).length;
 }
 
 /** Whether nothing at all is drawn in any of the frames: true only where every frame was read and holds nothing. */

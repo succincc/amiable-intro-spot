@@ -65,10 +65,10 @@ import { peopleSql, recordOf, KINDS as PERSON_KINDS } from "./realpeople.mjs";
 import { QUESTIONS as REAL_QUESTIONS, realCompany } from "./realform.mjs";
 import { FACT_ITEM } from "../../factgate.mjs";
 
-const ALL = ["ai-quota", "signin-refused", "session-expired", "start-stop", "key-rotation", "backup-restore", "fair-share", "sustained", "stop-at-submit", "cap-at-submit", "uncertain-after-submit", "killed-mid-submit", "signal-at-submit", "held-fact", "resolve-all", "released-unfilled", "fresh-person", "refixed-offer"];
+const ALL = ["ai-quota", "signin-refused", "session-expired", "start-stop", "key-rotation", "backup-restore", "fair-share", "sustained", "stop-at-submit", "cap-at-submit", "uncertain-after-submit", "killed-mid-submit", "signal-at-submit", "held-fact", "resolve-all", "released-unfilled", "fresh-person", "refixed-offer", "receipt-confirms"];
 // Renaissance (pre-flight P1-B): the scenarios run on the realistic ordinary form (realform.mjs). Every other one
 // is a test of the machinery (send once, STOP, the cap, isolation) and keeps the plain form (PORTAL_PLAIN=1).
-const REALISTIC = ["fresh-person"];
+const REALISTIC = ["fresh-person", "receipt-confirms"];
 // The scale switches (docs/SCALE.md): asked for by name, not part of "all".
 const SCALE = ["partition", "fair-order", "backpressure"];
 // Scoped engine credentials (docs/ENGINE-CREDENTIALS.md): the cut-over path end to end, asked for by name.
@@ -1517,6 +1517,93 @@ SCENARIOS["refixed-offer"] = async (n) => {
       ordinarySentOnce: ordinary.length === n * 2 && ordinary.every((x) => x.status === "applied" && received[x.posting] === 1),
       nothingTwice: c.sentTwice === 0 && c.wrongPersonsDetails === 0,
       roundsComplete: r1.code === 0 && r2.code === 0,
+    },
+  };
+};
+
+// Assurance (agent EXE, increment 4): from the press to "applied" to the employer's receipt, on the realistic form
+// with a mock mailbox read by the mail pipeline's own code (src/lib/receipt-confirm.e2e.test.ts). A sent
+// application is confirmed only by a receipt that names it, in its own person's mailbox; one without a receipt
+// stays sent and unconfirmed; one whose confirmation was never read stays held until its receipt comes; and none
+// of them is ever sent again: not the confirmed, not the unreceipted, not the held, whatever is offered again.
+/** An employer named like nobody else's, for person i's posting k: no word shared with any other posting's (the matcher reads a name by its words). */
+const ownEmployer = (i, k) => { const t = `${String(i).padStart(3, "0")}${String(k).padStart(3, "0")}`; return `Brightwater${t} Freight${t}`; };
+SCENARIOS["receipt-confirms"] = async (n) => {
+  // Per person: k 0 the realistic form (sent; its receipt comes), k 5 the plain form (sent; no receipt ever comes),
+  // k 10 and 11 pressed and the confirmation never read (10's receipt comes, 11's never does).
+  const more = (i) => [[5, "?plain"], [10, "?flaky"], [11, "?flaky"]].map(([k, kind]) => `insert into public.jobs (user_id, url, apply_url, title, company, location, remote, description, source, ats, score, status, posted_at, found_at)
+      values (${q(uid(i))}, ${q(`${PORTAL}/apply/${i * 1000 + k}${kind}`)}, ${q(`${PORTAL}/apply/${i * 1000 + k}${kind}`)}, 'Store Associate', ${q(ownEmployer(i, k))}, 'Remote', true,
+      'Hiring a Store Associate. Serve customers, keep the floor stocked.', 'synthetic', 'none', 9, 'queued', now() - interval '1 day', now());`).join("\n");
+  await stack(n, 1, { extraSql: [GUARD_SQL, peopleSql(n), ...people(n).map(more)].join("\n") });
+  const env = guarded(`${TMP}/net-receipts.jsonl`, { WORKERS: "2", RUN_BUDGET_MIN: "300" });
+  const state = () => psql("select replace(user_id::text,'00000000-0000-4000-8000-','') || '|' || url || '|' || status || '|' || coalesce(help_reason,'') || '|' || coalesce(confirm_state,'') || '|' || (confirmed_at is not null) from jobs order by url")
+    .split("\n").filter(Boolean).map((l) => { const [u, url, status, help, confirm, at] = l.split("|"); const posting = url.match(/apply\/(\d+)/)[1]; return { person: Number(u), posting, k: Number(posting) % 1000, status, help, confirmed: confirm === "confirmed" || at === "true" || at === "t" }; });
+  const mailRows = () => psql("select e.message_id || '|' || coalesce(e.category,'') || '|' || coalesce(j.url,'') || '|' || (e.user_id = coalesce(j.user_id, e.user_id)) from emails e left join jobs j on j.id = e.job_id order by 1")
+    .split("\n").filter(Boolean).map((l) => { const [id, category, url, own] = l.split("|"); return { id, category, posting: (url.match(/apply\/(\d+)/) ?? [])[1] ?? null, own: own === "true" || own === "t" }; });
+  const read = (phase) => {
+    const v = spawnSync("npx", ["vitest", "run", "src/lib/receipt-confirm.e2e.test.ts"], { cwd: ROOT, encoding: "utf8", env: { ...process.env, E2E_REST_URL: REST, E2E_JWT_SECRET: SECRET, E2E_PEOPLE: String(n), E2E_PHASE: phase, GEMINI_API_KEY: "", GROQ_API_KEY: "", NO_COLOR: "1", FORCE_COLOR: "0", NODE_OPTIONS: "" } });
+    const said = `${v.stdout}\n${v.stderr}`.replace(/\u001b\[[0-9;]*m/g, "");
+    return { exit: v.status, passed: Number((said.match(/Tests\s+(?:\d+ failed \| )?(\d+) passed/) ?? [])[1] ?? 0), failed: Number((said.match(/Tests\s+(\d+) failed/) ?? [])[1] ?? 0) };
+  };
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+  // 1. The round: the press, and what the record says before any mail.
+  const r1 = await round(env);
+  const s1 = state();
+  const received1 = receivedOf(await portalGet("/_stats"));
+  // 2. Each person's mailbox, read by the pipeline's own code; then read again (the same messages).
+  const m1 = read("receipts");
+  const s2 = state();
+  const mail2 = mailRows();
+  const m2 = read("receipts-again");
+  const s3 = state();
+  const mail3 = mailRows();
+  // 3. Everything set out looks older than the applying code and the wait for mail: whatever may be offered again, is.
+  age("status = 'needs_help'", "'2000-01-01'");
+  const r2 = await round(env);
+  age("status = 'needs_help'", "'2000-01-01'");
+  const r3 = await round(env);
+  const received3 = receivedOf(await portalGet("/_stats"));
+  const s4 = state();
+  const c = await check(n);
+
+  const of = (rows, k) => rows.filter((x) => x.k === k);
+  const sentKs = [0, 5, 10, 11];
+  const sent = (rows) => rows.filter((x) => sentKs.includes(x.k));
+  const msg = (kind) => mail2.filter((m) => new RegExp(`^p\\d+-${kind}`).test(m.id));
+  return {
+    counts: {
+      afterTheRound: tallyBy(s1.map((x) => ({ status: `${x.k >= 10 ? "pressed, no confirmation read" : "sent"}:${x.status}`, help: x.help }))),
+      confirmedBeforeMail: s1.filter((x) => x.confirmed).length,
+      mailRead: [m1, m2], messages: mail2.length, filedUnderAnApplication: mail2.filter((m) => m.posting).length,
+      confirmedAfterMail: s2.filter((x) => x.confirmed).length, of: n * 2,
+      heldStill: of(s4, 11).filter((x) => x.status === "needs_help" && x.help === "unconfirmed").length,
+      receivedMoreThanOnce: sent(s4).filter((x) => (received3[x.posting] ?? 0) > 1).length,
+      offeredAgain: lines(r2, /Requeued \d+ job/g) + lines(r3, /Requeued \d+ job/g),
+      exits: [r1.code, r2.code, r3.code], sentTwice: c.sentTwice,
+    },
+    checks: {
+      // the round
+      sentOnce: [...of(s1, 0), ...of(s1, 5)].length === n * 2 && [...of(s1, 0), ...of(s1, 5)].every((x) => x.status === "applied" && received1[x.posting] === 1),
+      pressedWithoutConfirmationIsHeld: [...of(s1, 10), ...of(s1, 11)].length === n * 2 && [...of(s1, 10), ...of(s1, 11)].every((x) => x.status === "needs_help" && x.help === "unconfirmed" && received1[x.posting] === 1),
+      appliedIsNotConfirmed: s1.every((x) => !x.confirmed),
+      // the mail
+      mailReadByThePipeline: m1.exit === 0 && m1.passed === 1 && m1.failed === 0 && mail2.length === n * 4,
+      ownReceiptConfirms: of(s2, 0).every((x) => x.status === "applied" && x.confirmed) && msg("own").length === n && msg("own").every((m) => m.category === "confirmation" && m.posting === m.id.split("-").pop() && m.own),
+      withoutAReceiptSentAndUnconfirmed: of(s2, 5).length === n && of(s2, 5).every((x) => x.status === "applied" && !x.confirmed),
+      heldConfirmedByItsReceipt: of(s2, 10).every((x) => x.status === "applied" && x.confirmed) && msg("held").length === n && msg("held").every((m) => m.posting === m.id.split("-").pop() && m.own),
+      heldWithoutAReceiptStaysHeld: of(s2, 11).every((x) => x.status === "needs_help" && x.help === "unconfirmed" && !x.confirmed),
+      anEmployerNobodyAppliedToConfirmsNothing: msg("nowhere").length === n && msg("nowhere").every((m) => m.posting === null),
+      anotherPersonsReceiptConfirmsNothing: msg("others").length === n && msg("others").every((m) => m.posting === null),
+      everyReceiptUnderItsOwnPerson: mail2.every((m) => m.own),
+      onlyTheNamedApplicationsConfirmed: s2.filter((x) => x.confirmed).length === n * 2 && s2.filter((x) => x.confirmed).every((x) => x.k === 0 || x.k === 10),
+      nothingElseMoved: same(s1.filter((x) => ![0, 10].includes(x.k)), s2.filter((x) => ![0, 10].includes(x.k))),
+      // the same mailbox read again
+      readAgainChangesNothing: m2.exit === 0 && same(s2, s3) && same(mail2, mail3),
+      // two more rounds, everything set out offered again where it may be
+      neverSentAgain: sent(s4).every((x) => received3[x.posting] === 1) && same(received1, received3) && c.sentTwice === 0,
+      recordUnchangedByTheRounds: same(sent(s3), sent(s4)),
+      roundsComplete: [r1, r2, r3].every((r) => r.code === 0),
     },
   };
 };

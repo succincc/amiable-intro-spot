@@ -334,6 +334,33 @@ document.getElementById("rf").addEventListener("submit", (e) => {
     .then(() => { document.body.innerHTML = "<h2>Thank you for applying!</h2><p>Your application has been received.</p>"; });
 });
 </script></body></html>`;
+// Assurance (capture table, ren-exe: "a question that is only a bare text beside the box is read only when under 160
+// characters"): two required questions written as one long bare text each beside their boxes (no label element),
+// 200 characters and more, the second with an instruction after its question mark; and a short labelled box with a
+// paragraph of instructions beside it, whose own label must stay its own.
+export const LONG_Q1 = "This role supports several client sites across the central part of the state and the schedule changes from week to week with little notice. In two or three sentences, tell us how you would plan your week when two sites ask for you on the same morning?";
+export const LONG_Q2 = "Our warehouse runs three shifts and from October through January every associate is asked to take at least two weekend shifts a month and to stay late on the days the trucks run behind. Which of our three shifts would you choose first, and why?";
+const LONG_Q_FORM = `<!doctype html><html><head><meta charset="utf-8"><title>Apply - Site Coordinator</title></head><body>
+<h1>Site Coordinator</h1><p>Fixture Field Services is hiring a Site Coordinator in Princeton, NJ.</p>
+<form id="rf" novalidate>
+  <p><label for="first_name">First Name *</label><input id="first_name" name="first_name" required></p>
+  <p><label for="last_name">Last Name *</label><input id="last_name" name="last_name" required></p>
+  <p><label for="email">Email *</label><input id="email" name="email" type="email" required></p>
+  <div class="field">Please give the number we can reach you on during the day; we call between nine and five on weekdays and never at weekends, and we will not leave a message on a shared line. Is that understood?
+    <p><label for="phone">Phone *</label><input id="phone" name="phone" type="tel" required></p></div>
+  <p><label for="resume">Resume/CV *</label><input id="resume" name="resume" type="file"></p>
+  <div class="question"><div class="q">${LONG_Q1}<textarea id="q_7" name="q_7" required></textarea></div></div>
+  <div class="question"><div class="q">${LONG_Q2} Answer in your own words; there is no wrong answer.<textarea id="q_8" name="q_8" required></textarea></div></div>
+  <p><button type="submit">Submit application</button></p>
+</form>
+<script>
+document.getElementById("rf").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const v = (n) => document.getElementById(n).value;
+  fetch("/released/got", { method: "POST", body: JSON.stringify({ first: v("first_name"), phone: v("phone"), q7: v("q_7"), q8: v("q_8") }) })
+    .then(() => { document.body.innerHTML = "<h2>Thank you for applying!</h2><p>Your application has been received.</p>"; });
+});
+</script></body></html>`;
 // closure REL: Greenhouse's phone field as two controls (production round 46763564700: every Greenhouse stop named
 // "country ... phone; phone" required and empty): a react-select of countries ("United States +1") beside the number,
 // and choosing a country redraws the number box empty. Filled in either order, the number must be in the box at the
@@ -1616,6 +1643,9 @@ const server = http.createServer((req, res) => {
   if (url.pathname === "/controls/job") return send("text/html", CONTROLS_FORM);
   if (url.pathname === "/real/job") return send("text/html", realForm({ n: 7, role: "Stock Associate", company: REAL.company, action: "/real/submit", about: "Stocking and inventory." }));
   if (url.pathname === "/released/job") return send("text/html", RELEASED_FORM); // closure REL
+  // The same form with each long question in a label element of its own (as most forms write one).
+  if (url.pathname === "/longq/job" && url.searchParams.has("labelled")) return send("text/html", LONG_Q_FORM.replace('<div class="q">' + LONG_Q1 + '<textarea', '<div class="q"><label for="q_7">' + LONG_Q1 + '</label><textarea').replace('<div class="q">' + LONG_Q2 + ' Answer in your own words; there is no wrong answer.<textarea', '<div class="q"><label for="q_8">' + LONG_Q2 + '</label><textarea'));
+  if (url.pathname === "/longq/job") return send("text/html", LONG_Q_FORM); // Assurance
   if (url.pathname === "/ghphone/job") return send("text/html", GH_PHONE_FORM); // closure REL
   if (url.pathname === "/ghphonelive/job") return send("text/html", GH_PHONE_FORM_LIVE); // Assurance
   if (url.pathname === "/prompt/job") return send("text/html", PROMPT_FORM); // closure REL
@@ -2245,6 +2275,30 @@ const cases = [
       : o.status !== "needs_help" || o.help_reason !== "incomplete" ? `it ended as ${o.status}/${o.help_reason}: ${String(o.note ?? "").slice(0, 160)}`
       : !/previously been employed or contracted by fixture retail/i.test(String(o.note ?? "")) ? `the note does not name the question: ${String(o.note ?? "").slice(0, 200)}`
       : null,
+  },
+  {
+    name: "long question: two required questions each written as one long bare text beside its box (no label element, over 160 characters) are read as the questions they are, as if each had a label, never by the box's machine name (q_7 q_7) and never answered from a word they hold (the person's state); a labelled box beside a paragraph keeps its own label and gets the number",
+    job: { id: "selftest-longq", url: `${base}/longq/job`, apply_url: `${base}/longq/job`, title: "Site Coordinator", company: "Fixture Field Services", ats: null, location: "Princeton, NJ", description: "Requirements: scheduling and client service." },
+    before: () => { releasedGot = null; },
+    expect: (o) => {
+      const note = String(o.note ?? "").toLowerCase();
+      const got = releasedGot;
+      // Read as questions, the answer chain takes them as it takes a labelled one (written in the person's own words, or left for the person).
+      if (got) return /^(new jersey|nj)$/i.test(String(got.q7 ?? "").trim()) || /^(new jersey|nj)$/i.test(String(got.q8 ?? "").trim()) ? `a question was answered with the person's state: ${JSON.stringify([got.q7, got.q8])}`
+        : !String(got.q7 ?? "").trim() || !String(got.q8 ?? "").trim() ? "sent with a required box empty"
+        : String(got.phone ?? "").replace(/\D/g, "").slice(-10) !== "7325550100" ? `the phone box holds ${JSON.stringify(String(got.phone ?? "").length)} character(s), not the number`
+        : null;
+      return o.status !== "needs_help" || o.help_reason !== "incomplete" ? `it ended as ${o.status}/${o.help_reason}: ${note.slice(0, 160)}`
+        : !note.includes(LONG_Q1.toLowerCase()) || !note.includes(LONG_Q2.toLowerCase()) ? `a question is not named whole: ${note.slice(0, 500)}`
+        : /there is no wrong answer|we call between nine and five/.test(note) ? "an instruction was taken into a question"
+        : null;
+    },
+  },
+  {
+    name: "long question, labelled: the same two questions each in a label element of its own; a word of the question (state, shifts) is never taken for a profile field",
+    job: { id: "selftest-longq-labelled", url: `${base}/longq/job?labelled`, apply_url: `${base}/longq/job?labelled`, title: "Site Coordinator", company: "Fixture Field Services", ats: null, location: "Princeton, NJ", description: "Requirements: scheduling and client service." },
+    before: () => { releasedGot = null; },
+    expect: (o) => (releasedGot && /^(new jersey|nj)$/i.test(String(releasedGot.q7 ?? "").trim()) ? `the first question was answered with the person's state: ${JSON.stringify(releasedGot.q7)} (${o.status})` : null),
   },
   {
     name: "readback: greenhouse phone as a country list beside the number, the number redrawn empty when the country is chosen; the country chosen from the record and the number typed again on read-back, sent once with both",

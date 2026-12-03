@@ -29,10 +29,14 @@ export function phoneCountryAsked(label) {
 }
 
 /**
- * The country for that list, from the record alone: the profile's country, or null where it holds none (the list
- * is then left for the person; a number's shape is not the person's country).
+ * The country for that list, from the record alone: the profile's country, written as these lists write it
+ * ("US", "USA", "United States of America" are "United States": the line reads "United States +1"), or null where
+ * the record holds none (the list is then left for the person: a number's shape is not the person's country).
  */
 export function phoneCountryAnswer(profile) {
   const c = String(profile?.country ?? "").trim();
-  return c || null;
+  if (!c) return null;
+  if (/^(u\.?\s?s\.?(\s?a\.?)?|united states( of america)?|america)$/i.test(c)) return "United States";
+  if (/^(u\.?\s?k\.?|great britain|britain)$/i.test(c)) return "United Kingdom";
+  return c;
 }

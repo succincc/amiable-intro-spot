@@ -42,7 +42,7 @@ import { blockDateBox, blockDateValue, roleForBlock, rolesFor } from "./workbloc
 import { workAvailability, availabilityPicks, asksAvailability, boxDecision } from "./availprofile.mjs";
 import { stopItems as stopNoteItems } from "./stopnote.mjs";
 import { wholeRefused } from "./wording.mjs";
-import { lost, fillScope, fillSummary, fillCounts, fillCountsOf, fillNote } from "./fillerrors.mjs";
+import { lost, fillScope, fillSummary, fillCounts, fillCountsOf, fillNote, notWritten } from "./fillerrors.mjs";
 import { outboundHosts } from "./outbound.mjs";
 import { educationOf, eduDateBox, eduDateValue, blockKindInPage, schoolOf } from "./edublock.mjs";
 import { wholeItem, missingNote, refusedNote, fitNote, ITEM_MAX, NOTE_MAX } from "./stopwords.mjs";
@@ -116,8 +116,10 @@ import { deducePrior, statementsWithTimes, writtenSound } from "./answerpath.mjs
 import { answerableBack } from "./answerback.mjs";
 import { applierAnswer, secondCondition } from "./resolveall.mjs";
 import { noteIntent, verifyForm, verifySummary } from "./formverify.mjs"; // closure REL: the form read back before every press
+import { fieldWords } from "./prosequestion.mjs"; // Assurance: a question in words is never answered from a word it holds
+import { unknownsToRecord, unknownKey, UNKNOWNS_A_SCREEN } from "./unknowncap.mjs"; // Assurance: a screen's unknown questions, each once, none dropped silently
 import { phoneCountryAsked, phoneCountryAnswer } from "./phonecountry.mjs"; // Assurance: a phone group's country list
-import { DECLINE_WORDS, preferDecline, mayDecline } from "./bannerchoice.mjs"; // Assurance: a banner's refusal first, where asked (off by default)
+import { DECLINE_WORDS, preferDecline, mayDecline, cookieBanner } from "./bannerchoice.mjs"; // Assurance: a banner's refusal first, where asked (off by default)
 import { screenShape, isEmptyShape, isChromeOnly, giveScreenTime, giveDoorTime, EMPTY_SCREEN_NOTE, HEADER_ONLY_NOTE } from "./blankscreen.mjs"; // closure REL: a screen drawn late
 import { stepReached, lastPhase, forgetPhase, bounded, SIGNIN_MS, signInLateOn } from "./phasecap.mjs";
 import { protectedAsk, fallbackMay } from "./legalguard.mjs"; // closure REL: no default answers a legally significant question // closure REL: no phase holds the whole budget
@@ -474,7 +476,7 @@ async function formReadBack(job, on = null) {
   READBACK.held++;
   used("application held at Submit: the form read back does not hold every required answer");
   const empty = (v.problems ?? []).filter((p) => p.why === "empty" && p.field?.intent == null).map((p) => ({ question: String(p.label).slice(0, 300), type: p.field?.kind === "select" || p.field?.kind === "combo" ? "select" : "text" }));
-  if (empty.length) await recordUnknowns(empty).catch(() => {});
+  if (empty.length) await recordUnknowns(empty).catch(notWritten(used, "a question for the person"));
   const items = v.items?.length ? v.items : ["the form could not be read back before Submit"];
   console.log(`    not pressed: ${items.length} item(s) the form does not hold; set out for the person, nothing written down as pressed`);
   return {
@@ -727,7 +729,7 @@ export function sameStopAgain(job, outcome) {
 export { sentPerhaps };
 const SENT_PERHAPS_MARK = "[Submit was pressed and the page then left the form: filed as sent and unconfirmed, never sent again]";
 // The files whose change is a reason to offer a parked posting again.
-const APPLYING_CODE = ["apply.mjs", "bannerchoice.mjs", "phonecountry.mjs", "humancheck.mjs", "resumeread.mjs", "sealed.mjs", "answers.mjs", "normalize.mjs", "tailor.mjs", "ats.mjs", "quality.mjs", "candidate.mjs", "fromprofile.mjs", "untrusted.mjs", "geo.mjs", "gone.mjs", "samejob.mjs", "school.mjs", "coverletter.mjs", "boardroute.mjs", "pageshape.mjs", "recovery.mjs", "refixed.mjs", "submitgate.mjs", "formkit.mjs", "agent.mjs", "answerpath.mjs", "answerback.mjs", "wording.mjs", "outbound.mjs", "leftafter.mjs", "signupwall.mjs", "syshandoff.mjs", "signinstep.mjs", "prose.mjs", "formverify.mjs", "priorapply.mjs", "blankscreen.mjs", "phasecap.mjs", "legalguard.mjs", "labeltail.mjs", "edublock.mjs", "fillerrors.mjs"];
+const APPLYING_CODE = ["apply.mjs", "bannerchoice.mjs", "phonecountry.mjs", "unknowncap.mjs", "prosequestion.mjs", "humancheck.mjs", "resumeread.mjs", "sealed.mjs", "answers.mjs", "normalize.mjs", "tailor.mjs", "ats.mjs", "quality.mjs", "candidate.mjs", "fromprofile.mjs", "untrusted.mjs", "geo.mjs", "gone.mjs", "samejob.mjs", "school.mjs", "coverletter.mjs", "boardroute.mjs", "pageshape.mjs", "recovery.mjs", "refixed.mjs", "submitgate.mjs", "formkit.mjs", "agent.mjs", "answerpath.mjs", "answerback.mjs", "wording.mjs", "outbound.mjs", "leftafter.mjs", "signupwall.mjs", "syshandoff.mjs", "signinstep.mjs", "prose.mjs", "formverify.mjs", "priorapply.mjs", "blankscreen.mjs", "phasecap.mjs", "legalguard.mjs", "labeltail.mjs", "edublock.mjs", "fillerrors.mjs"];
 
 /**
  * What shape each location field is in — never what it says.
@@ -1593,10 +1595,17 @@ function datePart(label, d) {
 }
 
 function fieldValue(label, p) {
-  if (has(label, "first name", "given name", "forename")) return p.first_name;
-  if (has(label, "last name", "surname", "family name")) return p.last_name;
-  if (has(label, "preferred name", "nickname")) return p.preferred_name || p.first_name;
-  if (has(label, "full name", "your name", "legal name")) return p.full_name;
+  // Assurance (prosequestion.mjs): a question asked in words is never answered from a word it happens to hold (an
+  // essay question naming "the central part of the state" was answered "New Jersey" and sent). `field` is `has`
+  // for a field's own label; in such a question it reads the label's first words only (a field's label begins
+  // with its name, a question mentions a word in passing). The rules below that answer a QUESTION by its own
+  // wording (how heard, a start date, pay, notice, a signature, years) keep `has`.
+  const head = fieldWords(label);
+  const field = (_l, ...needles) => has(head, ...needles);
+  if (field(label, "first name", "given name", "forename")) return p.first_name;
+  if (field(label, "last name", "surname", "family name")) return p.last_name;
+  if (field(label, "preferred name", "nickname")) return p.preferred_name || p.first_name;
+  if (field(label, "full name", "your name", "legal name")) return p.full_name;
   // Workday repeats a label into its own id, so a bare signature box reads
   // "name name name" and matched none of the rules above it.
   if (/^(name ?)+$/.test(String(label).trim())) return p.full_name;
@@ -1604,7 +1613,7 @@ function fieldValue(label, p) {
   // others; the box itself is the same, and says so in its id. Ten forms in
   // a row stopped with every other field filled and this one empty.
   if (/_systemfield_name\b/.test(String(label))) return p.full_name;
-  if (has(label, "email", "e-mail")) return p.email;
+  if (field(label, "email", "e-mail")) return p.email;
   // Before the generic phone rule, which matches on "phone" and would put the
   // phone NUMBER into a country-code box and an extension box alike. Workday
   // asks for all three next to each other, so this ordering is the difference
@@ -1612,7 +1621,7 @@ function fieldValue(label, p) {
   // Assurance (phonecountry.mjs; round 46983934974): a phone group's country list ("country country country phone":
   // the list's own names, then its group's legend) is asked for the country on record, never for the number.
   if (phoneCountryAsked(label)) return phoneCountryAnswer(p);
-  if (has(label, "country phone code", "phone code", "dial code", "country code")) {
+  if (field(label, "country phone code", "phone code", "dial code", "country code")) {
     // The option reads "United States of America (+1)", so "United States"
     // leaves two countries matching and nothing for Enter to accept. Spell it
     // the way the list spells it.
@@ -1626,19 +1635,19 @@ function fieldValue(label, p) {
     }
     return p.country || null;
   }
-  if (has(label, "extension")) return "";
+  if (field(label, "extension")) return "";
   // "Phone Device Type" on Workday: Mobile, Home, Work, Pager, Fax. The
   // number on file is a mobile for virtually everyone, and leaving it blank
   // stopped a Johnson & Johnson application dead.
-  if (has(label, "phone device type", "device type", "phone type")) return "Mobile";
-  if (has(label, "phone", "mobile", "telephone", "cell", "contact number")) return p.phone;
-  if (has(label, "linkedin")) return p.linkedin_url;
-  if (has(label, "github")) return p.github_url;
-  if (has(label, "portfolio", "website", "personal site")) return p.portfolio_url;
+  if (field(label, "phone device type", "device type", "phone type")) return "Mobile";
+  if (field(label, "phone", "mobile", "telephone", "cell", "contact number")) return p.phone;
+  if (field(label, "linkedin")) return p.linkedin_url;
+  if (field(label, "github")) return p.github_url;
+  if (field(label, "portfolio", "website", "personal site")) return p.portfolio_url;
   // Specific before general, always. "Address" matches a label that also
   // says postal code, and the generic rule sitting first meant a street
   // address went into the zip box.
-  if (has(label, "zip", "zipcode", "postal", "postalcode", "postcode")) return p.postal_code;
+  if (field(label, "zip", "zipcode", "postal", "postalcode", "postcode")) return p.postal_code;
   // The county the person's own town is in, from the list of towns kept
   // with this program (geo.mjs): a fact about the town, not about them, and
   // nothing where the town's name stands for more than one county. A form
@@ -1646,16 +1655,16 @@ function fieldValue(label, p) {
   if (/^\s*(home |residence |your )?county\b(?! of (birth|citizenship))/i.test(String(label)) && !has(label, "country")) {
     return p.county || countyOf(p.city ?? p.home_city, p.state ?? p.home_state) || null;
   }
-  if (has(label, "city", "town", "municipality")) return p.city;
-  if (has(label, "state", "province", "region", "countryregion") && !has(label, "united states")) {
+  if (field(label, "city", "town", "municipality")) return p.city;
+  if (field(label, "state", "province", "region", "countryregion") && !has(label, "united states")) {
     return stateOf(p);
   }
-  if (has(label, "street", "address line 1", "address 1", "addressline1")) return p.address;
-  if (has(label, "address") && !has(label, "email", "e-mail")) return p.address;
+  if (field(label, "street", "address line 1", "address 1", "addressline1")) return p.address;
+  if (field(label, "address") && !has(label, "email", "e-mail")) return p.address;
   // Not "Are you legally authorized to work in the country where this job
   // is located?": a question to be answered yes or no, which the country on
   // file is not an answer to.
-  if (has(label, "country") && !/^\s*(are|do|does|have|has|can|will|would|is|were)\b/i.test(String(label))) return p.country;
+  if (field(label, "country") && !/^\s*(are|do|does|have|has|can|will|would|is|were)\b/i.test(String(label))) return p.country;
   // "What annual salary do you expect for this role? Please answer using the
   // currency applicable to the role location." It ends in the word location,
   // and was answered with the applicant's town on three Live Nation forms.
@@ -1665,7 +1674,7 @@ function fieldValue(label, p) {
   ) {
     return p.salary_expectation != null ? String(p.salary_expectation) : null;
   }
-  if (has(label, "location") && !has(label, "relocate", "relocating", "salary", "compensation", "currency")) {
+  if (field(label, "location") && !has(label, "relocate", "relocating", "salary", "compensation", "currency")) {
     return [p.city, p.state].filter(Boolean).join(", ");
   }
   // "Where have you most recently worked?" is the same question in a
@@ -1696,10 +1705,10 @@ function fieldValue(label, p) {
   // employer: "To your knowledge, do you or a close relative work for a
   // current employer of ..." was handed the applicant's own employer's name.
   const asksYesNo = /^\s*(to (the best of )?your knowledge,?\s*)?(do|does|did|have|has|are|is|were|was|will|would|can|could)\b/i.test(String(label));
-  if (!asksYesNo && has(label, "current company", "current employer", "employer name", "company name")) {
+  if (!asksYesNo && field(label, "current company", "current employer", "employer name", "company name")) {
     return p.current_company;
   }
-  if (has(label, "current title", "current role", "job title", "position title")) return p.target_role;
+  if (field(label, "current title", "current role", "job title", "position title")) return p.target_role;
   // The years on file are years of all work: the answer to "How many years
   // of experience do you have?", never to "...of retail experience" or "Do
   // you have at least 5 years of experience?" (a yes or a no, which the
@@ -1708,10 +1717,10 @@ function fieldValue(label, p) {
   if (has(label, "years of experience", "years experience", "how many years")) {
     return !asksYesNo && GENERAL_YEARS.test(questionKey(label)) ? p.years_experience : null;
   }
-  if (has(label, "school", "university", "college")) return p.school;
+  if (field(label, "school", "university", "college")) return p.school;
   // "Have you completed a bachelor's degree?" wants a yes or a no, which the
   // yes/no rules give; only a question asking WHICH level gets the level.
-  if (has(label, "degree", "education level", "highest level") && !/^\s*(have|has|do|did|are|were) you\b/i.test(String(label))) return p.education_level;
+  if (field(label, "degree", "education level", "highest level") && !/^\s*(have|has|do|did|are|were) you\b/i.test(String(label))) return p.education_level;
   // "desired BASE salary" is not "desired salary": has() matches whole words
   // in order, so the employer's extra word made the rule miss and the field
   // was left empty on an otherwise complete questionnaire.
@@ -1862,16 +1871,40 @@ const readLabel = (el) => {
     if (t.length > 1 && t.length < 120) parts.push(t);
   }
   let probe = el.parentElement;
+  // Assurance: a question written as one long bare text beside its box (160 characters and more) was passed over
+  // here, and the box was read by its machine name alone ("q_7 q_7": the audit's "machine names in the label").
+  // Kept aside, and used below only where nothing else a person reads was found: a paragraph of instructions is
+  // then never pulled into a label that has its own words.
+  let longText = "";
   for (let d = 0; probe && d < 3; d++, probe = probe.parentElement) {
-    const t = Array.from(probe.childNodes)
+    const raw = Array.from(probe.childNodes)
       .filter((n) => n.nodeType === 3)
-      .map((n) => n.textContent.trim())
-      .filter((x) => x.length > 2 && x.length < 160)
-      .join(" ");
+      .map((n) => n.textContent.trim());
+    const texts = raw.map((x) => x.replace(/\s+/g, " "));
+    const t = raw.filter((x) => x.length > 2 && x.length < 160).join(" ");
     if (t) {
       parts.push(t);
       break;
     }
+    // Only a text that asks (it holds a question mark), only beside this box alone, and never a page's worth.
+    if (!longText && probe.querySelectorAll("input:not([type=hidden]), select, textarea").length === 1) longText = texts.find((x, i) => raw[i].length >= 160 && x.length >= 160 && x.length <= 900 && x.includes("?")) || "";
+  }
+  const labelled = !!((el.id && document.querySelector('label[for="' + CSS.escape(el.id) + '"]')) || (el.closest && el.closest("label")) || (el.getAttribute && (el.getAttribute("aria-label") || el.getAttribute("aria-labelledby"))));
+  if (longText && !labelled && !parts.some((x) => /[a-z]{3,} [a-z]{2,}/i.test(String(x ?? "")))) {
+    // Up to its last question mark (what follows is instruction); where that is still longer than a question is
+    // kept (300), its last whole sentences that fit: the question itself is what a long text ends on.
+    let ask = longText.slice(0, longText.lastIndexOf("?") + 1);
+    if (ask.length > 300) {
+      const sentences = ask.split(/(?<=[.!?])\s+/);
+      let kept = "";
+      for (let i = sentences.length - 1; i >= 0; i--) {
+        const next = kept ? `${sentences[i]} ${kept}` : sentences[i];
+        if (next.length > 300) break;
+        kept = next;
+      }
+      ask = kept || ask.slice(-300);
+    }
+    parts.unshift(ask);
   }
   // fc-int2: a box whose every name above is a machine name ("application[process_information]",
   // "acceptTermsAndAgreements") is read from what a person sees around it: its group's legend, the
@@ -10615,17 +10648,23 @@ async function dismissBanners(page) {
   for (const frame of framesOf(page)) {
     // Assurance (bannerchoice.mjs; off unless BANNER_PREFER_DECLINE=1): the banner's own refusal first, where it has one.
     if (preferDecline()) {
+      let declined = false;
       for (const el of (await frame.$$("button, [role=button]").catch(() => [])).slice(0, 80)) {
         const t = ((await el.innerText().catch(() => "")) || (await el.getAttribute("aria-label").catch(() => "")) || "").replace(/\s+/g, " ").trim();
         if (!DECLINE_WORDS.test(t) || !(await el.isVisible().catch(() => false))) continue;
         const facts = await el.evaluate(bannerFacts).catch(() => ({ sendsForm: true }));
-        if (!mayDecline({ ...facts, text: t })) continue;
+        const cookies = await el.evaluate(cookieBanner).catch(() => false);
+        // The banner step's own guard as well (outbound.mjs): never a form's button, never a link off the posting's sites.
+        if (!mayDecline({ ...facts, text: t, cookies }) || !bannerMayPress(facts, pageChain(page))) continue;
         if (await el.click({ timeout: 3000, force: true }).then(() => true).catch(lost("press", false))) {
           console.log(`    dismissed a banner: "${t.slice(0, 24)}" (its own refusal, as asked)`);
           await page.waitForTimeout(600);
+          declined = true;
           break;
         }
       }
+      // Refused: nothing of this frame is accepted after it (a second layer, a banner slow to go).
+      if (declined) continue;
     }
     // ADP draws its buttons as its own element, <sdf-button>; its consent
     // banner sat over the Apply button through four presses. Looked for on
@@ -10741,7 +10780,7 @@ async function applicationLike(frame) {
     .catch(() => true); // unreadable: behave as before
 }
 
-async function revealForm(page) {
+async function revealForm(page, { door = false } = {}) {
   // Before anything is clicked, because everything after this depends on
   // clicks actually reaching what they are aimed at.
   await dismissBanners(page).catch(() => {});
@@ -10755,12 +10794,14 @@ async function revealForm(page) {
   // Assurance (blankscreen.mjs giveDoorTime; round 46983934974, 5 Workday postings): a posting's page with nothing
   // drawn on it at all is given its time and loaded again once before its way in is looked for; a banner that then
   // arrives is answered here, before the first press, as at the door.
-  {
-    const door = await giveDoorTime(page, () => framesOf(page));
-    if (door.blank) {
-      used(door.drawn ? "posting page drawn with nothing on it at the door: drawn after its time or a reload" : "posting page drawn with nothing on it at the door: still empty after its time and a reload");
-      console.log(`    the posting's page held nothing to press, follow or type into; ${door.drawn ? `drawn after ${door.reloaded ? "a reload" : "waiting"}` : "still empty after waiting and a reload"}`);
-      if (door.drawn) {
+  // Only where the posting is first opened: after a sign-in or a portal's own first step a screen between two
+  // pages is never loaded again from here.
+  if (door) {
+    const at = await giveDoorTime(page, () => framesOf(page));
+    if (at.blank) {
+      used(at.drawn ? "posting page drawn with nothing on it at the door: drawn after its time or a reload" : "posting page drawn with nothing on it at the door: still empty after its time and a reload");
+      console.log(`    the posting's page held nothing to press, follow or type into; ${at.drawn ? `drawn after ${at.reloaded ? "a reload" : "waiting"}` : "still empty after waiting and a reload"}`);
+      if (at.drawn) {
         await dismissBanners(page).catch(() => {});
         await page.waitForSelector("input:not([type=hidden]), textarea, select", { timeout: 4000 }).catch(() => {});
       }
@@ -11410,7 +11451,7 @@ async function agentFallback(context, job, profile, answers, first, take = { tri
   }
   delete out.agent;
   delete out.fills;
-  if (Array.isArray(out.unknown) && out.unknown.length) await recordUnknowns(out.unknown).catch(() => {});
+  if (Array.isArray(out.unknown) && out.unknown.length) await recordUnknowns(out.unknown).catch(notWritten(used, "a question for the person"));
   // Nothing pressed and no further than the engine got (no more boxes
   // filled): the engine's own stop stands, which the reports already know
   // how to read.
@@ -11605,7 +11646,7 @@ async function ensureTailored(job, profile) {
     method: "PATCH",
     headers: { Prefer: "return=minimal" },
     body: JSON.stringify({ tailored_resume: made.text, tailored_at: new Date().toISOString() }),
-  }).catch(() => {});
+  }).catch(notWritten(used, "a resume written for the posting"));
   return true;
 }
 
@@ -11710,7 +11751,7 @@ async function handOff(job, profile, answers, landedOn = null) {
       method: "POST",
       headers: { Prefer: "resolution=merge-duplicates,return=minimal" },
       body: JSON.stringify({ job_id: job.id, board, route: "handoff", reason: landedOn ? "the employer's link went on to the job board" : "no employer address on record; the job board's page is not opened", handoff: record, decided_at: new Date().toISOString() }),
-    }).catch(() => {});
+    }).catch(notWritten(used, "a hand-off's record"));
   }
   used("job board posting handed to the person, not opened");
   return { status: "needs_help", help_reason: "apply_yourself", note: handoffNote({ ...job, board }) };
@@ -12018,7 +12059,7 @@ async function applyToJobOnce(context, job, profile, answers) {
       }
     }
 
-    let revealed = await revealForm(page);
+    let revealed = await revealForm(page, { door: true });
     let form = revealed.frame;
     // The application may have opened in another tab; everything after this
     // must act on that one.
@@ -14956,7 +14997,7 @@ async function applyToJobOnce(context, job, profile, answers) {
       if (blockedBy.length) {
         // The questions the portal's own error list cut short, read whole from the page and kept for the person (wording.mjs).
         const whole = await wholeRefused(form, refusalNames(blockedBy), [...unknown, ...unanswered.map(String)]).catch(() => []);
-        if (whole.length) await recordUnknowns(whole).catch(() => {});
+        if (whole.length) await recordUnknowns(whole).catch(notWritten(used, "a question for the person"));
         return refusedScreen(filled, blockedBy, [...unknown, ...unanswered.map(String), ...whole]);
       }
       // Workday draws a screen of questions with buttons that open lists and
@@ -15147,7 +15188,7 @@ async function applyToJobOnce(context, job, profile, answers) {
       if (blockedBy.length) {
         // The questions the portal's own error list cut short, read whole from the page and kept for the person (wording.mjs).
         const whole = await wholeRefused(form, refusalNames(blockedBy), [...unknown, ...unanswered.map(String)]).catch(() => []);
-        if (whole.length) await recordUnknowns(whole).catch(() => {});
+        if (whole.length) await recordUnknowns(whole).catch(notWritten(used, "a question for the person"));
         return refusedScreen(filled, blockedBy, [...unknown, ...unanswered.map(String), ...whole]);
       }
       // Say what there is to press. "No submit button" on a form that took
@@ -16443,7 +16484,7 @@ async function refreshAnswers(profile) {
         want = hit;
       }
       if (flat(row.answer) === flat(want)) continue;
-      await db(`answers?id=eq.${row.id}${notTheirs}`, { method: "PATCH", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ answer: want, ...(known ? { provenance: "rule" } : {}) }) }).then(() => brought++).catch(() => {});
+      await db(`answers?id=eq.${row.id}${notTheirs}`, { method: "PATCH", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ answer: want, ...(known ? { provenance: "rule" } : {}) }) }).then(() => brought++).catch(notWritten(used, "an answer brought to the person's own"));
     }
   }
   // Answers this pass once assumed for a question only the person can
@@ -16697,16 +16738,22 @@ async function recordUnknowns(all) {
   // application after. But a question that never reaches the table is a
   // question nobody can answer, and there has been no way to tell the two
   // apart from a run log.
-  if (unknowns.length) used(Q_PERSON, unknowns.length);
-  if (unknowns.length) {
+  // Assurance (unknowncap.mjs): each question once, up to a screen's bound (it was the first 12 readings, the
+  // rest dropped without a word); what does not fit is counted and said. The tally is of what is handed over.
+  const handed = unknownsToRecord(unknowns);
+  if (handed.take.length) used(Q_PERSON, handed.take.length);
+  if (handed.take.length) {
     console.log(
-      `    asking the panel about ${unknowns.length}: ` +
-        JSON.stringify(unknowns.slice(0, 5).map((u) => String(u.question).slice(0, 44))),
+      `    asking the panel about ${handed.take.length}${handed.repeats ? ` (${handed.repeats} more reading(s) of the same question)` : ""}: ` +
+        JSON.stringify(handed.take.slice(0, 5).map((u) => String(u.question).slice(0, 44))),
     );
   }
-  for (const u of unknowns.slice(0, 12)) {
-    const key = String(u.question).toLowerCase()
-      .replace(/[^\w\s]/g, " ").replace(/\s+/g, " ").trim().slice(0, 200);
+  if (handed.left) {
+    used("unknown questions past a screen's bound, not handed to the person this visit", handed.left);
+    console.log(`    ${handed.left} more unknown question(s) on this screen than a visit hands over (${UNKNOWNS_A_SCREEN}); they are read again on the next visit`);
+  }
+  for (const u of handed.take) {
+    const key = unknownKey(u.question);
     if (key.length < 4) continue;
 
     const row = {
@@ -16737,7 +16784,8 @@ async function recordUnknowns(all) {
       const ok = await post({ ...row, options }).then(() => true).catch(() => false);
       if (ok) continue;
     }
-    await post(row).catch(() => {});
+    // Assurance (fillerrors.mjs notWritten): a question that does not reach the table is one nobody can answer; counted, by cause.
+    await post(row).catch(notWritten(used, "a question for the person"));
   }
 }
 
@@ -16961,7 +17009,7 @@ const main = async () => {
           method: "PATCH",
           headers: { Prefer: "return=minimal" },
           body: JSON.stringify({ status: "needs_help", help_reason: "captcha", last_error: "SmartRecruiters: held while one posting is opened to see whether its human check still stands. Nothing has been sent.", updated_at: new Date().toISOString() }),
-        }).catch(() => {});
+        }).catch(notWritten(used, "a stop's mark"));
       }
       if (queued.length) { console.log(`a system-wide human check not met on any opened posting in the last week: one posting is opened this round to see, ${rest.length} held meanwhile`); used("system-wide human check probed again before being relied on"); }
     } else {
@@ -18125,7 +18173,7 @@ const main = async () => {
           used("posting parked on what the person is asked for a former default");
         }
         const withLines = asked.filter((a) => Array.isArray(a?.options) && a.options.length >= 2 && a.perPosting);
-        if (withLines.length && !DRY_RUN) await recordUnknowns(withLines.map((a) => ({ question: a.question, type: "select", options: a.options }))).catch(() => {});
+        if (withLines.length && !DRY_RUN) await recordUnknowns(withLines.map((a) => ({ question: a.question, type: "select", options: a.options }))).catch(notWritten(used, "a question for the person"));
       }
       await patchJob(job.id, patch);
       // How the resume sent matched the posting, and the posting's terms it
