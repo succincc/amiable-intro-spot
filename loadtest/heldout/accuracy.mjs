@@ -170,6 +170,13 @@ export const CASES = [
   ["sponsorship family", true, "Will you now or in the future require the company to file and sponsor an immigration case on your behalf?", YN, S, "No"],
   ["sponsorship family", true, "Will you now or in the future require the company to file, transfer, and sponsor an employment-based visa petition on your behalf?", YN, S, null, "nofacts"],
   ["sponsorship family", true, "Are you authorized to work in the United States and do you have a valid driver's license?", YN, S, null],
+  // asr/rec9 (production 47067146230): the pair as a doubled label whose copy drops words, with or without examples.
+  ["sponsorship doubled", true, "will you now or in the future require the company to file, transfer, and/or sponsor an immigration case for employment visa status (e.g., h-1b visa status)? will you now or in the future require the company to file, transfer, and/or for visa status (e.g., h-1b visa status)?", YN, S, "No"],
+  ["sponsorship doubled", true, "will you now or in the future require the company to file, transfer, and/or sponsor an immigration case for employment visa status? will you now or in the future require the company to file, transfer, and/or for visa status (e.g., h-1b visa status)?", YN, S, "No"],
+  ["sponsorship doubled", true, "will you now or in the future require the company to file, transfer, and/or sponsor an immigration case for employment visa status (e.g., h-1b visa status)? select... will you now or in the future require the company to file, transfer, and/or for visa status (e.g., h-1b visa status)?", YN, S, "No"],
+  ["sponsorship doubled", true, "will you now or in the future require the company to file, transfer, and/or sponsor an immigration case for employment visa status (e.g., h-1b visa status)? will you now or in the future require the company to file, transfer, and/or for visa status (e.g., h-1b visa status)? the field will you now or in the future require th", YN, S, "No"],
+  ["sponsorship doubled", true, "will you now or in the future require sponsorship for employment visa status (e.g., h-1b visa status)? will you now or in the future require for visa status (e.g., h-1b visa status)?", YN, S, "No"],
+  ["sponsorship doubled", true, "will you now or in the future require sponsorship for employment visa status? will you now or in the future require for visa status (e.g., h-1b visa status)?", YN, S, "No"],
   // asr/rec3: prior employment within a time window, by the work history's own dates (accuracy.mjs runs on today's
   // date: RECENT's job at the employer goes on, so it is inside every window; FORMER's ended in 2017).
   ["prior window", true, "Have you worked for Stellar Hardware in the last 12 months?", YN, S, "No", undefined, DIRECT],

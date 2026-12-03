@@ -19,6 +19,13 @@ describe("the panel reads a label said twice once, as the engine does", () => {
       "Do you have a CDL? question_35522267003",
       "Are you 18? Are you not 18?",
       "Have you worked for Acme Parts? If so, when?",
+      // asr/rec9: production's doubled labels of the sponsorship pair (masked shapes), with and without the examples.
+      "will you now or in the future require the company to file, transfer, and/or sponsor an immigration case for employment visa status (e.g., h-1b visa status)? will you now or in the future require the company to file, transfer, and/or for visa status (e.g., h-1b visa status)?",
+      "will you now or in the future require the company to file, transfer, and/or sponsor an immigration case for employment visa status? will you now or in the future require the company to file, transfer, and/or for visa status (e.g., h-1b visa status)?",
+      "will you now or in the future require the company to file, transfer, and/or sponsor an immigration case for employment visa status (e.g., h-1b visa status)? select... will you now or in the future require the company to file, transfer, and/or for visa status (e.g., h-1b visa status)?",
+      "will you now or in the future require the company to file, transfer, and/or sponsor an immigration case for employment visa status (e.g., h-1b visa status)? will you now or in the future require the company to file, transfer, and/or for visa status (e.g., h-1b visa status)? the field will you now or in the future require th",
+      "will you now or in the future require sponsorship for employment visa status (e.g., h-1b visa status)? will you now or in the future require for visa status (e.g., h-1b visa status)?",
+      "will you now or in the future require sponsorship for employment visa status? will you now or in the future require for visa status (e.g., h-1b visa status)?",
     ];
     for (const q of [...qs, ...more]) expect([q, onceAsked(q)]).toEqual([q, engineOnceAsked(q)]);
   });

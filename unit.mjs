@@ -14473,5 +14473,14 @@ if (process.features?.typescript) {
   ], [false, null, true]);
 }
 
+{
+  // asr/rec9 (production run 47067146230): a label said twice is read once also where a placeholder sits between the
+  // copies, the validation message follows a copy, or the copies differ only by an example list in brackets.
+  const { onceAsked } = await import("./labelagain.mjs");
+  const S = await import("./screening.mjs");
+  const shapes = ["will you now or in the future require the company to file, transfer, and/or sponsor an immigration case for employment visa status (e.g., h-1b visa status)? will you now or in the future require the company to file, transfer, and/or for visa status (e.g., h-1b visa status)?", "will you now or in the future require the company to file, transfer, and/or sponsor an immigration case for employment visa status? will you now or in the future require the company to file, transfer, and/or for visa status (e.g., h-1b visa status)?", "will you now or in the future require the company to file, transfer, and/or sponsor an immigration case for employment visa status (e.g., h-1b visa status)? select... will you now or in the future require the company to file, transfer, and/or for visa status (e.g., h-1b visa status)?", "will you now or in the future require the company to file, transfer, and/or sponsor an immigration case for employment visa status (e.g., h-1b visa status)? will you now or in the future require the company to file, transfer, and/or for visa status (e.g., h-1b visa status)? the field will you now or in the future require th", "will you now or in the future require sponsorship for employment visa status (e.g., h-1b visa status)? will you now or in the future require for visa status (e.g., h-1b visa status)?", "will you now or in the future require sponsorship for employment visa status? will you now or in the future require for visa status (e.g., h-1b visa status)?"];
+  check("onceAsked: the sponsorship pair's doubled shapes are one question", shapes.map((q) => { const o = onceAsked(q); return [o !== q, S.isCompound(o)]; }), shapes.map(() => [true, false]));
+}
+
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);
