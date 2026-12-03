@@ -13732,7 +13732,8 @@ if (process.features?.typescript) {
   const fu = fs.readFileSync(new URL("./forusers.mjs", import.meta.url), "utf8");
   const ep = fs.readFileSync(new URL("./employerprep.mjs", import.meta.url), "utf8");
   check("employer research step: wheels only and bounded; a share a person; a start line and its own end", [
-    /timeout 120 python3 -m pip install -q --only-binary=:all: duckdb==1\.4\.1 \|\| timeout 120 python3 -m pip install -q --only-binary=:all: duckdb==1\.1\.3 \|\| echo /.test(wf),
+    // rehearsal 47040530190: neither 1.4.1 nor 1.1.3 has a wheel for the runner's Python (1.4.2 and later do)
+    /timeout 120 python3 -m pip install -q --only-binary=:all: duckdb==1\.4\.4 \|\| timeout 120 python3 -m pip install -q --only-binary=:all: duckdb==1\.4\.1 \|\| echo /.test(wf),
     /if \(script === "employerprep\.mjs" && rest\.length && !process\.env\.EMPLOYERPREP_SECONDS\) env\.EMPLOYERPREP_SECONDS = String\(Math\.max\(30, Math\.min\(150, Math\.floor\(360 \/ \(rest\.length \+ 1\)\)\)\)\);/.test(fu),
     /console\.log\(`employer history: research started, /.test(ep) && /setTimeout\(\(\) => \{[^\n]*process\.exit\(0\); \}, budgetMs \+ 25_000\)\.unref\(\);/.test(ep),
   ], [true, true, true]);
@@ -13887,6 +13888,11 @@ if (process.features?.typescript) {
     await run({ jobs: jobs(), rows: [row("asked")] }),
     await run({ jobs: jobs(), rows: null }),
   ], [[2, [1, 2]], [0, []], [0, []], [0, []]]);
+  const EF = await import("./employerfind.mjs");
+  check("employer addresses: one place in its spellings is one place (a suite, a route's names, a direction), a different road at the same number is not; a verified reading kept", [
+    [EF.samePlace("2210 Route 9", "2210 Route 9 Ste A"), EF.samePlace("2210 Route 9", "2210 State Highway 9"), EF.samePlace("12 Main St N", "12 Main Street"), EF.samePlace("100 Main St", "100 Oak Ave"), EF.samePlace("Main St", "Main St")],
+    EF.onePerPlace([{ street: "2210 Route 9 Ste A", city: "Lakeview", state: "NJ" }, { street: "2210 Route 9", city: "Lakeview Township", state: "NJ", verified: true }, { street: "88 Mill St", city: "Lakeview", state: "NJ" }]).map((p) => [p.street, !!p.verified]),
+  ], [[true, true, true, false, false], [["2210 Route 9", true], ["88 Mill St", false]]]);
   check("backlog layers: a previous employer's address is the program's to research (researchable), as asklayer.mjs says; the person's own facts stay the person's", [
     BC.layerOf("personal: a previous employer's address"), BC.layerOf("personal: U.S. visa sponsorship"), BC.layerOf("personal: prior employment at this employer", "the complete-history statement not confirmed"),
   ], ["researchable", "person", "person"]);

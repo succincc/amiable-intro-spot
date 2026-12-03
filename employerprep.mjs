@@ -26,7 +26,7 @@ import { aliasKeys, recordPlaces, verifyPlaces, resolveResearched, streetKey } f
 export { placesFromCache };
 import { vendorHost } from "./outbound.mjs";
 import { parseRobots, allowed as robotsAllow } from "./robots.mjs";
-import { discover, politeNominatim, withoutEchoes } from "./employerfind.mjs";
+import { discover, politeNominatim, withoutEchoes, onePerPlace } from "./employerfind.mjs";
 guardLogs();
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -157,7 +157,7 @@ export async function prepare({ db, fetchText, overture, siteOf = async () => nu
       if (d.counts.sites) counts.sitesRead += d.counts.sites;
       const proven = d.places.filter((p) => p.verified);
       counts.discovered += proven.length;
-      places = withoutEchoes(dedupe([...proven, ...places, ...d.places.filter((p) => !p.verified)]));
+      places = onePerPlace(withoutEchoes(dedupe([...proven, ...places, ...d.places.filter((p) => !p.verified)])));
       res = resolveResearched(role, places, { now });
     }
     // The shared cache: what was read for this employer, once its pages were tried (so a place is never cached unverified before its page was asked).
@@ -179,6 +179,12 @@ export async function prepare({ db, fetchText, overture, siteOf = async () => nu
       await db(`employer_addresses?employer_key=eq.${encodeURIComponent(row.employer_key)}&branch_key=eq.${encodeURIComponent(row.branch_key ?? "")}&status=eq.asked`, { method: "PATCH", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ ...change, updated_at: now.toISOString() }) }).catch(() => {});
     }
     counts[res.status === "resolved" ? "resolved" : "asked"]++;
+    // asr/exe4: why a role stays asked, as counts (rehearsal 47040530190: a branch proven and the role still asked).
+    if (res.status !== "resolved") {
+      const here = places.filter((p) => p.state === role.state && String(p.city ?? "").toLowerCase() === String(role.city ?? "").toLowerCase());
+      const why = !role.city || !role.state ? "no town on the history" : !here.length ? "nothing in the role's town" : here.some((p) => p.verified) ? `${new Set(here.map((p) => streetKey(p.street))).size} places in the role's town, ${here.filter((p) => p.verified).length} proven` : "only unproven records in the role's town";
+      counts.askedWhy = { ...(counts.askedWhy ?? {}), [why]: (counts.askedWhy?.[why] ?? 0) + 1 };
+    }
   }
   return { counts, note };
 }

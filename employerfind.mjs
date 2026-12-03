@@ -332,11 +332,13 @@ export async function discover(role, { fetchText, nominatim = async () => null, 
       if (p) keep(p, pageAddresses(p.html, role.employer), true);
     }
   }
-  // Each street once; a verified reading wins over an offered one of the same street.
+  // Each place once: one street in its spellings ("2210 Route 9" and "2210 Route 9 Ste A", the structured data's and
+  // the text's), the verified reading first and, among those, the page's structured data before its words.
+  const rank = (p) => (/structured/.test(p.evidence?.how ?? "") ? 0 : /microdata/.test(p.evidence?.how ?? "") ? 1 : 2);
   const out = [];
-  for (const p of [...found, ...offered]) {
-    if (out.some((q) => streetKey(q.street) === streetKey(p.street) && townKey(q.city) === townKey(p.city) && q.state === p.state)) continue;
-    if (p.street) out.push(p);
+  for (const p of [...[...found].sort((a, b) => rank(a) - rank(b)), ...offered]) {
+    if (!p.street || out.some((q) => q.state === p.state && sameTown(q.city, p.city) && samePlace(q.street, p.street))) continue;
+    out.push(p);
   }
   return { places: out, counts };
 }
@@ -363,10 +365,23 @@ export function politeNominatim(fetchJson, { gapMs = 1100, clock = () => Date.no
  */
 export function withoutEchoes(places = []) {
   const proven = places.filter((p) => p.verified);
-  const num = (s) => String(s ?? "").match(/^\d+[A-Za-z]?/)?.[0] ?? "";
-  // The street after its number, in one spelling; a route by its number ("rt 9", "nj 9", "state route 9" alike).
-  const rest = (s) => streetKey(s).replace(/^\S+\s*/, "");
-  const route = (s) => rest(s).match(/(?:^| )(?:rt|hwy|nj|us|state rt|sr|cr)\s*(\d+)$/)?.[1] ?? "";
-  const sameRoad = (a, b) => rest(a) === rest(b) || (!!route(a) && route(a) === route(b)) || (rest(a).length > 3 && rest(b).length > 3 && (rest(a).includes(rest(b)) || rest(b).includes(rest(a))));
-  return places.filter((p) => p.verified || !proven.some((v) => v.state === p.state && sameTown(v.city, p.city) && num(v.street) && num(v.street) === num(p.street) && sameRoad(v.street, p.street)));
+  return places.filter((p) => p.verified || !proven.some((v) => v.state === p.state && sameTown(v.city, p.city) && samePlace(v.street, p.street)));
 }
+
+const num = (s) => String(s ?? "").match(/^\d+[A-Za-z]?/)?.[0] ?? "";
+// The street after its number, in one spelling, a suite or unit taken off; a route by its number ("rt 9", "nj 9").
+const rest = (s) => streetKey(s).replace(/^\S+\s*/, "").replace(/\s+(ste|unit|apt|#)\s*\S+$/, "").replace(/\s+[nsew]$/, "");
+const route = (s) => rest(s).match(/(?:^| )(?:rt|hwy|nj|us|state rt|sr|cr)\s*(\d+)$/)?.[1] ?? "";
+const sameRoad = (a, b) => rest(a) === rest(b) || (!!route(a) && route(a) === route(b)) || (rest(a).length > 3 && rest(b).length > 3 && (rest(a).includes(rest(b)) || rest(b).includes(rest(a))));
+/** Each place once (one street in its spellings, one town): the verified reading kept where there is one. */
+export function onePerPlace(places = []) {
+  const out = [];
+  for (const p of [...places.filter((x) => x.verified), ...places.filter((x) => !x.verified)]) {
+    if (out.some((q) => q.state === p.state && sameTown(q.city, p.city) && samePlace(q.street, p.street))) continue;
+    out.push(p);
+  }
+  return out;
+}
+
+/** One street line in two spellings: the same house number on the same road. */
+export const samePlace = (a, b) => !!num(a) && num(a) === num(b) && sameRoad(a, b);
