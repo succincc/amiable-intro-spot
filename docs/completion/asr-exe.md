@@ -270,6 +270,16 @@ an echo of a proven branch only on the same road; a guessed domain is accepted o
 structured-data name, title, heading or site name; one site per host, the guessed brand domain given its turn; the
 "(2)" mark only where discovery ran. c90fb03: twenty seconds a role (three at most) kept back from Overture's read.
 
+Paylocity rehearsal 47034309350 (main 95486b6 with increment 2, Submit off), read from the lane's log:
+- the raw-control fix holds live: both stops name "work history address (form block 0): a previous employer's ...,
+  held for the program's research"; no "asking the panel" line names a work-history box; the machine id appears only
+  in the shape line the applier logs (2), never in a note;
+- the research step itself ("Previous employers' addresses (before the round)") **timed out after 8 minutes having
+  printed nothing**: the root of "no published address found" is that the research does not run at all in a round.
+  45da70b bounds it: duckdb from wheels only (two minutes at most each, else the employers' own pages alone), a
+  share of six minutes a person (30 to 150 s, forusers.mjs), a start line and its own end per person. Which part
+  hung (the install or the research) is not shown by that log; the next rehearsal's lines will say.
+
 Production slot (after merge): `apply.yml` on main, `ats=paylocity`, `max_jobs=1`, `submit` unchecked, `quick=true`.
 Its step "Previous employers' addresses (before the round)" runs `forusers.mjs employerprep.mjs` for every member
 (8 minutes at most, 100 seconds a person). Writes: `employer_addresses` rows (a new row, or an asked row of the first
