@@ -82,7 +82,7 @@ jobs:
           SEED_BOARDS: ${{ vars.SEED_BOARDS }}
           SEED_BOARDS_CAP: ${{ vars.SEED_BOARDS_CAP }}
           SCHEDULER_STATE_FILE: .feeds/scheduler-state.json
-          SCHEDULER_MAX_BOARDS: ${{ vars.SCHEDULER_MAX_BOARDS }}
+          SCHEDULER_MAX_BOARDS: ${{ vars.SCHEDULER_MAX_BOARDS || '200' }}
           APP_URL: https://applynow.lol
           ENGINE_API_KEY: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_API_KEY || '' }}
           APPLY: ${{ github.event_name == 'schedule' || github.event.inputs.apply == 'true' }}

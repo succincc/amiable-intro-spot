@@ -13,9 +13,11 @@
 
 import { FRESH_DAYS } from "./fresh.mjs";
 import { stateCode, stateName } from "./near.mjs";
+import { ATS_CAPABILITY_MATRIX } from "./activation.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import { boardUrl } from "./seedboards.mjs";
+import crypto from "node:crypto";
 
 let _boardsMod = null;
 async function loadBoardsParsers() {
@@ -35,6 +37,22 @@ function wanted(title, titles, excludes) {
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 const MAX_STATE_AGE_MS = 60 * DAY;
+const MAX_CACHED_JOBS_PER_BOARD = 40;
+
+/** Compact fingerprint of a member's search preferences so 304 boards still fan out to new/updated members. */
+export function memberPrefHash(m) {
+  const key = JSON.stringify({
+    t: (m?.titles ?? []).slice().sort(),
+    e: (m?.excludes ?? []).slice().sort(),
+    r: Boolean(m?.remote_only),
+    ir: m?.include_remote !== false,
+    s: m?.state ?? null,
+    ss: Boolean(m?.same_state_only),
+    sc: m?.same_country_only !== false,
+    f: Number(m?.salary_floor) || 0,
+  });
+  return crypto.createHash("sha256").update(key).digest("hex").slice(0, 12);
+}
 
 /** Load persisted per-board scheduler state (ETag, Last-Modified, tier, backoff) from disk. */
 export function loadSchedulerState(filePath) {
@@ -91,6 +109,43 @@ export async function fetchAtsBoard(board, { headers = {}, fetchImpl = fetch, ti
   let host = "";
 
   switch (ats) {
+    case "workday": {
+      const pod = String(board.pod ?? "wd1").trim();
+      const site = String(board.site ?? "").trim();
+      if (!site) return { status: 0, error: "workday_missing_site", jobs: [] };
+      url = `https://${encodeURIComponent(token)}.${encodeURIComponent(pod)}.myworkdayjobs.com/wday/cxs/${encodeURIComponent(token)}/${encodeURIComponent(site)}/jobs`;
+      try {
+        const res = await fetchImpl(url, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Accept: "application/json", "User-Agent": "ApplyNow", ...headers },
+          body: JSON.stringify({ appliedFacets: {}, limit: 20, offset: 0, searchText: "" }),
+          signal: AbortSignal.timeout(timeoutMs),
+        });
+        const etag = res.headers?.get?.("etag") ?? null;
+        const lastModified = res.headers?.get?.("last-modified") ?? null;
+        if (res.status === 304) return { notModified: true, status: 304, etag, lastModified, jobs: [] };
+        if (!res.ok) return { status: res.status, error: `http_${res.status}`, etag, lastModified, jobs: [] };
+        const raw = await res.json().catch(() => null);
+        const list = Array.isArray(raw?.jobPostings) ? raw.jobPostings : [];
+        const baseHost = `https://${token}.${pod}.myworkdayjobs.com/${site}`;
+        const jobs = list.map((p) => {
+          const extPath = String(p.externalPath ?? "");
+          const jobUrl = extPath.startsWith("http") ? extPath : `${baseHost}${extPath.startsWith("/") ? extPath : `/${extPath}`}`;
+          return {
+            id: String(p.bulletFields?.[0] ?? extPath),
+            title: String(p.title ?? "").trim(),
+            location: String(p.locationsText ?? "").trim(),
+            url: jobUrl,
+            apply_url: jobUrl,
+            posted_at: null,
+            remote: /\bremote\b/i.test(`${p.title ?? ""} ${p.locationsText ?? ""}`),
+          };
+        }).filter((j) => j.title && j.url);
+        return { status: res.status, etag, lastModified, jobs };
+      } catch (e) {
+        return { status: 0, error: String(e?.message ?? e).slice(0, 80), jobs: [] };
+      }
+    }
     case "greenhouse":
       url = `https://boards-api.greenhouse.io/v1/boards/${encodeURIComponent(token)}/jobs`;
       break;
@@ -170,19 +225,19 @@ export async function fetchAtsBoard(board, { headers = {}, fetchImpl = fetch, ti
     let jobs = [];
     switch (ats) {
       case "greenhouse":
-        jobs = (Array.isArray(raw?.jobs) ? raw.jobs : []).map((j) => ({ id: String(j.id ?? ""), title: j.title ?? "", location: j.location?.name ?? "", url: j.absolute_url ?? "", posted_at: j.updated_at ?? j.first_published ?? null }));
+        jobs = (Array.isArray(raw?.jobs) ? raw.jobs : []).map((j) => ({ id: String(j.id ?? ""), title: j.title ?? "", location: j.location?.name ?? "", url: j.absolute_url ?? "", apply_url: j.absolute_url ?? "", description: typeof j.content === "string" ? j.content.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 4000) : "", posted_at: j.updated_at ?? j.first_published ?? null }));
         break;
       case "lever":
-        jobs = (Array.isArray(raw) ? raw : []).map((j) => ({ id: String(j.id ?? ""), title: j.text ?? "", location: j.categories?.location ?? "", url: j.hostedUrl ?? "", posted_at: j.createdAt ? new Date(j.createdAt).toISOString() : null }));
+        jobs = (Array.isArray(raw) ? raw : []).map((j) => ({ id: String(j.id ?? ""), title: j.text ?? "", location: j.categories?.location ?? "", url: j.hostedUrl ?? "", apply_url: j.applyUrl ?? j.hostedUrl ?? "", description: String(j.descriptionPlain ?? "").slice(0, 4000), employment_type: j.categories?.commitment ?? null, posted_at: j.createdAt ? new Date(j.createdAt).toISOString() : null }));
         break;
       case "ashby":
-        jobs = (Array.isArray(raw?.jobs) ? raw.jobs : []).map((j) => ({ id: String(j.id ?? ""), title: j.title ?? "", location: j.location ?? "", url: j.jobUrl ?? "", posted_at: j.publishedAt ?? null }));
+        jobs = (Array.isArray(raw?.jobs) ? raw.jobs : []).map((j) => ({ id: String(j.id ?? ""), title: j.title ?? "", location: j.location ?? "", url: j.jobUrl ?? "", apply_url: j.applyUrl ?? j.jobUrl ?? "", description: String(j.descriptionPlain ?? "").slice(0, 4000), employment_type: j.employmentType ?? null, remote: j.isRemote === true, posted_at: j.publishedAt ?? null }));
         break;
       case "smartrecruiters":
-        jobs = (Array.isArray(raw?.content) ? raw.content : []).map((j) => ({ id: String(j.id ?? ""), title: j.name ?? "", location: [j.location?.city, j.location?.region, j.location?.country].filter(Boolean).join(", "), url: j.ref ?? `https://jobs.smartrecruiters.com/${token}/${j.id}`, posted_at: j.releasedDate ?? null }));
+        jobs = (Array.isArray(raw?.content) ? raw.content : []).map((j) => ({ id: String(j.id ?? ""), title: j.name ?? "", location: [j.location?.city, j.location?.region, j.location?.country].filter(Boolean).join(", "), url: j.ref ?? `https://jobs.smartrecruiters.com/${token}/${j.id}`, apply_url: j.ref ?? `https://jobs.smartrecruiters.com/${token}/${j.id}`, employment_type: j.typeOfEmployment?.label ?? null, posted_at: j.releasedDate ?? null }));
         break;
       case "workable":
-        jobs = (Array.isArray(raw?.jobs) ? raw.jobs : []).map((j) => ({ id: String(j.shortcode ?? ""), title: j.title ?? "", location: [j.city, j.state, j.country].filter(Boolean).join(", "), url: j.url ?? "", posted_at: j.published_on ?? null }));
+        jobs = (Array.isArray(raw?.jobs) ? raw.jobs : []).map((j) => ({ id: String(j.shortcode ?? ""), title: j.title ?? "", location: [j.city, j.state, j.country].filter(Boolean).join(", "), url: j.url ?? "", apply_url: j.application_url ?? j.url ?? "", employment_type: j.employment_type ?? null, remote: j.telecommuting === true, posted_at: j.published_on ?? null }));
         break;
       case "bamboohr": jobs = B.readBamboo(raw, host); break;
       case "breezy": jobs = B.readBreezy(raw, host); break;
@@ -269,14 +324,18 @@ export function unifyDiscoverySources({
         channel,
         channelRank: rank,
         dedupeKey: tupleKey,
-        applicationReady: Boolean(normUrl && /^https?:\/\//.test(normUrl) && title),
+        hasCanonicalUrl: Boolean(normUrl && /^https?:\/\//.test(normUrl)),
+        routeResolved: Boolean(normUrl && /^https?:\/\//.test(normUrl) && title),
+        directAtsSupported: Boolean(raw.ats && ATS_CAPABILITY_MATRIX[String(raw.ats).toLowerCase()]?.applyAdapter),
+        formVerified: false, // never claim form accessibility without an actual form verification pass
       });
     }
     byChannel[channel] = kept;
   }
 
   items.sort((a, b) =>
-    Number(b.applicationReady) - Number(a.applicationReady) ||
+    Number(b.directAtsSupported) - Number(a.directAtsSupported) ||
+    Number(b.routeResolved) - Number(a.routeResolved) ||
     b.channelRank - a.channelRank ||
     (Date.parse(b.posted_at ?? "") || 0) - (Date.parse(a.posted_at ?? "") || 0),
   );
@@ -361,6 +420,8 @@ export function recordBoardOutcome(prev = null, outcome = {}, now = Date.now()) 
     tier: prev?.tier ?? "warm",
     inactive: prev?.inactive ?? false,
     nextDueAt: now + TIER_INTERVAL_MS.warm,
+    cachedJobs: Array.isArray(prev?.cachedJobs) ? prev.cachedJobs : [],
+    deliveredPrefs: prev?.deliveredPrefs && typeof prev.deliveredPrefs === "object" ? { ...prev.deliveredPrefs } : {},
   };
 
   if (outcome.notModified) {
@@ -383,6 +444,8 @@ export function recordBoardOutcome(prev = null, outcome = {}, now = Date.now()) 
   cur.consecutiveFailures = 0;
   if (outcome.etag) cur.etag = outcome.etag;
   if (outcome.lastModified) cur.lastModified = outcome.lastModified;
+  if (Array.isArray(outcome.cachedJobs)) cur.cachedJobs = outcome.cachedJobs.slice(0, MAX_CACHED_JOBS_PER_BOARD);
+  if (outcome.deliveredPrefs) cur.deliveredPrefs = outcome.deliveredPrefs;
   const totalJobs = Number(outcome.totalJobs) || 0;
   const matched = Number(outcome.matchedJobs) || 0;
   cur.lastJobCount = totalJobs;
@@ -455,12 +518,13 @@ export async function runScheduledDiscovery({
     selected: selected.length,
     fetched: 0,
     notModified: 0,
+    notModifiedReplayed: 0,
     inactiveDetected: 0,
     errors: 0,
     rawListings: 0,
     uniqueListings: 0,
     qualifiedListings: 0,
-    applicationReadyListings: 0,
+    routeResolvedListings: 0,
     activeMembers: activeMembers.length,
     durationMs: 0,
   };
@@ -489,7 +553,33 @@ export async function runScheduledDiscovery({
       stats.fetched++;
       if (res?.notModified) {
         stats.notModified++;
-        stateMap.set(key, recordBoardOutcome(meta, { notModified: true }, now));
+        const delivered = { ...(meta?.deliveredPrefs ?? {}) };
+        const cached = Array.isArray(meta?.cachedJobs) ? meta.cachedJobs : [];
+        // Fan out cached open postings to newly onboarded or preference-updated active members
+        // so HTTP 304 never starves members who haven't seen this board snapshot yet.
+        if (cached.length) {
+          for (const m of activeMembers) {
+            const mid = m.user_id ?? m.id;
+            const ph = memberPrefHash(m);
+            if (delivered[mid] === ph) continue;
+            const bucket = perMember.get(mid);
+            if (!bucket) continue;
+            for (const job of cached) {
+              const dedupeKey = `${String(board.ats).toLowerCase()}|${String(job.url ?? job.id ?? `${board.token}:${job.title}`).toLowerCase()}`;
+              if (bucket.seen.has(dedupeKey)) continue;
+              if (!matchesMemberPrefs(job, m, now)) continue;
+              bucket.seen.add(dedupeKey);
+              bucket.items.push({ ...job, ats: board.ats, company: job.company ?? board.name ?? board.token, source: `catalog:${board.ats}` });
+              stats.qualifiedListings++;
+              stats.notModifiedReplayed++;
+              if (job.url && /^https?:\/\//i.test(job.url) && job.title) stats.routeResolvedListings++;
+            }
+            delivered[mid] = ph;
+          }
+        }
+        const next304 = recordBoardOutcome(meta, { notModified: true }, now);
+        next304.deliveredPrefs = delivered;
+        stateMap.set(key, next304);
         continue;
       }
       if (res?.error || res?.status === 404 || res?.status === 410) {
@@ -516,18 +606,34 @@ export async function runScheduledDiscovery({
           if (!bucket || bucket.seen.has(dedupeKey)) continue;
           if (!matchesMemberPrefs(job, m, now)) continue;
           bucket.seen.add(dedupeKey);
-          bucket.items.push({ ...job, ats: board.ats, company: job.company ?? board.name ?? board.token });
+          bucket.items.push({ ...job, ats: board.ats, company: job.company ?? board.name ?? board.token, source: `catalog:${board.ats}` });
           boardMatches++;
           stats.qualifiedListings++;
-          if (isReady) stats.applicationReadyListings++;
+          if (isReady) stats.routeResolvedListings++;
         }
       }
 
+      const delivered = { ...(meta?.deliveredPrefs ?? {}) };
+      for (const m of activeMembers) delivered[m.user_id ?? m.id] = memberPrefHash(m);
+      const compactJobs = jobs.slice(0, MAX_CACHED_JOBS_PER_BOARD).map((j) => ({
+        id: j.id ?? null,
+        title: j.title ?? "",
+        location: j.location ?? "",
+        url: j.url ?? "",
+        apply_url: j.apply_url ?? j.url ?? "",
+        posted_at: j.posted_at ?? null,
+        remote: Boolean(j.remote),
+        employment_type: j.employment_type ?? null,
+        salary_min: j.salary_min ?? null,
+        salary_max: j.salary_max ?? null,
+      }));
       const next = recordBoardOutcome(meta, {
         etag: res?.etag ?? null,
         lastModified: res?.lastModified ?? null,
         totalJobs: jobs.length,
         matchedJobs: boardMatches,
+        cachedJobs: compactJobs,
+        deliveredPrefs: delivered,
       }, now);
       if (next.inactive && !meta?.inactive) stats.inactiveDetected++;
       stateMap.set(key, next);

@@ -1,3 +1,49 @@
+import { toJobQueueRow } from "./activation.mjs";
+
+/**
+ * Ingest unified, qualified, direct-ATS opportunities into ApplyNow's existing
+ * `public.jobs` table per active member (`status: "new"`, deduplicated by
+ * `on_conflict=user_id,url`) so they flow automatically through the certified
+ * scorer -> tailor -> autonomous applier -> Question Zero 2.0 -> evidence pipeline.
+ */
+export async function ingestUnifiedJobsToQueue({
+  perMemberUnified,
+  db,
+  apply = false,
+  maxPerMember = 100,
+} = {}) {
+  const summary = { membersProcessed: 0, rowsPrepared: 0, rowsInserted: 0, errors: 0, byMember: {} };
+  for (const [memberId, items] of perMemberUnified.entries()) {
+    const rows = [];
+    for (const item of items ?? []) {
+      const row = toJobQueueRow(item);
+      if (!row) continue;
+      rows.push(row);
+      if (rows.length >= maxPerMember) break;
+    }
+    summary.membersProcessed++;
+    summary.rowsPrepared += rows.length;
+    let inserted = 0;
+    if (apply && rows.length) {
+      const actHeaders = memberId && memberId !== "owner" ? { "x-act-as": memberId } : {};
+      for (let i = 0; i < rows.length; i += 50) {
+        try {
+          const got = await db("jobs?on_conflict=user_id,url&select=id", {
+            method: "POST",
+            headers: { ...actHeaders, Prefer: "resolution=ignore-duplicates,return=representation" },
+            body: JSON.stringify(rows.slice(i, i + 50)),
+          });
+          inserted += Array.isArray(got) ? got.length : 0;
+        } catch {
+          summary.errors++;
+        }
+      }
+    }
+    summary.rowsInserted += inserted;
+    summary.byMember[memberId] = { prepared: rows.length, inserted };
+  }
+  return summary;
+}
 // Employers that are hiring near home right now, from public job feeds.
 //
 // Indeed, LinkedIn and ZipRecruiter mostly list jobs that live somewhere
@@ -897,6 +943,12 @@ if (process.env.FEEDS_IMPORT_ONLY !== "1") {
 
   // FreeHire public employer-direct ATS search (freehire.mjs): shared query cache,
   // member-specific filtering, START/STOP enforcement, zero extra cost.
+  const perMemberChannels = new Map();
+  const addMemberChannel = (mid, channel, item) => {
+    if (!perMemberChannels.has(mid)) perMemberChannels.set(mid, { atsCatalog: [], freehire: [], externalFeeds: [] });
+    perMemberChannels.get(mid)[channel].push(item);
+  };
+
   if (String(process.env.FREEHIRE ?? "").toLowerCase() !== "false") {
     try {
       const { runSharedFreehireDiscovery } = await import("./freehire.mjs");
@@ -906,6 +958,7 @@ if (process.env.FEEDS_IMPORT_ONLY !== "1") {
         if (res.skipped) continue;
         for (const item of res.items) {
           fhKept++;
+          addMemberChannel(mid, "freehire", { ...item, source: `freehire:${item.source ?? "ats"}` });
           const link = boardLink(item.apply_url) ?? boardLink(item.url) ?? item.url ?? null;
           hits.push({ name: item.company, source: "freehire", ...(link ? { link } : {}), ...(mid !== "owner" ? { other: true } : {}) });
         }
@@ -924,7 +977,7 @@ if (process.env.FEEDS_IMPORT_ONLY !== "1") {
       const { loadSeed } = await import("./seedboards.mjs");
       const { loadSchedulerState, saveSchedulerState, runScheduledDiscovery, fetchAtsBoard } = await import("./discovery-scheduler.mjs");
       const stateFile = process.env.SCHEDULER_STATE_FILE || "";
-      const maxBoards = Math.max(0, Math.min(200, Number(process.env.SCHEDULER_MAX_BOARDS || 40) || 40));
+      const maxBoards = Math.max(0, Math.min(400, Number(process.env.SCHEDULER_MAX_BOARDS || 200) || 200));
       if (maxBoards > 0) {
         const stateMap = loadSchedulerState(stateFile);
         const sched = await runScheduledDiscovery({
@@ -933,7 +986,7 @@ if (process.env.FEEDS_IMPORT_ONLY !== "1") {
           stateMap,
           fetchBoard: (b, o) => fetchAtsBoard(b, o),
           maxBoards,
-          maxConcurrency: 8,
+          maxConcurrency: 12,
         });
         if (stateFile) saveSchedulerState(stateFile, sched.stateMap);
         let schedKept = 0;
@@ -941,15 +994,39 @@ if (process.env.FEEDS_IMPORT_ONLY !== "1") {
           if (bucket.skipped) continue;
           for (const item of bucket.items) {
             schedKept++;
+            addMemberChannel(mid, "atsCatalog", item);
             const link = boardLink(item.url) ?? item.url ?? null;
             hits.push({ name: item.company, source: `catalog:${item.ats}`, ...(link ? { link } : {}), ...(mid !== "owner" ? { other: true } : {}) });
           }
         }
         bySource.catalog_scheduler = schedKept;
-        console.log(`catalog scheduler: selected ${sched.stats.selected}, fetched ${sched.stats.fetched}, 304 ${sched.stats.notModified}, inactive ${sched.stats.inactiveDetected}, qualified ${sched.stats.qualifiedListings} in ${Math.round(sched.stats.durationMs / 100) / 10}s`);
+        console.log(`catalog scheduler: selected ${sched.stats.selected}, fetched ${sched.stats.fetched}, 304 ${sched.stats.notModified} (replayed ${sched.stats.notModifiedReplayed}), inactive ${sched.stats.inactiveDetected}, qualified ${sched.stats.qualifiedListings} in ${Math.round(sched.stats.durationMs / 100) / 10}s`);
       }
     } catch (e) {
       tally.errors.push(`catalog_scheduler: ${String(e?.message ?? e).slice(0, 40)}`);
+    }
+  }
+
+  // Unify and deduplicate per-member listings across channels and ingest directly
+  // into ApplyNow's existing `public.jobs` queue (preserving all job-specific metadata).
+  if (perMemberChannels.size > 0) {
+    try {
+      const { unifyDiscoverySources } = await import("./discovery-scheduler.mjs");
+      const perMemberUnified = new Map();
+      let dedupDropped = 0;
+      for (const [mid, ch] of perMemberChannels.entries()) {
+        const u = unifyDiscoverySources({
+          atsCatalog: ch.atsCatalog,
+          freehire: ch.freehire,
+          externalFeeds: ch.externalFeeds,
+        });
+        dedupDropped += u.duplicatesDropped;
+        perMemberUnified.set(mid, u.items);
+      }
+      const queued = await ingestUnifiedJobsToQueue({ perMemberUnified, db, apply: APPLY, maxPerMember: 100 });
+      console.log(`unified queue ingestion: members ${queued.membersProcessed}, prepared ${queued.rowsPrepared}, inserted ${queued.rowsInserted}, dedupDropped ${dedupDropped}, errors ${queued.errors}${APPLY ? "" : " (report only)"}`);
+    } catch (e) {
+      tally.errors.push(`queue_ingest: ${String(e?.message ?? e).slice(0, 40)}`);
     }
   }
 

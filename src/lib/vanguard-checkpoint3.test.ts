@@ -135,7 +135,7 @@ describe("Checkpoint 3: Discovery Scheduler Performance & 30-Member Fan-Out", ()
     expect(run.stats.inactiveDetected).toBe(1);
     expect(run.stats.uniqueListings).toBe(1);
     expect(run.stats.qualifiedListings).toBe(25);
-    expect(run.stats.applicationReadyListings).toBe(25);
+    expect(run.stats.routeResolvedListings).toBe(25);
     expect(stateMap.get("bamboohr|deadco|").inactive).toBe(true);
 
     // Dead board is excluded from immediate re-selection

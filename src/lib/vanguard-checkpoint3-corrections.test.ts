@@ -109,7 +109,8 @@ describe("Checkpoint 3 Corrections: Persistent Scheduler State & 5-Channel Unifi
       external_feeds: 1,
       cold_catalog: 1,
     });
-    expect(unified.items[0].applicationReady).toBe(true);
+    expect(unified.items[0].routeResolved).toBe(true);
+    expect(unified.items[0].formVerified).toBe(false);
   });
 });
 
