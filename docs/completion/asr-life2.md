@@ -71,3 +71,45 @@ Artifacts: `monitor-*` (resolve.yml) carry `stats-*.json` (counts) and `found-*.
 secret (no key: not written). `catalogue-cold` / `catalogue-coldtier` (natcat, natcold) carry the shared employer
 catalogue (public directory records: names, domains, states), no person's data; they are employer names in a
 public artifact: an owner decision whether to keep publishing them (no change made).
+
+## Defense: integrated security assessment against main 070e15f (LIFE3, 3 Dec, 03:30 to 04:30 UTC)
+
+Read: every `*.functions.ts` (createServerFn with and without the auth middleware), every route under
+`src/routes/api`, every use of the service client, the new pieces on main (Lovable's three-section Questions page
+8a7b07e, `requestPass`, `sessionowner.ts bindUser` coalescing, migration 20261212100000), href sinks in the panel.
+
+| Area | Finding | Severity | State |
+|---|---|---|---|
+| requestPass (a save or the button dispatches the resolve pass with the owner's repository token) | any signed-in login, a held or revoked one included, could dispatch; the button had no throttle (only saves did): a script could spend the token's API allowance (runners are bounded by the workflow's concurrency group: one running, one waiting) | medium | **fixed** (fd2d864): active person only (asked of the database as the person), none while the last pass is on its way, at most one a minute per person per server instance; 3 tests |
+| requestPass, residual | the "on its way" check reads the person's own `resolve_passes` row, which their session may update | low | open: a column grant (requested_at written only by the server) needs a migration; the per-instance limiter and the concurrency group bound it meanwhile |
+| sessionowner.ts bindUser / loadReview coalescing | keyed by `context.userId` from verified claims (`getClaims`), never from the caller; a load is shared only by the same verified person, and nothing is kept after it ends | none found | kept |
+| Server functions without the auth middleware | one: `getPublicPortfolio` (public by design: a page the person published, slug of 16 to 32 characters, `publicView` fields only) | none | kept |
+| Service client in server functions | `members` and `provision` check `is_app_owner` as the person first; `calling` and `engine` go through `serverClientFor` (active person, `forUser`); `companies` reads the shared catalogue only | none found | kept |
+| API routes | every engine route checks `x-engine-key` (`engineKeyOk`); `access/request` is the rate-limited public door; `google/callback` binds the OAuth state to the browser that started it | none found | kept |
+| Employer address columns (20261212100000) | provenance written by a trigger from status; `user_confirmed` only from status `confirmed`; invoker, empty search path, revoked from public/anon/authenticated; own_rows policies unchanged; https-only source_url | none found | kept |
+| Questions page (8a7b07e) | interface only; it calls existing own-session functions | none found | kept |
+| Untrusted posting and mail content in the panel | React 19.2.8 blocks `javascript:` URLs in `href`; posting links go through `httpOnly` in journey.ts; mail bodies rendered as text; no `dangerouslySetInnerHTML` outside the chart library's static CSS | none found | kept |
+| Public logs | "worked for employer-xxxxx Financial Group": the rest of a name after its alias (run 47015143821) | medium (public) | **fixed** (quiet.mjs + unit check); the published log stays until it expires (30 days) or the owner deletes that run's logs |
+| Owner least privilege | the owner's ordinary session read members' archived rows and could change their uploaded files | high | **fixed** by #29 (tested: SQL and real PostgREST, fails without it) |
+
+## Autonomy audit (read only; 3 Dec)
+
+Evidence: `node autonomy.mjs` on this branch: 32 steps in 9 stages, 18 need nobody, 9 the person's once, 5 theirs
+each time; 0 done by the extension; 0 problems. The clock: watch.yml every 10 minutes (cron plus backfill) calls
+`/api/public/cron/tick` and starts each workflow of its `jobs_list` when due.
+
+| Subsystem | Trigger | Runs with the website closed | Defect |
+|---|---|---|---|
+| Discovery | discover.yml (clock, 2 h), sweep.yml (clock, 4 h; own cron paused by the 1 Dec database-load hold), feeds (12 h), boards (4 h), major-boards (6 h), usajobs (12 h), natcat (6 h), crawl (24 h), nearby (72 h) | yes: GitHub Actions on the clock | sweep's own cron paused (the clock covers it) |
+| Qualification (scoring) | measure.yml (clock, 2 h; own cron 3 h), sweep `score` | yes | none |
+| Tailoring | tailor.yml (clock, 1 h; own cron 3 h) | yes | none |
+| Apply | apply.yml (clock, 1 h, as_scheduled; own cron 3 h), quick.yml (clock, 1 h), ATS lanes (oracle, successfactors, icims, adp, ukg, smartrecruiters, jobposting) | yes; only for people with START on (forusers.mjs reads `profile.autopilot`) | none |
+| Question resolution | answers.yml (clock, 6 h, pass), resolve.yml (clock, 6 h); a save in the panel starts a pass at once (requestPass) | yes (6 h at most); faster only when a save is made | a save starts a pass only where the panel has GITHUB_TOKEN and GITHUB_REPO set (not verifiable from here) |
+| Employer accounts | inside apply rounds (passwords.mjs, sealed), the person's switch | yes | none |
+| Gmail sync | tick turn `mail` (claim every 25 min, watch every 10 min); mail.yml is report only | yes, every 25 to 35 min (the scheduler drops some watch runs; backfill restarts it) | none |
+| Verification codes, links, receipts | `/api/public/email/verify-code`, `verify-link` from apply rounds; receipts in the tick's mail turn | yes | none |
+| Follow-ups | tick mail turn (replyplan.server.ts), outreach.yml (clock, 6 h, mode=send; OUTREACH_SEND_KEY unset by decision, so dry), summary.yml (12:07 UTC) | yes | sending stays off by owner decision |
+| Assessments | invitations recorded and reminded in the tick's mail turn (assessagent.server.ts); taking one: assess.yml by hand only | recording yes; taking: off by design (rules) | none |
+| Interview scheduling | tick mail turn (calendar.server.ts, booked counts) | yes, once the person marked their windows | none |
+| Calling (where enabled) | tick turn `calls` (every 25 min), off unless switched on | yes | none |
+| Recovery | watch.yml restarts what has not run (job table, backfill), tick `health` (every 25 min) emails the owner when something stopped; stuck.yml, holdfail.yml by hand | yes | none |
