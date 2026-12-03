@@ -13590,14 +13590,14 @@ if (process.features?.typescript) {
 
 {
   // asr/thru (flushexit.mjs): a round's last lines reach the log. Before: a process that printed more than the pipe holds
-  // (64 KiB) and then called process.exit lost the rest (15 of 27 production lane logs of 3 Dec end at 65,536 bytes,
+  // (64 KiB here; a socket pair holds more, so 3 MB is written) and then called process.exit lost the rest (15 of 27 production lane logs of 3 Dec end at 65,536 bytes,
   // without their verdict or the "round degraded" reason). The same child, read slowly, with and without the flush.
   const { spawn } = await import("node:child_process");
   const { fileURLToPath } = await import("node:url");
   const fx = await import("./flushexit.mjs");
   const mod = new URL("./flushexit.mjs", import.meta.url).href;
   const run = (flush) => new Promise((resolve) => {
-    const code = `const big = Buffer.from(("x".repeat(99) + "\\n").repeat(3000)); process.stdout.write(big); console.log("LAST LINE");` +
+    const code = `const big = Buffer.from(("x".repeat(99) + "\\n").repeat(30000)); process.stdout.write(big); console.log("LAST LINE");` +
       (flush ? `import(${JSON.stringify(mod)}).then((m) => m.exitFlushed(3));` : `process.exit(3);`);
     const child = spawn(process.execPath, ["--input-type=module", "-e", code], { stdio: ["ignore", "pipe", "ignore"], cwd: fileURLToPath(new URL(".", import.meta.url)) });
     const parts = [];
@@ -13612,9 +13612,9 @@ if (process.features?.typescript) {
   const fake = { writableLength: 10, destroyed: false };
   const bounded = await fx.drained({ streams: [fake], maxMs: 50, stepMs: 10, sleep: async () => { waited++; } , now: (() => { let t = 0; return () => (t += 20); })() });
   check("thru: the round's last lines reach the log before the exit (flushexit.mjs), exit code unchanged, the wait bounded", [
-    before[1], before[0] < 300010, after, fx.pendingOutput([{ writableLength: 5 }, { writableLength: 7, destroyed: true }, null]), bounded, waited > 0,
+    before[1], before[0] < 3000010, after, fx.pendingOutput([{ writableLength: 5 }, { writableLength: 7, destroyed: true }, null]), bounded, waited > 0,
     await fx.exitFlushed(75, { exit: (c) => c, streams: [] }),
-  ], [false, true, [300010, true, 3], 5, false, true, 75]);
+  ], [false, true, [3000010, true, 3], 5, false, true, 75]);
 }
 
 // asr/exe (historyaddress.mjs): a previous employer's address control, by its machine id on any system, is the
