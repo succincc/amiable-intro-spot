@@ -690,7 +690,10 @@ function resolveLayers(question0, options = [], ctx0 = {}) {
   // work history", confirmed and resolved rows alike), so there the box is settled without the field-release switch;
   // on any other system the applier does not type these blocks yet, and the box stays the person's as before.
   const typesHistory = [ctx.posting?.url, ctx.posting?.apply_url].some((u) => { try { return /(^|\.)paylocity\.com$/i.test(new URL(String(u)).hostname); } catch { return false; } });
-  if ((fieldRelease || typesHistory) && (r.source === "person" || (r.source === "generated" && !r.answer)) && (workHistoryAddressAsked(question0) || workHistoryAddressAsked(question))) {
+  // (Never on the field-release switch's DEFAULT alone: it is on by default since 3 Dec, and a block the applier does
+  // not type would be released by the pass and parked again. A caller that asks for field release itself, as the
+  // applier's own call does, has it as before.)
+  if ((typesHistory || ctx0.fieldRelease === true) && (r.source === "person" || (r.source === "generated" && !r.answer)) && (workHistoryAddressAsked(question0) || workHistoryAddressAsked(question))) {
     const h = historyAddressesReady(ctx.employerAddresses, ctx.roles, { addressFor, rolesFrom }, p.street || p.address ? { street: p.street ?? p.address, city: p.city, zip: p.postal_code } : null);
     if (h) r = { source: "verified", answer: "the previous employers' addresses on file", ask: null, modelCalls: 0, why: h.why, typedByApplier: true };
   }
