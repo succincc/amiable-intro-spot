@@ -178,6 +178,10 @@ export const CASES = [
   // asr/rec5 (production pass 47050250840): the Yes and the No of one statement; a line claiming a status is never taken.
   ["sponsorship lines", true, "Will you now or in the future require the company to file, transfer, and/or sponsor an employment-based visa petition on your behalf?", ["Yes, I will need the company to sponsor my work visa", "No, I will not need the company to sponsor my work visa"], S, "No, I will not need the company to sponsor my work visa"],
   ["sponsorship lines", true, "Will you now or in the future require the company to file, transfer, and/or sponsor an employment-based visa petition on your behalf?", ["Yes", "No, I am a U.S. citizen or permanent resident"], S, null],
+  // coordinator, 3 Dec: the production wording that held 56 stopped applications ("… extend, or otherwise support …").
+  ["sponsorship", true, "will you now or in the future require the company to file, transfer, sponsor, extend, or otherwise support an employment-based immigration petition or application", YN, S, "No"],
+  ["sponsorship", true, "will you now or in the future require the company to file, transfer, renew, extend, or otherwise support an employment-based immigration petition or application", YN, S, "No"],
+  ["sponsorship", true, "will you now or in the future require the company to file, transfer, sponsor, extend, or otherwise support an employment-based immigration petition or application", YN, S, null, "nofacts"],
   // asr/rec7: the "file, transfer, and/or sponsor" family in its standard Workday and Greenhouse forms.
   ["sponsorship family", true, "Will you now or in the future require the company to file, transfer, and/or sponsor an employment-based visa petition (e.g. H-1B) on your behalf?", YN, S, "No"],
   ["sponsorship family", true, "Will you now or in the future require the company to file, transfer, and/or sponsor an immigration case on your behalf?", YN, S, "No"],

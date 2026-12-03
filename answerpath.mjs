@@ -769,7 +769,8 @@ export function writtenSound(text, { resume = "", job = null, maxLength = null }
 }
 
 const PERSON_ONLY = /^(statement:|fact:|selfid:|profile:)/;
-const SPONSOR_WORDS = /\bsponsor|\bvisa\b|\bh ?1b\b|\bwork permit\b/;
+// coordinator, 3 Dec (production, 56 stops): requiring the company to support an immigration petition, case or application is sponsorship, said without the word.
+const SPONSOR_WORDS = /\bsponsor|\bvisa\b|\bh ?1b\b|\bwork permit\b|\b(?:require|need)s?\b[^?]{0,100}\bimmigration (?:petition|case|application)\b/;
 const WORK_AUTH_WORDS = /\b(authori[sz]ed to work|legally authori[sz]ed|work authori[sz]ation|eligible to work|right to work|legally (able|permitted|entitled) to work|authori[sz]ation to work)\b/;
 const FACT_KEYS = new Map(Object.entries(FACT_ITEM).map(([f, q]) => [questionKey(q), f]));
 

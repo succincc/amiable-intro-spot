@@ -57,7 +57,8 @@ export const GENERAL_YEARS =
 export const WORK_AUTH =
   /authorized to work|work authorization|legal authorization|authorization to work|eligible to work|right to work|permitted to work|entitled to work|permission to work/;
 /** Sponsorship or a visa. On a key. */
-export const SPONSOR = /\bsponsor|\bvisa\b|\bh ?1b\b|\bwork permit\b/;
+// coordinator, 3 Dec (production, 56 stops): requiring the company to support an immigration petition, case or application is sponsorship, said without the word.
+export const SPONSOR = /\bsponsor|\bvisa\b|\bh ?1b\b|\bwork permit\b|\b(?:require|need)s?\b[^?]{0,100}\bimmigration (?:petition|case|application)\b/;
 /** "Without sponsorship", "do not require sponsorship": the question asks the other way round. On a key. */
 const NOT_NEEDING =
   /\bwithout (needing |requiring |the need for |any )?(visa |employer |employment )?(sponsorship|a visa|sponsor)|\b(do not|dont|don t|will not|wont|won t|never|not) (now or in the future )?(need|require)\b/;
