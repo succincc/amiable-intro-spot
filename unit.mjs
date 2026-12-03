@@ -13745,5 +13745,57 @@ if (process.features?.typescript) {
 }
 
 
+{
+  // asr/thru (blockclass.mjs, owner's scope of 3 Dec): every block split into (a) genuine, (b) an ordinary failure filed
+  // as a check, (c) a session, (d) a technical error; (b)-(d) offered again automatically, bounded (attempts kept, below
+  // three, after twelve hours, never one pressed or held); (a) routed to the same vacancy open under another address.
+  const B = await import("./blockclass.mjs");
+  const fsx = await import("node:fs");
+  const now = Date.parse("2026-12-03T05:00:00Z");
+  const old = "2026-12-02T10:00:00Z", fresh = "2026-12-03T01:00:00Z";
+  const row = (id, help_reason, last_error, extra = {}) => ({ id, status: "needs_help", ats: "workday", help_reason, last_error, attempts: 1, updated_at: old, ...extra });
+  const rows = [
+    row("r1", "captcha", "human check: recaptcha picture challenge, on the page. Open the posting to finish it."),
+    row("r2", "captcha", "Bamboohr: handed to you unopened. Its Submit meets a human check for this browser."),
+    row("r3", "captcha", "The portal's first step ran its own invisible human check on the visit and refused the email twice"),
+    row("r4", "captcha", "This employer's portal asked for a human check on 2 applications in the last two weeks; set out unopened."),
+    row("r5", "captcha", "please try again later"),
+    row("r6", "login", "this portal's sign-in already refused an earlier job in this run; not trying it again"),
+    row("r7", "login", "ADP says an account already exists under this email, and takes applications from it only signed in."),
+    row("r8", "error", "page.goto: Timeout 30000ms exceeded."),
+    row("r9", "error", "frame.$$: Frame was detached"),
+    row("r10", "no_form", "Never reached an application form — the page has no fields on it at all."),
+    row("r11", "incomplete", "Filled 8 fields, then the portal refused to move past this screen over 2 question(s)"),
+    row("r12", "error", "page.goto: Timeout 30000ms exceeded.", { submitted_at: "2026-12-02T09:00:00Z" }),
+    row("r13", "captcha", "Filled 12 fields and pressed submit; the portal answered with a captcha challenge"),
+    row("r14", "error", "page.goto: Timeout 30000ms exceeded.", { attempts: 3 }),
+    row("r15", "error", "page.goto: Timeout 30000ms exceeded.", { updated_at: fresh }),
+    row("r16", "apply_yourself", "A job board takes this application only on its own site."),
+  ];
+  const cls = rows.map((r) => B.blockClass(r).cls);
+  const offers = B.recoverableOffers(rows, { now, mayOfferAgain: (r) => r.id !== "r9" }).map((o) => o.id);
+  const alt = B.alternativesFor(
+    [{ id: "g1", title: "Store Manager", company: "Acme Parts", location: "Springfield, IL", ats: "smartrecruiters", url: "u1" }, { id: "g2", title: "Clerk", company: "Beta Foods", location: "Springfield, IL", ats: "ashby", url: "u2" }, { id: "g3", title: "Driver", company: "Cedar Works", location: "Springfield, IL", ats: "ashby", url: "u3" }],
+    [{ id: "o1", title: "Store Manager", company: "Acme Parts Inc.", location: "Springfield, IL", ats: null, url: "u9", status: "queued" }, { id: "o2", title: "Clerk", company: "Beta Foods", location: "Springfield, IL", ats: "greenhouse", url: "u8", status: "applied" }],
+  );
+  const audit = B.blockAudit(rows, { now, all: [] });
+  const writes = [];
+  const fakeDb = async (path, init) => { if (init?.method === "PATCH") { writes.push([path, JSON.parse(init.body)]); return null; } return rows.filter((r) => ["captcha", "login", "error", "no_form"].includes(r.help_reason)).map((r) => ({ ...r, updated_at: old })); };
+  const quiet = () => {};
+  const sentNone = await B.requeueRecoverable(fakeDb, { dryRun: true, log: quiet });
+  const n = await B.requeueRecoverable(fakeDb, { log: quiet, sentPerhaps: () => false, mayOfferAgain: () => true });
+  const ap = fsx.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
+  check("thru: blocks classed a/b/c/d; b-d offered again bounded (attempts kept, below 3, after 12 h, never pressed); a routed to the same vacancy elsewhere", [
+    cls, offers, alt.routed.map((x) => `${x.id}>${x.to}`), alt.done, alt.handoff,
+    audit.byClass, audit.recoverableNow, sentNone, n, writes.every(([p2, b]) => /status=eq\.needs_help/.test(p2) && /attempts=lt\.3/.test(p2) && /submitted_at=is\.null/.test(p2) && b.status === "queued" && !("attempts" in b)),
+    /if \(LEADS_THE_ROUND\) await requeueRecoverable\(db, \{ dryRun: DRY_RUN, sentPerhaps, mayOfferAgain,/.test(ap),
+  ], [
+    ["a", "a", "b", "b", "d", "c", "a", "d", "d", "d", "person", "pressed", "pressed", "d", "d", "a"],
+    ["r3", "r4", "r5", "r6", "r8", "r10"], ["g1>o1"], ["g2"], ["g3"],
+    { a: 4, b: 2, c: 1, d: 6, person: 1, pressed: 2, other: 0 }, { b: 2, c: 1, d: 4 }, 0, 8, true, true,
+  ]);
+}
+
+
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

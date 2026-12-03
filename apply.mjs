@@ -36,6 +36,7 @@ import { FIELD_SELECTOR, refusalNames, unanswered as unansweredOf, questionOf, c
 import { signInWithRetry, retrying, SUSPENDED_EXIT } from "./signinretry.mjs";
 import { exitFlushed } from "./flushexit.mjs"; // asr/thru
 import { sightingsInWindow } from "./sightings.mjs"; // asr/thru
+import { requeueRecoverable } from "./blockclass.mjs"; // asr/thru
 import { claimGate } from "./budget.mjs"; // fc-resilience: backpressure and the breaker at each claim
 import { secondPassAfterSignIn, secondPassOutcome, SECOND_PASS_WALL } from "./signinagain.mjs";
 import { discoveryOf, howHeardWant, sourcePrefsFor, cleanLabel, notApplicationField, termsAuthorized } from "./formintel.mjs";
@@ -17623,6 +17624,8 @@ const main = async () => {
 
   try {
     await requeueStaleParked();
+    // asr/thru (blockclass.mjs): a block that was not the employer's requirement (b, c, d) offered again, bounded.
+    if (LEADS_THE_ROUND) await requeueRecoverable(db, { dryRun: DRY_RUN, sentPerhaps, mayOfferAgain, submitColumn: SUBMIT.column, used }).catch(() => 0);
     await requeueAwaitingMail();
     await requeueForTrial();
 
