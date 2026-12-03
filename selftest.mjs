@@ -1261,6 +1261,7 @@ const UKGX_SAVED = [];
 let plainGot = null;
 let qualsGot = null;
 let wdGot = null;
+const wdLoc = []; // asr/exe: what the work-experience Location boxes held, each time one changed
 let ghBoardSent = 0;
 const wdRefused = [];
 /** Which button of the Workday posting's cookie banner was pressed ("blankdoor"), in order. */
@@ -1352,7 +1353,10 @@ const agentAsked = { agent: 0, other: 0 };
 // Employer-history cases: the person's roles (experience rows) and their stored
 // employer addresses; null addresses = the table is not there yet. Made up.
 const HIST = { experience: [], addresses: [], saved: [] };
-const histReset = (experience = [], addresses = []) => { HIST.experience = experience; HIST.addresses = addresses; HIST.saved = []; };
+const histReset = (experience = [], addresses = []) => { HIST.experience = experience; HIST.addresses = addresses; HIST.saved = []; ASKED.length = 0; };
+// asr/exe: every question handed to the person (POST /rest/v1/answers), its words only, for the cases that must hand none.
+const ASKED = [];
+const askedHistory = () => ASKED.filter((q) => /work.?history|work.?experience|employment|\blocation\b|address|\bcity\b|\bzip\b|\bstate\b/i.test(q));
 const FIXTURE_ROLE = { company: "Fixture Goods LLC", title: "Owner", location: "Toms River, NJ", start_date: "2019", end_date: "2025", details: "" };
 const histRow = (over = {}) => ({ employer_key: "fixture goods", employer: "Fixture Goods LLC", branch_key: "toms river|NJ", role_city: "Toms River", role_state: "NJ", status: "confirmed", street: "200 Fixture Way", street2: null, city: "Toms River", region: "NJ", postal_code: "08753", source: "person", reason: null, options: [], ...over });
 const server = http.createServer((req, res) => {
@@ -1533,6 +1537,12 @@ const server = http.createServer((req, res) => {
   if (url.pathname === "/ukg/thirdparty") { ukgThirdParty++; res.writeHead(200, { "Content-Type": "text/html" }); return res.end("<p>third party</p>"); }
   if (url.pathname.startsWith("/ukg/u/reset")) { ukgReset++; res.writeHead(200, { "Content-Type": "text/html" }); return res.end('<form><p><label for="e">Email address</label><input id="e" type="email"></p><p><button type="button">Continue</button></p></form>'); }
   if (url.pathname === "/ukg/u/signup" && req.method === "POST") { ukgSignups++; req.resume(); res.writeHead(200, { "Content-Type": "text/html" }); return res.end(UKG_SIGNUP("The user already exists.")); }
+  if (url.pathname === "/wd/loc") {
+    let body = "";
+    req.on("data", (d) => (body += d));
+    req.on("end", () => { try { wdLoc.push(JSON.parse(body)); } catch { /* none */ } res.writeHead(200, { "Content-Type": "application/json" }); res.end("{}"); });
+    return;
+  }
   if (url.pathname === "/wd/got" || url.pathname === "/wd/refused") {
     let body = "";
     req.on("data", (d) => (body += d));
@@ -1709,6 +1719,12 @@ const server = http.createServer((req, res) => {
       return;
     }
     return send("application/json", JSON.stringify(HIST.addresses));
+  }
+  if (url.pathname === "/rest/v1/answers" && req.method === "POST") {
+    let b = "";
+    req.on("data", (d) => (b += d));
+    req.on("end", () => { try { for (const r of [].concat(JSON.parse(b))) ASKED.push(String(r?.question ?? "")); } catch { /* none */ } send("application/json", "[]"); });
+    return;
   }
   if (url.pathname.startsWith("/rest/v1/")) return send("application/json", "[]");
   if (url.pathname.startsWith("/api/")) return send("application/json", "{}");
@@ -2820,6 +2836,39 @@ const cases = [
     },
   },
   {
+    // asr/exe (historyaddress.mjs): Workday's work-experience Location box, named only "workExperience-<n>--location".
+    name: "work history address: workday, each block's Location box (named only by its id) takes the town the person gave for that role, never the home town; sent once, nothing asked",
+    job: { id: "selftest-wd-exploc", url: `${WORKDAY}/en-US/External/job/Princeton-NJ/Dock-Lead_R1?mode=experience-location`, apply_url: `${WORKDAY}/en-US/External/job/Princeton-NJ/Dock-Lead_R1?mode=experience-location`, title: "Dock Lead", company: "Example Freight", ats: "workday", location: "Princeton, NJ", description: "Requirements: scheduling, receiving and inventory counts." },
+    profile: { statements: { resume_complete: "Yes" }, citizenship: "United States only", ...DECLINES_ALL, city: "Princeton", state: "NJ",
+      resume_text: "Sam Fixture\nsam.fixture@mail.test\nPrinceton, NJ\nOperations Lead\nCurrent Co\nMar 2021 - Present\nRan the dock schedule for a team of twelve people every week\nDock Associate\nPrior Co\nJun 2016 - Dec 2020\nMoved freight for the team daily across two busy docks\n" },
+    before: () => { wdGot = null; wdRefused.length = 0; wdLoc.length = 0; resetEmployerHistory(); histReset([{ company: "Current Co", title: "Operations Lead", location: "Trenton, NJ", start_date: "2021", end_date: "Present", details: "" }, { company: "Prior Co", title: "Dock Associate", location: "Edison, NJ", start_date: "2016", end_date: "2020", details: "" }], []); },
+    after: () => { resetEmployerHistory(); histReset(); },
+    check: () => {
+      const g = wdGot;
+      return !g ? `the application never reached Submit; the portal refused ${JSON.stringify(wdRefused.slice(-2))}`
+        : g.wx1loc !== "Trenton, NJ" || g.wx2loc !== "Edison, NJ" ? `the blocks' Location boxes hold ${JSON.stringify([g.wx1loc, g.wx2loc])}, not each role's own town (Trenton, NJ; Edison, NJ)`
+        : askedHistory().length ? `handed to the person: ${JSON.stringify(askedHistory().slice(0, 4))}`
+        : null;
+    },
+  },
+  {
+    name: "work history address: workday, a block whose role has no town on file and no stored address: held for the program's research (never the home town, never a question for the person, never the machine id in the note); nothing sent",
+    job: { id: "selftest-wd-exploc-held", url: `${WORKDAY}/en-US/External/job/Princeton-NJ/Dock-Lead_R1?mode=experience-location`, apply_url: `${WORKDAY}/en-US/External/job/Princeton-NJ/Dock-Lead_R1?mode=experience-location`, title: "Dock Lead", company: "Example Freight", ats: "workday", location: "Princeton, NJ", description: "Requirements: scheduling, receiving and inventory counts." },
+    profile: { statements: { resume_complete: "Yes" }, citizenship: "United States only", ...DECLINES_ALL, city: "Princeton", state: "NJ",
+      resume_text: "Sam Fixture\nsam.fixture@mail.test\nPrinceton, NJ\nOperations Lead\nCurrent Co\nMar 2021 - Present\nRan the dock schedule for a team of twelve people every week\nDock Associate\nPrior Co\nJun 2016 - Dec 2020\nMoved freight for the team daily across two busy docks\n" },
+    before: () => { wdGot = null; wdRefused.length = 0; wdLoc.length = 0; resetEmployerHistory(); histReset([{ company: "Current Co", title: "Operations Lead", location: "Trenton, NJ", start_date: "2021", end_date: "Present", details: "" }, { company: "Prior Co", title: "Dock Associate", location: "", start_date: "2016", end_date: "2020", details: "" }], []); },
+    after: () => { resetEmployerHistory(); histReset(); },
+    expect: (o) =>
+      wdGot ? `it was sent with ${JSON.stringify([wdGot.wx1loc, wdGot.wx2loc])}`
+      : o.status !== "needs_help" ? `it ended as ${o.status}/${o.help_reason}: ${String(o.note ?? "").slice(0, 160)}`
+      : /princeton/i.test(JSON.stringify(wdLoc)) || wdRefused.some((r) => /princeton/i.test(JSON.stringify(r.loc ?? []))) ? `the home town was typed: ${JSON.stringify(wdLoc.slice(-2))}`
+      : wdLoc.at(-1)?.[0] !== "Trenton, NJ" || wdLoc.at(-1)?.[1] ? `the Location boxes hold ${JSON.stringify(wdLoc.at(-1) ?? null)}, not the known role's town and nothing for the other`
+      : !/held while the program researches it/i.test(String(o.note ?? "")) ? `the stop note does not say the program holds it for research: ${String(o.note ?? "").slice(0, 300)}`
+      : /workexperience-\d|workExperience-\d/i.test(String(o.note ?? "")) ? `the stop note names a box by its machine id: ${String(o.note ?? "").slice(0, 300)}`
+      : askedHistory().length ? `handed to the person as questions: ${JSON.stringify(askedHistory().slice(0, 4))}`
+      : null,
+  },
+  {
     name: "workday late: Apply, then Apply Manually, and the application step at its own address shows one heading and nothing else until it is loaded again; given its time and a reload, it is drawn and sent once; never filed as a form with no Submit button",
     job: { id: "selftest-wd-late", posted_at: new Date().toISOString(), url: `${WORKDAY}/en-US/External/job/Princeton-NJ/Dock-Lead_R1?mode=latepost`, apply_url: `${WORKDAY}/en-US/External/job/Princeton-NJ/Dock-Lead_R1?mode=latepost`, title: "Dock Lead", company: "Example Freight", ats: "workday", location: "Princeton, NJ", description: "Requirements: scheduling, receiving and inventory counts." },
     profile: { statements: { resume_complete: "Yes" }, citizenship: "United States only", ...DECLINES_ALL },
@@ -3328,6 +3377,9 @@ const cases = [
       : o.status !== "needs_help" ? `it ended as ${o.status}/${o.help_reason}: ${String(o.note ?? "").slice(0, 120)}`
       : !/previous employer's street address/i.test(String(o.note ?? "")) ? `the stop note does not say why: ${String(o.note ?? "").slice(0, 160)}`
       : /12 Harbor|90 Mill/.test(JSON.stringify(PAYLOCITY_SEEN.wh ?? {})) ? "an offered location was typed before the person chose"
+      // asr/exe (historyaddress.mjs): the block's boxes are the program's to type or research, never a question.
+      : /public-candidate|work-history-address/i.test(String(o.note ?? "")) ? `the stop note names a box by its machine id: ${String(o.note ?? "").slice(0, 300)}`
+      : askedHistory().length ? `the block's boxes were handed to the person as questions: ${JSON.stringify(askedHistory().slice(0, 4))}`
       : null,
   },
   {
@@ -3340,6 +3392,10 @@ const cases = [
       : o.status !== "needs_help" ? `it ended as ${o.status}/${o.help_reason}: ${String(o.note ?? "").slice(0, 120)}`
       : /5 Other|Trenton|1 Main|Princeton|08540/.test(JSON.stringify(PAYLOCITY_SEEN.wh ?? {})) ? `the work-history block was given ${JSON.stringify(PAYLOCITY_SEEN.wh)}`
       : !/previous employer's street address/i.test(String(o.note ?? "")) ? `the stop note does not say why: ${String(o.note ?? "").slice(0, 160)}`
+      // asr/exe (historyaddress.mjs): held for the program's research, named as what it is, never asked of the person.
+      : !/held while the program researches it/i.test(String(o.note ?? "")) ? `the stop note does not say the program holds it for research: ${String(o.note ?? "").slice(0, 300)}`
+      : /public-candidate|work-history-address/i.test(String(o.note ?? "")) ? `the stop note names a box by its machine id: ${String(o.note ?? "").slice(0, 300)}`
+      : askedHistory().length ? `the block's boxes were handed to the person as questions: ${JSON.stringify(askedHistory().slice(0, 4))}`
       : null,
   },
   {

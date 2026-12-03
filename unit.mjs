@@ -13588,5 +13588,65 @@ if (process.features?.typescript) {
 }
 
 
+// asr/exe (historyaddress.mjs): a previous employer's address control, by its machine id on any system, is the
+// program's to type from the record or research and hold; never a question for the person, never the home address.
+{
+  const fs = await import("node:fs");
+  const H = await import("./historyaddress.mjs");
+  const A = await import("./asklayer.mjs");
+  const src = fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
+  const c = (t) => { const x = H.historyAddressControl(t); return x ? `${x.part}@${x.entry}/${x.system}` : null; };
+  H.resetHeld();
+  H.holdLabel("job-1", "location workexperience-42--location");
+  const split = H.heldNotAsked([{ question: "address line 1 public-candidate-work-history-address-0-address-1" }, { question: "Location" }, { question: "Are you at least 18 years of age?" }, { question: "employment[1].address.zip" }]);
+  const heldBefore = H.heldLabel("Location");
+  H.holdLabel("job-2", "city public-candidate-work-history-address-0-city");
+  const heldAfter = [H.heldLabel("Location"), H.heldLabel("City")];
+  H.resetHeld();
+  check("history address: a previous employer's address control is recognised by its machine id on Paylocity, Workday and the common list shapes; the home block, education, references, a question in words and a block's other boxes never are; the stop note's item names it in words (layer: researchable), the person is handed none of them, and a held box's label is held only for its own posting", [
+    ["address line 1 public-candidate-work-history-address-0-address-1", "public-candidate-work-history-address-2-us-state", "zip code public-candidate-work-history-address-0-zip", "public-candidate-work-history-address-1-county", "workExperience-41--location", "employment[0].address.city", "work_history_1_zip", "employers[2].companyAddress", "employmentHistory_3_state", "previousEmployers[1].postalCode", "WorkHistory_0_Country", "experience-1-address-line-2"].map(c),
+    ["public-site-address-city", "education-0-city", "references[0].city", "what is the address of your previous employer?", "job 1 location", "workExperience-2--companyName", "workExperience-2--jobTitle", "address line 1 addressline1 addressline1", "city city city", "Location", "years of experience"].map(c),
+    H.historyAddressItem(H.historyAddressControl("public-candidate-work-history-address-0-zip"), "employer-ab12c"),
+    A.layerOfAsk({ sample: H.historyAddressItem(H.historyAddressControl("workExperience-41--location")) }),
+    [split.ask.map((u) => u.question), split.held.length, heldBefore, heldAfter],
+  ], [
+    ["line@0/paylocity", "pick@2/paylocity", "zip@0/paylocity", "county@1/paylocity", "location@41/workday", "city@0/other", "zip@1/other", "full@2/other", "pick@3/other", "zip@1/other", "country@0/other", "line2@1/other"],
+    [null, null, null, null, null, null, null, null, null, null, null],
+    "work history address (form block 0): a previous employer's ZIP code at employer-ab12c, held for the program's research",
+    "researchable",
+    [["Are you at least 18 years of age?"], 3, true, [false, true]],
+  ]);
+  const addr = { street: "200 Fixture Way", street2: "", city: "Toms River", state: "NJ", zip: "08753", country: "US", county: "Ocean" };
+  check("history address: each part from the typeable address on file, a location box from the person's own town for the role first; nothing where nothing is on file; a native list only by its exact line (a state also by its full name)", [
+    ["line", "line2", "city", "pick", "zip", "county", "country", "location", "full"].map((p) => H.partValue(p, addr)),
+    [H.partValue("location", addr, { city: "Edison", state: "NJ" }), H.partValue("location", null, { city: "Edison", state: "NJ" }), H.partValue("location", null, { city: "Edison" }), H.partValue("line", null), H.partValue("county", { ...addr, county: "" })],
+    [H.exactLine([{ text: "Select", value: "" }, { text: "New Jersey", value: "NJ" }, { text: "New York", value: "NY" }], "pick", "NJ"), H.exactLine([{ text: "New Jersey", value: "1" }], "pick", "NJ"), H.exactLine([{ text: "New Jersey (North)", value: "x" }], "pick", "NJ"), H.exactLine([{ text: "Toms River", value: "a" }, { text: "toms river", value: "b" }], "city", "Toms River")],
+    [H.countyFor(new Map([["fixture goods|toms river", "Ocean"]]), "fixture goods", addr), H.countyFor(null, "fixture goods", addr), H.countyFor(new Map(), "fixture goods", addr)],
+  ], [
+    ["200 Fixture Way", "", "Toms River", "NJ", "08753", "Ocean", "United States", "Toms River, NJ", "200 Fixture Way, Toms River, NJ 08753"],
+    ["Edison, NJ", "Edison, NJ", "", "", ""],
+    [1, 0, -1, -1],
+    ["Ocean", "", ""],
+  ]);
+  // The county column is felt for: a database without it (or without the table) is read as nothing on file.
+  const rows = [{ employer_key: "fixture goods", city: "Toms River", status: "confirmed", county: "Ocean" }, { employer_key: "x", city: "Y", status: "asked", county: "Z" }];
+  const got = await Promise.all([
+    H.loadCounties(async () => rows).then((m) => [...m.entries()]),
+    H.loadCounties(async () => { throw new Error('DB 400: {"code":"42703","message":"column employer_addresses.county does not exist"}'); }),
+    H.loadCounties(async () => { throw new Error('DB 404: {"code":"PGRST205"}'); }),
+    H.loadCounties(async () => { throw new Error("DB 500: connection reset"); }).then(() => "read", () => "thrown"),
+  ]);
+  check("history address: the county column a later migration may add is felt for (a database without the column or the table reads as nothing on file; any other failure is a failure)", got, [[["fixture goods|toms river", "Ocean"]], null, null, "thrown"]);
+  check("history address: the applier types or holds such a control on any system (input and native list), hands none to the person, names it in words in the stop note, and says the hold is the program's research", [
+    /async function historyControlHere\(page, el, label, existing, profile, job\) \{\s*if \(await onPaylocity\(page\)\) return null;/.test(src),
+    (src.match(/await historyControlHere\(page, el, label, /g) ?? []).length,
+    /const split = heldNotAsked\(unknowns\);/.test(src),
+    /if \(hctl\) missing\.push\(historyAddressItem\(hctl\)\);\s*else missing\.push\(wholeItem\(label\)\);/.test(src),
+    /held while the program researches it/.test(src),
+    /home: \{ street: profile\?\.address, city: profile\?\.city, zip: profile\?\.postal_code \}/.test(src.slice(src.indexOf("async function fillHistoryControl"))),
+    /^import\s(?![^\n]*from "\.\/quiet\.mjs")/m.test(fs.readFileSync(new URL("./historyaddress.mjs", import.meta.url), "utf8")),
+  ], [true, 2, true, true, true, true, false]);
+}
+
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

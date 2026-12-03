@@ -94,6 +94,7 @@ import { readShape, safeShape, isAdpHost, ADP_SIGNIN_NOTE, SECURITY_QUESTION_RE,
 import { drawnOptions, listStandIn } from "./drawnpick.mjs";
 import { isPaylocityHost, homeBox, fillHomeBox, paylocityChosen, fillBox, addressKind, historyBlockOf, historyEntryShapes, fillHowHeard, isHowHeardBox } from "./paylocity.mjs";
 import { rolesFrom, loadStored, enrich, addressFor, employerTag, employerKey } from "./employerhistory.mjs";
+import { historyAddressControl, historyAddressItem, partValue, heldNotAsked, holdLabel, loadCounties, countyFor, exactLine } from "./historyaddress.mjs"; // asr/exe: a previous employer's address control, never a question
 import { ukgStep, ukgAccountsAllowed, ukgTestRecord, THIRD_PARTY, HUMAN_CHECK, ukgStopNote } from "./ukgflow.mjs";
 import { isSealed } from "./sealed.mjs";
 import { parseRobots, allowed as robotsAllow } from "./robots.mjs";
@@ -734,7 +735,7 @@ export function sameStopAgain(job, outcome) {
 export { sentPerhaps };
 const SENT_PERHAPS_MARK = "[Submit was pressed and the page then left the form: filed as sent and unconfirmed, never sent again]";
 // The files whose change is a reason to offer a parked posting again.
-const APPLYING_CODE = ["apply.mjs", "picktaken.mjs", "bannerchoice.mjs", "phonecountry.mjs", "unknowncap.mjs", "prosequestion.mjs", "humancheck.mjs", "resumeread.mjs", "sealed.mjs", "answers.mjs", "normalize.mjs", "tailor.mjs", "ats.mjs", "quality.mjs", "candidate.mjs", "fromprofile.mjs", "untrusted.mjs", "geo.mjs", "gone.mjs", "samejob.mjs", "school.mjs", "coverletter.mjs", "boardroute.mjs", "pageshape.mjs", "recovery.mjs", "refixed.mjs", "submitgate.mjs", "formkit.mjs", "agent.mjs", "answerpath.mjs", "answerback.mjs", "wording.mjs", "outbound.mjs", "leftafter.mjs", "signupwall.mjs", "syshandoff.mjs", "signinstep.mjs", "prose.mjs", "formverify.mjs", "priorapply.mjs", "blankscreen.mjs", "phasecap.mjs", "legalguard.mjs", "labeltail.mjs", "edublock.mjs", "fillerrors.mjs"];
+const APPLYING_CODE = ["apply.mjs", "picktaken.mjs", "bannerchoice.mjs", "phonecountry.mjs", "unknowncap.mjs", "prosequestion.mjs", "humancheck.mjs", "resumeread.mjs", "sealed.mjs", "answers.mjs", "normalize.mjs", "tailor.mjs", "ats.mjs", "quality.mjs", "candidate.mjs", "fromprofile.mjs", "untrusted.mjs", "geo.mjs", "gone.mjs", "samejob.mjs", "school.mjs", "coverletter.mjs", "boardroute.mjs", "pageshape.mjs", "recovery.mjs", "refixed.mjs", "submitgate.mjs", "formkit.mjs", "agent.mjs", "answerpath.mjs", "answerback.mjs", "wording.mjs", "outbound.mjs", "leftafter.mjs", "signupwall.mjs", "syshandoff.mjs", "signinstep.mjs", "prose.mjs", "formverify.mjs", "priorapply.mjs", "blankscreen.mjs", "phasecap.mjs", "legalguard.mjs", "labeltail.mjs", "edublock.mjs", "fillerrors.mjs", "historyaddress.mjs"];
 
 /**
  * What shape each location field is in — never what it says.
@@ -9298,7 +9299,7 @@ const RETYPED = new Set();
 // Previous employers' street addresses (employerhistory.mjs): the person's
 // stored rows, read once a round; null until read, { rows: null } where the
 // table is not there yet (every such box then stays the person's).
-const HISTORY = { rows: undefined, roles: [], enriched: new Set() };
+const HISTORY = { rows: undefined, roles: [], enriched: new Set(), counties: undefined };
 // Why a posting's previous-employer address waits for the person, by job.
 const HISTORY_WAIT = new Map();
 // Jobs whose work-history block shape has been logged (once each).
@@ -9331,6 +9332,7 @@ export function resetEmployerHistory() {
   HISTORY.rows = undefined;
   HISTORY.roles = [];
   HISTORY.enriched = new Set();
+  HISTORY.counties = undefined;
   HISTORY_WAIT.clear();
   ROLES = undefined;
   ROLE_ROWS = [];
@@ -9408,7 +9410,8 @@ async function fillHistoryBox(page, el, block, label, profile, job) {
     const set = HISTORY_WAIT.get(job.id) ?? new Set();
     set.add(`${tag}: ${why}`);
     HISTORY_WAIT.set(job.id, set);
-    return { ok: false, how: `left for the person (${why})` };
+    holdLabel(job.id, label); // asr/exe (historyaddress.mjs): the portal's refusal of this box is the hold, never a question
+    return { ok: false, how: `held for research (${why})` };
   };
   if (h.rows === null) return wait("no confirmed address on file yet");
   const got = addressFor(h.rows, h.roles, block.employer, kind === "city" ? "" : block.city, { home: { street: profile?.address, city: profile?.city, zip: profile?.postal_code } });
@@ -9419,6 +9422,91 @@ async function fillHistoryBox(page, el, block, label, profile, job) {
   if (kind === "pick") return fillBox(page, el, "pick", want);
   await el.fill("", { timeout: 3000 }).catch(lost("box"));
   return fillBox(page, el, "line", want);
+}
+
+/**
+ * asr/exe: the stop note's words for a posting held on a previous employer's address. Where the person has a choice
+ * to make among the employer's own published addresses (employerhistory.mjs status "asked": the Review page offers
+ * them), it is theirs; anything else is the program's research, said as that.
+ */
+function historyWaitNote(set) {
+  const whys = [...(set ?? [])];
+  const choice = whys.some((w) => /waiting for the person to confirm/.test(w));
+  return choice
+    ? `A previous employer's street address is the person's to choose among the employer's published addresses (${whys.slice(0, 2).join("; ")}). `
+    : `A previous employer's street address is not on file yet; held while the program researches it (${whys.slice(0, 2).join("; ")}). `;
+}
+
+/**
+ * asr/exe: the box, where its own id or name is a previous employer's address control on a system other than
+ * Paylocity's: typed or held (fillHistoryControl), { ok, how } or { prefilled }; null where it is not one.
+ */
+async function historyControlHere(page, el, label, existing, profile, job) {
+  if (await onPaylocity(page)) return null;
+  const hctl = historyAddressControl(`${(await el.getAttribute("id").catch(() => null)) ?? ""} ${(await el.getAttribute("name").catch(() => null)) ?? ""}`);
+  if (!hctl) return null;
+  if (existing && String(existing).trim()) return { prefilled: true };
+  const wb = await experienceBlockOf(el);
+  const employer = wb?.company || (await historyBlockOf(el))?.employer || "";
+  const got = await fillHistoryControl(page, el, hctl, employer, label, profile, job, wb?.title ?? "");
+  console.log(`    previous employer's address (${hctl.system}, its ${hctl.part}): ${got.how}`);
+  return got;
+}
+
+/**
+ * asr/exe (historyaddress.mjs): a previous employer's address control on any system but Paylocity's (which
+ * fillHistoryBox answers): Workday's work-experience Location ("workExperience-<n>--location"), "employment[0].address.city"
+ * and the like. Its value is the person's own town for that role (a location box), or that employer's typeable stored
+ * address (confirmed, or settled by research: employerhistory.mjs addressFor), part by part; the home address never.
+ * Nothing on file: the employer is researched (historyAddresses) and the box held, the program's item, never a question.
+ */
+async function fillHistoryControl(page, el, ctl, employer, label, profile, job, blockTitle = "") {
+  if (ctl.part === "country") return { ok: false, how: "the page's own country left as it is" };
+  // The person's roles first (nothing researched yet): a location box their own town for the role settles needs none.
+  let h = await historyAddresses(profile, job, "");
+  const tag = employer ? employerTag(employer) : "an employer not named in the block";
+  const wait = (why) => {
+    const set = HISTORY_WAIT.get(job.id) ?? new Set();
+    set.add(`${tag}: ${why}`);
+    HISTORY_WAIT.set(job.id, set);
+    holdLabel(job.id, label);
+    return { ok: false, how: `held for research (${why})` };
+  };
+  const key = employerKey(employer);
+  if (!key) return wait("no employer named in the block");
+  const mine = (h.roles ?? []).filter((r) => r.key === key);
+  if (!mine.length) return wait("an employer the person's history does not name");
+  let want = "";
+  // A location box: the town the person gave for that role (the block's own title narrows it), where every role of
+  // that employer whose town is on file names the same one.
+  if (ctl.part === "location") {
+    const flatTitle = (t) => String(t ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+    const titled = blockTitle ? mine.filter((r) => flatTitle(r.title) === flatTitle(blockTitle)) : [];
+    const placed = (titled.length ? titled : mine).filter((r) => r.city && r.state && !r.remote);
+    if (placed.length && new Set(placed.map((r) => `${r.city.toLowerCase()}|${r.state}`)).size === 1) want = partValue("location", null, placed[0]);
+  }
+  if (!want) {
+    // Otherwise the employer is researched once a round (its own site, bounded in time) before its rows are read.
+    h = await historyAddresses(profile, job, employer);
+    if (h.rows === null) return wait("no confirmed address on file yet");
+    const got = addressFor(h.rows, h.roles, employer, "", { home: { street: profile?.address, city: profile?.city, zip: profile?.postal_code } });
+    if (!got.address) return wait(got.why);
+    if (ctl.part === "county" && HISTORY.counties === undefined) HISTORY.counties = await loadCounties(db).catch(() => null);
+    want = partValue(ctl.part, { ...got.address, county: countyFor(HISTORY.counties, key, got.address) });
+  }
+  if (!want) return ctl.part === "line2" ? { ok: false, how: "nothing on file for this box" } : wait(`no ${ctl.part === "pick" ? "state" : ctl.part} on file for this employer's address`);
+  const tagName = String(await el.evaluate((n) => n.tagName).catch(() => "")).toUpperCase();
+  if (tagName === "SELECT") {
+    const lines = await el.evaluate((sel) => Array.from(sel.options).map((o) => ({ text: o.text, value: o.value }))).catch(() => []);
+    const at = exactLine(lines, ctl.part, want);
+    if (at < 0) return wait("the list has no line that is exactly the address on file");
+    const ok = await el.selectOption({ index: at }, { timeout: 3000 }).then(() => true).catch(() => false);
+    if (ok) await noteIntent(el, lines[at].text);
+    return ok ? { ok: true, how: "chosen from the record" } : wait("the list did not take the line");
+  }
+  const r = await fillBox(page, el, "line", want);
+  if (r.ok) await noteIntent(el, want);
+  return r;
 }
 
 /**
@@ -12772,6 +12860,8 @@ async function applyToJobOnce(context, job, profile, answers) {
           if (tag === "SELECT") {
             const current = await el.inputValue().catch(() => "");
             if (current) continue;
+            // asr/exe (historyaddress.mjs): a previous employer's state or country list, by its own id or name.
+            if (await historyControlHere(page, el, label, "", profile, job)) continue;
             const ruled = answerQuestion(label, profile) ?? fieldValue(label, profile);
             const savedHere = ruled == null ? lookupSaved(label) : null;
             let want = ruled ?? savedHere ?? lastResort(label, profile, job);
@@ -12940,6 +13030,13 @@ async function applyToJobOnce(context, job, profile, answers) {
               console.log(`    typed the phone number into a box that shows its own pattern; it now holds ${String(await el.inputValue().catch(() => "")).replace(/\D/g, "").length} digit(s)`);
             }
             continue;
+          }
+          // asr/exe (historyaddress.mjs): a previous employer's address control on any other system (Workday's
+          // "workExperience-<n>--location", "employment[0].address.city"), read by its own id or name: typed from the
+          // person's record for that block's employer, or held for research; never the home address, never a question.
+          {
+            const hc = await historyControlHere(page, el, label, existing, profile, job);
+            if (hc) { if (hc.prefilled) skips.prefilled++; else if (hc.ok) filled++; continue; }
           }
           // A previous employer's address block (employerhistory.mjs,
           // paylocity.mjs): only a confirmed or exactly settled address is
@@ -14776,7 +14873,10 @@ async function applyToJobOnce(context, job, profile, answers) {
           .catch(() => null);
         console.log(`    missing "${String(label).slice(0, 34)}": ${JSON.stringify(about)}`);
 
-        missing.push(wholeItem(label)); // apx/ans: whole (stopwords.mjs); kept to 60 it was the commonest "cut short" question
+        // asr/exe (historyaddress.mjs): a previous employer's address control is named as what it is, never by its machine id.
+        const hctl = historyAddressControl(`${label} ${(await el.getAttribute("id").catch(() => null)) ?? ""} ${(await el.getAttribute("name").catch(() => null)) ?? ""}`);
+        if (hctl) missing.push(historyAddressItem(hctl));
+        else missing.push(wholeItem(label)); // apx/ans: whole (stopwords.mjs); kept to 60 it was the commonest "cut short" question
       } catch {
         // A field that cannot be read is not evidence that it is empty.
       }
@@ -14873,7 +14973,7 @@ async function applyToJobOnce(context, job, profile, answers) {
         filled,
         // apx/ans: each item whole (stopwords.mjs missingNote), never cut at 300.
         note: missingNote(filled, missing, [...unknown, ...unanswered.map(String)],
-          HISTORY_WAIT.has(job.id) ? `A previous employer's street address is the person's to confirm (${[...HISTORY_WAIT.get(job.id)].slice(0, 2).join("; ")}). ` : ""),
+          HISTORY_WAIT.has(job.id) ? historyWaitNote(HISTORY_WAIT.get(job.id)) : ""),
       };
     }
 
@@ -16624,6 +16724,17 @@ async function recordUnknowns(all) {
     // Nor the form's own plumbing, which nobody can answer from a list.
     (u) => !NOT_A_QUESTION.test(String(u?.question ?? "").trim()),
   );
+  // asr/exe (historyaddress.mjs): nor a previous employer's address control ("public-candidate-work-history-address-0-
+  // address-1", "workExperience-41--location", or the words of one this visit held): the program types it from the
+  // record or researches it and holds the posting; it is never the person's question.
+  {
+    const split = heldNotAsked(unknowns);
+    if (split.held.length) {
+      used("a previous employer's address control held for research, never asked of the person", split.held.length);
+      console.log(`    ${split.held.length} previous employer's address control(s) held for research, not handed to the person`);
+      unknowns.splice(0, unknowns.length, ...split.ask);
+    }
+  }
   // Say what is being handed to the panel.
   //
   // Every employer adds its own questions — "please select all the languages
