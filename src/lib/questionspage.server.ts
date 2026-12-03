@@ -197,15 +197,24 @@ export async function questionsPage(
       sources.push(e.source);
     } else handling.push({ ...item, work: h.work });
   }
-  const { count: confirmedMarks } = await db
-    .from("review_marks")
-    .select("item", { count: "exact", head: true })
-    .eq("state", "confirmed")
-    .or("item.like.fact:*,item.like.statement:*");
-  const { count: confirmedAnswers } = await db
-    .from("answers")
-    .select("id", { count: "exact", head: true })
-    .eq("provenance", "person");
+  // Counted as section B lists them: only the facts and statements it shows, and the person's own answers.
+  const [marksR, answersR] = await Promise.all([
+    db
+      .from("review_marks")
+      .select("item")
+      .eq("state", "confirmed")
+      .or("item.like.fact:*,item.like.statement:*")
+      .limit(500),
+    db.from("answers").select("id", { count: "exact", head: true }).eq("provenance", "person"),
+  ]);
+  if (marksR.error) throw new Error(marksR.error.message);
+  if (answersR.error) throw new Error(answersR.error.message);
+  const confirmedMarks = ((marksR.data ?? []) as Array<{ item: string }>).filter((m) =>
+    m.item.startsWith("fact:")
+      ? Boolean(PROFILE_FIELDS[m.item.slice(5)])
+      : Boolean(STATEMENT_LABELS[m.item.slice("statement:".length)]),
+  ).length;
+  const confirmedAnswers = answersR.count ?? 0;
   const counts = reconcile({
     attention: attention.map((a, i) => ({
       group: a.group,
@@ -220,7 +229,7 @@ export async function questionsPage(
     waitingOnCut: review.waitingOnCut,
     otherBlockers: review.otherBlockers,
     answeredStillWaiting: review.answeredStillWaiting,
-    confirmed: (confirmedMarks ?? 0) + (confirmedAnswers ?? 0),
+    confirmed: confirmedMarks + confirmedAnswers,
   });
   return { counts, section, page: pageOf(section === "A" ? attention : handling, offset, limit) };
 }

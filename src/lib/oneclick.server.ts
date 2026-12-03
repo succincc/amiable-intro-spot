@@ -57,6 +57,10 @@ const conflict = (current: string | null, version: string): OneClickResult => ({
 });
 
 type Mark = { item: string; state: string; value: string | null; at: string | null };
+type Raw =
+  | { kind: "fact"; old: unknown; mark: Mark | null }
+  | { kind: "statement"; mark: Mark | null }
+  | { kind: "answer"; id: string; answer: string | null; provenanceAt: string | null };
 
 async function markOf(db: OneClickDb, item: string): Promise<{ mark: Mark | null; error: Err }> {
   const { data, error } = await db
@@ -79,6 +83,8 @@ export async function confirmedState(
       options: string[];
       question: string;
       profileField: string | null;
+      /** What was read, which a write compares against (compare-and-set on the very state whose version was checked). */
+      raw: Raw;
       ok: true;
     }
   | { ok: false; message: string }
@@ -104,6 +110,7 @@ export async function confirmedState(
       options: spec.options,
       question: spec.label,
       profileField: k.field,
+      raw: { kind: "fact", old: (p as Record<string, unknown> | null)?.[k.field] ?? null, mark },
     };
   }
   if (k.kind === "statement") {
@@ -121,6 +128,7 @@ export async function confirmedState(
       options: ["Yes", "No"],
       question: label,
       profileField: null,
+      raw: { kind: "statement", mark },
     };
   }
   const { data, error } = await db
@@ -130,6 +138,7 @@ export async function confirmedState(
     .maybeSingle();
   if (error) return { ok: false, message: error.message };
   const row = data as {
+    id: string;
     question: string | null;
     answer: string | null;
     field_type: string | null;
@@ -153,6 +162,7 @@ export async function confirmedState(
     options,
     question: row.question ?? k.qKey,
     profileField: null,
+    raw: { kind: "answer", id: row.id, answer: row.answer, provenanceAt: row.provenance_at },
   };
 }
 
@@ -236,86 +246,89 @@ export async function saveOneClick(db: OneClickDb, input: OneClickInput): Promis
 
   const at = new Date().toISOString();
   let name: string;
-  if (k.kind === "fact") {
+  const raw = st.raw;
+  const lost = async () => {
+    const now = await confirmedState(db, input.key);
+    return conflict(now.ok ? now.value : null, now.ok ? now.version : st.version);
+  };
+  if (k.kind === "fact" && raw.kind === "fact") {
     name = k.field;
     const value = k.field === "salary_expectation" ? Math.round(Number(clean.value)) : clean.value;
-    const { data: p, error: pe } = await db
-      .from("profile")
-      .select(k.field)
-      .eq("id", 1)
-      .maybeSingle();
-    if (pe) return failed(pe);
-    const old = (p as Record<string, unknown> | null)?.[k.field];
-    // Compare-and-set: written only where the column still holds what was read.
+    // Compare-and-set on the value read with the version checked above.
     let q = db
       .from("profile")
       .update({ [k.field]: value })
       .eq("id", 1);
-    q = old === null || old === undefined ? q.is(k.field, null) : q.eq(k.field, old);
+    q = raw.old === null ? q.is(k.field, null) : q.eq(k.field, raw.old);
     const { data: rows, error } = await q.select("id");
     if (error) return failed(error);
-    if (!Array.isArray(rows) || rows.length !== 1) {
-      const now = await confirmedState(db, input.key);
-      return conflict(now.ok ? now.value : null, now.ok ? now.version : st.version);
-    }
-    const { error: me } = await db
-      .from("review_marks")
-      .upsert(
-        { item: `fact:${k.field}`, state: "confirmed", value: String(value), at },
-        { onConflict: "user_id,item" },
+    if (!Array.isArray(rows) || rows.length !== 1) return lost();
+    // The confirmation beside it; where that cannot be written, the column goes back to what it was, so a
+    // "failed" is never a half-saved fact (a value on file without the person's confirmation).
+    // The column is the person's now (the compare-and-set above serialised it). For some facts the database
+    // itself confirms the value it was saved at (questionnaire_profile_saved); otherwise it is confirmed here.
+    const { mark: now, error: ne } = await markOf(db, `fact:${k.field}`);
+    const already = !ne && now?.state === "confirmed" && text(now.value) === String(value);
+    const mq = already
+      ? Promise.resolve({ data: [{ item: `fact:${k.field}` }], error: null })
+      : db
+          .from("review_marks")
+          .upsert(
+            { item: `fact:${k.field}`, state: "confirmed", value: String(value), at },
+            { onConflict: "user_id,item" },
+          )
+          .select("item");
+    const { data: marked, error: me } = await mq;
+    if (me || !Array.isArray(marked) || marked.length !== 1) {
+      const { data: back, error: be } = await db
+        .from("profile")
+        .update({ [k.field]: raw.old })
+        .eq("id", 1)
+        .eq(k.field, value)
+        .select("id");
+      const undone = !be && Array.isArray(back) && back.length === 1;
+      return failed(
+        undone
+          ? `Not saved: ${me?.message ?? "the confirmation could not be written"}. Nothing was changed.`
+          : "Saved the value but not its confirmation: confirm it again.",
       );
-    if (me) return failed(me);
-  } else if (k.kind === "statement") {
+    }
+  } else if (k.kind === "statement" && raw.kind === "statement") {
     name = k.statement;
     const item = `statement:${k.statement}`;
-    const { mark, error: re } = await markOf(db, item);
-    if (re) return failed(re);
-    if (mark) {
+    if (raw.mark) {
       let q = db
         .from("review_marks")
         .update({ state: "confirmed", value: clean.value, at })
         .eq("item", item);
-      q = mark.at === null ? q.is("at", null) : q.eq("at", mark.at);
+      q = raw.mark.at === null ? q.is("at", null) : q.eq("at", raw.mark.at);
       const { data: rows, error } = await q.select("item");
       if (error) return failed(error);
-      if (!Array.isArray(rows) || rows.length !== 1) {
-        const now = await confirmedState(db, input.key);
-        return conflict(now.ok ? now.value : null, now.ok ? now.version : st.version);
-      }
+      if (!Array.isArray(rows) || rows.length !== 1) return lost();
     } else {
       const { error } = await db
         .from("review_marks")
         .insert({ item, state: "confirmed", value: clean.value, at });
-      if (error) {
-        if (error.code === "23505") {
-          const now = await confirmedState(db, input.key);
-          return conflict(now.ok ? now.value : null, now.ok ? now.version : st.version);
-        }
-        return failed(error);
-      }
+      if (error) return error.code === "23505" ? lost() : failed(error);
     }
-  } else {
+  } else if (k.kind === "answer" && raw.kind === "answer") {
     name = k.qKey;
-    const { data: row, error: re } = await db
-      .from("answers")
-      .select("id,answer")
-      .eq("q_key", k.qKey)
-      .maybeSingle();
-    if (re) return failed(re);
-    const r0 = row as { id: string; answer: string | null } | null;
-    if (!r0) return failed("That answer is not on file.");
+    // Compare-and-set on the row read with the version checked above: when it was last said (a short value),
+    // and the answer itself where it is short enough to compare in a request.
     let q = db
       .from("answers")
       .update({ answer: clean.value, confirmed: true, generated: false, provenance: "person" })
-      .eq("id", r0.id);
-    q = r0.answer === null ? q.is("answer", null) : q.eq("answer", r0.answer);
+      .eq("id", raw.id);
+    q =
+      raw.provenanceAt === null
+        ? q.is("provenance_at", null)
+        : q.eq("provenance_at", raw.provenanceAt);
+    if (raw.answer === null) q = q.is("answer", null);
+    else if (raw.answer.length <= 400) q = q.eq("answer", raw.answer);
     const { data: rows, error } = await q.select("id");
     if (error) return failed(error);
-    if (!Array.isArray(rows) || rows.length !== 1) {
-      const now = await confirmedState(db, input.key);
-      return conflict(now.ok ? now.value : null, now.ok ? now.version : st.version);
-    }
-  }
+    if (!Array.isArray(rows) || rows.length !== 1) return lost();
+  } else return failed("Nothing to save.");
   const after = await confirmedState(db, input.key);
   const hook = await reconsiderAfterSave(db, {
     key: input.key,
