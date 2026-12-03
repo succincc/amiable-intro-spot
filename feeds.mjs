@@ -5,25 +5,55 @@ import { toJobQueueRow } from "./activation.mjs";
  * `public.jobs` table per active member (`status: "new"`, deduplicated by
  * `on_conflict=user_id,url`) so they flow automatically through the certified
  * scorer -> tailor -> autonomous applier -> Question Zero 2.0 -> evidence pipeline.
+ *
+ * Rechecks START/STOP (`checkAutopilot`) before writing, defers excess items
+ * above `maxPerMember` into `deferredByMember` (never silently dropped), and
+ * reports `ackedMembers` so scheduler delivery state is acknowledged only after
+ * successful persistence.
  */
 export async function ingestUnifiedJobsToQueue({
   perMemberUnified,
   db,
   apply = false,
   maxPerMember = 100,
+  checkAutopilot = null,
 } = {}) {
-  const summary = { membersProcessed: 0, rowsPrepared: 0, rowsInserted: 0, errors: 0, byMember: {} };
+  const summary = {
+    membersProcessed: 0,
+    membersStoppedMidRun: 0,
+    rowsPrepared: 0,
+    rowsInserted: 0,
+    rowsDeferred: 0,
+    errors: 0,
+    ackedMembers: new Set(),
+    deferredByMember: new Map(),
+    byMember: {},
+  };
   for (const [memberId, items] of perMemberUnified.entries()) {
+    if (typeof checkAutopilot === "function") {
+      const stillOn = await checkAutopilot(memberId).catch(() => false);
+      if (!stillOn) {
+        summary.membersStoppedMidRun++;
+        summary.byMember[memberId] = { prepared: 0, inserted: 0, deferred: 0, stopped: true };
+        continue;
+      }
+    }
     const rows = [];
+    const deferred = [];
     for (const item of items ?? []) {
       const row = toJobQueueRow(item);
       if (!row) continue;
-      rows.push(row);
-      if (rows.length >= maxPerMember) break;
+      if (rows.length < maxPerMember) rows.push(row);
+      else deferred.push(item);
+    }
+    if (deferred.length) {
+      summary.deferredByMember.set(memberId, deferred);
+      summary.rowsDeferred += deferred.length;
     }
     summary.membersProcessed++;
     summary.rowsPrepared += rows.length;
     let inserted = 0;
+    let hadError = false;
     if (apply && rows.length) {
       const actHeaders = memberId && memberId !== "owner" ? { "x-act-as": memberId } : {};
       for (let i = 0; i < rows.length; i += 50) {
@@ -36,11 +66,19 @@ export async function ingestUnifiedJobsToQueue({
           inserted += Array.isArray(got) ? got.length : 0;
         } catch {
           summary.errors++;
+          hadError = true;
+          // Keep failed batch in deferred queue so nothing is lost silently
+          const prevDef = summary.deferredByMember.get(memberId) ?? [];
+          summary.deferredByMember.set(memberId, [...rows.slice(i, i + 50), ...prevDef]);
+          summary.rowsDeferred += Math.min(50, rows.length - i);
         }
       }
     }
+    if (!hadError && deferred.length === 0) {
+      summary.ackedMembers.add(memberId);
+    }
     summary.rowsInserted += inserted;
-    summary.byMember[memberId] = { prepared: rows.length, inserted };
+    summary.byMember[memberId] = { prepared: rows.length, inserted, deferred: summary.deferredByMember.get(memberId)?.length ?? 0 };
   }
   return summary;
 }
@@ -972,23 +1010,27 @@ if (process.env.FEEDS_IMPORT_ONLY !== "1") {
 
   // Scheduled 115k-board ATS catalog discovery (discovery-scheduler.mjs) with
   // persistent ETag/backoff state across runs and active-member fan-out.
+  let schedResult = null;
+  let schedStateFile = "";
+  let priorDeferred = new Map();
   if (String(process.env.CATALOG_SCHEDULER ?? "").toLowerCase() !== "false") {
     try {
       const { loadSeed } = await import("./seedboards.mjs");
-      const { loadSchedulerState, saveSchedulerState, runScheduledDiscovery, fetchAtsBoard } = await import("./discovery-scheduler.mjs");
-      const stateFile = process.env.SCHEDULER_STATE_FILE || "";
+      const { loadSchedulerBundle, runScheduledDiscovery, fetchAtsBoard } = await import("./discovery-scheduler.mjs");
+      schedStateFile = process.env.SCHEDULER_STATE_FILE || "";
       const maxBoards = Math.max(0, Math.min(400, Number(process.env.SCHEDULER_MAX_BOARDS || 200) || 200));
       if (maxBoards > 0) {
-        const stateMap = loadSchedulerState(stateFile);
+        const bundle = loadSchedulerBundle(schedStateFile);
+        priorDeferred = bundle.deferred;
         const sched = await runScheduledDiscovery({
           boards: loadSeed(),
           members: activeMembers,
-          stateMap,
+          stateMap: bundle.stateMap,
           fetchBoard: (b, o) => fetchAtsBoard(b, o),
           maxBoards,
           maxConcurrency: 12,
         });
-        if (stateFile) saveSchedulerState(stateFile, sched.stateMap);
+        schedResult = sched;
         let schedKept = 0;
         for (const [mid, bucket] of sched.perMember.entries()) {
           if (bucket.skipped) continue;
@@ -1008,10 +1050,14 @@ if (process.env.FEEDS_IMPORT_ONLY !== "1") {
   }
 
   // Unify and deduplicate per-member listings across channels and ingest directly
-  // into ApplyNow's existing `public.jobs` queue (preserving all job-specific metadata).
+  // into ApplyNow's existing `public.jobs` queue (rechecking START/STOP, draining
+  // prior deferred items first, and acknowledging scheduler deliveries only after success).
+  for (const [mid, list] of priorDeferred.entries()) {
+    for (const item of list) addMemberChannel(mid, "atsCatalog", item);
+  }
   if (perMemberChannels.size > 0) {
     try {
-      const { unifyDiscoverySources } = await import("./discovery-scheduler.mjs");
+      const { unifyDiscoverySources, acknowledgeDelivered, saveSchedulerState } = await import("./discovery-scheduler.mjs");
       const perMemberUnified = new Map();
       let dedupDropped = 0;
       for (const [mid, ch] of perMemberChannels.entries()) {
@@ -1023,11 +1069,30 @@ if (process.env.FEEDS_IMPORT_ONLY !== "1") {
         dedupDropped += u.duplicatesDropped;
         perMemberUnified.set(mid, u.items);
       }
-      const queued = await ingestUnifiedJobsToQueue({ perMemberUnified, db, apply: APPLY, maxPerMember: 100 });
-      console.log(`unified queue ingestion: members ${queued.membersProcessed}, prepared ${queued.rowsPrepared}, inserted ${queued.rowsInserted}, dedupDropped ${dedupDropped}, errors ${queued.errors}${APPLY ? "" : " (report only)"}`);
+      const queued = await ingestUnifiedJobsToQueue({
+        perMemberUnified,
+        db,
+        apply: APPLY,
+        maxPerMember: 100,
+        checkAutopilot: async (mid) => {
+          const as = mid && mid !== "owner" ? { headers: { "x-act-as": mid } } : {};
+          const [p] = (await db("profile?select=autopilot&limit=1", as).catch(() => null)) ?? [];
+          return p?.autopilot === true;
+        },
+      });
+      if (schedResult && schedStateFile) {
+        for (const mid of queued.ackedMembers) {
+          acknowledgeDelivered(schedResult.stateMap, mid, schedResult.pendingDeliveries?.get(mid) ?? []);
+        }
+        saveSchedulerState(schedStateFile, schedResult.stateMap, Date.now(), queued.deferredByMember);
+      }
+      console.log(`unified queue ingestion: members ${queued.membersProcessed}, stoppedMidRun ${queued.membersStoppedMidRun}, prepared ${queued.rowsPrepared}, inserted ${queued.rowsInserted}, deferred ${queued.rowsDeferred}, dedupDropped ${dedupDropped}, errors ${queued.errors}${APPLY ? "" : " (report only)"}`);
     } catch (e) {
       tally.errors.push(`queue_ingest: ${String(e?.message ?? e).slice(0, 40)}`);
     }
+  } else if (schedResult && schedStateFile) {
+    const { saveSchedulerState } = await import("./discovery-scheduler.mjs");
+    saveSchedulerState(schedStateFile, schedResult.stateMap, Date.now());
   }
 
   // One row per employer, most openings first.

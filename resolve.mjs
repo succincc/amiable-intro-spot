@@ -931,7 +931,12 @@ if (process.env.RESOLVE_IMPORT_ONLY !== "1") {
     // that can help has been added since it was judged (reconsider).
     CAPS.systems = [...READ_SYSTEMS, ...FEED_NAMES];
     const before = list.length;
-    list = list.filter((c) => c.status !== "failed" || worthALook(c.discovery ?? null, CAPS));
+    const { classifyCandidateFailure } = await import("./activation.mjs");
+    list = list.filter((c) => {
+      if (c.status !== "failed") return true;
+      if (classifyCandidateFailure(c).reason === "newly_supported_ats") return true;
+      return worthALook(c.discovery ?? null, CAPS);
+    });
     if (before !== list.length) console.log(`discovery knowledge: ${before - list.length} employer(s) gone for good left alone`);
     // A failure that does not change week to week is not due a look every
     // week (discoknow.mjs dueForLook): it goes behind everything that is, and

@@ -14,6 +14,7 @@
 import { FRESH_DAYS } from "./fresh.mjs";
 import { stateCode, stateName } from "./near.mjs";
 import { ATS_CAPABILITY_MATRIX } from "./activation.mjs";
+import { normalizeEmployment, employmentVerdict } from "./employment.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import { boardUrl } from "./seedboards.mjs";
@@ -37,7 +38,8 @@ function wanted(title, titles, excludes) {
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 const MAX_STATE_AGE_MS = 60 * DAY;
-const MAX_CACHED_JOBS_PER_BOARD = 40;
+const MAX_CACHED_JOBS_PER_BOARD = 100;
+const WORKDAY_MAX_PAGES = 3;
 
 /** Compact fingerprint of a member's search preferences so 304 boards still fan out to new/updated members. */
 export function memberPrefHash(m) {
@@ -49,32 +51,46 @@ export function memberPrefHash(m) {
     s: m?.state ?? null,
     ss: Boolean(m?.same_state_only),
     sc: m?.same_country_only !== false,
+    et: Array.isArray(m?.employment_types) ? m.employment_types.slice().sort() : null,
+    eu: m?.employment_unknown !== false,
     f: Number(m?.salary_floor) || 0,
+    ec: Array.isArray(m?.exclude_companies) ? m.exclude_companies.slice().sort() : [],
+    ng: Array.isArray(m?.no_go_patterns) ? m.no_go_patterns.slice().sort() : [],
   });
   return crypto.createHash("sha256").update(key).digest("hex").slice(0, 12);
 }
 
-/** Load persisted per-board scheduler state (ETag, Last-Modified, tier, backoff) from disk. */
-export function loadSchedulerState(filePath) {
-  const map = new Map();
-  if (!filePath) return map;
+/** Load persisted scheduler state + deferred per-member queue from disk. */
+export function loadSchedulerBundle(filePath) {
+  const stateMap = new Map();
+  const deferred = new Map();
+  if (!filePath) return { stateMap, deferred };
   try {
-    if (!fs.existsSync(filePath)) return map;
+    if (!fs.existsSync(filePath)) return { stateMap, deferred };
     const raw = JSON.parse(fs.readFileSync(filePath, "utf8"));
-    const entries = raw && typeof raw === "object" && raw.boards && typeof raw.boards === "object"
-      ? Object.entries(raw.boards)
-      : [];
-    for (const [k, v] of entries) {
-      if (k && v && typeof v === "object") map.set(k, v);
+    if (raw?.boards && typeof raw.boards === "object") {
+      for (const [k, v] of Object.entries(raw.boards)) {
+        if (k && v && typeof v === "object") stateMap.set(k, v);
+      }
+    }
+    if (raw?.deferred && typeof raw.deferred === "object") {
+      for (const [mid, list] of Object.entries(raw.deferred)) {
+        if (mid && Array.isArray(list) && list.length) deferred.set(mid, list);
+      }
     }
   } catch {
-    // Corrupt or unreadable cache starts fresh without failing the run.
+    // Start fresh on unreadable cache.
   }
-  return map;
+  return { stateMap, deferred };
+}
+
+/** Load persisted per-board scheduler state (ETag, Last-Modified, tier, backoff) from disk. */
+export function loadSchedulerState(filePath) {
+  return loadSchedulerBundle(filePath).stateMap;
 }
 
 /** Atomically persist per-board scheduler state to disk, pruning entries untouched for 60+ days. */
-export function saveSchedulerState(filePath, stateMap, now = Date.now()) {
+export function saveSchedulerState(filePath, stateMap, now = Date.now(), deferred = null) {
   if (!filePath || !(stateMap instanceof Map)) return false;
   try {
     const dir = path.dirname(filePath);
@@ -85,13 +101,32 @@ export function saveSchedulerState(filePath, stateMap, now = Date.now()) {
       if (v.lastCheckedAt && now - v.lastCheckedAt > MAX_STATE_AGE_MS) continue;
       boards[k] = v;
     }
+    const deferredObj = {};
+    if (deferred instanceof Map) {
+      for (const [mid, list] of deferred.entries()) {
+        if (Array.isArray(list) && list.length) deferredObj[mid] = list.slice(0, 300);
+      }
+    }
     const tmp = `${filePath}.tmp.${process.pid}`;
-    fs.writeFileSync(tmp, JSON.stringify({ v: 1, savedAt: new Date(now).toISOString(), boards }), "utf8");
+    fs.writeFileSync(tmp, JSON.stringify({ v: 2, savedAt: new Date(now).toISOString(), boards, deferred: deferredObj }), "utf8");
     fs.renameSync(tmp, filePath);
     return true;
   } catch {
     return false;
   }
+}
+
+/** Durable acknowledgment: mark boards as delivered for a member ONLY after queue ingestion succeeds. */
+export function acknowledgeDelivered(stateMap, memberId, entries = []) {
+  if (!(stateMap instanceof Map) || !memberId) return 0;
+  let count = 0;
+  for (const { boardKey: bk, prefHash } of entries) {
+    const meta = stateMap.get(bk);
+    if (!meta) continue;
+    meta.deliveredPrefs = { ...(meta.deliveredPrefs ?? {}), [memberId]: prefHash };
+    count++;
+  }
+  return count;
 }
 
 /**
@@ -115,33 +150,50 @@ export async function fetchAtsBoard(board, { headers = {}, fetchImpl = fetch, ti
       if (!site) return { status: 0, error: "workday_missing_site", jobs: [] };
       url = `https://${encodeURIComponent(token)}.${encodeURIComponent(pod)}.myworkdayjobs.com/wday/cxs/${encodeURIComponent(token)}/${encodeURIComponent(site)}/jobs`;
       try {
-        const res = await fetchImpl(url, {
-          method: "POST",
-          headers: { "Content-Type": "application/json", Accept: "application/json", "User-Agent": "ApplyNow", ...headers },
-          body: JSON.stringify({ appliedFacets: {}, limit: 20, offset: 0, searchText: "" }),
-          signal: AbortSignal.timeout(timeoutMs),
-        });
-        const etag = res.headers?.get?.("etag") ?? null;
-        const lastModified = res.headers?.get?.("last-modified") ?? null;
-        if (res.status === 304) return { notModified: true, status: 304, etag, lastModified, jobs: [] };
-        if (!res.ok) return { status: res.status, error: `http_${res.status}`, etag, lastModified, jobs: [] };
-        const raw = await res.json().catch(() => null);
-        const list = Array.isArray(raw?.jobPostings) ? raw.jobPostings : [];
         const baseHost = `https://${token}.${pod}.myworkdayjobs.com/${site}`;
-        const jobs = list.map((p) => {
-          const extPath = String(p.externalPath ?? "");
-          const jobUrl = extPath.startsWith("http") ? extPath : `${baseHost}${extPath.startsWith("/") ? extPath : `/${extPath}`}`;
-          return {
-            id: String(p.bulletFields?.[0] ?? extPath),
-            title: String(p.title ?? "").trim(),
-            location: String(p.locationsText ?? "").trim(),
-            url: jobUrl,
-            apply_url: jobUrl,
-            posted_at: null,
-            remote: /\bremote\b/i.test(`${p.title ?? ""} ${p.locationsText ?? ""}`),
-          };
-        }).filter((j) => j.title && j.url);
-        return { status: res.status, etag, lastModified, jobs };
+        const jobs = [];
+        let etag = null;
+        let lastModified = null;
+        let total = Infinity;
+        for (let page = 0; page < WORKDAY_MAX_PAGES; page++) {
+          const res = await fetchImpl(url, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Accept: "application/json", "User-Agent": "ApplyNow", ...(page === 0 ? headers : {}) },
+            body: JSON.stringify({ appliedFacets: {}, limit: 20, offset: page * 20, searchText: "" }),
+            signal: AbortSignal.timeout(timeoutMs),
+          });
+          if (page === 0) {
+            etag = res.headers?.get?.("etag") ?? null;
+            lastModified = res.headers?.get?.("last-modified") ?? null;
+            if (res.status === 304) return { notModified: true, status: 304, etag, lastModified, jobs: [] };
+          }
+          if (res.status === 429) {
+            return { status: 429, error: "http_429", etag, lastModified, jobs };
+          }
+          if (!res.ok) {
+            if (page === 0) return { status: res.status, error: `http_${res.status}`, etag, lastModified, jobs: [] };
+            break;
+          }
+          const raw = await res.json().catch(() => null);
+          const list = Array.isArray(raw?.jobPostings) ? raw.jobPostings : [];
+          total = Number(raw?.total ?? total);
+          for (const p of list) {
+            const extPath = String(p.externalPath ?? "");
+            const jobUrl = extPath.startsWith("http") ? extPath : `${baseHost}${extPath.startsWith("/") ? extPath : `/${extPath}`}`;
+            if (!p.title || !jobUrl) continue;
+            jobs.push({
+              id: String(p.bulletFields?.[0] ?? extPath),
+              title: String(p.title ?? "").trim(),
+              location: String(p.locationsText ?? "").trim(),
+              url: jobUrl,
+              apply_url: jobUrl,
+              posted_at: null,
+              remote: /\bremote\b/i.test(`${p.title ?? ""} ${p.locationsText ?? ""}`),
+            });
+          }
+          if (list.length < 20 || (page + 1) * 20 >= total) break;
+        }
+        return { status: 200, etag, lastModified, jobs };
       } catch (e) {
         return { status: 0, error: String(e?.message ?? e).slice(0, 80), jobs: [] };
       }
@@ -421,6 +473,7 @@ export function recordBoardOutcome(prev = null, outcome = {}, now = Date.now()) 
     inactive: prev?.inactive ?? false,
     nextDueAt: now + TIER_INTERVAL_MS.warm,
     cachedJobs: Array.isArray(prev?.cachedJobs) ? prev.cachedJobs : [],
+    cachedTruncated: Boolean(prev?.cachedTruncated),
     deliveredPrefs: prev?.deliveredPrefs && typeof prev.deliveredPrefs === "object" ? { ...prev.deliveredPrefs } : {},
   };
 
@@ -445,6 +498,7 @@ export function recordBoardOutcome(prev = null, outcome = {}, now = Date.now()) 
   if (outcome.etag) cur.etag = outcome.etag;
   if (outcome.lastModified) cur.lastModified = outcome.lastModified;
   if (Array.isArray(outcome.cachedJobs)) cur.cachedJobs = outcome.cachedJobs.slice(0, MAX_CACHED_JOBS_PER_BOARD);
+  if (typeof outcome.cachedTruncated === "boolean") cur.cachedTruncated = outcome.cachedTruncated;
   if (outcome.deliveredPrefs) cur.deliveredPrefs = outcome.deliveredPrefs;
   const totalJobs = Number(outcome.totalJobs) || 0;
   const matched = Number(outcome.matchedJobs) || 0;
@@ -505,12 +559,15 @@ export async function runScheduledDiscovery({
   const selected = selectDueBoards(boards, stateMap, { maxBoards, preferUs, now });
 
   const perMember = new Map();
+  const pendingDeliveries = new Map();
   for (const m of members) {
-    perMember.set(m.user_id ?? m.id, {
+    const mid = m.user_id ?? m.id;
+    perMember.set(mid, {
       skipped: m.autopilot !== true,
       items: [],
       seen: new Set(m.existingKeys ?? []),
     });
+    pendingDeliveries.set(mid, []);
   }
 
   const stats = {
@@ -540,8 +597,16 @@ export async function runScheduledDiscovery({
       if (!entry) break;
       const { board, key, meta } = entry;
       const headers = {};
-      if (meta?.etag) headers["If-None-Match"] = meta.etag;
-      if (meta?.lastModified) headers["If-Modified-Since"] = meta.lastModified;
+      // If the cached snapshot was truncated and an active member hasn't seen this board yet,
+      // force an unconditional refetch so newly onboarded / updated members never miss overflow jobs.
+      const needsFullRefetch = Boolean(
+        meta?.cachedTruncated &&
+        activeMembers.some((m) => (meta?.deliveredPrefs ?? {})[m.user_id ?? m.id] !== memberPrefHash(m)),
+      );
+      if (!needsFullRefetch) {
+        if (meta?.etag) headers["If-None-Match"] = meta.etag;
+        if (meta?.lastModified) headers["If-Modified-Since"] = meta.lastModified;
+      }
 
       let res;
       try {
@@ -556,7 +621,7 @@ export async function runScheduledDiscovery({
         const delivered = { ...(meta?.deliveredPrefs ?? {}) };
         const cached = Array.isArray(meta?.cachedJobs) ? meta.cachedJobs : [];
         // Fan out cached open postings to newly onboarded or preference-updated active members
-        // so HTTP 304 never starves members who haven't seen this board snapshot yet.
+        // without marking delivered until downstream ingestion acknowledges (acknowledgeDelivered).
         if (cached.length) {
           for (const m of activeMembers) {
             const mid = m.user_id ?? m.id;
@@ -574,7 +639,7 @@ export async function runScheduledDiscovery({
               stats.notModifiedReplayed++;
               if (job.url && /^https?:\/\//i.test(job.url) && job.title) stats.routeResolvedListings++;
             }
-            delivered[mid] = ph;
+            pendingDeliveries.get(mid)?.push({ boardKey: key, prefHash: ph });
           }
         }
         const next304 = recordBoardOutcome(meta, { notModified: true }, now);
@@ -613,19 +678,24 @@ export async function runScheduledDiscovery({
         }
       }
 
-      const delivered = { ...(meta?.deliveredPrefs ?? {}) };
-      for (const m of activeMembers) delivered[m.user_id ?? m.id] = memberPrefHash(m);
+      for (const m of activeMembers) {
+        const mid = m.user_id ?? m.id;
+        pendingDeliveries.get(mid)?.push({ boardKey: key, prefHash: memberPrefHash(m) });
+      }
       const compactJobs = jobs.slice(0, MAX_CACHED_JOBS_PER_BOARD).map((j) => ({
         id: j.id ?? null,
         title: j.title ?? "",
         location: j.location ?? "",
         url: j.url ?? "",
         apply_url: j.apply_url ?? j.url ?? "",
+        description: String(j.description ?? "").slice(0, 1200),
         posted_at: j.posted_at ?? null,
         remote: Boolean(j.remote),
         employment_type: j.employment_type ?? null,
+        salary_text: j.salary_text ?? null,
         salary_min: j.salary_min ?? null,
         salary_max: j.salary_max ?? null,
+        country: j.country ?? null,
       }));
       const next = recordBoardOutcome(meta, {
         etag: res?.etag ?? null,
@@ -633,7 +703,7 @@ export async function runScheduledDiscovery({
         totalJobs: jobs.length,
         matchedJobs: boardMatches,
         cachedJobs: compactJobs,
-        deliveredPrefs: delivered,
+        cachedTruncated: jobs.length > MAX_CACHED_JOBS_PER_BOARD,
       }, now);
       if (next.inactive && !meta?.inactive) stats.inactiveDetected++;
       stateMap.set(key, next);
@@ -643,7 +713,7 @@ export async function runScheduledDiscovery({
   const poolSize = Math.max(1, Math.min(maxConcurrency, selected.length || 1));
   await Promise.all(Array.from({ length: poolSize }, () => worker()));
   stats.durationMs = Date.now() - started;
-  return { stats, perMember, stateMap };
+  return { stats, perMember, stateMap, pendingDeliveries };
 }
 
 /** Pure member-preference matcher used by shared discovery fan-out. */
@@ -653,6 +723,15 @@ export function matchesMemberPrefs(job, prefs = {}, now = Date.now()) {
   const titles = Array.isArray(prefs.titles) ? prefs.titles : [];
   const excludes = Array.isArray(prefs.excludes) ? prefs.excludes : [];
   if (titles.length && !wanted(title, titles, excludes)) return false;
+
+  const coLower = String(job?.company ?? "").toLowerCase();
+  if (coLower && Array.isArray(prefs.exclude_companies) && prefs.exclude_companies.some((c) => c && coLower.includes(String(c).toLowerCase()))) {
+    return false;
+  }
+  if (Array.isArray(prefs.no_go_patterns) && prefs.no_go_patterns.length) {
+    const hay = `${title} ${job?.description ?? ""}`.toLowerCase();
+    if (prefs.no_go_patterns.some((p) => p && hay.includes(String(p).toLowerCase()))) return false;
+  }
 
   const maxDays = Number(prefs.fresh_days) > 0 ? Number(prefs.fresh_days) : FRESH_DAYS;
   if (job.posted_at) {
@@ -676,6 +755,18 @@ export function matchesMemberPrefs(job, prefs = {}, now = Date.now()) {
       const nameRe = name ? new RegExp(`\\b${name}\\b`, "i") : null;
       if (!codeRe.test(job.location) && !(nameRe && nameRe.test(job.location))) return false;
     }
+  }
+
+  if (Array.isArray(prefs.employment_types) && prefs.employment_types.length > 0) {
+    const detected = normalizeEmployment([job.employment_type, title].filter(Boolean).join(" "));
+    const verdict = employmentVerdict(detected, prefs.employment_types, prefs.employment_unknown !== false);
+    if (!verdict.keep) return false;
+  }
+
+  const floor = Number(prefs.salary_floor) || 0;
+  if (floor > 0) {
+    const ceiling = job.salary_max ?? job.salary_min ?? null;
+    if (typeof ceiling === "number" && ceiling > 0 && ceiling < floor) return false;
   }
 
   return true;

@@ -129,8 +129,11 @@ export function toJobQueueRow(item) {
 
 /**
  * Compute stage-by-stage conversion intelligence from `jobs` rows.
+ * Verifies confirmed submission against `evidenceJobIds` (from `public.application_evidence`)
+ * rather than inferring confirmed submission solely from `jobs.status`.
  */
-export function computeConversionFunnel(jobs = []) {
+export function computeConversionFunnel(jobs = [], { evidenceJobIds = null } = {}) {
+  const evSet = evidenceJobIds ? new Set(evidenceJobIds) : null;
   const funnel = {
     discovered: jobs.length,
     qualified: 0,
@@ -138,6 +141,8 @@ export function computeConversionFunnel(jobs = []) {
     review: 0,
     needs_help: 0,
     submission_attempted: 0,
+    status_applied: 0,
+    evidence_verified: 0,
     submission_verified: 0,
     skipped: 0,
     lossesByReason: {},
@@ -161,10 +166,70 @@ export function computeConversionFunnel(jobs = []) {
       if (hr === "unconfirmed" || hr === "interrupted") funnel.submission_attempted++;
     } else if (st === "applied" || st === "interview" || st === "offer" || st === "rejected") {
       funnel.submission_attempted++;
-      funnel.submission_verified++;
+      funnel.status_applied++;
+      const hasEvidence = evSet ? Boolean(j?.id && evSet.has(j.id)) : Boolean(j?.evidence_id || j?.confirmation_evidence);
+      if (hasEvidence) {
+        funnel.evidence_verified++;
+        funnel.submission_verified++;
+      }
     }
   }
   return funnel;
+}
+
+/**
+ * Prioritize actionable queued backlog: excludes already-submitted/held or stale (>maxAgeDays)
+ * jobs, ranking fresher, higher-score, direct-ATS-supported jobs first with per-member fairness.
+ */
+export function planActionableBacklog(jobs = [], { maxAgeDays = 7, maxBatch = 60, now = Date.now() } = {}) {
+  const maxAgeMs = maxAgeDays * 86_400_000;
+  const actionable = [];
+  let stale = 0;
+  let heldOrSubmitted = 0;
+  for (const j of jobs) {
+    if (!j || j.status !== "queued") continue;
+    if (j.submitted_at || j.send_hold) { heldOrSubmitted++; continue; }
+    const ts = j.found_at ? Date.parse(j.found_at) : now;
+    const ageMs = Number.isFinite(ts) ? Math.max(0, now - ts) : 0;
+    if (ageMs > maxAgeMs) { stale++; continue; }
+    const atsCap = j.ats ? ATS_CAPABILITY_MATRIX[String(j.ats).toLowerCase()] : null;
+    const freshnessScore = Math.max(0, 30 - (ageMs / 86_400_000) * 4);
+    const fitScore = (Number(j.score) || 5) * 5;
+    const atsBonus = atsCap?.confirmedSubmission ? 15 : atsCap?.formRecognition ? 6 : 0;
+    actionable.push({ job: j, priority: Math.round((freshnessScore + fitScore + atsBonus) * 10) / 10 });
+  }
+  actionable.sort((a, b) => b.priority - a.priority);
+  return {
+    totalActionable: actionable.length,
+    stale,
+    heldOrSubmitted,
+    batch: actionable.slice(0, Math.max(0, maxBatch)).map((x) => x.job),
+  };
+}
+
+/**
+ * Classify `needs_help` jobs for safe autonomous recovery.
+ * Never resumes a job with `submitted_at` or `send_hold`, or human-only blockers (captcha, login, private_detail).
+ */
+export function classifyApplicationRecovery(job) {
+  if (!job) return { recoverable: false, action: "ignore", reason: "missing_job" };
+  if (job.submitted_at || job.send_hold) {
+    return { recoverable: false, action: "hold_never_resend", reason: "already_submitted_or_held" };
+  }
+  const hr = String(job.help_reason ?? "").toLowerCase();
+  if (["captcha", "login", "private_detail", "apply_yourself", "assessment"].includes(hr)) {
+    return { recoverable: false, action: "human_required", reason: hr };
+  }
+  if (hr === "unconfirmed" || hr === "interrupted") {
+    return { recoverable: false, action: "hold_uncertain", reason: hr };
+  }
+  if (hr === "incomplete") {
+    return { recoverable: true, action: "qzero_resolve_and_resume", reason: "incomplete_questions" };
+  }
+  if (hr === "error" || hr === "no_form") {
+    return { recoverable: true, action: "retry_or_reroute", reason: hr };
+  }
+  return { recoverable: false, action: "review", reason: hr || "unknown" };
 }
 
 /**
