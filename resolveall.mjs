@@ -49,7 +49,7 @@ import { planAnswer, planPosting, writtenQuestion, writtenSound, askOf, leftKind
 import { standingAnswer, standingAsked, standingOf, STANDING } from "./standing.mjs";
 import { selfIdCategory, selfIdPrefs, SELFID, maskSelfId } from "./selfid.mjs";
 import { asksAvailability, workAvailability } from "./availprofile.mjs";
-import { topicOf, fitAnswer, rangeOf } from "./options.mjs";
+import { topicOf, fitAnswer, rangeOf, readOption } from "./options.mjs";
 import { isCompound, conditionsOf } from "./screening.mjs";
 import { stretch } from "./knowledge.mjs";
 import { intelOn } from "./intel.mjs";
@@ -1024,12 +1024,27 @@ export async function resolvePass(o) {
   const byClass = {};
   let items = 0;
   let resolvedItems = 0;
+  const workLeft = {};
+  const workHeld = { postings: 0, onlyWork: 0, others: {} };
   for (const job of rec.jobs) {
     if (o.sentPerhaps?.(job)) continue;
     let plan;
     try { plan = resolvePosting(job, ctx); } catch { continue; }
     plans.push({ job, plan });
+    // asr/rec5: what else holds a posting that a U.S. work question holds (kinds of the other open items, counts only).
+    {
+      const isWork = (i) => { try { const lt = legalTopic(i.question ?? "", job?.company ?? ""); return lt === "workauth" || lt === "sponsorship"; } catch { return false; } };
+      const open = plan.items.filter((i) => i.source === "person");
+      if (open.some(isWork)) {
+        const others = open.filter((i) => !isWork(i));
+        workHeld.postings++;
+        if (!others.length) workHeld.onlyWork++;
+        for (const i of others) { const k = i.cut ? "cut short" : String(i.kind ?? "other"); workHeld.others[k] = (workHeld.others[k] ?? 0) + 1; }
+      }
+    }
     for (const i of plan.items) {
+      // asr/rec5: why a U.S. work question was left to the person (the engine's own words, counts only).
+      if (i.source === "person") { let lt = null; try { lt = legalTopic(i.question ?? "", job?.company ?? ""); } catch { lt = null; } if (lt === "workauth" || lt === "sponsorship") { const w = `${lt}: ${String(i.why ?? "no reason").replace(/[^a-z ,;:()'-]/gi, " ").replace(/\s+/g, " ").trim().slice(0, 70)}${(i.options ?? []).length ? ` [${(i.options ?? []).length} lines]` : ""}`; workLeft[w] = (workLeft[w] ?? 0) + 1; } }
       items++;
       byCategory[i.category] = (byCategory[i.category] ?? 0) + 1;
       byClass[i.cls] = (byClass[i.cls] ?? 0) + 1;
@@ -1068,7 +1083,7 @@ export async function resolvePass(o) {
     }
   }
   const { items: remaining, order } = consolidate(plans.filter(({ job }) => !ready.some((r) => r.job.id === job.id)));
-  const out = { resolved: resolvedItems, released, releasable: ready.length, remaining, order, postings: plans.length, items, byCategory, byClass, releasedIds: ready.map(({ job }) => job.id) };
+  const out = { resolved: resolvedItems, released, releasable: ready.length, remaining, order, postings: plans.length, items, byCategory, byClass, releasedIds: ready.map(({ job }) => job.id), workLeft, workHeld };
   if (o.keep && o.db) await keepPass(o.db, out, o.source ?? "round").catch(() => false);
   return out;
 }
@@ -1283,6 +1298,8 @@ async function pass() {
     throw e;
   }
   console.log(`resolve all: postings read ${r.postings}; questions ${r.items}, settled ${r.resolved}; released ${r.released} of ${r.releasable} releasable; items left for the person ${r.remaining.length}`);
+  // asr/rec5: counts only: what kind each item left is, and why a U.S. work question was left (the engine's own words).
+  console.log(`resolve all: items left by layer ${JSON.stringify((r.remaining ?? []).reduce((t, e) => ((t[e.layer ?? "yours"] = (t[e.layer ?? "yours"] ?? 0) + 1), t), {}))}; U.S. work questions left to the person, why (counts): ${JSON.stringify(r.workLeft ?? {})}; postings a U.S. work question holds ${r.workHeld?.postings ?? 0}, of them held on nothing else ${r.workHeld?.onlyWork ?? 0}; what else holds them (kinds, counts) ${JSON.stringify(r.workHeld?.others ?? {})}`);
 }
 
 const mode = process.argv[2];
@@ -1323,6 +1340,28 @@ export function applierContext(p = {}, prefs = null, roles = [], more = {}) {
 export function applierResolve(label, p = {}, prefs = null, roles = [], more = {}) {
   return resolveQuestion(label, [], applierContext(p, prefs, roles, more));
 }
+/**
+ * asr/rec5: why the one engine leaves a question open on the Answers page, in the program's own words and counts only
+ * (never the question): the person's (and the engine's reason), or answered plainly with no line of the form's list
+ * to say it (and the shape of the list's lines: yes / no / other). For the public log's diagnosis of a row the
+ * person's confirmed facts should settle. Pure.
+ */
+export function whyLeft(label, options = [], p = {}, prefs = null, roles = [], more = {}) {
+  try {
+    const ctx = applierContext(p, prefs, roles, more);
+    const plain = resolveQuestion(label, [], ctx);
+    if (plain.source === "person") return `the person's: ${String(plain.why ?? "no reason given").replace(/[^a-z ,;:()'-]/gi, " ").replace(/\s+/g, " ").trim().slice(0, 70)}`;
+    const lines = (options ?? []).map((o) => String(o ?? "").trim()).filter(Boolean);
+    if (!lines.length) return `answered ${/^(yes|no)$/i.test(String(plain.answer)) ? plain.answer : "plainly"} with no list`;
+    const r = resolveQuestion(label, lines, ctx);
+    if (r.source !== "person") return `answered with the list (${r.source})`;
+    const shapes = lines.map((o) => readOption(o, label).polarity ?? (/^\s*(yes|no|y|n)\b/i.test(o) ? "lead" : "other")).join("/");
+    return `answered ${/^(yes|no)$/i.test(String(plain.answer)) ? plain.answer : "plainly"}, no line of the list fits [${lines.length} lines: ${shapes}]`;
+  } catch (e) {
+    return `the engine failed: ${String(e?.message ?? e).replace(/[^a-z ]/gi, " ").slice(0, 40)}`;
+  }
+}
+
 export function applierAnswer(label, p = {}, prefs = null, roles = [], more = {}) {
   try {
     const r = applierResolve(label, p, prefs, roles, more);

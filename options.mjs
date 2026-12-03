@@ -155,10 +155,12 @@ const real = (options) => (options ?? []).map((o) => String(o ?? "").trim()).fil
 
 /** A word's stem for telling a question's own word in another form: a few English endings off ("sponsorship" and "sponsor", "authorization" and "authorized"). */
 function stem(w) {
-  const t = String(w ?? "");
+  const t = SAME_WORD[String(w ?? "")] ?? String(w ?? "");
   if (t.length < 5) return t;
   return t.replace(/(ships?|ations?|ments?|ing|ed|es|s)$/, "") || t;
 }
+/** Words a form's lines use for the question's own ("need" for "require", "authorised" for "authorized"). */
+const SAME_WORD = { need: "require", needs: "require", needed: "require", needing: "require", requires: "require", required: "require", requiring: "require", authorised: "authorized", authorisation: "authorization", sponsored: "sponsor", sponsoring: "sponsor", sponsors: "sponsor" };
 
 /** The words that turn a line or a question round. */
 const TURNS = /\b(not|no|never|dont|doesnt|didnt|cannot|cant|wont|without|unable|neither|nor)\b/;

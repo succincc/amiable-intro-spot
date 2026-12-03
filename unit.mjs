@@ -14054,5 +14054,22 @@ if (process.features?.typescript) {
   ], [true, true, true, true]);
 }
 
+{
+  // asr/rec5: a form's lines may say "need" where the question says "require" (and the other forms of these words):
+  // the same word, never a claim of the line's own; a line about another fact (holding an H-1B) is never one.
+  const O = await import("./options.mjs");
+  const A = "will you now or in the future require the company to file, transfer, and/or sponsor an employment-based visa petition on your behalf?";
+  check("options: need is require", [
+    O.fitAnswer("No", ["Yes - I will need sponsorship", "No - I will not need sponsorship"], A),
+    O.fitAnswer("No", ["I need sponsorship", "I do not need sponsorship"], A),
+    O.fitAnswer("No", ["Yes, I currently hold an H-1B", "No, I do not currently hold an H-1B"], A),
+  ], ["No - I will not need sponsorship", "I do not need sponsorship", null]);
+  const ra = await import("./resolveall.mjs");
+  const p = { work_authorized: "Yes", needs_sponsorship: "No", statements: {} };
+  check("whyLeft: the engine's reason for a work-status row, counts-only words", [
+    ra.whyLeft(A, ["Yes", "No"], p), ra.whyLeft(A, ["Yes, I currently hold an H-1B", "No, I do not currently hold an H-1B"], p), /^the person's/.test(ra.whyLeft(A, ["Yes", "No"], {})),
+  ], ["answered with the list (verified)", "answered No, no line of the list fits [2 lines: yes/no]", true]);
+}
+
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

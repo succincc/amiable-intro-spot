@@ -121,7 +121,8 @@ import { mustRead, notThere, readFailedLine } from "./recordread.mjs";
 import { heldFacts, confirmedBlankFacts, factStates, factStatesLine, asVerified, statementsFrom, statementAnswer, statementFor, noteWithFacts, factOfQuestion, PERSON_TOPIC, FACT_ITEM } from "./factgate.mjs";
 import { deducePrior, statementsWithTimes, writtenSound } from "./answerpath.mjs";
 import { answerableBack } from "./answerback.mjs";
-import { applierAnswer, secondCondition } from "./resolveall.mjs";
+import { applierAnswer, secondCondition, whyLeft } from "./resolveall.mjs";
+const WORK_LEFT = {}; // asr/rec5: why work-status rows are left on the Answers page (counts only)
 import { noteIntent, verifyForm, verifySummary } from "./formverify.mjs"; // closure REL: the form read back before every press
 import { fieldWords } from "./prosequestion.mjs"; // Assurance: a question in words is never answered from a word it holds
 import { unknownsToRecord, unknownKey, UNKNOWNS_A_SCREEN } from "./unknowncap.mjs"; // Assurance: a screen's unknown questions, each once, none dropped silently
@@ -16628,6 +16629,8 @@ async function refreshAnswers(profile) {
         : /salary|compensation|pay\b|rate\b/i.test(plain) ? "pay"
         : options.length ? `a list of ${options.length > 10 ? "many" : "a few"}` : plain.length > 80 ? "a long open question" : "a short open question";
       leftKinds[kind] = (leftKinds[kind] ?? 0) + 1;
+      // asr/rec5 (REC's hunk; resolveall.mjs whyLeft): why the one engine left a work-status row, counts only.
+      if (kind === "work status") { const w = whyLeft(plain, options, profile, profile?.selfid ?? SELF.prefs, ROLE_ROWS, { said: HOLD.more?.said, at: HOLD.more?.at }); WORK_LEFT[w] = (WORK_LEFT[w] ?? 0) + 1; }
       return;
     }
     // A confirmed answer saved makes the database look again at every parked
@@ -16751,6 +16754,7 @@ async function refreshAnswers(profile) {
   // one that lets the most stopped applications go.
   leftSaid.sort((x, y) => y.n - x.n);
   const blocking = leftSaid.filter((x) => x.n > 0);
+  if (Object.keys(WORK_LEFT).length) console.log(`Answers page: work-status questions left, why the engine left each (counts): ${JSON.stringify(WORK_LEFT)}`);
   console.log(`Answers page: of those left, ${blocking.length} are named in ${blocking.reduce((t, x) => t + x.n, 0)} stopped application(s)' notes; the rest stopped nothing on record.`);
   if (ANSWER_SAVES.refused) console.log(`Answers page: ${ANSWER_SAVES.refused} settled answer(s) the database did not keep (it refused or cancelled the save), ${ANSWER_SAVES.skipped} more not asked this round after that; they are settled again next round`);
   for (const x of leftSaid.slice(0, 70)) console.log(`    still waiting${x.n ? ` (stops ${x.n})` : ""}: ${x.line}`);
