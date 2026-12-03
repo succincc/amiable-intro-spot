@@ -5486,7 +5486,7 @@ quiet.hideJob({ company: "ZQ" });
     /if \(OWN_SITE_HOLD && trialScope\(got\) === "own"\) \{ HELD_OWN\.add\(got\.id\); parked\.push\(got\); break; \}/.test(src),
     /\n\s+OWN_SITE_HOLD: \$\{\{ \(github\.event_name == 'workflow_dispatch' && github\.event\.inputs\.submit != 'true' && github\.event\.inputs\.as_scheduled != 'true'\) && '0' \|\| '1' \}\}\n/.test(wf),
     /if \(heldSystem\(row\)\) \{ HELD_OWN\.add\(row\.id\); continue; \}/.test(src) && /if \(heldSystem\(got\)\) \{ HELD_OWN\.add\(got\.id\); parked\.push\(got\); break; \}/.test(src),
-    /\n\s+HOLD_SYSTEMS: "ashby,bamboohr,jazzhr"\n/.test(wf),
+    /\n\s+HOLD_SYSTEMS: \$\{\{ \(github\.event_name == 'workflow_dispatch' && github\.event\.inputs\.submit != 'true' && github\.event\.inputs\.as_scheduled != 'true'\) && '' \|\| 'ashby,bamboohr,jazzhr' \}\}\n/.test(wf), // asr/un: timed rounds hold them; a rehearsal by hand opens them
   ], [true, true, true, true, true, true]);
 }
 
@@ -6108,7 +6108,7 @@ quiet.hideJob({ company: "ZQ" });
     /if \(OWN_SITE_HOLD && trialScope\(got\) === "own"\) \{ HELD_OWN\.add\(got\.id\); parked\.push\(got\); break; \}/.test(src),
     /\n\s+OWN_SITE_HOLD: \$\{\{ \(github\.event_name == 'workflow_dispatch' && github\.event\.inputs\.submit != 'true' && github\.event\.inputs\.as_scheduled != 'true'\) && '0' \|\| '1' \}\}\n/.test(wf),
     /if \(heldSystem\(row\)\) \{ HELD_OWN\.add\(row\.id\); continue; \}/.test(src) && /if \(heldSystem\(got\)\) \{ HELD_OWN\.add\(got\.id\); parked\.push\(got\); break; \}/.test(src),
-    /\n\s+HOLD_SYSTEMS: "ashby,bamboohr,jazzhr"\n/.test(wf),
+    /\n\s+HOLD_SYSTEMS: \$\{\{ \(github\.event_name == 'workflow_dispatch' && github\.event\.inputs\.submit != 'true' && github\.event\.inputs\.as_scheduled != 'true'\) && '' \|\| 'ashby,bamboohr,jazzhr' \}\}\n/.test(wf), // asr/un: timed rounds hold them; a rehearsal by hand opens them
   ], [true, true, true, true, true, true]);
 }
 {
@@ -6209,9 +6209,9 @@ quiet.hideJob({ company: "ZQ" });
   const fs = await import("node:fs");
   const src = fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
   check("apply: postings of a system in HANDOFF_SYSTEMS go to the person unopened only from the queue and never one pressed; handed-over ones come back only when the system is neither handed over nor held", [
-    /const handing = handoffSystems\(process\.env\.HANDOFF_SYSTEMS\);/.test(src),
+    /const handing = handoffSystems\(process\.env\.HANDOFF_SYSTEMS\)\.filter\(\(s\) => !perEmployer\(s\)\);/.test(src),
     /jobs\?status=eq\.queued&ats=eq\.\$\{encodeURIComponent\(sys\)\}&applied_at=is\.null\$\{SUBMIT\.column \? "&submitted_at=is\.null" : ""\}/.test(src),
-    /\.filter\(\(s\) => !handing\.includes\(s\) && !HOLD_SYSTEMS\.has\(s\)\)/.test(src),
+    /\.filter\(\(s\) => !HANDOFF_LIST\.includes\(s\) && !HOLD_SYSTEMS\.has\(s\)\)/.test(src),
     /help_reason=eq\.captcha&ats=eq\.\$\{sys\}&last_error=like\.\$\{encodeURIComponent\(prefix\)\}\*&applied_at=is\.null&confirm_state=is\.null\$\{SUBMIT\.column \? "&submitted_at=is\.null" : ""\}/.test(src),
   ], [true, true, true, true]);
 }
@@ -6411,7 +6411,7 @@ quiet.hideJob({ company: "ZQ" });
   const fs = await import("node:fs");
   const H = await import("./syshandoff.mjs");
   const wf = fs.readFileSync(new URL("./.github/workflows/apply.yml", import.meta.url), "utf8");
-  const held = (wf.match(/\n\s+HOLD_SYSTEMS: "([^"]*)"\n/) ?? [])[1];
+  const held = (wf.match(/\n\s+HOLD_SYSTEMS: \$\{\{ .* && '' \|\| '([^']*)' \}\}\n/) ?? [])[1]; // asr/un: the timed rounds' value
   const handed = (wf.match(/\n\s+HANDOFF_SYSTEMS: "([^"]*)"\n/) ?? [])[1];
   check("apply.yml: BambooHR and JazzHR are held by name and handed to the person unopened, as Ashby is", [H.handoffSystems(held), H.handoffSystems(handed)], [["ashby", "bamboohr", "jazzhr"], ["ashby", "bamboohr", "jazzhr"]]);
   const notes = ["bamboohr", "jazzhr"].map((s) => H.handoffNote(s));
@@ -6420,7 +6420,7 @@ quiet.hideJob({ company: "ZQ" });
     H.handedOver({ last_error: notes[0] }, "bamboohr"), H.handedOver({ last_error: notes[1] }, "jazzhr"), H.handedOver({ last_error: notes[1], applied_at: "2026-11-30T04:00:00Z" }, "jazzhr"), H.handedOver({ last_error: notes[0] }, "jazzhr"),
   ], [true, true, true, true, true, false, false]);
   const src = fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
-  check("apply: every system ever handed over comes back unopened once neither handed over nor held", [H.HANDED_BEFORE, /for \(const sys of HANDED_BEFORE\.filter\(\(s\) => !handing\.includes\(s\) && !HOLD_SYSTEMS\.has\(s\)\)\)/.test(src)], [["ashby", "bamboohr", "jazzhr"], true]);
+  check("apply: every system ever handed over comes back unopened once neither handed over nor held", [H.HANDED_BEFORE, /for \(const sys of HANDED_BEFORE\.filter\(\(s\) => !HANDOFF_LIST\.includes\(s\) && !HOLD_SYSTEMS\.has\(s\)\)\)/.test(src)], [["ashby", "bamboohr", "jazzhr"], true]);
 }
 {
   const P = await import("./placing.mjs");
@@ -7024,7 +7024,7 @@ if (process.features?.typescript) {
   const fs = await import("node:fs");
   const vy = fs.readFileSync(new URL("./.github/workflows/verify.yml", import.meta.url), "utf8");
   const ay = fs.readFileSync(new URL("./.github/workflows/apply.yml", import.meta.url), "utf8");
-  const held = (t) => (t.match(/HOLD_SYSTEMS: "([^"]*)"/) ?? [])[1];
+  const held = (t) => (t.match(/HOLD_SYSTEMS: "([^"]*)"/) ?? t.match(/HOLD_SYSTEMS: \$\{\{ .* && '' \|\| '([^']*)' \}\}/) ?? [])[1]; // asr/un: apply.yml's timed-round value
   check("latency: verify.yml's reporter runs under apply.yml's holds", [held(vy) === held(ay) && Boolean(held(ay)), /OWN_SITE_HOLD: "1"/.test(vy)], [true, true]);
 }
 {
@@ -14480,6 +14480,44 @@ if (process.features?.typescript) {
   const S = await import("./screening.mjs");
   const shapes = ["will you now or in the future require the company to file, transfer, and/or sponsor an immigration case for employment visa status (e.g., h-1b visa status)? will you now or in the future require the company to file, transfer, and/or for visa status (e.g., h-1b visa status)?", "will you now or in the future require the company to file, transfer, and/or sponsor an immigration case for employment visa status? will you now or in the future require the company to file, transfer, and/or for visa status (e.g., h-1b visa status)?", "will you now or in the future require the company to file, transfer, and/or sponsor an immigration case for employment visa status (e.g., h-1b visa status)? select... will you now or in the future require the company to file, transfer, and/or for visa status (e.g., h-1b visa status)?", "will you now or in the future require the company to file, transfer, and/or sponsor an immigration case for employment visa status (e.g., h-1b visa status)? will you now or in the future require the company to file, transfer, and/or for visa status (e.g., h-1b visa status)? the field will you now or in the future require th", "will you now or in the future require sponsorship for employment visa status (e.g., h-1b visa status)? will you now or in the future require for visa status (e.g., h-1b visa status)?", "will you now or in the future require sponsorship for employment visa status? will you now or in the future require for visa status (e.g., h-1b visa status)?"];
   check("onceAsked: the sponsorship pair's doubled shapes are one question", shapes.map((q) => { const o = onceAsked(q); return [o !== q, S.isCompound(o)]; }), shapes.map(() => [true, false]));
+}
+
+{
+  // asr/un: a handed-over system judged per employer (empwall.mjs); "system" (today) unless HANDOFF_MODE=employer.
+  const E = await import("./empwall.mjs");
+  const ashbyForm = { frames: ["https://www.google.com/recaptcha/api2/anchor?ar=1&k=x&size=invisible", "https://www.google.com/recaptcha/api2/bframe?hl=en"], fields: ["g-recaptcha-response-100000"] };
+  const clean = { frames: ["https://jobs.ashbyhq.com/x/application"], scripts: ["https://cdn.ashbyprd.com/app.js"], fields: ["_systemfield_name"] };
+  const shown = { widgets: [{ vendor: "hcaptcha", visible: true }] };
+  const [mA, mC, mS] = [E.formMarkers(ashbyForm), E.formMarkers(clean), E.formMarkers(shown)];
+  check("empwall: markers on a form (invisible reCAPTCHA, none, a shown hCaptcha)", [
+    [mA.none, mA.invisible, mA.visible, mA.vendors.join()], [mC.none, mC.invisible, mC.visible], [mS.none, mS.visible, mS.vendors.join()],
+  ], [[false, true, false, "recaptcha"], [true, false, false], [false, true, "hcaptcha"]]);
+  const H = ["ashby", "bamboohr", "jazzhr"];
+  check("empwall: mode is today's unless said exactly", [E.handoffMode({}), E.handoffMode({ HANDOFF_MODE: "Employer" }), E.handoffMode({ HANDOFF_MODE: "employers" })], ["system", "employer", "system"]);
+  const row = { ats: "ashby", company: "Acme  Co" };
+  check("empwall: the claim holds the whole system in system mode, only walled employers in employer mode", [
+    E.heldUnopened(row, { mode: "system", hold: H, handoff: H }),
+    E.heldUnopened(row, { mode: "employer", hold: H, handoff: H }),
+    E.heldUnopened(row, { mode: "employer", hold: H, handoff: H, walledEmployers: new Set(["ashby:acme co"]) }),
+    E.heldUnopened({ ats: "greenhouse" }, { mode: "employer", hold: H, handoff: H }),
+    E.heldUnopened({ ats: "ashby" }, { mode: "employer", hold: H, handoff: [] }),
+  ], [true, false, true, false, true]);
+  check("empwall: at Submit, pressed only with no check of any kind; unread, invisible, shown or walled is handed over", [
+    E.atSubmit({ mode: "employer", system: "ashby", handoff: H, markers: mC }).press,
+    E.atSubmit({ mode: "employer", system: "ashby", handoff: H, markers: mA }).press,
+    E.atSubmit({ mode: "employer", system: "ashby", handoff: H, markers: mS }).press,
+    E.atSubmit({ mode: "employer", system: "ashby", handoff: H, markers: null }).press,
+    E.atSubmit({ mode: "employer", system: "ashby", handoff: H, markers: mC, walled: true }).press,
+    E.atSubmit({ mode: "system", system: "greenhouse", handoff: H, markers: mA }).press,
+  ], [true, false, false, false, false, true]);
+  const note = E.employerHandoffNote("ashby", mA);
+  check("empwall: the at-Submit note says nothing was sent and marks the employer walled", [
+    /nothing was sent/.test(note), E.employerWalledNote(note), E.employerWalledNote("Ashby: handed to you unopened. x"),
+    [...E.walledEmployers([{ ats: "ashby", company: "Acme Co", last_error: note }, { ats: "jazzhr", company: "B", help_reason: "captcha", submitted_at: "2026-11-30" }, { ats: "jazzhr", company: "C", help_reason: "captcha", last_error: "x" }])].sort(),
+  ], [true, true, false, ["ashby:acme co", "jazzhr:b"]]);
+  const sum = E.measureSummary([{ system: "ashby", employer: "e1", markers: mA }, { system: "ashby", employer: "e1", markers: mC }, { system: "ashby", employer: "e2", markers: mC }, { system: "jazzhr", employer: "e3", markers: mS }]);
+  check("empwall: a rehearsal's measurements by employer, the worst form deciding", [sum.ashby, sum.jazzhr], [{ employers: 2, none: 1, invisible: 1, visible: 0 }, { employers: 1, none: 0, invisible: 0, visible: 1 }]);
+  check("empwall: shares carry an interval, or too few to tell", [E.share(2, 3).note, E.share(0, 20).ci, E.share(10, 20).ci], ["too few to tell", [0, 16], [30, 70]]);
 }
 
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
