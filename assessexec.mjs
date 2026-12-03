@@ -44,6 +44,19 @@ export const { providerOf, testKindOf, statementsIn, executorFor, pageStatus, ev
 export const ABILITY = new Set(["cognitive", "skills_test", "coding", "work_sample", "written_questions"]);
 /** Kinds that are the person's whatever is said. */
 export const THEIRS = new Set(["video_interview", "personality", "background_check", "reference_check"]);
+/**
+ * gen/assess: a test that measures the candidate's own ability (reasoning,
+ * a skill, coding) is the person's whatever the employer permits: no AI
+ * takes it for them. Only a written exercise or a work sample may ever be
+ * completed by ApplyNow, and only with BOTH written employer permissions AND
+ * the member's own explicit authorization (delegationAuthorized, default OFF).
+ */
+export const MEASURES_THEM = new Set(["cognitive", "skills_test", "coding"]);
+export const DELEGABLE = new Set(["work_sample", "written_questions"]);
+/** The member's own explicit authorization for delegated completion: OFF unless their record says exactly true (no column, no consent). */
+export function delegationAuthorized(profile) {
+  return profile?.assess_delegate === true;
+}
 
 /** The lane's switch: off (default), rehearse (open, read and decide; type and press nothing), on. */
 export function laneMode(v) {
@@ -61,7 +74,7 @@ export function laneMode(v) {
  * already holds both permissions in writing; its link is the person's
  * otherwise and is handed over unopened.
  */
-export function beforeOpening(a) {
+export function beforeOpening(a, { authorized = false } = {}) {
   if (!a?.link) return { open: false, reason: "no_link" };
   if (!/^https?:\/\//i.test(String(a.link))) return { open: false, reason: "no_link" };
   // Stopped at "Take Assessment" inside the employer's hiring system: the test lives in the person's account there.
@@ -73,6 +86,10 @@ export function beforeOpening(a) {
   if (ABILITY.has(kind) || (provider && kind === "unknown")) {
     if (a.delegation === "prohibited" || a.ai_stance === "prohibited") return { open: false, reason: a.delegation === "prohibited" ? "delegation_prohibited" : "ai_prohibited" };
     if (!both) return { open: false, reason: a.delegation !== "permitted" ? "delegation_not_stated" : "ai_not_stated" };
+    // gen/assess: both permissions in writing are not enough. A test of the person's own ability is theirs; a delegable
+    // exercise waits for the member's own authorization (default OFF).
+    if (MEASURES_THEM.has(kind)) return { open: false, reason: "measures_the_person" };
+    if (!authorized) return { open: false, reason: "member_not_authorized" };
   }
   return { open: true, reason: kind === "screening_questionnaire" ? "questionnaire" : both ? "both_permitted" : "read_the_page" };
 }
@@ -276,7 +293,7 @@ export function deidentify(text, p = {}) {
  * page says it was completed), "expired", or "handoff" (the person's).
  * answers: [{ field, value, by: "fact" | "model" }]; left: [{ label, why }].
  */
-export function planFor({ assessment = {}, snap = {}, facts = {}, model = false } = {}) {
+export function planFor({ assessment = {}, snap = {}, facts = {}, model = false, authorized = false } = {}) {
   const text = String(snap.text ?? "");
   const st = pageStatus(text);
   if (st === "completed") return { method: "done", reason: "page_says_completed", answers: [], left: [] };
@@ -331,6 +348,9 @@ export function planFor({ assessment = {}, snap = {}, facts = {}, model = false 
   // A test of ability: only with both permissions in writing, and a model to answer with.
   const d = executorFor({ test_kind: ABILITY.has(kind) ? kind : "unknown", link: assessment.link ?? snap.url ?? null, ai, delegation, agentLive: true });
   if (d.executor !== "agent" || !ABILITY.has(kind)) return { ...base, method: "handoff", reason: req.timed && d.executor !== "agent" ? `timed_${d.reason}` : d.reason, answers: [], left: [] };
+  // gen/assess: never a test of the person's own ability, and never without the member's own authorization.
+  if (MEASURES_THEM.has(kind) || !DELEGABLE.has(kind)) return { ...base, method: "handoff", reason: "measures_the_person", answers: [], left: [] };
+  if (!authorized) return { ...base, method: "handoff", reason: "member_not_authorized", answers: [], left: [] };
   if (!model) return { ...base, method: "handoff", reason: "both_permitted_no_model", answers: [], left: [] };
   const answers = [];
   const left = [];

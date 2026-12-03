@@ -33,7 +33,7 @@
 // ============================================================================
 import { signInBody } from "./enginecreds.mjs";
 import "./quiet.mjs";
-import { beforeOpening, planFor, confirmedAfter, completionPatch, factsFrom, deidentify, laneMode, evidenceFrom, mergeEvidence } from "./assessexec.mjs";
+import { beforeOpening, planFor, confirmedAfter, completionPatch, factsFrom, deidentify, laneMode, evidenceFrom, mergeEvidence, delegationAuthorized } from "./assessexec.mjs";
 import { protectContext, beforePress, heldPress, outboundForget } from "./outbound.mjs";
 import { visibleCaptcha } from "./humancheck.mjs";
 import { verifyForm } from "./formverify.mjs"; // closure REL: read back before the press
@@ -133,12 +133,14 @@ export async function runLane({ db, context, mode = "off", limit = 3, profile = 
   if (mode === "off") return { ...c, mode };
   if ((await db.autopilot()) !== true) { c.stopped++; return { ...c, mode, why: "stop" }; }
   const facts = factsFrom(profile, marks);
+  // gen/assess: delegated completion only with the member's own explicit authorization (default OFF).
+  const authorized = delegationAuthorized(profile);
   const open = (await db.openAssessments()).filter((a) => !a.submission);
   c.open = open.length;
   const guard = await protectContext(context, { count: (what) => log(what) });
   for (const a of open.slice(0, Math.max(0, limit))) {
     c.considered++;
-    const first = beforeOpening(a);
+    const first = beforeOpening(a, { authorized });
     if (!first.open) { c.unopened++; c.handoff++; bump(c.reasons, first.reason); bump(c.kinds, a.test_kind ?? "unknown"); continue; }
     // The window is held to the link's own sites before anything loads; nothing is claimed until there is something to send.
     // A test account opens assessments on the test sites only (testfence.mjs).
@@ -159,7 +161,7 @@ export async function runLane({ db, context, mode = "off", limit = 3, profile = 
       c.opened++;
       const snap = await snapshot(page);
       if (!resp && !snap.text) { bump(c.reasons, "would_not_open"); c.handoff++; continue; }
-      const plan = planFor({ assessment: a, snap, facts, model: Boolean(answer) });
+      const plan = planFor({ assessment: a, snap, facts, model: Boolean(answer), authorized });
       bump(c.kinds, plan.kind ?? a.test_kind ?? "unknown");
       if (plan.method === "done" || plan.method === "expired") {
         bump(c.reasons, plan.reason);

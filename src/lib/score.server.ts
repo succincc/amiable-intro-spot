@@ -290,7 +290,7 @@ function terms(text: string) {
     (text.toLowerCase().match(/[a-z][a-z+#.]{2,}/g) ?? []).filter((w) => !STOP.has(w)),
   );
 }
-function localScore(resume: string, job: any, titles: string[]): { score: number; reason: string } {
+export function localScore(resume: string, job: any, titles: string[]): { score: number; reason: string } {
   const r = terms(resume);
   const d = terms(`${job.title} ${job.description ?? ""}`.slice(0, 6000));
   let hit = 0;
