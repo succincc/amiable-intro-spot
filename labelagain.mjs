@@ -51,6 +51,9 @@ export function onceAsked(label) {
     if (!rest) return first;
   }
   // A select's placeholder after the question.
+  // asr/rec9: a select's placeholder between the copies ("...? Select... ...?") is the form's, never a word of the label.
+  rest = rest.replace(/(^|\s)\*?\s*(?:select|choose|please select)\s*(?:\.{2,}|…|one)(?=\s)/gi, " ").replace(/\s+/g, " ").trim();
+  if (!rest) return first;
   const noPlace = rest.replace(PLACEHOLDER, "").trim();
   if (!noPlace.replace(/[*\s.]+/g, "")) return first;
   rest = noPlace || rest;
@@ -63,7 +66,7 @@ export function onceAsked(label) {
       // The message says the whole label again (the question and what follows it), perhaps cut short.
       const pre = wordsOf(`${first} ${rest.slice(0, m.index)}`);
       const d = leftOut(tk, pre.slice(0, tk.length + 2), !/[?.]$/.test(tail));
-      if (d && d.length <= 2 && !d.some((w) => NEGATION.has(w))) return `${first} ${rest.slice(0, m.index).trim()}`.trim();
+      if (d && d.length <= 2 && !d.some((w) => NEGATION.has(w))) { const before = `${first} ${rest.slice(0, m.index).trim()}`.trim(); return before === raw ? before : onceAsked(before); }
     }
   }
   const field = FIELD_HEAD.test(rest);
@@ -77,7 +80,9 @@ export function onceAsked(label) {
     const ck = wordsOf(c);
     // Nothing this reads as words (another script, symbols): only stars, stops and spaces are nothing; anything else is left whole.
     if (!ck.length) { if (/[^\s*.:;,()\-–—]/.test(c)) return raw; continue; }
-    const dropped = leftOut(ck, fk, i === copies.length - 1 && !/[?.]$/.test(c));
+    // asr/rec9: an example list in brackets ("(e.g., H-1B visa status)") said in one copy and not the other is no word of the question's.
+    const bare = (x) => wordsOf(x.replace(/\([^)]*\)/g, " "));
+    const dropped = leftOut(ck, fk, i === copies.length - 1 && !/[?.]$/.test(c)) ?? leftOut(bare(c), bare(first), i === copies.length - 1 && !/[?.]$/.test(c));
     if (!dropped) return raw;
     if (ck.length < 3 || ck.length * 3 < Math.min(fk.length, 30)) return field && ck.length >= 2 && leftOut(ck, fk.slice(0, ck.length), true)?.length === 0 ? first : raw;
     if (dropped.some((w) => NEGATION.has(w))) return raw;

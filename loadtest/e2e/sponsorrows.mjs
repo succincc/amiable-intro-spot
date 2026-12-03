@@ -13,6 +13,7 @@ const ROWS = [
   ["will you now or in the future require sponsorship for employment visa status (e.g., h-1b visa status)? answer yes if you are on opt, cpt or stem opt and will need sponsorship later.", ["Yes, I will need the company to sponsor my work visa", "No, I will not need the company to sponsor my work visa"]],
   ["will you now or in the future require the company to file, transfer, and/or sponsor an immigration case for employment visa status (e.g., h-1b visa status) to continue working in the u.s.?", ["Yes", "No"]],
   ["will you now or in the future require the company to file, transfer, and sponsor an employment-based visa petition (e.g. h-1b) on your behalf?", ["Yes", "No"]],
+  ["will you now or in the future require the company to file, transfer, and/or sponsor an immigration case for employment visa status? will you now or in the future require the company to file, transfer, and/or for visa status (e.g., h-1b visa status)?", ["Yes", "No"]],
   ["are you legally authorized to work in the united states?", ["Yes, I am authorized to work in the U.S. for any employer", "Yes, I am authorized to work in the U.S. but will require sponsorship now or in the future", "I am not authorized to work in the U.S.", "I am on a student visa (F-1/OPT) or other status"]],
 ];
 const q = (s) => `'${String(s).replace(/'/g, "''")}'`;
