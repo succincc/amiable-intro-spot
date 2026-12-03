@@ -128,3 +128,14 @@ add a No for relatives followed by "If yes, name them"; the benchmark's settled 
    the same input), or keep them per employer?
 3. src/lib/questionnaire.ts (coordinator's) still files an age question other than 18 under `date_of_birth`; the owner's
    rule is over 18 only, never a date of birth. For the coordinator.
+
+## Certification (third run)
+
+- 32ba366 (increment 1): checks 47021949359 success (gate-env Node 20 and 22), e2e 47021953212 success (6 checks).
+- 2fbd55a (final code): checks 47024425771 success (gate-env 20/1, 20/40, 22/1; applier; panel; fixtures; window),
+  e2e 47024427890 success (answer persistence 9 of 9).
+- Local: unit 1445 of 1445; vitest answerpath, questionnaire, questiongroups 181+; parity 48 of 48; accuracy 111 cases
+  0 wrong; production benchmark 42 of 145 wordings, 116 of 308 postings, 0 wrong.
+- Review by hand (the code-review skill reviews the session's own directory, not this worktree): found and fixed a
+  numeric-suffix rule that would have joined "Java 8" with "Java 11", and an identifier rule that would have cut
+  "COVID-19".
