@@ -266,3 +266,53 @@ applied, employer names masked, $0 cost. Conditions:
 2. Production proof of Question Zero's release counts and the sponsorship family in the next resolve pass.
 3. Lovable step 7 for the "Confirm these once" card.
 4. The owner's one-time facts, which are the single largest lever (docs/OWNER-DECISIONS-2026-12-03.md).
+
+## 18. Final Ascension close-out (13:05 UTC, 3 Dec)
+
+**Main** carries every certified branch:
+- QZ 690b0a3d, 0718b311 and acae36d5;
+- UN a53b757f;
+- D2 0af7c152;
+- NEXUS 229a547 and b6f088ed;
+- the Lovable UI 884a882a;
+- the coordinator's fixes: Yes before No; the QZ owner switches reaching workflows; the Answers-page wording diagnostic; sponsorship without the word.
+
+Main CI fully green on cb8b35e3 (47102763179) and 246b09de (47103601312). The latest head's run is in the tracker.
+
+### Production proofs since the release candidate
+- **STOP:** round 47093526480 prints "Autopilot is off" for the owner and the member in every lane.
+- **Foundational facts:** resolve 47096962363 and later.
+  - statement:resume_complete is on 325–352 postings and releases 191–202 alone.
+  - If Yes: at least 216 items settled and 86 postings releasable (time-budgeted read).
+- **Answers:** items left for the owner 416 → 359; one posting released (47102770440).
+- **Ashby:** 5 of 5 forms that reached Submit carry invisible reCAPTCHA (R1 47096954754). Restricted by the employers' own pages.
+- **Seed boards:** 7,954 new boards available, 200 per saving run (feeds 47098567743).
+- **Last sponsorship family:**
+  - exact stored text obtained (47110167930);
+  - fix 49ba6d6f;
+  - PROVEN: resolve 47111273221 answered it from the profile; it no longer waits. Its 56 postings still wait on other items, mostly statement:resume_complete.
+
+### Throughput funnel (daily summary 47105169594, 12:23 UTC, production)
+
+| Stage | Count |
+|---|---|
+| Qualified opportunities queued (both people) | 6,701 (owner ready 253; member 6,454, autopilot off) |
+| Owner postings stuck (needs help) | 400 |
+| Applications submitted by ApplyNow (window) | 24 |
+| Employer-confirmed (receipts matched) | 13 |
+| Submitted → confirmed | 54% |
+
+The binding constraint is the owner's answers (resume_complete alone holds 191+), then Ashby's reCAPTCHA (external).
+
+### Final recommendation: CONDITIONAL GO
+
+**Conditions met since 11:35 UTC:**
+- the owner pressed STOP (proven);
+- Lovable steps 7 and 9 were published;
+- the foundational-fact counts are proven.
+
+**Remaining conditions:**
+1. The owner answering "Confirm these once". Its top item is the largest lever.
+2. The owner's START when ready.
+
+**Open by design (separate, not blocking):** NEXUS 3 wires the router system-wide and persists shared intelligence. It is behaviour-preserving, and paid use stays off by default.
