@@ -111,18 +111,27 @@ export async function mayRead(url, fetchImpl = fetch) {
 }
 
 async function getText(url) {
-  if (!(await mayRead(url))) throw new Error("not allowed by robots.txt or terms");
-  const res = await fetch(url, {
-    signal: AbortSignal.timeout(20_000),
-    redirect: "follow",
-    headers: { "User-Agent": UA, Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.5" },
-  });
+  // Redirects one step at a time: each address is asked of its own site's
+  // robots file and terms.mjs before it is requested.
+  let at = url;
+  let res = null;
+  for (let hop = 0; hop < 6; hop++) {
+    if (!(await mayRead(at))) throw new Error("not allowed by robots.txt or terms");
+    res = await fetch(at, {
+      signal: AbortSignal.timeout(20_000),
+      redirect: "manual",
+      headers: { "User-Agent": UA, Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.5" },
+    });
+    const to = res.status >= 300 && res.status < 400 ? res.headers.get("location") : null;
+    if (!to) break;
+    at = new URL(to, at).href;
+    res = null;
+  }
+  if (!res) throw new Error("too many redirects");
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  // Answered from another address: that site's own rules decide whether it is read.
-  if (res.url && res.url !== url && !(await mayRead(res.url))) throw new Error("not allowed by robots.txt or terms");
   const type = res.headers.get("content-type") ?? "";
   if (!/html|xml|json|text/i.test(type)) throw new Error("not a page");
-  return { text: (await res.text()).slice(0, 3_000_000), final: res.url };
+  return { text: (await res.text()).slice(0, 3_000_000), final: at };
 }
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 

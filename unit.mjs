@@ -14500,6 +14500,13 @@ if (process.features?.typescript) {
     E.applyRoute({}, "https://www.acme.test/jobs/1", `<a href="https://www.linkedin.com/jobs/1">Apply</a><a href="https://other.test/apply">Apply now</a><a href="https://acme.wd5.myworkdayjobs.com/x/job/1/apply">Apply now</a>`),
     E.applyRoute({ url: "/jobs/1" }, "https://www.acme.test/jobs/1", `<a href="mailto:x@acme.test">Apply</a>`)],
   [{ url: "https://www.acme.test/apply/1", how: "apply_action" }, { url: "https://acme.wd5.myworkdayjobs.com/x/job/1/apply", how: "apply_link" }, { url: "https://www.acme.test/jobs/1", how: "posting_page" }]);
+  const md2 = E.microdataPostings(`<main><div itemscope itemtype="https://schema.org/JobPosting"><div itemprop="hiringOrganization" itemscope><a itemprop="url" href="https://acme.test/">Acme</a><span itemprop="name">Acme</span></div><span itemprop="title">Cashier</span>
+    <div itemprop="jobLocation" itemscope><div itemprop="address" itemscope><span itemprop="addressLocality">Remote</span></div></div><div itemprop="jobLocation" itemscope><div itemprop="address" itemscope><span itemprop="addressLocality">Aurora</span><span itemprop="addressRegion">CO</span></div></div>
+    <div itemprop="baseSalary" itemscope><meta itemprop="currency" content="USD"><div itemprop="value" itemscope><span itemprop="minValue">$18.50</span><span itemprop="maxValue">22,000</span><span itemprop="unitText">HOUR</span></div></div></div></main>
+    <footer><a href="/privacy">Privacy</a><div itemscope itemtype="https://schema.org/Organization"><span itemprop="description">About us</span></div></footer>`);
+  check("empdirect: a microdata posting's own fields only (never its employer's url, the footer's links or text), each place's own region, pay written as text read as numbers", md2.map((p) => [p.url ?? null, p.description, p.hiringOrganization?.name, p.jobLocation.map((l) => [l.address.addressLocality, l.address.addressRegion]), p.baseSalary?.value?.minValue, p.baseSalary?.value?.maxValue]),
+    [[null, "", "Acme", [["Remote", null], ["Aurora", "CO"]], 18.5, 22000]]);
+  check("empdirect: a Workday link with a lower-case locale names the site, never the locale", E.widgetsIn(`<a href="https://acme.wd5.myworkdayjobs.com/en-us/External">x</a><a href="https://beta.wd1.myworkdayjobs.com/en-US">y</a>`).map((x) => x.url), ["https://acme.wd5.myworkdayjobs.com/External"]);
   const { measure } = await import("./loadtest/empdirect/measure.mjs");
   const m = await measure();
   const sum = (o) => Object.values(o ?? {}).reduce((a, b) => a + b, 0);

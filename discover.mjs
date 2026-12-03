@@ -466,8 +466,9 @@ export async function readSite(site, ctx) {
   const direct = limits.empdirect !== false && process.env.DISCOVER_EMPDIRECT !== "false";
   // A widget's board is taken only where its name looks like the employer's
   // (the resolver's rule); Workday tenants and Paylocity's numbers are codes.
-  const widgetSys = new Set();
-  const widgetsOf = (h, s) => widgetsIn(h).filter((w) => ["workday", "paylocity"].includes(w.system) || plausibleBoard(s.name, w.system, w.token)).map((w) => { widgetSys.add(w.system); return w.url; }).slice(0, 4);
+  const widgetUrls = new Set();
+  const widgetsOf = (h, s) => widgetsIn(h).filter((w) => ["workday", "paylocity"].includes(w.system) || plausibleBoard(s.name, w.system, w.token)).slice(0, 4).map((w) => { widgetUrls.add(w.url); return w.url; });
+  const byWidget = (sys) => !!sys?.best?.urls?.some((u) => widgetUrls.has(u));
   const take = (html, url, via = null) => {
     const ld = postingsIn(html).map((p) => [p, "jsonld"]);
     const md = direct && !ld.length ? microdataPostings(html).map((p) => [p, "microdata"]) : [];
@@ -476,8 +477,10 @@ export async function readSite(site, ctx) {
       const raw = rawFromJobPosting(p, url, site.name);
       if (!raw.posted) raw.posted = postedFrom(html, now)?.at ?? null;
       if (direct && raw.apply_url !== null) {
-        // The page's own "Apply" link speaks for its posting only where the page carries one.
-        const route = applyRoute(p, url, found.length === 1 ? html : "");
+        // The page's own "Apply" link speaks for its posting only where the
+        // page carries that one posting and is the posting's own page.
+        const own = found.length === 1 && canonicalUrl(raw.url) === canonicalUrl(url);
+        const route = applyRoute(p, url, own ? html : "");
         if (route.how !== "posting_page") { raw.apply_url = route.url; tally.apply_route = { ...(tally.apply_route ?? {}), [route.how]: (tally.apply_route?.[route.how] ?? 0) + 1 }; }
       }
       raws.push({ ...raw, source_kind: "employer_site", source: "jobposting", employer_domain: site.domain, site_key: site.key ?? null, ...(direct ? { via: via ?? how } : {}) });
@@ -492,8 +495,8 @@ export async function readSite(site, ctx) {
     // asr/d2: by which way this site yielded something: postings read, or
     // its board handed to the reader of its system.
     if (direct) {
-      const m = raws.length ? raws[0].via ?? (system?.best && widgetSys.has(system.best.name) ? "widget" : "system_list")
-        : handon && (handon.how === "board" || handon.how === "note") ? (widgetSys.has(handon.system) ? "widget" : "page_address") : null;
+      const m = raws.length ? raws[0].via ?? (byWidget(system) ? "widget" : "system_list")
+        : handon && (handon.how === "board" || handon.how === "note") ? (byWidget(system) ? "widget" : "page_address") : null;
       if (m) tally.direct = { ...(tally.direct ?? {}), [m]: (tally.direct?.[m] ?? 0) + 1 };
     }
     if (site.hot) tally.hot = (tally.hot ?? 0) + 1;
@@ -798,6 +801,8 @@ export async function discoverRound({ sites = [], feeds = [], person, gate, stat
   const raws = [];
   const handons = [];
   const pages = new Map();
+  // asr/d2: the same switch readSite keeps (empdirect.mjs).
+  const directOn = limits.empdirect !== false && process.env.DISCOVER_EMPDIRECT !== "false";
   const ctxFor = (k) => ({ get: gate.get, rules: gate.rules, person, state, now, limits, tally: tallyFor(k), tallyFor, deadline, held: index, boards, pages });
   for (const site of sites.slice(0, limits.sites)) {
     if (Date.now() > deadline) break;
@@ -835,7 +840,7 @@ export async function discoverRound({ sites = [], feeds = [], person, gate, stat
     const p = normalizePosting(raw, { now });
     t.postings++;
     // asr/d2: how each posting was reached, and how many of those were eligible.
-    const via = limits.empdirect !== false && raw.source_kind === "employer_site" ? raw.via ?? "system_list" : null;
+    const via = directOn && raw.source_kind === "employer_site" ? raw.via ?? "system_list" : null;
     if (via) t.via_read = { ...(t.via_read ?? {}), [via]: (t.via_read?.[via] ?? 0) + 1 };
     const g = raw.site_key ? (bySite[raw.site_key] ??= { read: 0, eligible: 0, far: 0 }) : null;
     if (g) g.read++;

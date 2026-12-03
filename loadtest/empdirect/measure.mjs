@@ -2,7 +2,7 @@
 // same twenty "own page, no system recognised" employers read by
 // discover.mjs's own round (discoverRound: robots gate, identifying
 // User-Agent, every filter, samejob), once as before (empdirect off) and
-// once with empdirect.mjs on. Counts per site and by method.
+// once with empdirect.mjs on. Counts by method.
 //
 //   node loadtest/empdirect/measure.mjs
 //
@@ -26,16 +26,6 @@ export async function measure() {
     const gate = D.robotsGate(client, state, { now: () => W.NOW, sleep: async () => {} });
     const r = await D.discoverRound({ sites: W.SITES, feeds: [], person, gate, state, now: W.NOW, heldIndex: AD.emptyHeld(), boards: new Set(), limits: { ...D.LIMITS, empdirect: on } });
     const t = r.by.employer_site ?? {};
-    const perSite = {};
-    for (const s of W.SITES) {
-      const ps = r.postings.filter((p) => String(p.url).includes(new URL(s.url).hostname));
-      const h = r.handons.find((x) => x.id === null && x.row?.token ? false : false);
-      perSite[s.key] = { qualified: ps.length, handed: null, h };
-    }
-    for (const h of r.handons) {
-      const host = h.row ? `${h.row.ats}|${h.row.token}` : (h.note ?? "").match(/ at ([a-z0-9.-]+)/)?.[1] ?? h.how;
-      perSite[`handon:${h.system}`] = { how: h.how, to: host };
-    }
     return {
       sites: t.sites, direct: t.direct ?? {}, via_read: t.via_read ?? {}, via_eligible: t.via_eligible ?? {}, via_qualified: t.via_qualified ?? {},
       via_additional_eligible: t.via_additional_eligible ?? {}, apply_route: t.apply_route ?? {},

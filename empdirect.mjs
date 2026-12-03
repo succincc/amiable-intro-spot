@@ -64,7 +64,7 @@ const WIDGETS = [
   ["bamboohr", /\b([a-z0-9-]+)\.bamboohr\.com/gi, (m) => (NOT_TENANT.test(m[1]) ? null : `https://${m[1].toLowerCase()}.bamboohr.com/careers`)],
   ["paylocity", /recruiting\.paylocity\.com\/recruiting\/jobs\/(?:All|List|Details\/\d+)\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/gi, (m) => `https://recruiting.paylocity.com/recruiting/jobs/All/${m[1].toLowerCase()}`],
   ["icims", /\b((?:careers-)?[a-z0-9-]+)\.icims\.com/gi, (m) => (NOT_TENANT.test(m[1]) ? null : `https://${m[1].toLowerCase()}.icims.com/jobs/search?ss=1`)],
-  ["workday", /\b([a-z0-9_-]+)\.(wd\d+)\.myworkdayjobs\.com\/(?:[a-z]{2}-[A-Z]{2}\/)?([A-Za-z0-9_-]+)/g, (m) => (/^(job|jobs|details|login|userHome|search|wday)$/i.test(m[3]) ? null : `https://${m[1].toLowerCase()}.${m[2]}.myworkdayjobs.com/${m[3]}`)],
+  ["workday", /\b([a-z0-9_-]+)\.(wd\d+)\.myworkdayjobs\.com\/(?:[a-zA-Z]{2}[-_][a-zA-Z]{2}\/)?([A-Za-z0-9_-]+)/g, (m) => (/^(job|jobs|details|login|userHome|search|wday)$/i.test(m[3]) || /^[a-z]{2}([-_][a-z]{2})?$/i.test(m[3]) ? null : `https://${m[1].toLowerCase()}.${m[2]}.myworkdayjobs.com/${m[3]}`)],
 ];
 
 /**
@@ -117,7 +117,12 @@ function innerOf(html, name, from) {
   return html.slice(from, from + 20_000);
 }
 
-/** Every itemprop in a stretch of HTML, in order: [{ name, value, scope, at }]. */
+/**
+ * Every itemprop in a stretch of HTML, in order: [{ name, value, scope, at,
+ * end, depth }]. A prop that opens its own item (itemscope) spans [at, end);
+ * `depth` is how many such items it sits inside, so a posting's own fields
+ * (depth 0) are never taken from its employer's or its place's.
+ */
 function propsIn(html) {
   const out = [];
   const re = /<([a-z][a-z0-9]*)\b([^>]*?\sitemprop\s*=\s*["']([^"']+)["'][^>]*)>/gi;
@@ -125,62 +130,74 @@ function propsIn(html) {
   while ((m = re.exec(html)) && out.length < 400) {
     const [whole, tag, attrs, names] = m;
     const scope = /\sitemscope\b/i.test(attrs);
+    const from = m.index + whole.length;
+    const inner = VOID.test(tag) ? "" : innerOf(html, tag, from);
     let value = attr(attrs, "content") ?? attr(attrs, "datetime") ?? (/^(a|link)$/i.test(tag) ? attr(attrs, "href") : null) ?? (/^img$/i.test(tag) ? attr(attrs, "src") : null);
-    if (value === null && !scope && !VOID.test(tag)) value = text(innerOf(html, tag, m.index + whole.length));
-    for (const name of names.trim().split(/\s+/)) out.push({ name, value: value ?? "", scope, at: m.index, type: attr(attrs, "itemtype") });
+    if (value === null && !scope) value = text(inner);
+    for (const name of names.trim().split(/\s+/)) out.push({ name, value: value ?? "", scope, at: m.index, end: from + inner.length });
   }
+  for (const p of out) p.depth = out.filter((q) => q.scope && q !== p && q.at < p.at && p.at < q.end).length;
   return out;
 }
+
+/** A number from a microdata value ("$18.50", "50,000"); undefined where there is none. */
+const amount = (v) => {
+  if (v === null || v === undefined || !/\d/.test(String(v))) return undefined;
+  const n = Number(String(v).replace(/[^0-9.]/g, ""));
+  return Number.isFinite(n) ? n : undefined;
+};
 
 /**
  * Every JobPosting written as microdata (itemscope itemtype
  * ".../schema.org/JobPosting"), shaped as JSON-LD would give it, so the
- * same postingnorm.mjs rawFromJobPosting reads it. A posting's stretch of
- * the page runs to the next posting's start.
+ * same postingnorm.mjs rawFromJobPosting reads it. Each posting is read
+ * from its own element only; its own fields are those not inside a nested
+ * item; its places, employer and pay from their own nested items.
  */
 export function microdataPostings(html) {
   const page = String(html ?? "").slice(0, 3_000_000);
-  const starts = [];
-  const re = /<[a-z][a-z0-9]*\b[^>]*itemtype\s*=\s*["']https?:\/\/schema\.org\/JobPosting["'][^>]*>/gi;
-  let m;
-  while ((m = re.exec(page)) && starts.length < 100) starts.push(m.index);
   const out = [];
-  starts.forEach((s, i) => {
-    const part = page.slice(s, Math.min(starts[i + 1] ?? page.length, s + 200_000));
+  const re = /<([a-z][a-z0-9]*)\b[^>]*itemtype\s*=\s*["']https?:\/\/schema\.org\/JobPosting["'][^>]*>/gi;
+  let m;
+  while ((m = re.exec(page)) && out.length < 100) {
+    const part = innerOf(page, m[1], m.index + m[0].length).slice(0, 200_000);
     const props = propsIn(part);
-    const first = (n) => props.find((p) => p.name === n && !p.scope)?.value || null;
-    const after = (scopeName, n) => {
-      const sc = props.find((p) => p.name === scopeName);
-      if (!sc) return null;
-      if (!sc.scope) return sc.value || null;
-      return props.find((p) => p.at > sc.at && p.name === n && !p.scope)?.value || null;
-    };
+    const own = props.filter((p) => p.depth === 0);
+    const first = (n) => own.find((p) => p.name === n && !p.scope)?.value || null;
+    const within = (sc, n) => props.find((p) => p.at > sc.at && p.at < sc.end && p.name === n && !p.scope)?.value || null;
     const title = first("title") ?? first("name");
-    if (!title) return;
-    const locs = props.filter((p) => p.name === "addressLocality").map((p, k) => ({
-      "@type": "Place",
-      address: { "@type": "PostalAddress", addressLocality: p.value, addressRegion: props.filter((q) => q.name === "addressRegion")[k]?.value ?? null, addressCountry: props.filter((q) => q.name === "addressCountry")[k]?.value ?? null },
-    }));
-    const unit = first("unitText");
-    const min = first("minValue");
-    const max = first("maxValue");
-    const val = props.find((p) => p.name === "value" && !p.scope)?.value ?? null;
-    const salary = min || max || val ? { "@type": "MonetaryAmount", currency: first("currency"), value: { "@type": "QuantitativeValue", minValue: min ? Number(min) : undefined, maxValue: max ? Number(max) : undefined, value: val ? Number(val) : undefined, unitText: unit } } : null;
+    if (!title) continue;
+    const org = own.find((p) => p.name === "hiringOrganization");
+    const orgName = org ? (org.scope ? within(org, "name") : org.value || null) : null;
+    const locs = own.filter((p) => p.name === "jobLocation").map((l) => (l.scope
+      ? { "@type": "Place", address: { "@type": "PostalAddress", addressLocality: within(l, "addressLocality"), addressRegion: within(l, "addressRegion"), addressCountry: within(l, "addressCountry") } }
+      : l.value || null)).filter((l) => l && (typeof l === "string" || l.address.addressLocality || l.address.addressRegion));
+    const pay = own.find((p) => p.name === "baseSalary" || p.name === "estimatedSalary");
+    const v = (n) => (pay?.scope ? amount(within(pay, n)) : undefined);
+    const salary = pay && (v("minValue") !== undefined || v("maxValue") !== undefined || v("value") !== undefined)
+      ? { "@type": "MonetaryAmount", currency: within(pay, "currency"), value: { "@type": "QuantitativeValue", minValue: v("minValue"), maxValue: v("maxValue"), value: v("value"), unitText: within(pay, "unitText") } }
+      : null;
+    // A posting with no address of its own on a page of several: its own
+    // link inside its element, so two postings of one page are not one job.
+    const link = part.match(/<a\b[^>]*\shref\s*=\s*["'](?!#|mailto:|tel:|javascript:)([^"']+)["']/i)?.[1];
     out.push({
       "@type": "JobPosting", via: "microdata",
       title, description: first("description") ?? "", datePosted: first("datePosted"), validThrough: first("validThrough"),
-      employmentType: props.filter((p) => p.name === "employmentType").map((p) => p.value).filter(Boolean),
-      hiringOrganization: after("hiringOrganization", "name") ? { "@type": "Organization", name: after("hiringOrganization", "name") } : undefined,
+      employmentType: own.filter((p) => p.name === "employmentType").map((p) => p.value).filter(Boolean),
+      hiringOrganization: orgName ? { "@type": "Organization", name: orgName } : undefined,
       jobLocation: locs.length ? locs : undefined,
       jobLocationType: first("jobLocationType"),
       baseSalary: salary ?? undefined,
-      // A posting with no address of its own on a page of several: its own
-      // link inside its stretch, so two postings of one page are not one job.
-      url: first("url") ?? part.match(/<a\b[^>]*\shref\s*=\s*["'](?!#|mailto:|tel:|javascript:)([^"']+)["']/i)?.[1] ?? undefined,
+      url: first("url") ?? undefined, link,
       identifier: first("identifier") ?? undefined,
       directApply: first("directApply") === "false" ? false : undefined,
     });
-  });
+  }
+  // Only where the page carries several does a posting's own link stand for its address.
+  for (const p of out) {
+    if (!p.url && out.length > 1 && p.link) p.url = p.link;
+    delete p.link;
+  }
   return out;
 }
 
@@ -253,7 +270,8 @@ export function applyRoute(posting, pageUrl, html = "") {
       if (url) return { url, how: "apply_action" };
     }
   }
-  const page = String(html ?? "");
+  // The page's own furniture (menus, header, footer) is not the posting's.
+  const page = String(html ?? "").replace(/<(nav|header|footer)\b[\s\S]*?<\/\1>/gi, " ");
   const re = /<a\b[^>]*\shref\s*=\s*["']([^"'#]+)["'][^>]*>([\s\S]*?)<\/a>/gi;
   let m;
   while ((m = re.exec(page))) {

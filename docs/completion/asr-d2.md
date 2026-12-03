@@ -37,7 +37,19 @@ All four in `docs/FEEDS-ENABLE.md`. None set by any agent.
 
 ## Review
 
-`code-review` skill run on the diff: see the hand-back.
+`code-review` (medium) on the branch diff: 10 findings (7 important, 3 nits), all fixed:
+microdata fields taken from nested items (employer url, org name) -> only the
+posting's own props (depth 0) and each nested item's own; the last posting
+read to the end of the page -> each posting bounded to its own element;
+salary text "$18.50" as NaN -> parsed amounts; Workday lower-case locale
+taken as the site -> rejected; a page-wide "Apply" link used for a posting
+listed on another page -> only on the posting's own page, menus, header and
+footer stripped; regions shifted across places -> grouped per place;
+`DISCOVER_EMPDIRECT=false` still labelled methods -> one switch in both
+places; widget counted when not used -> only the widget addresses passed;
+jobposting redirects fetched before robots -> each hop asked first
+(`redirect: "manual"`); dead code in measure.mjs removed. New unit checks
+for each (unit 1505/1505).
 
 ## Measured before/after
 
