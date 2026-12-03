@@ -11629,14 +11629,16 @@ if (process.features?.typescript) {
     [true, true, "the application was not sent", "another reason"]);
   if (process.features?.typescript) {
     const { authorizeOutreach } = await import("./src/lib/outreachgate.ts");
-    const job = { id: "j1", company: "Acme Stores Inc", title: "Clerk", status: "applied", url: "https://acme.example/jobs/1", apply_url: null };
+    const job = { id: "j1", company: "Acme Stores Inc", title: "Clerk", status: "applied", url: "https://acme.example/jobs/1", apply_url: null, submitted_at: "2026-12-01T15:00:00Z" };
     const note = { to_addr: "careers@acme.example", found_on: "https://acme.example/contact", body: "Thank you for considering my application for the clerk role. I look forward to hearing from you." };
     const ctx = { job, earlier: false, knownSites: [], ownAddresses: ["me@example.test"], ownLinks: [] };
     check("secaudit: notes judged by today's outreach rules: authorized, not sent, not theirs, a second note, a mailbox provider, an address off the site found on",
       [SA.judgeNote(authorizeOutreach, note, ctx), SA.judgeNote(authorizeOutreach, note, { ...ctx, job: { ...job, status: "needs_help" } }).why, SA.judgeNote(authorizeOutreach, note, { ...ctx, job: null }).why,
         SA.judgeNote(authorizeOutreach, note, { ...ctx, earlier: true }).why, SA.judgeNote(authorizeOutreach, { ...note, to_addr: "x@gmail.com", found_on: "https://gmail.com/" }, ctx).why,
-        SA.judgeNote(authorizeOutreach, { ...note, found_on: "https://other.example/" }, ctx).why],
-      [{ ok: true, why: "", applied: true, theirs: true }, "the application was not sent", "no application of this person's is named", "a note for this application was already sent", "the address is not on a site known to be this employer's", "the address is not on the site it was found on"]);
+        SA.judgeNote(authorizeOutreach, { ...note, found_on: "https://other.example/" }, ctx).why,
+        // asr/life: marked applied with no press, no receipt and not by hand is not a confirmed send
+        SA.judgeNote(authorizeOutreach, note, { ...ctx, job: { ...job, submitted_at: null } }).why],
+      [{ ok: true, why: "", applied: true, theirs: true }, "the application was not sent", "no application of this person's is named", "a note for this application was already sent", "the address is not on a site known to be this employer's", "the address is not on the site it was found on", "the application's send is not confirmed"]);
   }
 }
 {
@@ -12529,6 +12531,156 @@ if (process.features?.typescript) {
     rest(three, [{ company: "Acme Co" }]), rest(three, [{ company: "Other" }]), rest([...three, chk("", 1), chk(null, 1), { company: "Acme Co", seen: true, updated_at: "bad" }]),
     P.restingRow({ company: "ACME Co" }, new Set(["acme co"])), P.restingRow({ company: "ACME Co", reoffered_for: "icims-door" }, new Set(["acme co"])), P.restingRow({ company: "Other" }, new Set(["acme co"])), P.restingRow({ company: "Acme Co" }, new Set()),
   ], [["acme co"], [], [], [], ["acme co"], [], ["acme co"], ["acme co"], true, false, false, false]);
+}
+
+// Assurance (agent LIFE): a follow-up note needs a confirmed send, not the status alone (six notes on record on 2 Dec
+// were for applications never sent). The engine's rule and the panel's (outreachgate.ts) are the same words.
+{
+  const t = "2026-12-01T15:00:00Z";
+  const j = (over) => ({ id: "j", status: "applied", ...over });
+  check("outreach: a note is written only for an application whose send is confirmed (press on record, receipt, or by hand)", [
+    outreach.sendConfirmed(j({})), outreach.sendConfirmed(j({ apply_mode: "found_applied" })), outreach.sendConfirmed(j({ submitted_at: "soon" })),
+    outreach.sendConfirmed(j({ submitted_at: t })), outreach.sendConfirmed(j({ confirmed_at: t })), outreach.sendConfirmed(j({ apply_mode: "by_hand" })),
+    outreach.sendConfirmed(j({ status: "incomplete", submitted_at: t, confirmed_at: t })), outreach.sendConfirmed(j({ status: "queued", apply_mode: "by_hand" })), outreach.sendConfirmed(null),
+  ], [false, false, false, true, true, true, false, false, false]);
+  const fs = await import("node:fs");
+  const src = fs.readFileSync(new URL("./outreach.mjs", import.meta.url), "utf8");
+  const gate = fs.readFileSync(new URL("./src/lib/outreachgate.ts", import.meta.url), "utf8");
+  const route = fs.readFileSync(new URL("./src/routes/api/public/email/outreach.ts", import.meta.url), "utf8");
+  check("outreach: the picked applications pass the rule, the panel refuses on the same rule, and its route reads the send's evidence", [
+    /const jobs = marked\.filter\(sendConfirmed\)/.test(src),
+    /if \(!sendConfirmed\(job\)\) return \{ ok: false/.test(gate),
+    /return when\(job\.submitted_at\) \|\| when\(job\.confirmed_at\) \|\| job\.apply_mode === "by_hand";/.test(gate) && /return when\(job\.submitted_at\) \|\| when\(job\.confirmed_at\) \|\| job\.apply_mode === "by_hand";/.test(src),
+    /select\("id, company, title, status, url, apply_url, submitted_at, confirmed_at, apply_mode"\)/.test(route),
+  ], [true, true, true, true]);
+}
+
+// Assurance (agent LIFE): the held band's switch is the same for a member as for the owner; never chosen is as before.
+{
+  const RB = await import("./reviewband.mjs");
+  const d = (stored, owner, env = {}) => RB.sendsReviewBand({ stored, owner, env }).send;
+  check("review band: a stored choice decides for a member exactly as for the owner; never chosen is as before; the operator's stop holds everybody", [
+    d(true, true), d(true, false), d(false, true), d(false, false), d(undefined, true), d(undefined, false),
+    d(true, true, { SEND_REVIEW: "false" }), d(true, false, { SEND_REVIEW: "false" }), d(undefined, true, { SEND_REVIEW: "false" }),
+  ], [true, true, false, false, true, false, false, false, false]);
+  const asked = [];
+  const reader = (rows) => async (path) => { asked.push(path); if (rows instanceof Error) throw rows; return rows; };
+  check("review band: the stored choice is the person's own row; a missing column, row or answer is 'never chosen'", [
+    await RB.storedReviewChoice(reader([{ send_review: true }])), await RB.storedReviewChoice(reader([{ send_review: false }])), await RB.storedReviewChoice(reader([{ send_review: null }])),
+    await RB.storedReviewChoice(reader([])), await RB.storedReviewChoice(reader(null)), await RB.storedReviewChoice(reader(new Error("column search_config.send_review does not exist"))), await RB.storedReviewChoice(reader([{ send_review: "true" }])),
+    [...new Set(asked)],
+  ], [true, false, undefined, undefined, undefined, undefined, undefined, ["search_config?id=eq.1&select=send_review"]]);
+}
+
+// Assurance (agent LIFE): a job that runs less often than daily is not "never run" when GitHub's record of its run is
+// gone (the record is deleted after about a day): the clock keeps its own note, and without the note does as before.
+{
+  const N = await import("./clocknote.mjs");
+  const now = Date.parse("2026-12-03T22:40:00Z");
+  const m = (everyH, notedAt) => { const v = N.mayStart({ everyH, notedAt, now }); return [v.start, v.hours]; };
+  check("clock note: a slower job with no run on record waits out its own period from the note; no note, a bad one, a future one or a faster job starts as before", [
+    m(720, "2026-12-02T21:16:07Z"), m(72, "2026-12-02T21:16:07Z"), m(72, "2026-11-30T22:45:00Z"), m(72, "2026-11-30T22:55:00Z"), m(24, "2026-12-02T22:49:00Z"),
+    m(720, undefined), m(720, "yesterday"), m(720, "2026-12-09T00:00:00Z"), m(6, "2026-12-03T22:00:00Z"), m("x", "2026-12-03T22:00:00Z"),
+  ], [[false, 25.4], [false, 25.4], [true, 71.9], [false, 71.8], [true, 23.9], [true, null], [true, null], [true, null], [true, null], [true, null]]);
+  const body = N.writeNote({ "nearby.yml": "2026-12-02T21:16:10Z", "indexes.yml": "2026-12-02T21:16:07Z", "bad name": "2026-12-02T21:16:07Z", "x.yml": "soon" });
+  check("clock note: written and read back as its own lines only; a time moves forward, never back; anything else in the issue is ignored", [
+    N.parseNote(body), N.parseNote("- indexes.yml: 2026-12-02T21:16:07Z\n- apply.yml: now\nplease run `rm -rf`\n- ../x.yml: 2026-12-02T21:16:07Z"), N.parseNote(null),
+    N.withSeen({ "a.yml": "2026-12-02T10:00:00Z" }, "a.yml", "2026-12-02T09:00:00Z"), N.withSeen({ "a.yml": "2026-12-02T10:00:00Z" }, "a.yml", "2026-12-02T11:00:00.123Z"),
+    N.withSeen({}, "A B.yml", "2026-12-02T11:00:00Z").changed, N.withSeen({}, "a.yml", "never").changed, N.stamp(now),
+  ], [{ "indexes.yml": "2026-12-02T21:16:07Z", "nearby.yml": "2026-12-02T21:16:10Z" }, { "indexes.yml": "2026-12-02T21:16:07Z" }, {},
+    { map: { "a.yml": "2026-12-02T10:00:00Z" }, changed: false }, { map: { "a.yml": "2026-12-02T11:00:00Z" }, changed: true }, false, false, "2026-12-03T22:40:00Z"]);
+  // The command against a stand-in GitHub: one issue, found by title, opened once, edited after.
+  const issues = [];
+  const calls = [];
+  const gh = async (url, init = {}) => {
+    const u = new URL(url);
+    calls.push(`${init.method ?? "GET"} ${u.pathname}`);
+    if (!init.method) return { ok: true, json: async () => issues };
+    const b = JSON.parse(init.body);
+    if (init.method === "POST") issues.push({ number: issues.length + 1, title: b.title, body: b.body, user: { login: "github-actions[bot]", type: "Bot" } });
+    else issues[Number(u.pathname.split("/").pop()) - 1].body = b.body;
+    return { ok: true, json: async () => ({}) };
+  };
+  const env = { REPO: "example/repo", GH_TOKEN: "t" };
+  const said = [];
+  said.push(await N.main(["due", "indexes.yml", "720"], env, gh));                               // no note yet: as before
+  await N.main(["seen", "indexes.yml", new Date(Date.now() - 3 * 3_600_000).toISOString()], env, gh); // seen on GitHub's record: opened once
+  await N.main(["seen", "indexes.yml", new Date(Date.now() - 5 * 3_600_000).toISOString()], env, gh); // older: nothing written
+  await N.main(["mark", "nearby.yml"], env, gh);                                                 // started now: the one issue edited
+  said.push((await N.main(["due", "indexes.yml", "720"], env, gh)).split(" ")[0], (await N.main(["due", "nearby.yml", "72"], env, gh)).split(" ")[0]);
+  said.push(await N.main(["due", "crawl.yml", "24"], env, gh));                                    // not in the note: as before
+  said.push(await N.main(["due", "indexes.yml", "720"], {}, gh), await N.main(["due", "../x.yml", "720"], env, gh)); // no token, or not a job's name: as before
+  said.push(await N.main(["due", "indexes.yml", "720"], env, async () => ({ ok: false, status: 403 })).catch(() => "start")); // GitHub refuses: the caller starts
+  check("clock note: the command holds a slower job back only on its own note; one issue opened once and edited after; every failure is 'start'", [
+    said, issues.length, issues[0]?.title === N.NOTE_TITLE, Object.keys(N.parseNote(issues[0]?.body)), calls.filter((c) => c.startsWith("POST")).length, calls.filter((c) => c.startsWith("PATCH")).length,
+  ], [["start", "wait", "wait", "start", "start", "start", "start"], 1, true, ["indexes.yml", "nearby.yml"], 1, 1]);
+  // The repository is public: an issue with the note's title opened by anybody else is not the note.
+  const planted = { number: 9, title: N.NOTE_TITLE, body: `- indexes.yml: ${N.stamp(Date.now() - 60_000)}`, user: { login: "somebody", type: "User" } };
+  const outsider = async (url, init = {}) => { calls.push(`${init.method ?? "GET"} ${new URL(url).search}`); return { ok: true, json: async () => [planted] }; };
+  check("clock note: only an issue the workflow's own token opened is the note; one planted by anybody else holds nothing back", [
+    N.ownNote(planted), N.ownNote({ ...planted, user: { login: "github-actions[bot]", type: "Bot" } }), N.ownNote({ ...planted, user: { login: "github-actions[bot]", type: "User" } }), N.ownNote(null),
+    await N.main(["due", "indexes.yml", "720"], env, outsider), /creator=github-actions%5Bbot%5D/.test(calls[calls.length - 1]),
+  ], [false, true, false, false, "start", true]);
+  const yml = (await import("node:fs")).readFileSync(new URL("./.github/workflows/watch.yml", import.meta.url), "utf8");
+  check("clock note: the clock asks the note only where GitHub has no run for a job of a day or more, notes each such start, and does as before when the note cannot be asked", [
+    /if \[ -z "\$id" \]; then\s+if \[ "\$every" -ge 24 \]; then\s+nt=\$\(node clocknote\.mjs due "\$wf" "\$every" 2>\/dev\/null \|\| echo start\)\s+if \[ "\$\{nt%% \*\}" = "wait" \]; then echo [^\n]*; continue; fi/.test(yml),
+    /nw\(\) \{ if \[ "\$every" -ge 24 \]; then node clocknote\.mjs "\$2" "\$1" "\$\{3:-\}" >\/dev\/null 2>&1 \|\| true; fi; \}/.test(yml),
+    (yml.match(/nw "\$wf" mark/g) ?? []).length, (yml.match(/nw "\$wf" seen "\$at"/g) ?? []).length,
+  ], [true, true, 2, 1]);
+}
+
+// Assurance (agent LIFE): the alarm dates GitHub's run record from outside, in counts.
+{
+  process.env.PRODALARM_IMPORT_ONLY = "1";
+  const A = await import("./prodalarm.mjs");
+  check("alarm: the run record's line says when old runs are missing from a repository old enough to have them, and nothing more otherwise", [
+    /^run record: 533 run\(s\) on GitHub's record, 1 older than 72 h; runs older than that are being removed/.test(A.recordLine({ total: 533, older: 1, repoDays: 40 })),
+    A.recordLine({ total: 5000, older: 4100, repoDays: 40 }), A.recordLine({ total: 12, older: 0, repoDays: 2 }), A.recordLine({}), A.recordLine({ total: 5, older: "x" }),
+  ], [true, "run record: 5000 run(s) on GitHub's record, 4100 older than 72 h", "run record: 12 run(s) on GitHub's record, 0 older than 72 h", "run record: not read this time", "run record: not read this time"]);
+}
+
+// Assurance (agent LIFE): a quiet mailbox is not "behind"; behind is said only where a pass left something unread.
+{
+  const MC = await import("./mailcatchup.mjs");
+  const base = { ok: true, listed: 1, already: 0, read: 1, filed: 0, errors: 0, behind_h: 11, persisted: true, saved: 0 };
+  check("mail catch-up: the cursor's age is 'behind' only with more to read, a stop at an unrecorded message, or an error", [
+    MC.age(base), MC.age({ ...base, more: true }), MC.age({ ...base, stopped_at_unrecorded: true }), MC.age({ ...base, errors: 2 }), MC.age({}),
+    MC.said(base), MC.verdict(200, base), MC.verdict(200, { ...base, more: true }),
+  ], ["read up to now (the newest message on record arrived 11 h ago)", "11 h behind", "11 h behind", "11 h behind", "read up to now (the newest message on record arrived 0 h ago)",
+    "listed 1, already on file 0, read 1, filed 0, errors 0; read up to now (the newest message on record arrived 11 h ago); cursor saved 0 time(s)", "done", "more"]);
+}
+
+// Assurance (agent LIFE): the printed resume is read back on the applier's own Node. pdfjs 6 needs
+// Promise.withResolvers (Node 22); on Node 20 every read threw, was counted as ten things wrong with the resume, and
+// the person's own resume replaced the tailored page (production, 30 Nov to 2 Dec). A reader that breaks is "not
+// checked", never a failed resume.
+{
+  const RV = await import("./resumeverify.mjs");
+  const pdfOf = RV.samplePdf;
+  class Bare extends Promise {}
+  Object.defineProperty(Bare, "withResolvers", { value: undefined, configurable: true, writable: true });
+  const made = RV.ensureWithResolvers(Bare).withResolvers();
+  made.resolve(7);
+  check("resume read-back: Promise.withResolvers is supplied where the Node lacks it (the standard's own shape), and left alone where it is there", [
+    typeof Bare.withResolvers, made.promise instanceof Bare, await made.promise, typeof made.reject, RV.ensureWithResolvers(Promise) === Promise, typeof Promise.withResolvers,
+  ], ["function", true, 7, "function", true, "function"]);
+  const broken = { getDocument: () => ({ promise: Promise.reject(new Error("Promise.withResolvers is not a function")) }) };
+  const unread = await RV.extractPdfText(pdfOf(["Pat Example"]), { pdfjs: broken });
+  const verdict = RV.verifyExtracted({ got: unread, expected: "Pat Example", record: { basics: { name: "Pat Example" } }, profile: {} });
+  const none = RV.verifyExtracted({ got: await RV.extractPdfText(pdfOf(["Pat Example"]), { pdfjs: null }), expected: "Pat Example", record: {}, profile: {} });
+  check("resume read-back: a reader that breaks is 'not checked' with its reason kept, never a resume with problems; no reader at all is as before", [
+    unread.reader, unread.error, unread.text, verdict.checked, verdict.ok, verdict.problems, verdict.extraction, none.checked, none.problems,
+  ], [null, "pdfjs: Promise.withResolvers is not a function", "", false, false, ["the PDF reader broke on this machine"], { reader: null, error: "pdfjs: Promise.withResolvers is not a function" }, false, ["no PDF reader on this machine"]]);
+  // With pdfjs on this machine (checks.yml: Node 20 and Node 22), a real file is really read. Without it (the round's
+  // gate, before anything is installed) there is nothing to read with, and the check says so instead of passing.
+  const lib = await RV.loadPdfjs();
+  if (lib) {
+    const got = await RV.extractPdfText(pdfOf(["Pat Example", "pat@example.test 555-010-0100"]));
+    check(`resume read-back: pdfjs reads a file on this Node (${process.version.split(".")[0]})`, [got.reader, got.error ?? null, got.pages, got.lines], ["pdfjs", null, 1, ["Pat Example", "pat@example.test 555-010-0100"]]);
+  } else console.log("  resume read-back: pdfjs is not installed here; the real read runs in checks.yml's panel job (Node 20, src/lib/resume-readback.test.ts) and is said in every lane (readerCheck)");
+  check("resume read-back: the lane says in one line whether its reader reads", [/^resume reader: (pdfjs reads a file on v\d+\.\d+\.\d+ \(2 of 2 lines\)|pdfjs is not installed on this machine)/.test(await RV.readerCheck())], [true]);
+  const lane = (await import("node:fs")).readFileSync(new URL("./.github/workflows/apply.yml", import.meta.url), "utf8");
+  check("resume read-back: every lane that installs the reader says whether it reads", [/pdfjs-dist@6\.5\.438[^\n]*\n\s+node --input-type=module -e "import\('\.\/resumeverify\.mjs'\)\.then\(\(m\) => m\.readerCheck\(\)\)\.then\(console\.log\)" \|\| true/.test(lane)], [true]);
 }
 
 // Assurance (agent EXE): certification runs what production runs (gateenv.mjs). A step of any workflow that runs a

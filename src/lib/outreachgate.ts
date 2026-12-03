@@ -2,7 +2,8 @@
  * What the panel itself decides before a follow-up note leaves a person's
  * mailbox (2 Dec 2026, security finding lov_finding_78e9fe5431274fd8). The
  * engine's key alone never decides who is written to or what is attached:
- *   - the note belongs to one application of this person's that was sent;
+ *   - the note belongs to one application of this person's that was sent, and
+ *     whose send is confirmed (sendConfirmed below): status alone is not enough;
  *   - the employer's name and the subject come from that application;
  *   - the address is one published on the employer's own site: its domain is
  *     the site's, and the site is the posting's, the employer's on file, or
@@ -66,8 +67,37 @@ export function employersSite(site: string, employer: string, known: (string | n
   return key === label || key.startsWith(label) || label.startsWith(key);
 }
 
+/** The application a note is about, as the route reads it. */
+export type OutreachJob = {
+  id: string;
+  company: string | null;
+  title: string | null;
+  status: string | null;
+  url?: string | null;
+  apply_url?: string | null;
+  /** The engine's own record of the press (submitgate begin_submit). */
+  submitted_at?: string | null;
+  /** The employer's receipt, matched to this application. */
+  confirmed_at?: string | null;
+  /** "by_hand": the person applied themselves and said so. "found_applied": the portal showed an earlier application. */
+  apply_mode?: string | null;
+};
+
+/**
+ * Whether the send of an application is confirmed (2 Dec 2026: six notes on record were for
+ * applications that were never sent). "applied" in the status column is not proof by itself:
+ * a posting can carry it from an earlier application found on the portal, or lose it later.
+ * Confirmed means one of: the press is on record, the employer's receipt is matched to it, or
+ * the person applied by hand and said so. Pure; a missing column reads as not confirmed.
+ */
+export function sendConfirmed(job: OutreachJob | null | undefined): boolean {
+  if (!job || job.status !== "applied") return false;
+  const when = (v: unknown) => typeof v === "string" && Number.isFinite(Date.parse(v));
+  return when(job.submitted_at) || when(job.confirmed_at) || job.apply_mode === "by_hand";
+}
+
 export type OutreachAsk = {
-  job: { id: string; company: string | null; title: string | null; status: string | null; url?: string | null; apply_url?: string | null } | null;
+  job: OutreachJob | null;
   to: string;
   cc?: string | null;
   foundOn: string | null;
@@ -95,6 +125,7 @@ export function authorizeOutreach(a: OutreachAsk): OutreachVerdict {
   const company = String(job.company ?? "").trim();
   if (!company) return { ok: false, why: "the application names no employer" };
   if (job.status !== "applied") return { ok: false, why: "the application was not sent" };
+  if (!sendConfirmed(job)) return { ok: false, why: "the application's send is not confirmed (no press on record, no receipt, not applied by hand)" };
   if (a.alreadyForJob) return { ok: false, why: "a note for this application was already sent" };
 
   const to = String(a.to ?? "").toLowerCase();

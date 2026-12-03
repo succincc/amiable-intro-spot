@@ -301,6 +301,18 @@ function summaryOf(resume) {
   return first.length > 40 && first.length < 420 ? first : "";
 }
 
+/**
+ * Whether an application's send is confirmed: the same rule as the panel's own (outreachgate.ts
+ * sendConfirmed), kept here so that no note is even written for an application the panel would
+ * refuse. Status alone is not proof (six notes on record on 2 Dec 2026 were for applications never
+ * sent): the press on record, the employer's receipt, or the person's own "applied by hand".
+ */
+export function sendConfirmed(job) {
+  if (!job || job.status !== "applied") return false;
+  const when = (v) => typeof v === "string" && Number.isFinite(Date.parse(v));
+  return when(job.submitted_at) || when(job.confirmed_at) || job.apply_mode === "by_hand";
+}
+
 export function plainNote({ title, company, name, phone, email, resume }) {
   // The summary is written about the applicant ("Hands-on retail leader
   // with…", "serves as…"). In a note it has to be said by them: the opening
@@ -433,11 +445,20 @@ if (process.env.OUTREACH_IMPORT_ONLY !== "1") {
   }
 
   const since = new Date(Date.now() - DAYS * 86_400_000).toISOString().slice(0, 19) + "Z";
-  const jobs =
-    ((await db(
-      `jobs?status=eq.applied&applied_at=gte.${encodeURIComponent(since)}` +
-        `&select=id,title,company,url,apply_url,description:full_description,tailored_resume,applied_at&order=applied_at.desc&limit=200`,
-    )) ?? []).filter((j) => !isBlocked(j)); // an employer the owner has blocked is never written to (blocked.mjs)
+  // With the send's own evidence. A database without those columns answers an error: then no
+  // application counts as confirmed and nothing is written (the panel would refuse each anyway).
+  let marked = [];
+  try {
+    marked =
+      (await db(
+        `jobs?status=eq.applied&applied_at=gte.${encodeURIComponent(since)}` +
+          `&select=id,status,title,company,url,apply_url,description:full_description,tailored_resume,applied_at,submitted_at,confirmed_at,apply_mode&order=applied_at.desc&limit=200`,
+      )) ?? [];
+  } catch {
+    console.log("the applications' send evidence could not be read; none counts as confirmed, so no note is written.");
+  }
+  const jobs = marked.filter(sendConfirmed).filter((j) => !isBlocked(j)); // an employer the owner has blocked is never written to (blocked.mjs)
+  if (marked.length !== jobs.length) console.log(`${marked.length - marked.filter(sendConfirmed).length} application(s) marked applied without a confirmed send (no press on record, no receipt, not by hand): no note is written for them.`);
 
   // Who has been written to, or looked at, already.
   let earlier = [];

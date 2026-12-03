@@ -21,6 +21,8 @@ it), **enabled** (no switch holds it off), **deployed** (on main; panel parts: p
 | B9 | `assesslane.e2e.mjs` had never run, and failed 5 of 19 when it did | With migrations 22 to 24 applied the test's own session could not claim: it signed in as the member, not as the engine | Test corrected (the engine acts for the person, as production does) and wired into `e2e.yml`; 21 of 21 with the guards, 20 of 20 without. No engine defect |
 | B10 | `calendar.server.ts` line 200 reads only `profile.timezone`, a column no migration makes | grep: only `scheduling_prefs.timezone` exists; the second reader (line 232) prefers the preferences and is right | That one reader always falls back to America/New_York, whatever zone the person set. Small; not changed here. Route: coordinator |
 | B11 | The engine signs in as the owner for everybody | `ENGINE_EMAIL` is empty in every run (mail 46933718596); `engine_identity` (#23) is not applied | Owner's password change or lock-out stops every person's rounds; section 8 |
+| B12 | **A job that runs less often than daily is started again whenever its run leaves GitHub's record** (found by `asr/life`) | `watch.yml`: no run on record is "never run; started". Clock 46972368176 (2 Dec 21:15): "indexes.yml: never run -> never run; started", "nearby.yml: never run -> never run; started". With runs deleted at a day (B1), `indexes.yml` (every 720 hours) and `nearby.yml` (72) run about daily | Fixed on `asr/life`: the clock keeps its own note (`clocknote.mjs`: one issue's body, read only where GitHub has no run for a job of a day or more). Every failure is "start", as before. Its own look script run with stand-ins: indexes "not due", nearby started and noted |
+| B13 | **The tailored resume never reached an employer** (found by `asr/life`) | `apply.yml` runs Node 20; `pdfjs-dist@6.5.438` needs Node 22 (`Promise.withResolvers`). Every read-back threw and was counted as about ten problems with the resume; with none passing, the person's own resume goes. Rounds 46945373165, 46958440993, 46966428578, 46983934974: 50 of 50 read-backs failed, 0 passed, 38 sent as "own". Since `05d5d38` (30 Nov). `checks.yml` never read a real file on Node 20 | Fixed on `asr/life` (`resumeverify.mjs`: the standard's definition where missing; a reader that breaks falls to the next and is "not checked", never a failed resume). Reproduced and verified on Node 20.20.2; a unit check now reads a real file on both Nodes |
 
 ## 1. Subsystems
 
@@ -175,3 +177,26 @@ A unit check now fails when a root module is invoked by nothing and is not liste
 | 4 | `health.yml` | none | first alarm run after merge: the day's line kept, signs printed | about 10 requests a person; writes `panel_summary` (one row a person); may open one issue | 2 min; start it in the first half of an hour |
 | 5 | `answers.yml` | `pass=true` | the clock's pass, once by hand, with no round running | as the button's pass | under 10 min |
 | 6 | `mail.yml` | `audit=mailaudit` | a production accuracy figure for classification | reads only | 5 min |
+
+## 10. Assurance (branch `asr/life`, 2 Dec 2026, 22:35 to 23:20 UTC): each break, today
+
+Read from GitHub's record only; no production workflow was started. Classes and every requirement:
+`docs/MASTER-REQUIREMENTS-AUDIT.md` section 13.
+
+| Break | State | Evidence |
+|---|---|---|
+| B1 run history deleted | the owner's; narrowed | three readings of the oldest run: 27.9 h (18:35), 24.3 h (22:47), 24.0 h (23:13); the only older survivor is the cleanup run of 25 Nov; `verify.yml`'s one run is gone. Consistent with a one-day retention period set after 25 Nov. The setting cannot be read with this session's token (403). Owner: Settings, Actions, General, "Artifact and log retention" |
+| B2 unreadable workflow | closed | `wfcheck.mjs`: 55 files, 0 problems; the look's script is at 19,980 of 20,000 characters: nothing more fits in it |
+| B3 timed audit | on main, unproven | no timed audit since the release |
+| B4 main-only turns | on main, unproven by a counter-case | clock 46981395354 |
+| B5 backup wake | proven | "backup clock: the panel woke the clock (its token works)" (46981395354). Expiry ahead of time is not said: audit row L21 |
+| B6 provenance paged | on main, needs its read | request 1 (audit 13.9) |
+| B7 "well" at zero sent | answered by the alarm, proven | run 46981440858, issue #1 |
+| B8 "nothing was waiting" | true by rule | audit 13.4: 334 queued and tried; the rest under the person's rules |
+| B9 assessment lane test | wired (isolated) | e2e 46955364373 |
+| B10 calendar zone | fixed on `asr/life`, awaits publish | `calendar-standin.test.ts`: Pacific for a person whose preferences say so, Eastern otherwise |
+| B11 one login | the owner's | `ENGINE_EMAIL` empty (46981440858) |
+| B12, B13 | fixed on `asr/life` | section 0 |
+
+Held jobs: none. Clock 46981395354 lists 28 jobs, each with its own age; `resolve.yml`, `natcat.yml`,
+`indexes.yml`, `nearby.yml`, `crawl.yml`, `discover.yml` all have a run on main today.

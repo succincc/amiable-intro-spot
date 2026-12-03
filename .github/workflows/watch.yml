@@ -101,6 +101,13 @@ jobs:
       # (2 Dec: two pushes of a branch each made a run named after the file, with no jobs).
       # wfcheck.mjs now fails on a script over the limit.
       #
+      # The clock's own note (clocknote.mjs, asr/life): no run on GitHub's record is not
+      # "never run" for a job that runs less often than daily, because the record is
+      # deleted after about a day (indexes.yml, every 720 hours, was started again each
+      # time its record went). Where GitHub has no run for such a job the note is asked;
+      # each such job seen or started is noted (nw). It never fails the look, and
+      # without the file or the note the look does as before.
+      #
       # workflow file | hours between runs | what to give it when started
       # here, so that it runs as its timer would have ("-" for nothing) |
       # optionally, the one hour of the day (UTC) it may be started in.
@@ -337,6 +344,7 @@ jobs:
           #   hold: <workflow.yml> | since <YYYY-MM-DD> | <why, and what lifts it>
           held_for_db_load=" "
           round_live=0
+          nw() { if [ "$every" -ge 24 ]; then node clocknote.mjs "$2" "$1" "${3:-}" >/dev/null 2>&1 || true; fi; }
           for line in $jobs_list; do
             wf=$(echo "$line" | cut -d'|' -f1); every=$(echo "$line" | cut -d'|' -f2); give=$(echo "$line" | cut -d'|' -f3)
             case "$held_for_db_load" in *" $wf "*)
@@ -392,7 +400,11 @@ jobs:
               --jq "$pick // empty | [.id, .status, (.conclusion // \"-\"), .run_attempt, .created_at] | @tsv" 2>/dev/null || true)
             id=$(echo "$last" | cut -f1)
             if [ -z "$id" ]; then
-              if start "$wf" "$give"; then action="never run; started"; started=$((started + 1)); else action="never run; could not be started"; fi
+              if [ "$every" -ge 24 ]; then
+                nt=$(node clocknote.mjs due "$wf" "$every" 2>/dev/null || echo start)
+                if [ "${nt%% *}" = "wait" ]; then echo "$wf: no run on record; the clock's note: ${nt#wait } h ago -> not due"; continue; fi
+              fi
+              if start "$wf" "$give"; then action="never run; started"; started=$((started + 1)); nw "$wf" mark; else action="never run; could not be started"; fi
               case "$wf" in apply.yml|measure.yml) round_live=1;; esac
               echo "| $wf | never | - | $action |" >> "$GITHUB_STEP_SUMMARY"
               echo "$wf: never run -> $action"
@@ -404,6 +416,7 @@ jobs:
             # lane that failed: run_started_at moves with each attempt, and a
             # rerun at 21:30 put the next whole round off until 22:30 (28 Nov).
             age_m=$(( (now - $(date -u -d "$at" +%s)) / 60 ))
+            nw "$wf" seen "$at"
             action="not due"
             if [ "$status" != "completed" ]; then
               action="running now"
@@ -423,6 +436,7 @@ jobs:
               if start "$wf" "$give"; then
                 action="due; started"
                 started=$((started + 1))
+                nw "$wf" mark
                 if [ "$wf" = "sweep.yml" ]; then round=1; fi
               else
                 action="due; could not be started"

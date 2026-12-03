@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { authorizeOutreach, employersSite, nameKey, siteOf, type OutreachAsk } from "@/lib/outreachgate";
+import { authorizeOutreach, sendConfirmed, employersSite, nameKey, siteOf, type OutreachAsk } from "@/lib/outreachgate";
 
 const body = "Hello, I applied for the Store Manager opening today and wanted to introduce myself. Thank you for your time.";
 const ask = (over: Partial<OutreachAsk> = {}): OutreachAsk => ({
-  job: { id: "j1", company: "Acme Stores, Inc.", title: "Store Manager", status: "applied", url: "https://acme.wd1.myworkdayjobs.com/x/1", apply_url: null },
+  job: { id: "j1", company: "Acme Stores, Inc.", title: "Store Manager", status: "applied", url: "https://acme.wd1.myworkdayjobs.com/x/1", apply_url: null, submitted_at: "2026-12-01T15:00:00Z" },
   to: "careers@acmestores.com",
   cc: null,
   foundOn: "https://www.acmestores.com/contact",
@@ -26,8 +26,8 @@ describe("the panel's own decision on a follow-up note", () => {
       expect(v.company).toBe("Acme Stores, Inc.");
       expect(v.subjectFor("Pat Example")).toBe("Application for Store Manager - Pat Example");
     }
-    expect(why(ask({ to: "hr@careers.acme-foods.co.uk", foundOn: "https://acme-foods.co.uk/about", job: { id: "j", company: "Globex", title: "t", status: "applied", url: "https://jobs.acme-foods.co.uk/1" } }))).toBe("ok");
-    expect(why(ask({ to: "jobs@northfield.org", foundOn: "https://northfield.org/jobs", knownSites: ["https://www.northfield.org/careers"], job: { id: "j", company: "NF Health", title: "t", status: "applied" } }))).toBe("ok");
+    expect(why(ask({ to: "hr@careers.acme-foods.co.uk", foundOn: "https://acme-foods.co.uk/about", job: { id: "j", company: "Globex", title: "t", status: "applied", url: "https://jobs.acme-foods.co.uk/1", confirmed_at: "2026-12-01T15:00:00Z" } }))).toBe("ok");
+    expect(why(ask({ to: "jobs@northfield.org", foundOn: "https://northfield.org/jobs", knownSites: ["https://www.northfield.org/careers"], job: { id: "j", company: "NF Health", title: "t", status: "applied", apply_mode: "by_hand" } }))).toBe("ok");
   });
 
   it("refuses any recipient the engine's key alone names", () => {
@@ -45,6 +45,24 @@ describe("the panel's own decision on a follow-up note", () => {
     expect(why(ask({ job: null }))).toMatch(/no application/);
     expect(why(ask({ job: { id: "j1", company: "Acme Stores", title: "t", status: "queued" } }))).toMatch(/was not sent/);
     expect(why(ask({ alreadyForJob: true }))).toMatch(/already sent/);
+  });
+
+  it("requires a confirmed send: status alone is never enough (the six notes of 2 Dec)", () => {
+    const j = (over: Record<string, unknown>) => ({ id: "j1", company: "Acme Stores, Inc.", title: "Store Manager", status: "applied", ...over });
+    // Marked applied with nothing behind it: an earlier application found on the portal, or a status left over.
+    expect(why(ask({ job: j({}) }))).toMatch(/send is not confirmed/);
+    expect(why(ask({ job: j({ apply_mode: "found_applied" }) }))).toMatch(/send is not confirmed/);
+    expect(why(ask({ job: j({ submitted_at: null, confirmed_at: null, apply_mode: null }) }))).toMatch(/send is not confirmed/);
+    expect(why(ask({ job: j({ submitted_at: "not a time" }) }))).toMatch(/send is not confirmed/);
+    // Evidence of a send that did not end as an application is refused on the status first.
+    for (const status of ["queued", "applying", "incomplete", "failed", "review", "skipped", "uncertain"]) {
+      expect(why(ask({ job: j({ status, submitted_at: "2026-12-01T15:00:00Z", confirmed_at: "2026-12-01T16:00:00Z" }) }))).toMatch(/was not sent/);
+    }
+    // Each of the three proofs is enough by itself.
+    expect(why(ask({ job: j({ submitted_at: "2026-12-01T15:00:00Z" }) }))).toBe("ok");
+    expect(why(ask({ job: j({ confirmed_at: "2026-12-01T15:00:00Z" }) }))).toBe("ok");
+    expect(why(ask({ job: j({ apply_mode: "by_hand" }) }))).toBe("ok");
+    expect([sendConfirmed(null), sendConfirmed(undefined), sendConfirmed(j({ status: "rejected", submitted_at: "2026-12-01T15:00:00Z" }) as never)]).toEqual([false, false, false]);
   });
 
   it("refuses text carrying anybody else's address or link, and any file that is not a resume-sized PDF", () => {

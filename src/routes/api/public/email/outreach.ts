@@ -90,8 +90,11 @@ export const Route = createFileRoute("/api/public/email/outreach")({
           // address, the text and the file, each checked here against this person's records.
           const { authorizeOutreach, refusedNote } = await import("@/lib/outreachgate");
           const jobId = typeof b?.job_id === "string" && /^[0-9a-f-]{36}$/i.test(b.job_id) ? b.job_id : null;
+          // With the send's own evidence (press, receipt, by hand): outreachgate.ts sendConfirmed.
+          // A database older than those columns answers an error: the note is then refused
+          // ("no application"), never sent on status alone.
           const { data: job } = jobId
-            ? await supabaseAdmin.from("jobs").select("id, company, title, status, url, apply_url").eq("id", jobId).maybeSingle()
+            ? await supabaseAdmin.from("jobs").select("id, company, title, status, url, apply_url, submitted_at, confirmed_at, apply_mode").eq("id", jobId).maybeSingle()
             : { data: null };
           const named = String(job?.company ?? "").replace(/[\\%_]/g, (c: string) => `\\${c}`);
           const [{ data: boards }, { data: found }, { data: mine }, { data: before }] = await Promise.all([

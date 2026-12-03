@@ -118,6 +118,19 @@ export function signsOf(people, late = { late: [], never: [] }, L = LIMITS) {
   return { signs, totals, top, lines };
 }
 
+/**
+ * GitHub's record of runs, said in one line: how many runs are on record and how many of them are
+ * older than `hours`. A repository whose clock starts a run every 25 minutes and that is older
+ * than a week should hold hundreds older than three days; next to none means runs are being
+ * deleted (SYSTEM-MAP B1), which this line dates from the outside. Not a sign: the cause is the
+ * owner's to find, and the alarm stays about sending. Pure.
+ */
+export function recordLine({ total, older, repoDays, hours = 72 }) {
+  if (![total, older].every((n) => Number.isInteger(n) && n >= 0)) return "run record: not read this time";
+  const short = Number(repoDays) >= 7 && older <= 5;
+  return `run record: ${total} run(s) on GitHub's record, ${older} older than ${hours} h${short ? "; runs older than that are being removed from the record by something outside this repository (nothing here deletes a run)" : ""}`;
+}
+
 /** The issue's title for a set of signs: the fingerprint the next run compares. Pure. */
 export const TITLE = "ApplyNow: production alarm";
 export const titleFor = (signs) => `${TITLE} (${[...signs].sort().join(", ")})`;
@@ -254,6 +267,12 @@ async function tell() {
   console.log(`alarm: sent ${s.totals.sent24} in 24 h; daily mean of the seven days before ${s.totals.mean7}; tried ${s.totals.tried24}; queued ${s.totals.queued}; top stop: ${s.top ? `${s.top.word} (${s.top.n})` : "none"}`);
   console.log(s.signs.length ? `alarm: SIGNS ${s.signs.join(", ")}` : (people.length ? "alarm: no sign" : "alarm: no sign from the clock's jobs; nobody's counts were read this run"));
   for (const l of s.lines) console.log(`  ${l}`);
+  // The record itself, dated from outside (two requests; never fails the alarm).
+  try {
+    const before = new Date(Date.now() - 72 * H).toISOString().slice(0, 19) + "Z";
+    const [all, old, repo] = [await gh(`repos/${REPO}/actions/runs?per_page=1`), await gh(`repos/${REPO}/actions/runs?per_page=1&created=${encodeURIComponent(`<${before}`)}`), await gh(`repos/${REPO}`)];
+    console.log(`alarm: ${recordLine({ total: all?.total_count, older: old?.total_count, repoDays: (Date.now() - Date.parse(repo?.created_at)) / DAY })}`);
+  } catch { console.log(`alarm: ${recordLine({})}`); }
   if (env.GITHUB_STEP_SUMMARY) fs.appendFileSync(env.GITHUB_STEP_SUMMARY, `## Production alarm\n\n${s.signs.length ? s.lines.map((l) => `- ${l}`).join("\n") : "No sign."}\n`);
   if (env.ALARM_TELL !== "true" || !REPO || !TOKEN) { console.log("alarm: nobody told from this run (ALARM_TELL=true on main tells the owner, once a change)"); return; }
   // With nobody counted, the sending signs are unknown, not clear: an open issue is left as it is.

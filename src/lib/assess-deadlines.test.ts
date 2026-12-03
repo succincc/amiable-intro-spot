@@ -178,7 +178,7 @@ describe("the assessment agent's pass, with deadlines", () => {
     expect(db.tables["assessments"]!.map((a) => [a.id, a.status, a.completed_by ?? null])).toEqual([["a1", "invited", null], ["a2", "completed", "provider_email"]]);
   });
 
-  it("the person says they did it: done, its reminders stop, and the application that waited on it is resumed (never one pressed or held)", async () => {
+  it("the person says they did it: their step is done and its reminders stop; the application that waited on it does NOT move on their word", async () => {
     const db = fakeDb({
       assessments: [
         record({ id: "00000000-0000-4000-8000-0000000000a1", message_id: "portal:j1", job_id: "j1", source: "portal" }),
@@ -190,14 +190,66 @@ describe("the assessment agent's pass, with deadlines", () => {
         { id: "j2", status: "needs_help", help_reason: "assessment", submitted_at: "2026-11-30T10:00:00Z", send_hold: null },
       ],
     });
-    expect(await markAssessment(db, "00000000-0000-4000-8000-0000000000a1", "done", NOW)).toMatchObject({ ok: true, resumed: true });
-    expect(db.tables["assessments"]![0]).toMatchObject({ status: "completed", completed_by: "person", resumed_at: NOW.toISOString() });
-    expect(db.tables["jobs"]![0]).toMatchObject({ status: "queued", help_reason: null, attempts: 0 });
+    const said = await markAssessment(db, "00000000-0000-4000-8000-0000000000a1", "done", NOW);
+    expect(said).toMatchObject({ ok: true, resumed: false });
+    expect(said.said).toMatch(/once the employer's page or their mail shows the assessment complete/);
+    expect(db.tables["assessments"]![0]).toMatchObject({ status: "completed", completed_by: "person" });
+    expect(db.tables["assessments"]![0]!.resumed_at ?? null).toBeNull();
+    // Deep scan of 0949b97: a self-reported completion resumes nothing by itself.
+    expect(db.tables["jobs"]![0]).toMatchObject({ status: "needs_help", help_reason: "assessment", attempts: 2 });
+    expect(db.writes.filter((w) => w.table === "jobs")).toEqual([]);
     expect(await markAssessment(db, "00000000-0000-4000-8000-0000000000a2", "done", NOW)).toMatchObject({ ok: true, resumed: false });
     expect(db.tables["jobs"]![1]).toMatchObject({ status: "needs_help", help_reason: "assessment" });
     expect(await markAssessment(db, "00000000-0000-4000-8000-0000000000a3", "not_needed", NOW)).toMatchObject({ ok: true });
     expect(db.tables["assessments"]![2]).toMatchObject({ status: "expired", closed_reason: "not_needed" });
     expect(await markAssessment(db, "00000000-0000-4000-8000-0000000000a1", "done", NOW)).toMatchObject({ ok: false });
     expect(await markAssessment(db, "00000000-0000-4000-8000-0000000000ff", "done", NOW)).toMatchObject({ ok: false });
+  });
+
+  it("the engine resumes an application the person reported done only on its own evidence: the provider's page, or mail in the invitation's own conversation", async () => {
+    const before = new Date(NOW.getTime() - 3 * 86_400_000).toISOString();
+    const reported = (id: string, over: Record<string, unknown>) => ({ ...record({ id, ...over }), status: "completed", completed_by: "person", completed_at: before, resumed_at: null, invited_at: new Date(NOW.getTime() - 6 * 86_400_000).toISOString() });
+    const waits = (id: string, over: Record<string, unknown> = {}) => ({ id, status: "needs_help", help_reason: "assessment", submitted_at: null, send_hold: null, attempts: 2, ...over });
+    const db = fakeDb({
+      assessments: [
+        reported("a-page", { message_id: "portal:j-page", job_id: "j-page", link: "https://app.hirevue.com/i/done" }),
+        reported("a-mail", { message_id: "m-mail", job_id: "j-mail", link: null }),
+        reported("a-none", { message_id: "m-none", job_id: "j-none", link: "https://app.hirevue.com/i/open" }),
+        reported("a-pressed", { message_id: "portal:j-pressed", job_id: "j-pressed", link: "https://app.hirevue.com/i/done" }),
+        reported("a-held", { message_id: "portal:j-held", job_id: "j-held", link: "https://app.hirevue.com/i/done" }),
+        reported("a-own", { message_id: "m-own", job_id: "j-own", link: null }),
+      ],
+      emails: [
+        { message_id: "m-mail", thread_id: "t-mail", direction: "in", subject: "Your assessment", body: "Please complete it.", received_at: new Date(NOW.getTime() - 6 * 86_400_000).toISOString() },
+        { message_id: "m-mail-2", thread_id: "t-mail", direction: "in", subject: "Your assessment has been completed", body: "Thank you for completing your assessment.", received_at: new Date(NOW.getTime() - 86_400_000).toISOString() },
+        { message_id: "m-none", thread_id: "t-none", direction: "in", subject: "Your assessment", body: "Please complete it.", received_at: new Date(NOW.getTime() - 6 * 86_400_000).toISOString() },
+        { message_id: "m-none-2", thread_id: "t-none", direction: "in", subject: "Reminder: your assessment is waiting", body: "You have not completed your assessment yet.", received_at: new Date(NOW.getTime() - 86_400_000).toISOString() },
+        // The person's own words in the conversation are not the employer's.
+        { message_id: "m-own", thread_id: "t-own", direction: "in", subject: "Your assessment", body: "Please complete it.", received_at: new Date(NOW.getTime() - 6 * 86_400_000).toISOString() },
+        { message_id: "m-own-2", thread_id: "t-own", direction: "out", subject: "Re: Your assessment", body: "I have completed the assessment. Thank you.", received_at: new Date(NOW.getTime() - 86_400_000).toISOString() },
+      ],
+      jobs: [waits("j-page"), waits("j-mail"), waits("j-none"), waits("j-pressed", { submitted_at: before }), waits("j-held", { send_hold: "uncertain" }), waits("j-own")],
+    });
+    const { resumeReported } = await import("./assessagent.server");
+    const readPage = async (link: string) => (/\/done$/.test(link)
+      ? { ok: true as const, host: "app.hirevue.com", text: "Thank you. Your interview has been completed and submitted." }
+      : { ok: true as const, host: "app.hirevue.com", text: "Welcome. Start your interview when you are ready." });
+    const n = await resumeReported(db, NOW, { readPage } as never);
+    expect(n).toBe(2);
+    const job = (id: string) => db.tables["jobs"]!.find((j) => j.id === id)!;
+    const a = (id: string) => db.tables["assessments"]!.find((x) => x.id === id)!;
+    expect(job("j-page")).toMatchObject({ status: "queued", help_reason: null, attempts: 0 });
+    expect(a("a-page")).toMatchObject({ completed_by: "provider_page", resumed_at: NOW.toISOString() });
+    expect(job("j-mail")).toMatchObject({ status: "queued", help_reason: null });
+    expect(a("a-mail")).toMatchObject({ completed_by: "employer_email", resumed_at: NOW.toISOString() });
+    // No evidence of this program's own: it waits, however long the person has said "done".
+    expect(job("j-none")).toMatchObject({ status: "needs_help", help_reason: "assessment", attempts: 2 });
+    expect(a("a-none")).toMatchObject({ completed_by: "person", resumed_at: null });
+    expect(job("j-own")).toMatchObject({ status: "needs_help", help_reason: "assessment" });
+    // Evidence or not, never one whose Submit was pressed or that is held.
+    expect(job("j-pressed")).toMatchObject({ status: "needs_help", submitted_at: before });
+    expect(job("j-held")).toMatchObject({ status: "needs_help", send_hold: "uncertain" });
+    // A second pass finds nothing more to do.
+    expect(await resumeReported(db, NOW, { readPage } as never)).toBe(0);
   });
 });

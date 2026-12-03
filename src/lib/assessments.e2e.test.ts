@@ -110,22 +110,23 @@ describe.skipIf(!REST || !DB || !SECRET)(
       expect(JSON.stringify(b)).not.toMatch(/Role F[123]\b|Employer F[123]\b/);
     });
 
-    it("done puts the posting waiting on it back in the queue; not needed sets it aside", async () => {
+    it("done marks the person's step only: the posting waiting on it does not move on their word; not needed sets it aside", async () => {
       expect((await markAssessment(as(B), aid(1), "done")).ok).toBe(false);
       expect(psql(`select status from public.assessments where id = '${aid(1)}'`)).toBe("invited");
 
       const done = await markAssessment(as(A), aid(1), "done");
-      expect(done).toMatchObject({ ok: true, resumed: true });
+      // Deep scan of 0949b97: a self-reported completion resumes nothing by itself (resumeReported does, on evidence).
+      expect(done).toMatchObject({ ok: true, resumed: false });
       expect(
         psql(
           `select status || ':' || completed_by || ':' || (resumed_at is not null) from public.assessments where id = '${aid(1)}'`,
         ),
-      ).toBe("completed:person:true");
+      ).toBe("completed:person:false");
       expect(
         psql(
           `select status || ':' || coalesce(help_reason, '-') from public.jobs where id = '${jid(1)}'`,
         ),
-      ).toBe("queued:-");
+      ).toBe("needs_help:assessment");
       expect((await markAssessment(as(A), aid(1), "done")).ok).toBe(false);
 
       const aside = await markAssessment(as(A), aid(2), "not_needed");

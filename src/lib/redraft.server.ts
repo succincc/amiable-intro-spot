@@ -91,7 +91,9 @@ export async function redraftHeld(
     // A time already set or a link to pick one goes to the person (moments.server.ts), not to a reply.
     if (v.retry && e.category === "interview") {
       const { momentOf } = await import("@/lib/moments");
-      const zone = String(profile?.timezone ?? "").trim() || "America/New_York";
+      // The person's own zone (scheduling_prefs), not a profile column that does not exist.
+      const { personZone } = await import("@/lib/schedprefs.server");
+      const zone = await personZone(supabase, profile);
       if (momentOf({ category: "interview", subject: e.subject, body: e.body }, zone, now)) {
         v.retry = false;
         v.why = "goes to the person (a time or a link)";
