@@ -7,7 +7,7 @@
 // Reads only. Counts only: never a link, a quote, an employer or a name.
 import "./quiet.mjs";
 import { signedIn } from "./reporting.mjs";
-import { beforeOpening, THEIRS, ABILITY } from "./assessexec.mjs";
+import { beforeOpening, THEIRS, ABILITY, delegationAuthorized } from "./assessexec.mjs";
 
 export const WORDS = {
   outcomes: "execute_if_facts_verified open_and_read handoff_unopened completed_by_applynow queued applying applied needs_help skipped failed own system board unconfirmed submitting",
@@ -15,7 +15,7 @@ export const WORDS = {
 };
 
 /** Each open assessment's lane outcome, from the record. Pure. */
-export function coverage(assessments = []) {
+export function coverage(assessments = [], { authorized = false } = {}) {
   const open = assessments.filter((a) => a.status === "invited" || a.status === "reminded");
   const by = {};
   const add = (k, outcome, reason) => {
@@ -25,7 +25,7 @@ export function coverage(assessments = []) {
   };
   const totals = { execute_if_facts_verified: 0, open_and_read: 0, handoff_unopened: 0 };
   for (const a of open) {
-    const first = beforeOpening({ ...a, link: a.has_link ? "https://link.invalid/x" : null, ...(a.provider_host ? { link: `https://${a.provider_host}/x` } : {}) });
+    const first = beforeOpening({ ...a, link: a.has_link ? "https://link.invalid/x" : null, ...(a.provider_host ? { link: `https://${a.provider_host}/x` } : {}) }, { authorized });
     const kind = a.test_kind ?? "unknown";
     const outcome = !first.open ? "handoff_unopened" : kind === "screening_questionnaire" ? "execute_if_facts_verified" : "open_and_read";
     totals[outcome]++;
@@ -73,7 +73,9 @@ async function main() {
     delete a.link;
     if (a.submission) a.submission = { by: a.submission.by ?? null };
   }
-  for (const line of coverageLines(coverage(rows))) console.log(line);
+  // gen/assess: the member's own authorization for delegated completion, as the lane reads it (absent: OFF).
+  const [prof] = (await first("profile?select=*&order=id.asc")) ?? [];
+  for (const line of coverageLines(coverage(rows, { authorized: delegationAuthorized(prof) }))) console.log(line);
   // "own": an employer's own site or an unknown system, which a timed round does not open while OWN_SITE_HOLD is set.
   console.log(`  open questionnaires' job rows (the form engine's way, and the lane's gate) ${ids.length}: ${JSON.stringify(held)}`);
 }

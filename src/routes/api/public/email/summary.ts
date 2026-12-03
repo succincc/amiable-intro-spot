@@ -93,26 +93,40 @@ export const Route = createFileRoute("/api/public/email/summary")({
             /* the summary goes out without them */
           }
 
+          // gen/assess: every assessment record, portal stop and invitation, each in one of six categories
+          // (assesscat.ts): what ApplyNow completed or is processing, what waits on the employer, what needs the
+          // person (with the direct link), what failed, what expired or repeats. The list below is the fallback.
+          let assessmentGroups: string[] | undefined;
+          try {
+            const { readAssessmentCategories } = await import("@/lib/assesscat.server");
+            const { categoryLines } = await import("@/lib/assesscat");
+            const cat = await readAssessmentCategories(supabaseAdmin);
+            if (cat.items.length) assessmentGroups = categoryLines(cat.items);
+          } catch {
+            assessmentGroups = undefined;
+          }
           // Assessments, gathered from both places they are asked for.
           const assessments: Array<{ what: string; due?: string | null; link?: string | null }> = [];
-          try {
-            const { deadlineIn } = await import("@/lib/moments");
-            const [mail, parked] = await Promise.all([
-              supabaseAdmin.from("emails").select("subject, body, from_addr, job_id, received_at").eq("moment", "assessment").gte("received_at", new Date(Date.now() - 21 * DAY).toISOString()).order("received_at", { ascending: false }).limit(20),
-              supabaseAdmin.from("jobs").select("id, title, company, apply_url, url").eq("status", "needs_help").eq("help_reason", "assessment").limit(20),
-            ]);
-            const seen = new Set<string>();
-            for (const j of parked.data ?? []) {
-              seen.add(j.id);
-              assessments.push({ what: `${j.title} at ${j.company} (on the employer's portal)`, link: j.apply_url ?? j.url });
+          if (!assessmentGroups) {
+            try {
+              const { deadlineIn } = await import("@/lib/moments");
+              const [mail, parked] = await Promise.all([
+                supabaseAdmin.from("emails").select("subject, body, from_addr, job_id, received_at").eq("moment", "assessment").gte("received_at", new Date(Date.now() - 21 * DAY).toISOString()).order("received_at", { ascending: false }).limit(20),
+                supabaseAdmin.from("jobs").select("id, title, company, apply_url, url").eq("status", "needs_help").eq("help_reason", "assessment").limit(20),
+              ]);
+              const seen = new Set<string>();
+              for (const j of parked.data ?? []) {
+                seen.add(j.id);
+                assessments.push({ what: `${j.title} at ${j.company} (on the employer's portal)`, link: j.apply_url ?? j.url });
+              }
+              for (const m of mail.data ?? []) {
+                if (m.job_id && seen.has(m.job_id)) continue;
+                const link = (String(m.body ?? "").match(/https?:\/\/[^\s<>"')\]]+/) ?? [])[0] ?? null;
+                assessments.push({ what: String(m.subject ?? m.from_addr ?? "an assessment"), due: deadlineIn(m.body), link });
+              }
+            } catch {
+              /* the summary goes out without them */
             }
-            for (const m of mail.data ?? []) {
-              if (m.job_id && seen.has(m.job_id)) continue;
-              const link = (String(m.body ?? "").match(/https?:\/\/[^\s<>"')\]]+/) ?? [])[0] ?? null;
-              assessments.push({ what: String(m.subject ?? m.from_addr ?? "an assessment"), due: deadlineIn(m.body), link });
-            }
-          } catch {
-            /* the summary goes out without them */
           }
 
           // What cannot wait and is still open (urgent.server.ts), once notices
@@ -135,6 +149,7 @@ export const Route = createFileRoute("/api/public/email/summary")({
           const made = composeSummary({
             coming,
             assessments,
+            ...(assessmentGroups ? { assessmentGroups } : {}),
             waiting,
             ...(month ? { month } : {}),
             sent: sent.data ?? [],

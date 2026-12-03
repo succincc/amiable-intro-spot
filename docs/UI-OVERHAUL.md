@@ -461,7 +461,7 @@ keeps its current behaviour and backend exactly.
 | Your record | `RecordCard` | `onboardingStatus()` |
 | Questions holding up applications | `QuestionnaireCard` | `listQuestionnaire()`, `saveQuestionnaireAnswer({ key, answer })` |
 | Postings held for your yes | `JobReview` (moved from `/review`) | Section 5 |
-| Assessments | `AssessmentsCard`, `AssessmentDetails` | `listAssessments()` |
+| Assessments | `AssessmentsView` (`assessments-view.tsx`, gen/assess: six categories; replaces `AssessmentsCard`) | `listAssessmentCategories()`, `setAssessmentDone({ id, what })` |
 | Review past applications | `PastApplicationsCard` | `listPastApplications()`, `markPastApplicationReviewed({ jobId, reviewed })` |
 | Pipeline | the grid of counts | `v_stats` |
 | Confirmation gap | `ConfirmationCard` | `v_email_stats.applications_sent`, `applications_confirmed` |
@@ -639,7 +639,7 @@ stays where it is, restyled. "Move" = same control and backend, new place.
 | `RecordCard` | `onboardingStatus()` | Keep |
 | `QuestionnaireCard` rows, "Save answer" | `listQuestionnaire()`, `saveQuestionnaireAnswer()` | Keep (the same questions are on the Questions page through `ReviewCard`) |
 | `CallSheet`: number link, "what to say", five outcome buttons, note | `jobs.phone`, `call_state`, `call_note`, `call_at` | Keep |
-| `AssessmentsCard`: open link, details, practice reveal | `listAssessments()` | Keep |
+| `AssessmentsView`: six categories, prep brief and direct link for the personal ones, I've done it / Not needed | `listAssessmentCategories()`, `setAssessmentDone()` | Replaced `AssessmentsCard` (gen/assess) |
 | `AutopilotCard`: checkbox, daily cap | `profile.autopilot`, `search_config.daily_cap`, `applications_today()` | Keep; checkbox through `setAutopilotRunning` (13.2) |
 | `ApplyYourselfCard` (second copy) | as above | Merge: remove this copy; the one on Home (4.6) is the list |
 | `PastApplicationsCard`: "Show answers", "Mark as looked at" | `listPastApplications()`, `markPastApplicationReviewed()` | Keep |
@@ -703,6 +703,7 @@ stays where it is, restyled. "Move" = same control and backend, new place.
 | `aiKeyStatus`, `saveAiKey`, `clearAiKey`, `saveBackupKey`, `clearBackupKey` | `@/lib/aikey.functions` | none; `{ key }`; none; `{ key }`; none | section 3, step 4c |
 | `getCommunication`, `setCommunication` | `@/lib/communication.functions` | none; `{ kind, on }` | section 8 |
 | `listAssessments`, `setAssessmentDone` | `@/lib/assessments.functions` | none; `{ id, what: "done" \| "not_needed" }` | `{ rows: AssessmentRow[] }`; `{ ok, said }` (`docs/LOVABLE-COMMS.md` prompt 5) |
+| `listAssessmentCategories` | `@/lib/assesscat.functions` | none | `{ ready, counts, labels, items[] }`: six categories (auto_completed, auto_processing, waiting_employer, personal, technical_failure, expired_duplicate); each item `{ ref, what, nature, category, why, provider, kind, due_at, destination: { url, from }, duplicate_of, prep[] }` (`docs/genesis/assess-lovable.md`) |
 | `getNotices`, `setNoticePrefs`, `setNoticeHandled` | `@/lib/notices.functions` | none; any of `immediate`, `reminders` (0 to 2), `quiet_from`, `quiet_to`, `assessment_reminders`; `{ id, how: "done" \| "dismiss" }` | `{ ready, live, emails, prefs, says, open[] }`; `{ ok, error? }`; `{ ok, said }` (section 8) |
 | `getRejections` | `@/lib/rejections.functions` | none | `{ total, afterInterview, positionsClosed, last7, last30, unplaced, medianDaysAfterApplying, byWeek[], recent[] }` (`docs/completion/fc-mail.md` section 6: the dashboard's Rejections card, the jobs page's rejection date, the inbox's kind labels) |
 | `getVisibility`, `setVisibility`, `publishVisibility`, `revokeVisibility`, `authorizeIntroduction`, `getPublicPortfolio` | `@/lib/visibility.functions` | none; any of `enabled`, `fields` (`{ key: true \| false }`), `public_page`, `contact_opt_in`, `portfolio_url`; none; none; `{ draftHash, domain }`; `{ slug }` | `{ ready, pagesOn, enabled, fields, publicPage, slug, published, publishedAt, contactOptIn, portfolioUrl, keywords, revokedAt, choices, never }`; `{ ok, error? }`; `{ ok, error?, published? }`; `{ ok, error? }`; `{ ok, error? }`; `{ page }` (inbound recruiter visibility, all off by default: `docs/completion/fc-mail2.md` Workstream 10 and its Lovable prompt) |
