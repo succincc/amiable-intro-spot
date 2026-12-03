@@ -1440,6 +1440,13 @@ export async function draftReply(opts: {
   const unaided = () => plainReply({ category, job: job ?? null, profile });
   const second = String(opts.secondKey ?? "").trim();
   if (!apiKey && !second) return unaided();
+  // GENESIS (GEN-PANEL, airouter.ts): a message that asks a guarded question
+  // (work authorization, sponsorship, citizenship, prior employment, ...) is
+  // never put to a model: the plain reply is drafted, and the person answers
+  // the question themselves.
+  const { questionsIn, guardedAmong } = await import("@/lib/airouter");
+  const asked = questionsIn(`${email.subject ?? ""}\n${email.body ?? ""}`);
+  if (guardedAmong(asked, job?.company ?? "").length) return unaided();
 
   const { fenced, FENCE_RULE } = await import("@/lib/untrusted");
   const prompt = REPLY_PROMPT.replace("{INTENT}", INTENT[category])
@@ -1465,6 +1472,9 @@ export async function draftReply(opts: {
     try {
       const { callGemini } = await import("@/lib/gemini.server");
       text = await callGemini({
+        workload: "mail",
+        questions: asked,
+        ...(job?.company ? { company: job.company } : {}),
         prompt,
         apiKey,
         // The person's identifiers are kept back from the provider (deident.ts).
@@ -1484,7 +1494,7 @@ export async function draftReply(opts: {
     const left = opts.deadline ? opts.deadline - Date.now() - 2_000 : 30_000;
     if (left > 3_000) {
       const { callSecond, secondRefusal } = await import("@/lib/second-model.server");
-      text = String((await callSecond({ prompt, apiKey: second, maxTokens: 500, temperature: 0.5, timeoutMs: left, personal: profile })) ?? "");
+      text = String((await callSecond({ workload: "mail", questions: asked, ...(job?.company ? { company: job.company } : {}), prompt, apiKey: second, maxTokens: 500, temperature: 0.5, timeoutMs: left, personal: profile })) ?? "");
       if (!text && !failure) failure = Object.assign(new Error(`second model: ${secondRefusal()}`), { kind: "rate_limit" });
     }
   }

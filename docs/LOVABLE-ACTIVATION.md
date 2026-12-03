@@ -25,6 +25,7 @@ Apply as written. It can safely be applied twice.
 | 30 | `20261213100000_member_anthropic_key.sql` | (NEXUS 2, owner-approved) one sealed column `user_keys.anthropic_key` (own-row RLS as `openai_key`) and `resume_usage.provider` may be 'anthropic'. APPLIED by Lovable 884a882a |
 | 31 | `20261213120000_ai_consent_shared_intel.sql` | (NEXUS 3) `profile.ai_workloads` (empty default) and `resume_usage.workload`; service-role-only `shared_intel` with RLS on and no member policy; definer functions `shared_intel_note` / `shared_intel_get` (search_path '', membership checked, revoked from anon). APPLIED by Lovable 11833b4d |
 | 32 | `20261213140000_member_setup.sql` | (gen/roles, Genesis) new table `member_setup` (one row per person: search mode, Eligible Roles catalog, onboarding progress, introduction seen); own rows only, nothing to anon; the engine does not read it, and every server function answers "not set up" without it |
+| 33 | `20261213140500_support_reports.sql` | (GENESIS GEN-PANEL) Beta "Report a Problem": new table `support_reports` (references `profile(user_id)` on delete cascade, never the managed users table; grants before row level security; a member inserts open reports and reads their own, the owner reads all and sets the status; nothing to anon; no function) and a private storage bucket `support` (a member's own folder; the owner reads). Additive, idempotent (applied twice). Nothing in the engine reads it. Test: `loadtest/support-reports.test.sql`; see `docs/genesis/panel.md` |
 <!-- next:end -->
 
 What the table holds and who can reach it:

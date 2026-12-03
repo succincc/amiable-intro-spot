@@ -171,7 +171,17 @@ async function once(
 export async function callGemini(opts: Parameters<typeof callGeminiAsIs>[0] & {
   /** The person's profile, where the caller has it: their identifiers are kept back too (deident.ts). */
   personal?: unknown;
+  /** What the request is for (airouter.ts WORKLOADS): the panel's router gate is passed before anything leaves. */
+  workload: import("@/lib/airouter").WorkloadName;
+  /** The questions the request puts to the model, where it puts any: a guarded one is never sent (airouter.ts guardOf). */
+  questions?: readonly unknown[];
+  company?: string;
 }): Promise<string> {
+  // GENESIS (GEN-PANEL): every panel model request passes the router's gate
+  // (airouter.ts): a workload that may use the free models, no guarded
+  // question. Throws GuardedRequest otherwise; nothing is sent.
+  const { panelGate } = await import("@/lib/airouter");
+  panelGate({ workload: opts.workload, ...(opts.questions ? { questions: opts.questions } : {}), ...(opts.company ? { company: opts.company } : {}), tier: 2 });
   // What leaves for the free model is not who the person is (deident.ts):
   // identifiers become placeholders, sensitive values are cut, and the
   // reply has the placeholders put back here.
