@@ -69,7 +69,9 @@ import { neverRead } from "./terms.mjs";
 import { READERS, locate } from "./sysread.mjs";
 import { countedBefore, emptyHeld, heldFromSets, holderOf, pruneCounted, readBoards, remember, HELD_DAYS } from "./additional.mjs";
 import { decideMode, gateFor, savesKind } from "./discogate.mjs";
-import { FOCUS, HANDON_OUTCOME, OUT_OF_REACH, handOn, hotSites, hotTiers, noteOutcome, noteRound, phenomJobs, placeOfUrl, postingLinks, resting, turnOf } from "./discofocus.mjs";
+import { FOCUS, HANDON_OUTCOME, OUT_OF_REACH, handOn, hotSites, hotTiers, noteOutcome, noteRound, phenomJobs, placeOfUrl, plausibleBoard, postingLinks, resting, turnOf } from "./discofocus.mjs";
+// asr/d2: employer-direct discovery on pages where no system was recognised.
+import { applyRoute, careerLink, microdataPostings, widgetsIn } from "./empdirect.mjs";
 
 process.env.JOBPOSTING_IMPORT_ONLY = "1";
 const { postingsIn, jobLinks, listLink } = await import("./jobposting.mjs");
@@ -458,11 +460,27 @@ export async function readSite(site, ctx) {
   // again on its own cadence (discofocus.mjs), not only on its turn.
   if (!site.listOnly && site.url) mine.site = { name: site.name ?? mine.site?.name ?? null, url: site.url, domain: site.domain ?? null, id: site.id ?? mine.site?.id ?? null };
   const raws = [];
-  const take = (html, url) => {
-    for (const p of postingsIn(html)) {
+  // asr/d2 (empdirect.mjs): microdata, embedded widgets, the careers link,
+  // each posting's own application route. `limits.empdirect` false or
+  // DISCOVER_EMPDIRECT=false: as before. `via` is how a posting was reached.
+  const direct = limits.empdirect !== false && process.env.DISCOVER_EMPDIRECT !== "false";
+  // A widget's board is taken only where its name looks like the employer's
+  // (the resolver's rule); Workday tenants and Paylocity's numbers are codes.
+  const widgetSys = new Set();
+  const widgetsOf = (h, s) => widgetsIn(h).filter((w) => ["workday", "paylocity"].includes(w.system) || plausibleBoard(s.name, w.system, w.token)).map((w) => { widgetSys.add(w.system); return w.url; }).slice(0, 4);
+  const take = (html, url, via = null) => {
+    const ld = postingsIn(html).map((p) => [p, "jsonld"]);
+    const md = direct && !ld.length ? microdataPostings(html).map((p) => [p, "microdata"]) : [];
+    const found = [...ld, ...md];
+    for (const [p, how] of found) {
       const raw = rawFromJobPosting(p, url, site.name);
       if (!raw.posted) raw.posted = postedFrom(html, now)?.at ?? null;
-      raws.push({ ...raw, source_kind: "employer_site", source: "jobposting", employer_domain: site.domain, site_key: site.key ?? null });
+      if (direct && raw.apply_url !== null) {
+        // The page's own "Apply" link speaks for its posting only where the page carries one.
+        const route = applyRoute(p, url, found.length === 1 ? html : "");
+        if (route.how !== "posting_page") { raw.apply_url = route.url; tally.apply_route = { ...(tally.apply_route ?? {}), [route.how]: (tally.apply_route?.[route.how] ?? 0) + 1 }; }
+      }
+      raws.push({ ...raw, source_kind: "employer_site", source: "jobposting", employer_domain: site.domain, site_key: site.key ?? null, ...(direct ? { via: via ?? how } : {}) });
     }
   };
   let handon = null;
@@ -471,6 +489,13 @@ export async function readSite(site, ctx) {
   const budgetAt = tally.over_budget ?? 0;
   const end = (outcome, system = null, feeds = []) => {
     tally.sites[outcome] = (tally.sites[outcome] ?? 0) + 1;
+    // asr/d2: by which way this site yielded something: postings read, or
+    // its board handed to the reader of its system.
+    if (direct) {
+      const m = raws.length ? raws[0].via ?? (system?.best && widgetSys.has(system.best.name) ? "widget" : "system_list")
+        : handon && (handon.how === "board" || handon.how === "note") ? (widgetSys.has(handon.system) ? "widget" : "page_address") : null;
+      if (m) tally.direct = { ...(tally.direct ?? {}), [m]: (tally.direct?.[m] ?? 0) + 1 };
+    }
     if (site.hot) tally.hot = (tally.hot ?? 0) + 1;
     mine.read = now;
     if (!late() && (tally.over_budget ?? 0) === budgetAt) noteOutcome(mine, outcome);
@@ -505,7 +530,7 @@ export async function readSite(site, ctx) {
   } else if (first.status === 200 && typeof first.text === "string") {
     tally.fetched++;
     html = first.text.slice(0, limits.pageBytes);
-    system = identify({ url: base, html });
+    system = identify({ url: base, html, extra: direct ? widgetsOf(html, site) : [] });
     feeds = feedLinks(html, base);
     take(html, base);
     links = jobLinks(html, base, person.titles, person.excludes);
@@ -576,8 +601,10 @@ export async function readSite(site, ctx) {
       return end(raws.length ? "postings read" : "listed, none could be wanted or none read", system, feeds);
     }
   }
+  let viaCareer = false;
   if (html !== null && !raws.length && !links.length && !system?.best) {
-    const list = listLink(html, base);
+    let list = listLink(html, base);
+    if (!list && direct) { list = careerLink(html, base); viaCareer = !!list; }
     if (list && list !== base && !neverRead(list) && !late()) {
       const kept = mine.lists[list];
       const r = await get(list, { headers: pageHeaders, validators: kept?.val, tally });
@@ -587,10 +614,10 @@ export async function readSite(site, ctx) {
         const page = r.text.slice(0, limits.pageBytes);
         const at = r.url ?? list;
         mine.lists[list] = { at: now, val: valOf(r) };
-        take(page, at);
+        take(page, at, viaCareer ? "career_link" : null);
         links = jobLinks(page, at, person.titles, person.excludes);
         for (const f of feedLinks(page, at)) if (!feeds.includes(f)) feeds.push(f);
-        const sys2 = identify({ url: at, html: page });
+        const sys2 = identify({ url: at, html: page, extra: direct ? widgetsOf(page, site) : [] });
         if (sys2.best) {
           system = sys2;
           mine.page.system = { best: sys2.best, unfamiliar: sys2.unfamiliar };
@@ -683,6 +710,7 @@ export async function readSite(site, ctx) {
   // A site that asks for long pauses between requests is asked for fewer pages.
   const slow = (crawlDelay(robots) ?? 0) > 10;
   const pages = [...new Set([...candidates.map((c) => c.loc), ...links])].slice(0, slow ? Math.min(3, limits.pagesPerSite) : limits.pagesPerSite);
+  const fromMap = new Set(candidates.map((c) => c.loc));
 
   // 5. Only those pages; one the queue already holds by its address is not asked for.
   for (const u of pages) {
@@ -696,13 +724,13 @@ export async function readSite(site, ctx) {
     tally.fetched++;
     const page = r.text.slice(0, limits.pageBytes);
     keepPage(ctx, u, page, r.url ?? u);
-    take(page, r.url ?? u);
+    take(page, r.url ?? u, !direct ? null : fromMap.has(u) ? "sitemap" : viaCareer ? "career_link" : "links");
   }
   // 6. A feed of its openings the page itself offers: published to be read.
   for (const f of feeds.slice(0, 1)) {
     if (late() || neverRead(f)) break;
     const got = await readFeed({ url: f, kind: "rss", source_kind: "employer_site", company: site.name }, ctx, mine.lists);
-    raws.push(...got.map((x) => ({ ...x, employer_domain: site.domain, site_key: site.key ?? null })));
+    raws.push(...got.map((x) => ({ ...x, employer_domain: site.domain, site_key: site.key ?? null, ...(direct ? { via: "feed" } : {}) })));
   }
   // What was seen more than five weeks ago is let go.
   for (const [u, t] of Object.entries(mine.seen)) if (now - t > 35 * DAY) delete mine.seen[u];
@@ -806,13 +834,18 @@ export async function discoverRound({ sites = [], feeds = [], person, gate, stat
     const t = tallyFor(raw.source_kind ?? "feed");
     const p = normalizePosting(raw, { now });
     t.postings++;
+    // asr/d2: how each posting was reached, and how many of those were eligible.
+    const via = limits.empdirect !== false && raw.source_kind === "employer_site" ? raw.via ?? "system_list" : null;
+    if (via) t.via_read = { ...(t.via_read ?? {}), [via]: (t.via_read?.[via] ?? 0) + 1 };
     const g = raw.site_key ? (bySite[raw.site_key] ??= { read: 0, eligible: 0, far: 0 }) : null;
     if (g) g.read++;
     if (!p) { bump(t, "unreadable"); continue; }
+    if (via) p.via = via;
     all.push(p);
     const v = eligible(person, p, now);
     if (!v.keep) { bump(t, v.why); if (g && OUT_OF_REACH.has(v.why)) g.far++; continue; }
     t.eligible++;
+    if (via) t.via_eligible = { ...(t.via_eligible ?? {}), [via]: (t.via_eligible?.[via] ?? 0) + 1 };
     if (g) g.eligible++;
     // How old an eligible posting was when this reader met it, by kind.
     const posted = Date.parse(p.posted_at ?? "");
@@ -837,6 +870,7 @@ export async function discoverRound({ sites = [], feeds = [], person, gate, stat
     // Qualified for the queue: a direct address and words enough to score.
     if (String(p.description ?? "").length < 200) { bump(t, "too little text to judge"); continue; }
     t.qualified++;
+    if (p.via) t.via_qualified = { ...(t.via_qualified ?? {}), [p.via]: (t.via_qualified?.[p.via] ?? 0) + 1 };
     postings.push(p);
   }
   // What of everything read was additional (additional.mjs): not another
@@ -851,7 +885,10 @@ export async function discoverRound({ sites = [], feeds = [], person, gate, stat
     if (who) { t.dup_source++; continue; }
     if (countedBefore(p, counted, now)) { t.counted_before++; continue; }
     t.additional++;
-    if (eligible(person, p, now).keep) t.additional_eligible++;
+    if (eligible(person, p, now).keep) {
+      t.additional_eligible++;
+      if (p.via) t.via_additional_eligible = { ...(t.via_additional_eligible ?? {}), [p.via]: (t.via_additional_eligible?.[p.via] ?? 0) + 1 };
+    }
   }
   pruneCounted(counted, now);
   for (const [u, t] of Object.entries(state.p ?? {})) if (now - t > 35 * DAY) delete state.p[u];
@@ -1230,6 +1267,9 @@ async function round({ started, db, count, record, dbKbSoFar }) {
   for (const [k, t] of Object.entries(found.by)) console.log(`  ${k}: ${JSON.stringify(compact(t))}`);
   // What the round gave, in the terms that matter: additional and eligible, saved, and how old.
   for (const [k, t] of Object.entries(found.by)) console.log(`  result, ${k}: listed ${t.listed}, postings read ${t.postings}, eligible ${t.eligible}, additional ${t.additional}, additional and eligible ${t.additional_eligible}, saved ${t.saved}, median age of the eligible when met ${t.age_h ?? "-"} h`);
+  // asr/d2: employer-direct discovery, by method (counts only).
+  const ed = found.by.employer_site;
+  if (ed) console.log(`  employer-direct: sites yielding by method ${JSON.stringify(ed.direct ?? {})}; postings read by method ${JSON.stringify(ed.via_read ?? {})}; eligible ${JSON.stringify(ed.via_eligible ?? {})}; qualified (unique, not held) ${JSON.stringify(ed.via_qualified ?? {})}; additional and eligible ${JSON.stringify(ed.via_additional_eligible ?? {})}; own application route ${JSON.stringify(ed.apply_route ?? {})}${process.env.DISCOVER_EMPDIRECT === "false" ? " (switched off: DISCOVER_EMPDIRECT=false)" : ""}`);
   // asr/disc: entries let past the title test only under another spelling of a wanted title (titlesyn.mjs).
   console.log(`  titles wanted only under another spelling (abbreviation, acronym, synonym): ${(await import("./titlesyn.mjs")).SYNONYM_TALLY.kept}; set aside only by an exclusion's other spelling: ${(await import("./titlesyn.mjs")).SYNONYM_TALLY.excluded}`);
   const tiers = hotTiers(state, started);
