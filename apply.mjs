@@ -124,7 +124,7 @@ import { mustRead, notThere, readFailedLine } from "./recordread.mjs";
 import { heldFacts, confirmedBlankFacts, factStates, factStatesLine, asVerified, statementsFrom, statementAnswer, statementFor, noteWithFacts, factOfQuestion, PERSON_TOPIC, FACT_ITEM } from "./factgate.mjs";
 import { deducePrior, statementsWithTimes, writtenSound } from "./answerpath.mjs";
 import { answerableBack } from "./answerback.mjs";
-import { applierAnswer, secondCondition, whyLeft } from "./resolveall.mjs";
+import { applierAnswer, applierPick, secondCondition, whyLeft } from "./resolveall.mjs";
 const WORK_LEFT = {}; // asr/rec5: why work-status rows are left on the Answers page (counts only)
 import { noteIntent, verifyForm, verifySummary } from "./formverify.mjs"; // closure REL: the form read back before every press
 import { fieldWords } from "./prosequestion.mjs"; // Assurance: a question in words is never answered from a word it holds
@@ -16698,6 +16698,8 @@ async function refreshAnswers(profile) {
       // What the list's own lines mean against the record: years in a
       // range, the level of education, how the posting was found, the
       // United States' work rights in this list's words (options.mjs).
+      // asr/rec6 (REC's hunk; resolveall.mjs applierPick): the one engine with the row's own list, as the pass reads it.
+      if (!want && options.length) { const pk = applierPick(plain, options, profile, profile?.selfid ?? SELF.prefs, ROLE_ROWS, { said: HOLD.more?.said, at: HOLD.more?.at }); if (pk) want = pk; }
       if (!want && options.length) {
         const read = chooseKnown({ question: plain, options, profile, facts: { degree: highestDegree(profile?.resume_text ?? "") }, know: knowCtx(profile) });
         if (read.pick) { want = read.pick; tallyHow.meaning = (tallyHow.meaning ?? 0) + 1; }
