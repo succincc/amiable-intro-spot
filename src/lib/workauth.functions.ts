@@ -67,17 +67,17 @@ export const sensitiveProvenance = createServerFn({ method: "POST" })
     const sb = await mine(context);
     const { provenanceOf } = await import("@/lib/provenance");
     const { profileFieldFor } = await import("@/lib/questionnaire");
-    const { data: profile } = await sb.from("profile").select("*").eq("id", 1).maybeSingle();
-    const { data: marks } = await sb
-      .from("review_marks")
-      .select("item,state,value")
-      .or("item.like.fact:*,item.like.selfid:*")
-      .limit(500);
-    const { data: answers } = await sb
-      .from("answers")
-      .select("q_key,answer,provenance")
-      .eq("provenance", "person")
-      .limit(2000);
+    const { SENSITIVE_FACTS } = await import("@/lib/provenance");
+    // asr/life performance: the sensitive columns only (not the whole profile with its resume text), read at once.
+    const [{ data: profile }, { data: marks }, { data: answers }] = await Promise.all([
+      sb.from("profile").select(Object.keys(SENSITIVE_FACTS).join(",")).eq("id", 1).maybeSingle(),
+      sb
+        .from("review_marks")
+        .select("item,state,value")
+        .or("item.like.fact:*,item.like.selfid:*")
+        .limit(500),
+      sb.from("answers").select("q_key,answer,provenance").eq("provenance", "person").limit(2000),
+    ]);
     return {
       provenance: provenanceOf(profile ?? {}, marks ?? [], answers ?? [], (q) =>
         profileFieldFor(q),
@@ -97,21 +97,16 @@ export const workAuthState = createServerFn({ method: "POST" })
     const sb = await mine(context);
     const { confirmedFact } = await import("@/lib/provenance");
     const { profileFieldFor } = await import("@/lib/questionnaire");
-    const { data: profile } = await sb
-      .from("profile")
-      .select("work_authorized,needs_sponsorship")
-      .eq("id", 1)
-      .maybeSingle();
-    const { data: marks } = await sb
-      .from("review_marks")
-      .select("item,state,value")
-      .in("item", ["fact:work_authorized", "fact:needs_sponsorship"])
-      .limit(10);
-    const { data: answers } = await sb
-      .from("answers")
-      .select("q_key,answer,provenance")
-      .eq("provenance", "person")
-      .limit(2000);
+    // asr/life performance: the three reads at once.
+    const [{ data: profile }, { data: marks }, { data: answers }] = await Promise.all([
+      sb.from("profile").select("work_authorized,needs_sponsorship").eq("id", 1).maybeSingle(),
+      sb
+        .from("review_marks")
+        .select("item,state,value")
+        .in("item", ["fact:work_authorized", "fact:needs_sponsorship"])
+        .limit(10),
+      sb.from("answers").select("q_key,answer,provenance").eq("provenance", "person").limit(2000),
+    ]);
     const pick = (f: string) =>
       yesNo(confirmedFact(f, profile ?? {}, marks ?? [], answers ?? [], (q) => profileFieldFor(q)));
     return { authorized: pick("work_authorized"), sponsorship: pick("needs_sponsorship") };

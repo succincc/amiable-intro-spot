@@ -13738,5 +13738,44 @@ if (process.features?.typescript) {
   ], [true, true, true]);
 }
 
+// Assurance (agent LIFE, the owner's decision: equal functionality, not equal authority). The archive job reads a
+// person's rows out acting for that person (x-act-as), so that the functions which hand back whole rows can refuse the
+// owner's ordinary session, which never sends the header (migration 20261212110000).
+{
+  process.env.ARCHIVE_IMPORT_ONLY = "1";
+  const AR = await import("./archive.mjs");
+  const me = "00000000-0000-4000-8000-000000000001";
+  const m = "00000000-0000-4000-8000-0000000000AA";
+  check("archive: a person's rows are read out acting for that person; the signed-in login's own rows, every other function and a bad id carry no header", [
+    AR.actingFor("archive_rows", { p_user: m }, me), AR.actingFor("archive_rows2", { p_user: m, p_kind: "rows" }, me),
+    AR.actingFor("archive_rows", { p_user: me }, me), AR.actingFor("archive_rows2", { p_user: me.toUpperCase() }, me),
+    AR.actingFor("archive_plan", { p_user: m }, me), AR.actingFor("archive_apply", { p_user: m }, me), AR.actingFor("archive_remove", { p_user: m }, me), AR.actingFor("archive_policy", {}, me),
+    AR.actingFor("archive_rows", { p_user: "x-act-as: everybody" }, me), AR.actingFor("archive_rows", {}, me), AR.actingFor("archive_rows", null, me),
+  ], [{ "x-act-as": m }, { "x-act-as": m }, {}, {}, {}, {}, {}, {}, {}, {}, {}]);
+  const fs = await import("node:fs");
+  const src = fs.readFileSync(new URL("./archive.mjs", import.meta.url), "utf8");
+  const mig = fs.readFileSync(new URL("./supabase/migrations/20261212110000_owner_least_privilege.sql", import.meta.url), "utf8");
+  check("archive: every request of the job goes through that rule; the two functions that hand back rows require the caller to act for the person; the owner's login only reads uploaded files", [
+    /headers: \{ \.\.\.auth, \.\.\.actingFor\(name, body, me\), "Content-Type": "application\/json" \}/.test(src),
+    (mig.match(/if p_user is null or p_user is distinct from public\.app_uid\(\) then\s+raise exception 'not acting for this person' using errcode = '42501';/g) ?? []).length,
+    (mig.match(/security definer\nset search_path = public, pg_temp\nas \$\$/g) ?? []).length,
+    /drop policy if exists "app owner manages artifacts" on storage\.objects;/.test(mig) && /create policy "app owner reads artifacts" on storage\.objects\s+for select to authenticated/.test(mig),
+    /\bexecute\b(?! function)/i.test(mig.replace(/^--.*$/gm, "")), /\bto anon\b/i.test(mig.replace(/^--.*$/gm, "")),
+  ], [true, 2, 2, true, false, false]);
+}
+// Assurance (agent LIFE3, public-log audit of 3 Dec): a form's question that names the employer in more words than
+// its record ("worked for <first word> Financial Group before") printed the rest of the name after the alias.
+{
+  const q3 = await import("./quiet.mjs");
+  q3.hideJob({ company: "Quillfrond" });
+  const a = q3.asPrinted("Error-Have you worked for Quillfrond Ledger Group before, incl");
+  const b = q3.asPrinted("Have you ever been employed by Quillfrond Ledger Group, Inc. or any of its");
+  const c = q3.asPrinted("worked for employer-1a2b3 or any of acmef; next");
+  check("quiet: the rest of an employer's name after its alias is not printed", [
+    /^Error-Have you worked for employer-[0-9a-f]{5} before, incl$/.test(a), /Ledger|Group/.test(a), /Ledger|Group|Inc/.test(b), c,
+  ], [true, false, false, "worked for employer-1a2b3 or any of [its companies]; next"]);
+}
+
+
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);
