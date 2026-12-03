@@ -123,3 +123,28 @@ describe("the Questions page in three sections (questionspage.ts)", () => {
     expect(c.items).toBe(3);
   });
 });
+
+describe("Yes before No (owner, 3 Dec)", () => {
+  it("puts Yes first whatever order the form gave", () => {
+    expect(trimOptions(["No", "Yes"]).options).toEqual(["Yes", "No"]);
+    expect(trimOptions(["Yes", "No"]).options).toEqual(["Yes", "No"]);
+    expect(trimOptions(["no", "YES"]).options).toEqual(["YES", "no"]);
+  });
+  it("keeps every other option in its place and each group in its order", () => {
+    expect(trimOptions(["Select one", "No, I do not", "Yes, I do", "Prefer not to say"]).options).toEqual([
+      "Select one",
+      "Yes, I do",
+      "No, I do not",
+      "Prefer not to say",
+    ]);
+    expect(trimOptions(["No", "Yes - citizen", "Yes - permanent resident"]).options).toEqual([
+      "Yes - citizen",
+      "Yes - permanent resident",
+      "No",
+    ]);
+  });
+  it("leaves lists without both words alone, and never reads Yes/No inside a word", () => {
+    expect(trimOptions(["Morning", "Night"]).options).toEqual(["Morning", "Night"]);
+    expect(trimOptions(["None of these", "Yesterday"]).options).toEqual(["None of these", "Yesterday"]);
+  });
+});

@@ -18,6 +18,7 @@
 // ============================================================================
 
 import { versionOf } from "@/lib/oneclick";
+import { yesFirst } from "@/lib/questionnaire";
 import { groupQuestions } from "@/lib/questiongroups";
 
 /** How a waiting item is handled: by the person (A) or by ApplyNow (C), and why. */
@@ -113,7 +114,7 @@ export function pageOf<T>(
 }
 
 export const trimOptions = (options: string[]) => ({
-  options: options.slice(0, 12),
+  options: yesFirst(options).slice(0, 12),
   moreOptions: Math.max(0, options.length - 12),
 });
 
