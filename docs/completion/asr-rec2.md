@@ -197,3 +197,14 @@ option lists and the panel, which the benchmark does not hold).
 
 Badge, once LIFE3's Questions page (questionspage.server.ts, asr/life3 0e0d7ee) is the live page: the badge should
 read its `counts.uniqueQuestions` instead (one line in journey.server.ts, after that merge).
+
+# asr/rec4 (from main f334494)
+
+| # | Item | Status | Evidence |
+|---|---|---|---|
+| B1 | The Questions badge is the Questions page's own count | done: journey.server.ts readActivity reads `questionsPage(db, { section: "A", limit: 1 }).counts.uniqueQuestions` (and `applications.sentWhenShownAnswered` for what answering them sends), one review read; questionsbadge.server.ts is no longer called | journey-server.test.ts: the badge equals the page's uniqueQuestions on the test world; the fake database learned PostgREST's `or` |
+| B2 | Does a save's pass wait while application rounds run? | No. requestPass sends the "resolve" event (repository_dispatch); answers.yml's "gives way to an application round" step runs only for `pass=true` (the clock's six-hourly pass, or a hand dispatch with that input), and the Resolve All step runs on `action == 'resolve'` whatever rounds are running. answers.yml's concurrency group is its own (applypilot-answers). So a save is reconsidered within minutes; the rounds' answerback re-offers too. Production: run 47030796597 (03:51, repository_dispatch) ran its pass while rounds ran | unit "a save's pass is never held back by an application round" |
+
+For a production comparison run that does not give way to rounds: the "resolve" event on main
+(`gh api repos/succincc/amiable-intro-spot/dispatches -f event_type=resolve`), as the panel's save sends it, not
+workflow_dispatch pass=true.

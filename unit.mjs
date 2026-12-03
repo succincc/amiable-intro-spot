@@ -14288,5 +14288,39 @@ if (process.features?.typescript) {
   ], ["researchable", "person", "person"]);
 }
 
+{
+  // asr/rec4: a person's save starts the pass at once (resolveall.server.ts requestPass: the "resolve" event), and that
+  // pass never gives way to an application round: only the clock's six-hourly pass (pass=true) does. So the held
+  // postings a save settles are reconsidered within minutes even while rounds run all night.
+  const fs = await import("node:fs");
+  const y = fs.readFileSync(new URL("./.github/workflows/answers.yml", import.meta.url), "utf8");
+  const step = (name) => { const i = y.indexOf(`- name: ${name}`); const j = y.indexOf("\n      - name:", i + 10); return i < 0 ? "" : y.slice(i, j < 0 ? undefined : j); };
+  const giveway = step("The clock's pass gives way to an application round");
+  const resolve = step("Resolve All, for the panel's button");
+  check("a save's pass is never held back by an application round; the clock's pass is", [
+    /^\s+types: \[[^\]]*\bresolve\b/m.test(y),
+    /if: \$\{\{ github\.event\.inputs\.pass == 'true' \}\}/.test(giveway),
+    /github\.event\.action == 'resolve'/.test(resolve),
+    /steps\.giveway\.outputs\.skip != 'true'/.test(resolve),
+  ], [true, true, true, true]);
+}
+{
+  // asr/rec5: a form's lines may say "need" where the question says "require" (and the other forms of these words):
+  // the same word, never a claim of the line's own; a line about another fact (holding an H-1B) is never one.
+  const O = await import("./options.mjs");
+  const A = "will you now or in the future require the company to file, transfer, and/or sponsor an employment-based visa petition on your behalf?";
+  check("options: need is require", [
+    O.fitAnswer("No", ["Yes - I will need sponsorship", "No - I will not need sponsorship"], A),
+    O.fitAnswer("No", ["I need sponsorship", "I do not need sponsorship"], A),
+    O.fitAnswer("No", ["Yes, I currently hold an H-1B", "No, I do not currently hold an H-1B"], A),
+  ], ["No - I will not need sponsorship", "I do not need sponsorship", null]);
+  const ra = await import("./resolveall.mjs");
+  const p = { work_authorized: "Yes", needs_sponsorship: "No", statements: {} };
+  check("whyLeft: the engine's reason for a work-status row, counts-only words", [
+    ra.whyLeft(A, ["Yes", "No"], p), ra.whyLeft(A, ["Yes, I currently hold an H-1B", "No, I do not currently hold an H-1B"], p), /^the person's/.test(ra.whyLeft(A, ["Yes", "No"], {})),
+  ], ["answered with the list (verified)", "answered No, no line of the list fits [2 lines: yes/no]", true]);
+}
+
+
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

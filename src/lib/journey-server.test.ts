@@ -68,6 +68,22 @@ function sessionOf(store: Store, me: string, standing: Record<string, string> = 
       eq: (c: string, v: unknown) => (filters.push((r) => r[c] === v), q),
       neq: (c: string, v: unknown) => (filters.push((r) => r[c] !== v), q),
       in: (c: string, vs: unknown[]) => (filters.push((r) => vs.includes(r[c])), q),
+      // PostgREST's or=(a.like.x*,b.eq.y): the forms the Questions page's read uses (questionspage.server.ts).
+      or: (expr: string) => (
+        filters.push((r) =>
+          expr.split(",").some((part) => {
+            const [c = "", op, ...rest] = part.split(".");
+            const v = rest.join(".");
+            const x = String(r[c] ?? "");
+            if (op === "like")
+              return new RegExp(
+                `^${v.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*")}$`,
+              ).test(x);
+            return op === "eq" ? x === v : false;
+          }),
+        ),
+        q
+      ),
       gte: (c: string, v: string) => (filters.push((r) => r[c] != null && String(r[c]) >= v), q),
       is: (c: string, v: unknown) => (
         filters.push((r) => (v === null ? r[c] == null : r[c] === v)),
@@ -472,6 +488,12 @@ describe("the journey, read with the person's own session", () => {
     // What needs the person comes first. (needsYou counts things, a question per question the page asks, since
     // asr/rec3's badge; the feed shows the questions as one item: the items that need them lead.)
     const leading = a.items.filter((i) => i.needsYou).length;
+    // asr/rec4: the Questions badge is the Questions page's own count of unique questions (questionspage.server.ts).
+    {
+      const { questionsPage } = await import("./questionspage.server");
+      const page = await questionsPage(sessionOf(store, A).db, { section: "A", limit: 1 });
+      expect(a.counts.question).toBe(page.counts?.uniqueQuestions ?? 0);
+    }
     expect(leading).toBeGreaterThan(0);
     expect(a.items.slice(0, leading).every((i) => i.needsYou)).toBe(true);
     expect(a.needsYou).toBeGreaterThanOrEqual(leading);

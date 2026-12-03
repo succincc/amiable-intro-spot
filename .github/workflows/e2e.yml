@@ -163,6 +163,13 @@ jobs:
         run: |
           set -o pipefail
           node loadtest/e2e/answerpersist.mjs | tee "$RUNNER_TEMP/answerpersist.txt"
+      # asr/rec5 (production pass 47046133730): confirmed U.S. facts answer the Answers page's sponsorship rows as
+      # production stores them, and the postings held on them go back. SYNTHETIC; a minute; its own database.
+      - name: Sponsorship rows answered from the confirmed facts, held postings back
+        if: ${{ !cancelled() && steps.pgrst.outcome == 'success' }}
+        run: |
+          set -o pipefail
+          node loadtest/e2e/sponsorrows.mjs | tee "$RUNNER_TEMP/sponsorrows.txt"
       # apx/perf: an empty lane's cost, the peek (peek.mjs) against the
       # applier's start-up, and the peek never calling a lane empty where the
       # applier would claim. SYNTHETIC; a few minutes; its own database.
