@@ -14446,7 +14446,20 @@ if (process.features?.typescript) {
     ans("Are you legally authorized to work in the United States?", L4), O.authorizedLine(L4, "Are you legally authorized to work in the United States?", "Yes"),
     AP.planAnswer("Are you legally authorized to work in the United States for any employer?", ["Yes", "No"], { profile: { work_authorized: "Yes", needs_sponsorship: "Yes" } }).path,
     AP.planAnswer("Do you require sponsorship to work in Canada?", ["Yes", "No"], { profile: both }).path,
-  ], [`${A} on your behalf?`, `${B}?`, null, "No", "No", "No", "No", "No", L4[0], null, "planAnswer:fact-does-not-settle", "planAnswer:catchall"]);
+  ], [`${A} on your behalf?`, `${B}?`, null, "No", "No", "No", "No", "No", L4[0], null, "planAnswer:fact-does-not-settle", "planAnswer:catchall/topic-sponsorship/not-us"]);
+}
+
+{
+  // asr/rec7: New Mexico is a U.S. state, never Mexico; the diagnosis names how the catch-all and the work-authorization
+  // step were reached, as short ids.
+  const S = await import("./screening.mjs");
+  const ra = await import("./resolveall.mjs");
+  check("posting country and work-authorization sub-ids", [
+    S.postingCountry("Santa Fe, New Mexico"), S.postingCountry("Albuquerque, NM"), S.postingCountry("Mexico City, Mexico"),
+    ra.workAuthSub("Can you provide verification of your identity and legal right to work in the United States?", "", true),
+    ra.workAuthSub("Are you legally authorized to work in the United States?", "", false),
+    ra.workAuthSub("Are you legally authorized to work in Canada?", "", true),
+  ], [null, null, "mexico", "i9-documents", "not-said", "other-country"]);
 }
 
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);

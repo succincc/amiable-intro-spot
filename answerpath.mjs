@@ -864,9 +864,12 @@ export function planAnswer(question, options = [], ctx = {}) {
   // the fact.
   // asr/rec5 (production pass 47050250840: "sponsorship: no reason" 12): a U.S. work question this block leaves says why.
   let workWhy = null;
+  let workTopic = "other";
+  let workSub = null;
   {
     let t = "other";
     try { t = topicOf(question, company); } catch { t = "other"; }
+    workTopic = t;
     if (t === "sponsorship" || t === "workauth") {
       if (!aboutUS(question, p)) workWhy = "asked of another country, or of a posting outside the United States";
       else if (isCompound(question)) workWhy = "two questions in one";
@@ -877,6 +880,7 @@ export function planAnswer(question, options = [], ctx = {}) {
       const v = t === "sponsorship" ? sponsorshipNowOrLater(question, p) : SPONSOR_WORDS.test(questionKey(question)) ? null : String(p.work_authorized);
       if (v && (!lines.length || fits(v))) return { source: "verified", answer: lines.length ? fits(v) : v, ask: null, modelCalls: 0, why: "the person's profile fact" };
       workWhy = v ? (statusList(lines) ? "a list of immigration statuses: the person's to choose" : "the fact on file, but no line of this list says it") : t === "sponsorship" ? (askedPart(question) === null ? "an instruction beside the question about needing sponsorship" : "asked of now only, and the fact allows a need later") : "work authorization asked together with sponsorship";
+      workSub = v ? (statusList(lines) ? "status-list" : "no-line") : t === "sponsorship" ? (askedPart(question) === null ? "instruction" : aboutUS(question, p) ? "now-only-or-unread" : "not-us") : "auth-with-sponsorship";
     }
   }
   // 3: the statements the person answered, and the deductions above.
@@ -906,7 +910,10 @@ export function planAnswer(question, options = [], ctx = {}) {
     if (text || ctx.model) return { source: "generated", answer: text ?? null, ask: null, modelCalls: ctx.model ? 1 : 0, why: text ? "written from the resume and the posting" : "written by a free model" };
   }
   // 7: one item for the person.
-  return { path: "planAnswer:catchall", source: "person", answer: null, ask, modelCalls: 0, why: workWhy };
+  // asr/rec7: the catch-all says which way it was reached (counts-only diagnosis): the topic read, and for a U.S. work
+  // question why its rule did not settle it.
+  const sub = workSub ?? (workWhy ? (/another country/.test(workWhy) ? "not-us" : /two questions/.test(workWhy) ? "compound" : "other") : null);
+  return { path: `planAnswer:catchall/topic-${workTopic}${sub ? `/${sub}` : ""}`, source: "person", answer: null, ask, modelCalls: 0, why: workWhy };
 }
 
 // The questions a parked posting's note names: as src/lib/questionnaire.ts

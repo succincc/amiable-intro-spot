@@ -692,7 +692,7 @@ function resolveLayers(question0, options = [], ctx0 = {}) {
       // asr/rec3: the fact is the item only while the person has not said it; said and still open (another country,
       // documents to show, a condition), the item is the question's own, never a fact already answered.
       const said = /^(yes|no)$/i.test(String(facts.work_authorized ?? "").trim());
-      r = pick ? { source: "verified", answer: pick, ask: null, modelCalls: 0, why: `${w.why} (the person's profile fact)` } : { path: "resolve:workauth", source: "person", answer: null, ask: said ? askFor(question, company, p, `q:${questionKey(question, company)}`) : "fact:work_authorized", modelCalls: 0, why: workAuthWhy(question, company, said) };
+      r = pick ? { source: "verified", answer: pick, ask: null, modelCalls: 0, why: `${w.why} (the person's profile fact)` } : { path: `resolve:workauth/${workAuthSub(question, company, said)}`, source: "person", answer: null, ask: said ? askFor(question, company, p, `q:${questionKey(question, company)}`) : "fact:work_authorized", modelCalls: 0, why: workAuthWhy(question, company, said) };
       base = r.ask ?? base;
     }
   }
@@ -1395,6 +1395,11 @@ export function workAuthWhy(question, company = "", said = false) {
   if (!said) return "work authorization the person has not said";
   if (OTHER_COUNTRY_KEY.test(k)) return "work authorization asked of another country";
   return "work authorization asked with a condition the fact does not settle";
+}
+/** asr/rec7: workAuthWhy as a short id for the counts-only diagnosis. */
+export function workAuthSub(question, company = "", said = false) {
+  const w = workAuthWhy(question, company, said);
+  return /I-9/.test(w) ? "i9-documents" : /has not said/.test(w) ? "not-said" : /another country/.test(w) ? "other-country" : "condition";
 }
 const OTHER_COUNTRY_KEY = /\b(canada|canadian|united kingdom|uk|britain|european union|eu|eea|australia|india|mexico|germany|france|ireland|singapore|another country|other countr(y|ies)|outside (of )?(the )?us)\b/;
 

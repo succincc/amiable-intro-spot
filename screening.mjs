@@ -151,7 +151,8 @@ const usCitizen = (p) => /^united states/i.test(String(p?.citizenship ?? "").tri
  * United States or one that says nothing.
  */
 export function postingCountry(location) {
-  const k = questionKey(location);
+  // asr/rec7: a U.S. state or town that carries another country's name ("New Mexico", "Paris, TX") is the U.S.
+  const k = questionKey(location).replace(/\bnew mexico\b/g, "nm");
   if (!k || /\b(us|remote us)\b/.test(k)) return null;
   const m = k.match(OTHER_COUNTRY);
   return m ? m[1] : null;
