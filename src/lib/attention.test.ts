@@ -101,4 +101,9 @@ describe("one definition for every count of what needs the person", () => {
     expect(stats.applications.submitted).toBe(4);
     expect(stats.applications.moreInfo).toBe(1);
   });
+
+  it("counts the questions once even if the feed held two question items", () => {
+    const twice = [...feed.items, ...feed.items.filter((i) => i.kind === "question")];
+    expect(attentionCount(twice, feed.counts.question, 0)).toBe(needsYouTotal(feed.counts));
+  });
 });

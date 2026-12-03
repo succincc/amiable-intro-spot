@@ -782,10 +782,17 @@ export function needsYouTotal(counts: FeedCounts): number {
  */
 export function attentionCount(items: FeedItem[], questions: number, openAssessments: number): number {
   let n = openAssessments;
+  let questionsCounted = false;
   for (const i of items) {
     if (!i.needsYou) continue;
     if (openAssessments > 0 && i.kind === "assessment") continue;
-    n += i.kind === "question" ? questions : 1;
+    if (i.kind === "question") {
+      // The feed holds one question item; the questions are counted once whatever it holds.
+      if (!questionsCounted) n += questions;
+      questionsCounted = true;
+      continue;
+    }
+    n += 1;
   }
   return n;
 }
