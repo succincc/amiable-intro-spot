@@ -14777,7 +14777,7 @@ if (process.features?.typescript) {
     list.map((f) => [f.ask, f.postings, f.alone, f.hypothesis?.value, f.hypothesis?.releasable]), ctx.profile.statements, ctx.profile.standing_answers ?? null,
     kept.map((k) => Object.keys(k).join(",")), F.hypothesisFor("profile:citizenship"), F.hypothesisFor("standing:how_heard"),
   ], [[["statement:resume_complete", 2, 1, "Yes", 1], ["standing:drug_screen", 2, 1, "Yes", 1]], {}, null,
-    ["ask,label,postings,alone,in_order,value,releasable,settled", "ask,label,postings,alone,in_order,value,releasable,settled"], null, null]);
+    ["ask,label,postings,alone,in_order,value,releasable,settled,partial", "ask,label,postings,alone,in_order,value,releasable,settled,partial"], null, null]);
 }
 
 

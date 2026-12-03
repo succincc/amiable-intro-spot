@@ -87,7 +87,7 @@ export function foundation(remaining = [], order = [], o = {}) {
         const on = new Set(e.jobIds ?? []);
         const mine = o.plans.filter(({ job, plan }) => on.has(job.id) || (plan?.items ?? []).some((i) => i.source === "person" && i.ask === e.ask));
         const w = whatIf(mine, o.ctx ?? {}, h.patch, o.resolvePosting, o.mayRelease, share);
-        f.hypothesis = { value: h.value, items: w.items, settled: w.settled, releasable: w.releasable, partial: w.read < w.postings };
+        f.hypothesis = { value: h.value, items: w.items, settled: w.settled, releasable: w.releasable, partial: w.read < w.postings, read: w.read, of: w.postings };
         f.tried = "yes";
       } else f.tried = "budget";
     }
@@ -109,11 +109,11 @@ export function foundationLines(list = [], cap = 25) {
   const out = [`question zero foundation: one-time items the pass waits on ${list.length}; tried without asking (counted only, never written) ${list.filter((f) => f.hypothesis).length}`];
   list.slice(0, cap).forEach((f, n) => {
     const h = f.hypothesis;
-    out.push(`question zero foundation ${n + 1}: ${f.ask} on ${f.postings} posting(s); releases alone ${f.alone}, in order ${f.inOrder}${f.answered ? "; ANSWERED already: the answer given does not settle it per employer (the person's, per employer)" : h ? `; if answered "${h.value}": items settled ${h.items}, postings wholly settled ${h.settled}, releasable ${h.releasable}${h.partial ? " (partly read: time budget)" : ""}` : f.tried === "budget" ? "; not tried (time budget)" : "; no answer tried (the person's word only)"}`);
+    out.push(`question zero foundation ${n + 1}: ${f.ask} on ${f.postings} posting(s); releases alone ${f.alone}, in order ${f.inOrder}${f.answered ? "; ANSWERED already: the answer given does not settle it per employer (the person's, per employer)" : h ? `; if answered "${h.value}": ${h.partial ? `AT LEAST (read ${h.read} of ${h.of} postings within the time budget) ` : ""}items settled ${h.items}, postings wholly settled ${h.settled}, releasable ${h.releasable}` : f.tried === "budget" ? "; not tried (time budget)" : "; no answer tried (the person's word only)"}`);
   });
   return out;
 }
 
 /** The pass's stored copy (resolve_passes.detail.foundation): short, the panel's list. */
 // (resolve_passes.detail is held to 16 kB: twenty items, labels cut at 160 characters.)
-export const foundationKept = (list = []) => list.filter((f) => !f.answered).slice(0, 20).map((f) => ({ ask: f.ask, label: String(f.label).slice(0, 160), postings: f.postings, alone: f.alone, in_order: f.inOrder, value: f.hypothesis?.value ?? null, releasable: f.hypothesis?.releasable ?? null, settled: f.hypothesis?.settled ?? null }));
+export const foundationKept = (list = []) => list.filter((f) => !f.answered).slice(0, 20).map((f) => ({ ask: f.ask, label: String(f.label).slice(0, 160), postings: f.postings, alone: f.alone, in_order: f.inOrder, value: f.hypothesis?.value ?? null, releasable: f.hypothesis?.releasable ?? null, settled: f.hypothesis?.settled ?? null, partial: Boolean(f.hypothesis?.partial) }));
