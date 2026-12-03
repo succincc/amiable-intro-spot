@@ -2,15 +2,15 @@
 
 Scope for this checkpoint only: job-board feasibility and the ZipRecruiter search, inside this draft. No merge, no publish, no production data, no changes to the certified screens.
 
-## Two conflicts that need your ruling first
+## Rulings applied
 
-1. **Who may edit the engine.** The ZipRecruiter search (`zipmcp.mjs`) and the board-routing files are engine files. The project rules say the editor must not rewrite them. To expand ZipRecruiter to every member, I need your permission to edit `zipmcp.mjs`, `boards.mjs` and their tests in this draft only. Without it, I can only write the measurement and the report.
-2. **Applying on job boards.** The rules say LinkedIn, Indeed, ZipRecruiter, Monster and Glassdoor are never signed into or applied on. `unit.mjs` fails the build if that comes back. I will keep that rule. "Application coverage" will mean postings sent to the employer's own form, plus the apply-yourself list. It will not mean submitting through the boards themselves.
+- You've allowed engine edits in this draft only: `zipmcp.mjs`, `feeds.mjs`, `boards.mjs`, `boardroute.mjs`, `boardpass.mjs`, `boardreport.mjs`, and their tests and settings. I'll edit only the files this checkpoint needs.
+- Submitting on a board itself stays separate from sending to the employer's own form. Board submission is used only where the board officially allows it. The record will name each external approval that board access needs.
 
 ## What I will build (in this order)
 
-1. **Feasibility record** (no cost, a doc update): check that the official routes listed for each board still exist: the Indeed publisher/partner programme, LinkedIn's Apply Connect for partners only, ZipRecruiter's public search endpoint, and Monster's feeds. Add a short note on Sorce.jobs for comparison. Each point is marked verified (with a source) or assumed. Update `docs/BOARDS.md`.
-2. **ZipRecruiter for all members:** remove the owner-only limit and keep each member's own source tick. Keep the full listing (title, company, location, pay, description excerpt, link) wherever the endpoint returns it. The search stays read-only and off by default.
+1. **Feasibility research:** for Indeed, LinkedIn, ZipRecruiter and Monster, check their APIs, connectors, publisher and partner programmes, and documented third-party integrations. Find what caused ZipRecruiter's earlier refusal on GitHub's servers (HTTP 403) and what hosting it requires. Check where Sorce.jobs gets its Monster coverage (direct link, third-party feeds or employer sites) and which open-source tools are worth using. Each point is marked verified (with a source) or assumed. All of it goes into a short section of `docs/BOARDS.md`.
+2. **ZipRecruiter for all members:** each of the 30 approved members gets their own search, built from their own search settings. The search filters by eligibility, area and distance, employment type, pay, and how fresh the posting is. Duplicates are removed against postings already found. Every listing field the endpoint returns is kept. The search stays read-only and stays behind the existing switches.
 3. **Coverage measurement:** extend `boardreport.mjs` to count, per member and per board, how many postings were found, sent to the employer's form, handed to the person, and left unresolved. All numbers come from the existing tables.
 4. **Tests:** unit tests for the per-member gating and for keeping the listing fields, plus a fixture run with no network.
 
