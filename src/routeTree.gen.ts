@@ -31,6 +31,7 @@ import { Route as PSlugRouteImport } from './routes/p/$slug'
 import { Route as ApiPublicOauthClientMetadataRouteImport } from './routes/api/public/oauth-client-metadata'
 import { Route as ApiPublicAccessRequestRouteImport } from './routes/api/public/access/request'
 import { Route as ApiPublicAccountsCallbackRouteImport } from './routes/api/public/accounts/callback'
+import { Route as ApiPublicAccountsTokenRouteImport } from './routes/api/public/accounts/token'
 import { Route as ApiPublicCronSealRouteImport } from './routes/api/public/cron/seal'
 import { Route as ApiPublicCronSweepRouteImport } from './routes/api/public/cron/sweep'
 import { Route as ApiPublicCronTickRouteImport } from './routes/api/public/cron/tick'
@@ -154,6 +155,11 @@ const ApiPublicAccountsCallbackRoute =
     path: '/api/public/accounts/callback',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ApiPublicAccountsTokenRoute = ApiPublicAccountsTokenRouteImport.update({
+  id: '/api/public/accounts/token',
+  path: '/api/public/accounts/token',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiPublicCronSealRoute = ApiPublicCronSealRouteImport.update({
   id: '/api/public/cron/seal',
   path: '/api/public/cron/seal',
@@ -229,6 +235,7 @@ export interface FileRoutesByFullPath {
   '/api/public/oauth-client-metadata': typeof ApiPublicOauthClientMetadataRoute
   '/api/public/access/request': typeof ApiPublicAccessRequestRoute
   '/api/public/accounts/callback': typeof ApiPublicAccountsCallbackRoute
+  '/api/public/accounts/token': typeof ApiPublicAccountsTokenRoute
   '/api/public/cron/seal': typeof ApiPublicCronSealRoute
   '/api/public/cron/sweep': typeof ApiPublicCronSweepRoute
   '/api/public/cron/tick': typeof ApiPublicCronTickRoute
@@ -262,6 +269,7 @@ export interface FileRoutesByTo {
   '/api/public/oauth-client-metadata': typeof ApiPublicOauthClientMetadataRoute
   '/api/public/access/request': typeof ApiPublicAccessRequestRoute
   '/api/public/accounts/callback': typeof ApiPublicAccountsCallbackRoute
+  '/api/public/accounts/token': typeof ApiPublicAccountsTokenRoute
   '/api/public/cron/seal': typeof ApiPublicCronSealRoute
   '/api/public/cron/sweep': typeof ApiPublicCronSweepRoute
   '/api/public/cron/tick': typeof ApiPublicCronTickRoute
@@ -297,6 +305,7 @@ export interface FileRoutesById {
   '/api/public/oauth-client-metadata': typeof ApiPublicOauthClientMetadataRoute
   '/api/public/access/request': typeof ApiPublicAccessRequestRoute
   '/api/public/accounts/callback': typeof ApiPublicAccountsCallbackRoute
+  '/api/public/accounts/token': typeof ApiPublicAccountsTokenRoute
   '/api/public/cron/seal': typeof ApiPublicCronSealRoute
   '/api/public/cron/sweep': typeof ApiPublicCronSweepRoute
   '/api/public/cron/tick': typeof ApiPublicCronTickRoute
@@ -332,6 +341,7 @@ export interface FileRouteTypes {
     | '/api/public/oauth-client-metadata'
     | '/api/public/access/request'
     | '/api/public/accounts/callback'
+    | '/api/public/accounts/token'
     | '/api/public/cron/seal'
     | '/api/public/cron/sweep'
     | '/api/public/cron/tick'
@@ -365,6 +375,7 @@ export interface FileRouteTypes {
     | '/api/public/oauth-client-metadata'
     | '/api/public/access/request'
     | '/api/public/accounts/callback'
+    | '/api/public/accounts/token'
     | '/api/public/cron/seal'
     | '/api/public/cron/sweep'
     | '/api/public/cron/tick'
@@ -399,6 +410,7 @@ export interface FileRouteTypes {
     | '/api/public/oauth-client-metadata'
     | '/api/public/access/request'
     | '/api/public/accounts/callback'
+    | '/api/public/accounts/token'
     | '/api/public/cron/seal'
     | '/api/public/cron/sweep'
     | '/api/public/cron/tick'
@@ -420,6 +432,7 @@ export interface RootRouteChildren {
   ApiPublicOauthClientMetadataRoute: typeof ApiPublicOauthClientMetadataRoute
   ApiPublicAccessRequestRoute: typeof ApiPublicAccessRequestRoute
   ApiPublicAccountsCallbackRoute: typeof ApiPublicAccountsCallbackRoute
+  ApiPublicAccountsTokenRoute: typeof ApiPublicAccountsTokenRoute
   ApiPublicCronSealRoute: typeof ApiPublicCronSealRoute
   ApiPublicCronSweepRoute: typeof ApiPublicCronSweepRoute
   ApiPublicCronTickRoute: typeof ApiPublicCronTickRoute
@@ -588,6 +601,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicAccountsCallbackRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/accounts/token': {
+      id: '/api/public/accounts/token'
+      path: '/api/public/accounts/token'
+      fullPath: '/api/public/accounts/token'
+      preLoaderRoute: typeof ApiPublicAccountsTokenRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/cron/seal': {
       id: '/api/public/cron/seal'
       path: '/api/public/cron/seal'
@@ -707,6 +727,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiPublicOauthClientMetadataRoute: ApiPublicOauthClientMetadataRoute,
   ApiPublicAccessRequestRoute: ApiPublicAccessRequestRoute,
   ApiPublicAccountsCallbackRoute: ApiPublicAccountsCallbackRoute,
+  ApiPublicAccountsTokenRoute: ApiPublicAccountsTokenRoute,
   ApiPublicCronSealRoute: ApiPublicCronSealRoute,
   ApiPublicCronSweepRoute: ApiPublicCronSweepRoute,
   ApiPublicCronTickRoute: ApiPublicCronTickRoute,
