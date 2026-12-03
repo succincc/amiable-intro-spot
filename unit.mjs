@@ -14538,5 +14538,54 @@ if (process.features?.typescript) {
   ]);
 }
 
+{
+  // asr/d2: employer-direct discovery (empdirect.mjs), measured through discover.mjs's own round on twenty recorded
+  // "own page, no system recognised" employers (loadtest/empdirect), before (off) and after (on).
+  const E = await import("./empdirect.mjs");
+  const w = E.widgetsIn(`<iframe src="https://careers-acme.icims.com/jobs/search?in_iframe=1"></iframe><script src="https://boards.greenhouse.io/embed/job_board/js?for=acmeco"></script><script>window.leverJobsOptions = {accountName: "acme"};</script><script src="https://app.jazz.co/widgets/basic/create/acmeinc"></script><a href="https://acme.wd5.myworkdayjobs.com/en-US/External">x</a><a href="https://www.bamboohr.com/">Powered by</a><script src="https://scripts.teamtailor-cdn.com/w.js"></script>`);
+  check("empdirect: widgets of a hiring system embedded in a page, each as its board's own address (never the vendor's own site, never a widget with no board)", w.map((x) => [x.system, x.url, x.how]), [
+    ["icims", "https://careers-acme.icims.com/jobs/search?ss=1", "frame"], ["greenhouse", "https://boards.greenhouse.io/acmeco", "script"], ["jazzhr", "https://acmeinc.applytojob.com/apply", "script"],
+    ["lever", "https://jobs.lever.co/acme", "settings"], ["workday", "https://acme.wd5.myworkdayjobs.com/External", "link"]]);
+  const md = E.microdataPostings(`<div itemscope itemtype="https://schema.org/JobPosting"><h2 itemprop="title">Cashier</h2><meta itemprop="datePosted" content="2026-11-29"><div itemprop="hiringOrganization" itemscope><span itemprop="name">Acme</span></div><div itemprop="jobLocation" itemscope><span itemprop="addressLocality">Aurora</span><span itemprop="addressRegion">CO</span></div><div itemprop="description"><p>Count <b>the</b> drawer.</p></div><a href="/jobs/77">More</a></div><div itemscope itemtype="http://schema.org/JobPosting"><span itemprop="title">Clerk</span></div>`);
+  check("empdirect: schema.org JobPosting written as microdata, shaped as JSON-LD; each posting keeps its own link", md.map((p) => [p.title, p.datePosted, p.hiringOrganization?.name ?? null, p.jobLocation?.[0]?.address?.addressLocality ?? null, p.description.replace(/\s+/g, " "), p.url ?? null]), [["Cashier", "2026-11-29", "Acme", "Aurora", "Count the drawer.", "/jobs/77"], ["Clerk", null, null, null, "", null]]);
+  check("empdirect: the careers link is the employer's own (never a board, a forbidden host or another domain)", [
+    E.careerLink(`<a href="https://www.indeed.com/cmp/acme">Jobs</a><a href="https://other.test/careers">Careers</a><a href="/careers/">Careers</a>`, "https://www.acme.test/"),
+    E.careerLink(`<a href="https://jobs.acme.test/">Join our team</a>`, "https://www.acme.test/"), E.careerLink(`<a href="/about">About</a>`, "https://www.acme.test/")], ["https://www.acme.test/careers/", "https://jobs.acme.test/", null]);
+  check("empdirect: a posting's own application route: an ApplyAction, else the page's Apply link, on the employer's site or a known system only, never a board", [
+    E.applyRoute({ potentialAction: { "@type": "ApplyAction", target: "https://www.acme.test/apply/1" } }, "https://www.acme.test/jobs/1"),
+    E.applyRoute({}, "https://www.acme.test/jobs/1", `<a href="https://www.linkedin.com/jobs/1">Apply</a><a href="https://other.test/apply">Apply now</a><a href="https://acme.wd5.myworkdayjobs.com/x/job/1/apply">Apply now</a>`),
+    E.applyRoute({ url: "/jobs/1" }, "https://www.acme.test/jobs/1", `<a href="mailto:x@acme.test">Apply</a>`)],
+  [{ url: "https://www.acme.test/apply/1", how: "apply_action" }, { url: "https://acme.wd5.myworkdayjobs.com/x/job/1/apply", how: "apply_link" }, { url: "https://www.acme.test/jobs/1", how: "posting_page" }]);
+  const md2 = E.microdataPostings(`<main><div itemscope itemtype="https://schema.org/JobPosting"><div itemprop="hiringOrganization" itemscope><a itemprop="url" href="https://acme.test/">Acme</a><span itemprop="name">Acme</span></div><span itemprop="title">Cashier</span>
+    <div itemprop="jobLocation" itemscope><div itemprop="address" itemscope><span itemprop="addressLocality">Remote</span></div></div><div itemprop="jobLocation" itemscope><div itemprop="address" itemscope><span itemprop="addressLocality">Aurora</span><span itemprop="addressRegion">CO</span></div></div>
+    <div itemprop="baseSalary" itemscope><meta itemprop="currency" content="USD"><div itemprop="value" itemscope><span itemprop="minValue">$18.50</span><span itemprop="maxValue">22,000</span><span itemprop="unitText">HOUR</span></div></div></div></main>
+    <footer><a href="/privacy">Privacy</a><div itemscope itemtype="https://schema.org/Organization"><span itemprop="description">About us</span></div></footer>`);
+  check("empdirect: a microdata posting's own fields only (never its employer's url, the footer's links or text), each place's own region, pay written as text read as numbers", md2.map((p) => [p.url ?? null, p.description, p.hiringOrganization?.name, p.jobLocation.map((l) => [l.address.addressLocality, l.address.addressRegion]), p.baseSalary?.value?.minValue, p.baseSalary?.value?.maxValue]),
+    [[null, "", "Acme", [["Remote", null], ["Aurora", "CO"]], 18.5, 22000]]);
+  check("empdirect: a Workday link with a lower-case locale names the site, never the locale", E.widgetsIn(`<a href="https://acme.wd5.myworkdayjobs.com/en-us/External">x</a><a href="https://beta.wd1.myworkdayjobs.com/en-US">y</a>`).map((x) => x.url), ["https://acme.wd5.myworkdayjobs.com/External"]);
+  const { measure } = await import("./loadtest/empdirect/measure.mjs");
+  const m = await measure();
+  const sum = (o) => Object.values(o ?? {}).reduce((a, b) => a + b, 0);
+  check("empdirect: on 20 recorded 'own page, no system recognised' employers, the same round reads more and hands more on, every filter and rule kept", [
+    [m.before.postings_read, m.before.eligible, m.before.qualified, m.before.additional_eligible, m.before.handons.filter((h) => ["board", "note"].includes(h[1])).length],
+    [m.after.postings_read, m.after.eligible, m.after.qualified, m.after.additional_eligible, m.after.handons.filter((h) => ["board", "note"].includes(h[1])).length],
+    m.after.direct, m.after.via_additional_eligible, m.after.apply_route,
+    m.after.handons.filter((h) => !m.before.handons.some((b) => b[0] === h[0] && b[1] === h[1])),
+    [m.before.violations, m.after.violations, m.before.ua, m.after.ua, m.after.tansyAsked, sum(m.after.via_read) === m.after.postings_read],
+  ], [[3, 2, 2, 2, 5], [8, 6, 6, 6, 9],
+    { jsonld: 1, microdata: 1, career_link: 2, widget: 9, sitemap: 1, feed: 1 }, { jsonld: 1, microdata: 1, career_link: 3, sitemap: 1 }, { apply_action: 1, apply_link: 2 },
+    [["jazzhr", "note"], ["lever", "board"], ["recruitee", "note"], ["workable", "board"]],
+    [0, 0, true, true, ["/robots.txt"], true]]);
+  const JP = await import("./jobposting.mjs");
+  const robo = async (txt, status = 200) => { const f = async () => new Response(txt, { status, headers: { "content-type": "text/plain" } }); return f; };
+  check("jobposting: the browser lane and the plain reader ask robots.txt and terms first, as the identifying agent", [
+    await JP.mayRead("https://a1.example-d2.test/careers", await robo("User-agent: *\nDisallow: /careers\n")),
+    await JP.mayRead("https://a2.example-d2.test/careers", await robo("User-agent: applynow\nDisallow: /\nUser-agent: *\nAllow: /\n")),
+    await JP.mayRead("https://a3.example-d2.test/careers", await robo("", 404)), await JP.mayRead("https://a4.example-d2.test/careers", await robo("", 503)),
+    await JP.mayRead("https://www.governmentjobs.com/careers/x", await robo("", 404)), await JP.mayRead("https://www.indeed.com/viewjob?jk=1", await robo("", 404)),
+    JP.IDENT_UA.startsWith("ApplyNow/1.0 (applynow;"), /@|mailto/.test(JP.IDENT_UA),
+  ], [false, false, true, false, false, false, true, false]);
+}
+
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

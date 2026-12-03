@@ -360,6 +360,73 @@ passes the gate.
    following `adp.yml` / `ukg.yml` / `quick.yml` logs whether the employers
    handed on are read (their counts of employers grow by those).
 
+## Employer-direct: pages where no system was recognised (asr/d2, 3 Dec 2026)
+
+The class: natcat 47045721364 counts "own page, no system recognised" as
+387 of NJ's 670 unsupported-platform losses and 1,678 of remote's 2,030;
+jobposting.yml 47038154793 found JobPosting data on 2 of 104 sites (saved
+0; 45 needed a browser). `empdirect.mjs` (pure; nothing fetched there) adds
+to `discover.mjs` `readSite`, inside the same robots gate, identifying
+User-Agent, Crawl-delay and budgets:
+
+| Method | What | Where it goes |
+|---|---|---|
+| `microdata` | schema.org JobPosting written as microdata (itemscope/itemprop), shaped as JSON-LD; used only where a page has no JSON-LD; a posting with no address of its own keeps its own link | the same postings path (normalise, every filter, samejob) |
+| `widget` | a hiring system's widget embedded in the page: iframe, script, inline settings or link, for Greenhouse, Lever, Ashby, Workable, Recruitee, Teamtailor, BreezyHR, JazzHR (incl. `app.jazz.co`), BambooHR, Paylocity, iCIMS, Workday; JSON-LD text is not a widget | `identify()` gets the board's own address, so the existing hand-on (`discofocus.mjs handOn`: a `companies` row for quick.mjs/smartrecruiters/sweep, the "runs on X at host" note for adp/ukg/icims/oracle/successfactors/boards.mjs; sysread for Breezy) routes it; a board whose name does not look like the employer's is not taken (Workday and Paylocity codes excepted) |
+| `career_link` | where a page has no list link, its own "Careers", "Jobs", "Join us", "/careers" link (same registrable domain; never a board, a forbidden host or a known system) followed one step | as a list one press further in |
+| apply route | each posting's own application route: its ApplyAction, else (one posting on the page) the page's "Apply" link or apply form, on the employer's own domain or a known system only; never a board, mail link or script | `apply_url` of the posting (the posting page as before otherwise) |
+| `sitemap`, `feed`, `jsonld`, `links`, `system_list` | already read (maps with lastmod, feeds the page offers, JSON-LD, links, a system's own list): only counted by method now | unchanged |
+
+`DISCOVER_EMPDIRECT=false` (or `limits.empdirect: false`) turns all of it
+off: the round is as before. The browser lane (`jobposting.mjs`) now asks
+each site's robots file (agent `applynow`) and `terms.mjs` before every
+page, plain or in the browser, and again for an address a redirect lands
+on; it sends the identifying User-Agent (`JOBPOSTING_UA=browser` restores
+the desktop Chrome string it sent before: an owner decision, docs/BOARDS.md
+"Evasion"); it reads microdata too and counts widgets.
+
+### Measured on recorded inputs (synthetic; not production)
+
+`loadtest/empdirect/world.mjs`: 20 made-up employers of the class, each
+page in a shape such pages take; `loadtest/empdirect/measure.mjs` runs
+`discoverRound` (the production path, every filter: title, exclusions,
+age, type, place and radius, samejob, held; pay is judged at application by pay.mjs, as before) with the module
+off and on. unit.mjs holds the numbers.
+
+| | before (off) | after (on) |
+|---|---|---|
+| sites with postings read | 3 (jsonld 1, sitemap 1, feed 1) | 6 (+ microdata 1, career link 2) |
+| sites handed to an existing reader | 5 (greenhouse script, bamboohr, icims, paylocity, workday) | 9 (+ lever settings, workable accounts address, jazzhr app.jazz.co, recruitee inline script) |
+| sites yielding something / 20 | 8 | 15 |
+| postings read / eligible / qualified (unique, not held) / additional and eligible | 3 / 2 / 2 / 2 | 8 / 6 / 6 / 6 |
+| own application route found | - | 3 (ApplyAction 1, Apply link 2) |
+| robots violations; agent | 0; identifying | 0; identifying |
+
+Not readable, both ways (5 of 20): robots forbids everything (never asked
+past robots.txt); Teamtailor by API key only (no board address on the
+page); a plain list whose posting pages carry no data; "send your resume"
+with nothing published; a page drawn by script (the browser lane's).
+
+The shares above are of the fixture, chosen to cover each shape once: they
+say what each method can read, not how often production pages take each
+shape. The production share comes from the report slots below.
+
+### Production slots (report mode, ref main; the coordinator runs them)
+
+Before (on main d0bcca9, already started): natcat 47086194735
+(`apply=false`, `cold_in=true`), discover 47086199185 (`mode=report`),
+jobposting 47086203249 (`apply=false`). After merge, the same three with
+the same inputs. Read: discover's new line `employer-direct: sites
+yielding by method {...}; postings read by method {...}; eligible {...};
+qualified (unique, not held) {...}; additional and eligible {...}; own
+application route {...}` and `sites` reasons ("nothing listed" and "its
+address not on the page" should fall); `handed to the job that reads
+their system: ... would hand on N` (N against before); jobposting's new
+line `employer-direct by method: ...; not read: robots forbade R ...`
+(R is reading given up to robots, a loss this change can cause, see the
+tracker); natcat's "own page, no system recognised" moves only after the
+readers handed on have read those boards and the resolver's notes change.
+
 ## Lovable prompts
 
 **Discovery card** (replaces the table in "Discovery (last 14 days)"):

@@ -24,6 +24,11 @@ import { originOf } from "./origin.mjs";
 import { guardLogs, hideNames } from "./quiet.mjs";
 import { FRESH_MS } from "./fresh.mjs";
 import { nearPattern } from "./near.mjs";
+// asr/d2: robots.txt and terms.mjs before every page, plain or in the
+// browser; microdata postings; embedded hiring-system widgets counted.
+import { AGENT, allowed, robotsFrom } from "./robots.mjs";
+import { neverRead } from "./terms.mjs";
+import { microdataPostings, widgetsIn } from "./empdirect.mjs";
 // Nothing this prints names an employer, a posting or a place: see quiet.mjs.
 guardLogs();
 const SUPABASE_URL = process.env.SUPABASE_URL;
@@ -72,18 +77,61 @@ async function db(path, init = {}) {
   return text ? JSON.parse(text) : null;
 }
 
-const UA =
+// asr/d2: the program says who it is, as discover.mjs does (no personal
+// data). JOBPOSTING_UA=browser restores the desktop Chrome string this
+// reader sent before 3 Dec 2026 (docs/BOARDS.md "Evasion": an owner decision).
+const CHROME_UA =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+export const IDENT_UA = `ApplyNow/1.0 (${AGENT}; job search for its members; reads public job pages, honours robots.txt)`;
+const UA = process.env.JOBPOSTING_UA === "browser" ? CHROME_UA : IDENT_UA;
+
+// What each site's robots file allows, asked once per site a run. No file
+// (4xx) allows all; a file that cannot be had (no answer, 5xx) allows nothing.
+const ROBOTS = new Map();
+export const gateTally = { robots_forbidden: 0, terms: 0, robots_unreachable: 0 };
+export async function mayRead(url, fetchImpl = fetch) {
+  let u;
+  try { u = new URL(url); } catch { return false; }
+  if (!/^https?:$/.test(u.protocol)) return false;
+  if (neverRead(u.href)) { gateTally.terms++; return false; }
+  if (!ROBOTS.has(u.origin)) {
+    let parsed;
+    try {
+      const r = await fetchImpl(`${u.origin}/robots.txt`, { signal: AbortSignal.timeout(15_000), redirect: "follow", headers: { "User-Agent": UA, Accept: "text/plain,*/*;q=0.5" } });
+      parsed = robotsFrom(r.status, r.ok ? (await r.text()).slice(0, 512_000) : "");
+    } catch {
+      parsed = robotsFrom(0, "");
+    }
+    ROBOTS.set(u.origin, parsed);
+  }
+  const parsed = ROBOTS.get(u.origin);
+  if (parsed.none) { gateTally.robots_unreachable++; return false; }
+  if (!allowed(parsed, u.href, AGENT)) { gateTally.robots_forbidden++; return false; }
+  return true;
+}
+
 async function getText(url) {
-  const res = await fetch(url, {
-    signal: AbortSignal.timeout(20_000),
-    redirect: "follow",
-    headers: { "User-Agent": UA, Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.5" },
-  });
+  // Redirects one step at a time: each address is asked of its own site's
+  // robots file and terms.mjs before it is requested.
+  let at = url;
+  let res = null;
+  for (let hop = 0; hop < 6; hop++) {
+    if (!(await mayRead(at))) throw new Error("not allowed by robots.txt or terms");
+    res = await fetch(at, {
+      signal: AbortSignal.timeout(20_000),
+      redirect: "manual",
+      headers: { "User-Agent": UA, Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.5" },
+    });
+    const to = res.status >= 300 && res.status < 400 ? res.headers.get("location") : null;
+    if (!to) break;
+    at = new URL(to, at).href;
+    res = null;
+  }
+  if (!res) throw new Error("too many redirects");
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   const type = res.headers.get("content-type") ?? "";
   if (!/html|xml|json|text/i.test(type)) throw new Error("not a page");
-  return { text: (await res.text()).slice(0, 3_000_000), final: res.url };
+  return { text: (await res.text()).slice(0, 3_000_000), final: at };
 }
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -101,10 +149,12 @@ async function withBrowser(url) {
     const { chromium } = await import("playwright");
     BROWSER = await chromium.launch();
   }
+  if (!(await mayRead(url))) throw new Error("not allowed by robots.txt or terms");
   const ctx = await BROWSER.newContext({ userAgent: UA, viewport: { width: 1280, height: 900 } });
   const page = await ctx.newPage();
   try {
     await page.goto(url, { waitUntil: "domcontentloaded", timeout: 25_000 });
+    if (page.url() !== url && !(await mayRead(page.url()))) throw new Error("not allowed by robots.txt or terms");
     await page.waitForLoadState("networkidle", { timeout: 8_000 }).catch(() => {});
     await page.waitForTimeout(1500);
     return { text: (await page.content()).slice(0, 3_000_000), final: page.url() };
@@ -325,7 +375,12 @@ async function readEmployer(e, titles, excludes, tally) {
   const found = new Map();
   let pages = 0;
   const take = (html, url) => {
-    for (const p of postingsIn(html)) {
+    let list = postingsIn(html);
+    if (!list.length) {
+      list = microdataPostings(html);
+      if (list.length) tally.microdata = (tally.microdata ?? 0) + list.length;
+    }
+    for (const p of list) {
       tally.postings++;
       const j = shape(p, url, e.name);
       if (j && !found.has(j.url + "|" + j.title)) found.set(j.url + "|" + j.title, j);
@@ -343,12 +398,14 @@ async function readEmployer(e, titles, excludes, tally) {
   if (start) {
     pages++;
     take(start.text, start.final);
+    // A hiring system's widget on the page: counted here; discover.mjs hands it to that system's reader.
+    for (const w of widgetsIn(start.text).slice(0, 1)) tally.widgets = { ...(tally.widgets ?? {}), [w.system]: (tally.widgets?.[w.system] ?? 0) + 1 };
     links = jobLinks(start.text, start.final, titles, excludes);
   }
 
   // Nothing readable in the plain page: refused, or an empty frame.
   let viaBrowser = false;
-  if (USE_BROWSER && browserUsed < BROWSER_SITES && !found.size && !links.length && !/HTTP 404|HTTP 410/.test(why)) {
+  if (USE_BROWSER && browserUsed < BROWSER_SITES && !found.size && !links.length && !/HTTP 404|HTTP 410|not allowed/.test(why)) {
     try {
       browserUsed++;
       start = await withBrowser(e.url);
@@ -518,6 +575,7 @@ if (process.env.JOBPOSTING_IMPORT_ONLY !== "1") {
     await pause(300);
   }
   console.log(`result: ${JSON.stringify(tally)}; ${browserUsed} site(s) needed a browser; ${Math.round((Date.now() - started) / 60000)} min`);
+  console.log(`employer-direct by method: JSON-LD or microdata on ${tally.withData} site(s) (microdata postings ${tally.microdata ?? 0}); widgets of a hiring system ${JSON.stringify(tally.widgets ?? {})}; not read: robots forbade ${gateTally.robots_forbidden}, robots file could not be had ${gateTally.robots_unreachable}, terms ${gateTally.terms}; user agent ${UA === IDENT_UA ? "identifying" : "browser (JOBPOSTING_UA=browser)"}`);
   if (BROWSER) await BROWSER.close().catch(() => {});
   process.exit(0);
 }
