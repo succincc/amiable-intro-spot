@@ -1,4 +1,5 @@
 import { AiKey } from "@/components/mission-control/ai-key";
+import { IntroAgain } from "@/components/onboarding/intro-again";
 import { TownField } from "@/components/mission-control/town-field";
 import { addEligibleTitles, afterResume } from "@/lib/setup.functions";
 import { cleanResumeText } from "@/lib/resume-parse";
@@ -187,6 +188,8 @@ export function SettingsControls({ advanced = false, isOwner = false, gmailBanne
           <VisibilityCard />
         </div>
       </Block>
+      {/* Genesis GEN-ROLES: the post-onboarding introduction, re-openable. */}
+      <Block title="Help"><IntroAgain /></Block>
       <div className="pt-2">
         <Btn className="min-h-11" onClick={async () => { await supabase.auth.signOut({ scope: "local" }); void navigate({ to: "/", replace: true }); }}>Sign out</Btn>
       </div>
@@ -336,7 +339,8 @@ type Role = {
 };
 const BLANK_ROLE = { company: "", title: "", location: "", start_date: "", end_date: "", details: "" };
 
-function ExperienceBlock() {
+// Genesis GEN-ROLES: exported for onboarding step 5 (work history).
+export function ExperienceBlock() {
   const qc = useQueryClient();
   // The table is newer than the generated types.
   const db = supabase as any;

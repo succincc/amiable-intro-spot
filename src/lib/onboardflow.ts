@@ -232,6 +232,8 @@ const PROTECTED = new Set([
 ]);
 
 const EMPLOYMENT = new Set([
+  "seasonal",
+  "contract_to_hire",
   "full_time",
   "part_time",
   "contract",

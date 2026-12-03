@@ -1,9 +1,9 @@
 # Genesis GEN-ROLES: Eligible Roles and the onboarding backend
 
 Branch `gen/roles`, cut from main 45eafa76. Owner's priorities 3 (Eligible Roles) and 4 (onboarding).
-Everything here is built and tested in isolation (unit checks, vitest, local Postgres 16). Nothing is
-on main, published or proven in production. The panel screens belong to Lovable: the prompt is in
-`docs/genesis/roles-lovable.md`.
+Everything here is built and tested in isolation: unit checks, vitest, local Postgres 16, and the real
+panel driven by Playwright on an isolated stack. Nothing is on main, published or proven in production.
+The screens are built in this repository; `docs/genesis/roles-lovable.md` is the UI note.
 
 ## A. Eligible Roles
 
@@ -226,7 +226,7 @@ It is registered in:
 - the export list;
 - the removal test seed (removal test passed locally);
 - the loadtest partial-state checks;
-- the LOVABLE-ACTIVATION list as row 30.
+- the LOVABLE-ACTIVATION list as row 32.
 
 `loadtest/member-setup.test.sql` checks own row only, the three-mode check and that anon is refused.
 It passed locally.
@@ -280,3 +280,5 @@ Each fix has a test.
 | GN-R14 | Migration additive, idempotent, own-row RLS, nothing to anon | applied twice, RLS test, removal test | done (isolated) | loadtest/member-setup.test.sql; removal.test.sql locally |
 | GN-R15 | Lovable prompt sections | Eligible Roles screen, mode switch, 18-step flow, existing-member path | written | docs/genesis/roles-lovable.md |
 | GN-R16 | Model-widened generation through NEXUS where authorized | — | not built | limitation above |
+| GN-R17 | UI: the 18-step onboarding (`/onboarding`): resumable, Back / Continue / Save and exit / Skip on optional steps only, prefill, "Confirm these once", short path for existing members, intro once | the real panel on an isolated stack at 375px and desktop | built, tested (isolated) | `loadtest/e2e/rolesui.mjs`: 24 of 24 checks; screenshots kept out of the repository |
+| GN-R18 | UI: Eligible Roles (`/roles`, Settings link, onboarding step 10): mode switch, reasons and evidence, approve / exclude / add, reassessment status | Eligible mode writes the approved role to `search_config.titles`; Targeted restores the member's own list; a role needing a missing license is refused | built, tested (isolated) | `rolesui.mjs` checks on the real panel |

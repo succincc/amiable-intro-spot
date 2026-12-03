@@ -2,6 +2,7 @@ import { createFileRoute, Outlet, redirect, useRouter } from "@tanstack/react-ro
 
 import { AppShell } from "@/components/mission-control/app-shell";
 import { PoweredBy, Wordmark } from "@/components/mission-control/brand";
+import { OnboardingRedirect } from "@/components/onboarding/onboarding-redirect";
 import { Button } from "@/components/ui/button";
 import { supabase } from "@/integrations/supabase/client";
 import { standing, standingMessage } from "@/lib/access";
@@ -73,6 +74,7 @@ function AuthenticatedLayout() {
   }
   return (
     <AppShell isOwner={access === "owner"}>
+      <OnboardingRedirect />
       <Outlet />
     </AppShell>
   );
