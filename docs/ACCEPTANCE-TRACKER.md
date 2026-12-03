@@ -20,10 +20,10 @@ Agents:
 - **THRU**: throughput.
 - **COORD**: coordinator.
 
-Last reconciled: 09:05 UTC. main = b03597d. Every merge passed checks.yml including gate-env; the last full main run
+Last reconciled: 11:35 UTC. Release candidate = main after the QZ (690b0a3d), UN (a53b757f) and D2 (0af7c152) merges; locally unit 1538/1538, accuracy 154/0 wrong, address benchmark 11/11, wfcheck, tsc, eslint clean. Earlier: main = b03597d. Every merge passed checks.yml including gate-env; the last full main run
 was 47045706005 on 1a5f3fc, 8/8.
 
-**Production state:** the owner's autopilot is ON. Lanes print "Autopilot is on" for person 1 (the owner) at 03:00,
+**Production state (11:11 UTC, round 47088770905):** the owner's autopilot is still ON (2 of 300 sent today; 0 in that round); the owner asked for a pause and was pushed again at 11:15 UTC. Earlier: lanes print "Autopilot is on" for person 1 (the owner) at 03:00,
 03:52, 04:24 and 04:28 UTC; 10 of 300 sent today at 03:52. The owner was notified (push, 05:50 UTC). The member's
 autopilot is off.
 
@@ -142,24 +142,24 @@ Agents (Opus):
 | # | Requirement | Owner | Status | Evidence / next |
 |---|---|---|---|---|
 | G1 | Lovable steps 1–6 reconciled | COORD | PROVEN | bab3aa72: #29 and #26 SQL identical to the repository files (comments aside); header shows "…" / "Status unknown — Retry" / "Stopped" only from loaded data; Inbox/Settings/Questions changes; no server file touched. Lovable reports both migrations applied and 0 basic security findings. |
-| G2 | Autopilot: explicit authorization before live execution | COORD | WIP | The owner chose "Pause until I say" (10:40 UTC). The owner presses STOP; a watcher confirms "Autopilot is off" for person 1 in the next round. |
-| G3 | START/STOP during in-flight submissions | UN | WIP | |
-| G4 | Last sponsorship family from its exact production text | QZ | WIP | Full masked wording diagnostic in the resolve pass (needs no round gap). |
-| G5 | Resolve-pass starvation | QZ | WIP | pass=true skips while any round runs; rounds overlap almost continuously. |
-| G6 | 605 waiting on the person, in 8 categories; categories 1–6 resolved automatically | QZ | WIP | |
-| G7 | Background resolver and live applier with the same answering capabilities (grounded, free-model fallback, verified) | QZ | WIP | |
-| G8 | Meaning-based equivalence (a new wording is not a new question) | QZ | WIP | |
-| G9 | Ashby/JazzHR/BambooHR: real execution capability; automated where legitimate | UN | WIP | 1,480 queued + 180 parked held by the owner's HANDOFF/HOLD setting. |
-| G10 | 253 restricted: external vs configuration vs incomplete integration vs over-conservative | UN | WIP | |
-| G11 | 45 recoverable + 35 other holds | UN | WIP | |
-| G12 | Unread own career pages (NJ 387, remote 1,678) | D2 | WIP | |
-| G13 | Feed enable instructions (ZipRecruiter, Adzuna, Jooble, USAJOBS) | D2 | WIP | docs/FEEDS-ENABLE.md |
+| G2 | Autopilot: explicit authorization before live execution | COORD | WIP (owner step) | The owner chose "Pause until I say" (10:40 UTC). Round 47088770905 (10:42–11:11 UTC) still prints "Autopilot is on" for person 1 (2 of 300 sent today; 0 sent in that round). Second push 11:15 UTC. The engine never changes the owner's switch; STOP from the panel takes effect at the next claim. |
+| G3 | START/STOP during in-flight submissions | UN | TESTED | No gap in the code read: the claim loop re-reads the switch before every claim; begin_submit re-reads it under the person's lock (held, not pressed); a press is written before it is made (uncertain → never resent); cap checked at Submit. e2e scenarios start-stop, stop-at-submit, uncertain-after-submit, killed-mid-submit, signal-at-submit, cap-at-submit (run 47091091608). The new per-employer gate adds no press path. |
+| G4 | Last sponsorship family from its exact production text | QZ | TESTED (merged 690b0a3d) | labelagain copiedByWords: the "file, transfer, and/or sponsor … immigration case" doubled label is read once and settled "No" from the confirmed fact (accuracy +4 incl. no-facts and another country still the person's). PROVEN once the next resolve pass lists it released. |
+| G5 | Resolve-pass starvation | QZ | TESTED | watch.yml/answers.yml: a round holds the clock pass back 6 h at most, then the pass runs beside it (as the "resolve" event already did: 47030796597, 47087550507). The release is a guarded PATCH that never matches a claimed posting. |
+| G6 | 605 waiting on the person, in 8 categories | QZ | PROVEN (diagnostic) | Resolve 47087550507: 614 postings by hardest item: employer-specific 359, missing personal fact 141, recognition 91, researchable 15, answerable from the record 5, equivalent on file 3. 589 of the prior-employment instances wait on ONE owner statement (employment history complete). |
+| G7 | Resolver and applier equally capable | QZ | TESTED | One engine (resolveQuestion); parity 48/48; accuracy 154 cases, pass and applier agree on 154/154, 0 wrong. Model reach explains at most 3 postings wholly. |
+| G8 | Meaning-based equivalence | QZ | TESTED | Doubled labels, internal-application notices, legal-address parts, job country, profile links. Production benchmark 42 → 44 of 145 (answerable subset 101: 41.6% → 43.6%), 0 wrong; blank-firm (owner switch) would make 50 but 6 differ from the hand labels, so it stays off. 103 unresolved classed: (a) missing personal 44, (b) recognition 45, (c) researchable 13, (d) generation 1, (e) over-conservative 0. |
+| G9 | Ashby/JazzHR/BambooHR: automated where legitimate | UN | TESTED (merged a53b757f) | No public submit API without the employer's key (all three). HANDOFF_MODE=employer (default on): each form is filled; Submit is pressed only when no human-check marker is on any page; otherwise handed over unpressed; ≤5 presses per system per lane; tripwire back to whole-system on a post-press check. Record: 8 of 8 Ashby presses met reCAPTCHA; 0 of 6 forms seen without the invisible marker. Rehearsals R1–R3 measure the executable share. |
+| G10 | 253 restricted, by whose | UN | TESTED (mapped) | (i) external on the employer's page 73; (ii) ApplyNow configuration 180 (Ashby 158, JazzHR 18, BambooHR 4) + 1,480 queued Ashby + 159 own-site (OWN_SITE_HOLD); (iii) incomplete integration: technical 30, session 3, other 35, member ADP 34; (iv) over-conservative: form failure filed as check 12, SmartRecruiters resting 102. audit only=holds prints per row. |
+| G11 | 45 recoverable + 35 other | UN | TESTED | Recoverable re-offered within bounds (requeueRecoverable); "other" counted by note family (otherFamily) in the holds audit; same-vacancy alternatives widened (looseMatch, exactly one open match). |
+| G12 | Unread own career pages (NJ 387, remote 1,678) | D2 | TESTED (merged 894ed732) | Employer-direct: widgets, microdata, careers link, apply route, inside the robots gate. Seed boards (8,690 MIT-listed ATS boards, ≤200 new per saving run, SEED_BOARDS=false to stop). Production AFTER slots pending. |
+| G13 | Feed enable instructions | D2 | TESTED | docs/FEEDS-ENABLE.md (ZIPRECRUITER switch + tick; Adzuna, Jooble, USAJOBS keys). |
 | G14 | Scoped service identity instead of owner + act-as | COORD | EXTERNAL (owner step) | Built (enginecreds.mjs; #23 applied). Production rounds show no "engine login" line, so they still use the owner's login with act-as. Owner: create the engine user, insert it into engine_identity, add ENGINE_EMAIL/ENGINE_PASSWORD secrets (docs/ENGINE-CREDENTIALS.md §4). Removing the owner's act-as follows one clean day (§5), by design after today. |
-| G15 | Feature lifecycle audit (built/enabled/tested/deployed/proven) | COORD | WIP | Final report. |
-| G16 | Original-vs-current comparison with comparable measures | COORD | WIP | Final report. |
+| G15 | Feature lifecycle audit | COORD | WIP | Final report §lifecycle. |
+| G16 | Original-vs-current comparison | COORD | WIP | Final report §power (measured only). |
 | G17 | Resume tailoring certification | COORD | PROVEN | Production provenance (resolve 47091793700, resumeprov.mjs, owner's own rows): submitted 14, of which tailored 12 (86%) and own 2; employer-confirmed 12/12 and 2/2; essential shown 88% tailored vs 44% own; read back clean 270/297 tailored. Own sent because "no tailored version passed read-back" 67 (the 30 Nov–2 Dec Node 20 PDF failure, fixed; 112 read-backs passed, 0 failed in tonight's rounds) + 4. Benchmark resumecompare (68 fictional pairs): unsupported claims 16 → 0, essential in top third 51.7% → 78.7%, preferred 62% → 100%, composite 88 → 94.7, about 7 ms, 0 model requests. Held-out: 0 unsupported. |
 | G18 | Per-application resume provenance, private per member | COORD | PROVEN | resume_submissions (row level security: own rows) plus the last look's swap reason (633e1f9); counts-only report each resolve run. |
 | G19 | Indeed / LinkedIn / ZipRecruiter / Monster via ApplyNow's backend | D2 | TESTED (findings) | Indeed MCP is "available only for Claude Connector" (backend not permitted). ZipRecruiter MCP needs no end-user OAuth; already built (zipmcp.mjs), owner switch. LinkedIn partner API closed to new partners. Monster partner-only. docs/PLATFORMS-2026-12-03.md. |
-| G20 | Reusable components from 8 repositories | D2/UN | WIP | 4 licensed (MIT/Apache-2.0); 4 unlicensed, not used. openapply boards.json (8,712 ATS boards, MIT) adopted with a cap; Ashby server-side form-state handling relayed to UN. |
-| G21 | Bring Your Own AI (Sign in with ChatGPT, Claude Platform OAuth) | NX | WIP | Feasibility within 20 min; built only if officially supported for a hosted backend; in-house engine stays default and fallback. |
-| G22 | Foundational facts collected once (onboarding + one confirmation list with release counts), every member | QZ | WIP | The 589 prior-employment instances wait on one statement (history complete): 1 of 4 statements answered. |
+| G20 | Reusable components from 8 repositories | D2/UN | TESTED | 4 licensed (MIT/Apache-2.0), 4 unlicensed (nothing taken). Taken: openapply board list (MIT, notice kept) and its Ashby notes. No licensed JazzHR/BambooHR adapter exists. |
+| G21 | Bring Your Own AI | NX | EXTERNAL / N/A (merged 229a547) | Sign in with ChatGPT powering a hosted backend: needs OpenAI authorization (interest form, owner). Claude subscription linking: forbidden for third parties. Own Anthropic key: optional cost, not built. Own OpenAI key: already built (mode D). docs/NEXUS-2026-12-03.md. |
+| G22 | Foundational facts collected once, every member | QZ | TESTED (merged) | foundation.mjs: per person, every one-time item with postings, its own release and its greedy-order release, measured by re-reading the pass (never written). getFoundation for the panel; Lovable card "Confirm these once" (Questions page + onboarding before START). Counts print as "question zero foundation N:" in the next resolve pass. |

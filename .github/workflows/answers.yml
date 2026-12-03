@@ -40,6 +40,10 @@ permissions:
 # repository variable (docs/RESILIENCE.md, "Thresholds"); unset: the defaults.
 env:
   AP_DB_LIMITS: ${{ vars.AP_DB_LIMITS }}
+  # Question Zero owner switches (off unless the repository variable is "1"): I-9 ability from both confirmed
+  # U.S. facts, and an employer slot the form left blank read as the posting's employer.
+  QZ_I9_ABILITY: ${{ vars.QZ_I9_ABILITY || '' }}
+  QZ_BLANK_FIRM: ${{ vars.QZ_BLANK_FIRM || '' }}
 
 jobs:
   answers:
