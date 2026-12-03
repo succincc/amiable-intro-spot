@@ -160,6 +160,52 @@ const PLAIN_FORM = `<!doctype html><html><head><title>Vendor Coordinator</title>
 </script>
 </body></html>`;
 
+// asr/exe (formrecover.mjs): a form that refuses a phone number for its format, saying the shape it wants. `mode`:
+//   "steps"   two screens: Next refuses "Please enter a valid phone number, as (555) 555-5555" beside the box;
+//   "noshape" the same, its error naming no shape (nothing to type it again as: never guessed);
+//   "blur"    one screen: the box itself marked refused as soon as it is left, before anything is pressed.
+// What was sent, and how many times a screen was refused, told to the test's own server.
+const fmtForm = (mode) => `<!doctype html><html><head><title>Inventory Clerk</title></head><body>
+<h1>Inventory Clerk</h1>
+<form id="f" novalidate>
+ <section id="s1">
+  <p><label for="first_name">First Name *</label><input id="first_name" name="first_name" required></p>
+  <p><label for="last_name">Last Name *</label><input id="last_name" name="last_name" required></p>
+  <p><label for="email">Email *</label><input id="email" name="email" type="email" required></p>
+  <p><label for="phone">Phone *</label><input id="phone" name="phone" type="tel" required aria-describedby="phone-err"><span id="phone-err" class="error"></span></p>
+  <p><label for="resume">Resume *</label><input id="resume" name="resume" type="file"></p>
+  ${mode === "blur" ? '<p><button type="submit">Submit Application</button></p>' : '<p><button type="button" id="next">Next</button></p>'}
+ </section>
+ ${mode === "blur" ? "" : '<section id="s2" hidden><h2>Review</h2><p><button type="submit">Submit Application</button></p></section>'}
+ <div role="alert" id="top" style="display:none"></div>
+</form>
+<script>
+  const MODE = ${JSON.stringify(mode)};
+  let refused = 0;
+  const ph = document.getElementById("phone");
+  const good = () => /^\\(\\d{3}\\) \\d{3}-\\d{4}$/.test(ph.value);
+  const mark = () => {
+    const bad = !good();
+    ph.setAttribute("aria-invalid", bad ? "true" : "false");
+    document.getElementById("phone-err").textContent = bad ? (MODE === "noshape" ? "Please enter a valid phone number." : "Please enter a valid phone number, as (555) 555-5555") : "";
+    return bad;
+  };
+  if (MODE === "blur") for (const ev of ["input", "change", "blur"]) ph.addEventListener(ev, () => { if (ph.value) mark(); });
+  const next = document.getElementById("next");
+  if (next) next.addEventListener("click", () => {
+    if (mark()) { refused++; const t = document.getElementById("top"); t.textContent = "Please correct the errors below."; t.style.display = "block"; fetch("/fmt/refused", { method: "POST" }).catch(() => {}); return; }
+    document.getElementById("top").style.display = "none";
+    document.getElementById("s1").hidden = true; document.getElementById("s2").hidden = false;
+  });
+  document.getElementById("f").addEventListener("submit", (e) => {
+    e.preventDefault();
+    if (mark()) { refused++; fetch("/fmt/refused", { method: "POST" }).catch(() => {}); return; }
+    fetch("/fmt/got", { method: "POST", body: JSON.stringify({ phone: ph.value, first: document.getElementById("first_name").value }) }).catch(() => {});
+    setTimeout(() => { document.body.innerHTML = "<h2>Application submitted</h2><p>Thank you. We have received your application.</p>"; }, 800);
+  });
+</script>
+</body></html>`;
+
 // A form that asks the two questions once answered "Yes" for everybody: does
 // the person meet the posting's minimum qualifications, and is the pay
 // acceptable. What it was given is told to the test's own server.
@@ -1259,6 +1305,7 @@ let lastCodeSent = null;
 const UKG_ON_FILE = /ukgsignin|ukglocked/i;
 const UKGX_SAVED = [];
 let plainGot = null;
+const FMT = { got: [], refused: 0 }; // asr/exe: the format-refusing form (formrecover.mjs)
 let qualsGot = null;
 let wdGot = null;
 const wdLoc = []; // asr/exe: what the work-experience Location boxes held, each time one changed
@@ -1392,6 +1439,14 @@ const server = http.createServer((req, res) => {
     return;
   }
   if (url.pathname === "/stop/pressed") { stopPressed++; res.writeHead(200, { "Content-Type": "application/json" }); return res.end("{}"); }
+  if (url.pathname === "/fmt/job") { res.writeHead(200, { "Content-Type": "text/html" }); return res.end(fmtForm(url.searchParams.get("mode") ?? "steps")); }
+  if (url.pathname === "/fmt/refused") { FMT.refused++; req.resume(); res.writeHead(200, { "Content-Type": "application/json" }); return res.end("{}"); }
+  if (url.pathname === "/fmt/got") {
+    let body = "";
+    req.on("data", (d) => (body += d));
+    req.on("end", () => { try { FMT.got.push(JSON.parse(body)); } catch { FMT.got.push({}); } res.writeHead(200, { "Content-Type": "application/json" }); res.end("{}"); });
+    return;
+  }
   if (url.pathname === "/plain/got") {
     let body = "";
     req.on("data", (d) => (body += d));
@@ -2047,6 +2102,36 @@ const cases = [
       : !/_Cover_Letter_/.test(plainGot.letterFile ?? "") ? `the cover letter's upload holds ${plainGot.letterFile ?? "nothing"}`
       : !/^Dear Hiring Manager,/.test(plainGot.letterText ?? "") || !/Sam Fixture\s*$/.test(plainGot.letterText ?? "") ? "the cover letter box was not given a letter"
       : !/vendor relationships, scheduling and inventory/i.test(plainGot.letterText) ? "the letter does not use the resume's own words"
+      : null,
+  },
+  {
+    name: "form recovery: a screen refused over the phone's format ('as (555) 555-5555') — the number on file typed again in that shape and the screen pressed again, once; sent once with the same digits",
+    job: { id: "selftest-fmt-steps", url: `${base}/fmt/job?mode=steps`, apply_url: `${base}/fmt/job?mode=steps`, title: "Inventory Clerk", company: "Format Co", ats: "none", location: "Princeton, NJ", description: "Requirements: inventory counts and receiving." },
+    before: () => { FMT.got.length = 0; FMT.refused = 0; },
+    check: () =>
+      FMT.got.length !== 1 ? `sent ${FMT.got.length} time(s); the screen was refused ${FMT.refused} time(s)`
+      : FMT.got[0].phone !== "(732) 555-0100" ? `sent with the phone ${JSON.stringify(FMT.got[0].phone)}`
+      : FMT.refused !== 1 ? `the screen was refused ${FMT.refused} time(s), not once`
+      : null,
+  },
+  {
+    name: "form recovery: the same refusal naming no shape — nothing to type it again as, so nothing is guessed: pressed again at most once more, never sent, set out with the reason",
+    job: { id: "selftest-fmt-noshape", url: `${base}/fmt/job?mode=noshape`, apply_url: `${base}/fmt/job?mode=noshape`, title: "Inventory Clerk", company: "Format Co", ats: "none", location: "Princeton, NJ", description: "Requirements: inventory counts and receiving." },
+    before: () => { FMT.got.length = 0; FMT.refused = 0; },
+    expect: (o) =>
+      FMT.got.length ? `sent ${FMT.got.length} time(s) with ${JSON.stringify(FMT.got[0].phone)}`
+      : o.status === "applied" ? "filed as applied"
+      : FMT.refused > 3 ? `the screen was pressed ${FMT.refused} times (the retries are bounded)`
+      : null,
+  },
+  {
+    name: "form recovery: a box the form marks refused for its format as soon as it is left (before anything is pressed) — read back at Submit, typed again in the shape its error shows, read back again and sent once",
+    job: { id: "selftest-fmt-blur", url: `${base}/fmt/job?mode=blur`, apply_url: `${base}/fmt/job?mode=blur`, title: "Inventory Clerk", company: "Format Co", ats: "none", location: "Princeton, NJ", description: "Requirements: inventory counts and receiving." },
+    before: () => { FMT.got.length = 0; FMT.refused = 0; },
+    check: () =>
+      FMT.got.length !== 1 ? `sent ${FMT.got.length} time(s); Submit refused ${FMT.refused} time(s)`
+      : FMT.got[0].phone !== "(732) 555-0100" ? `sent with the phone ${JSON.stringify(FMT.got[0].phone)}`
+      : FMT.refused ? `Submit was refused ${FMT.refused} time(s) (pressed before the form held the phone in its shape)`
       : null,
   },
   {

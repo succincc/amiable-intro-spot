@@ -94,6 +94,7 @@ import { readShape, safeShape, isAdpHost, ADP_SIGNIN_NOTE, SECURITY_QUESTION_RE,
 import { drawnOptions, listStandIn } from "./drawnpick.mjs";
 import { isPaylocityHost, homeBox, fillHomeBox, paylocityChosen, fillBox, addressKind, historyBlockOf, historyEntryShapes, fillHowHeard, isHowHeardBox } from "./paylocity.mjs";
 import { rolesFrom, loadStored, enrich, addressFor, employerTag, employerKey } from "./employerhistory.mjs";
+import { repairFormats, repairFormatsIn } from "./formrecover.mjs"; // asr/exe: a value refused for its format typed again in the form's own shape, before anything is sent
 import { historyAddressControl, historyAddressItem, partValue, heldNotAsked, holdLabel, loadCounties, countyFor, exactLine } from "./historyaddress.mjs"; // asr/exe: a previous employer's address control, never a question
 import { ukgStep, ukgAccountsAllowed, ukgTestRecord, THIRD_PARTY, HUMAN_CHECK, ukgStopNote } from "./ukgflow.mjs";
 import { isSealed } from "./sealed.mjs";
@@ -471,9 +472,24 @@ const READ_ON = { frames: new Map(), recordOnly: new Set() };
  * The form read back before the press (formverify.mjs): `on` is the form's frame(s) or page(s) where the
  * caller has them, else every page of this posting (outbound.mjs). { ok } or { ok: false, outcome }.
  */
+// asr/exe (formrecover.mjs): values typed again in a form's own shape this run, and the screens pressed again after.
+const RECOVERED = { formats: 0, screens: 0, tried: new Set() };
+
 async function formReadBack(job, on = null) {
   const where = on ?? [...(outboundState(job)?.pages ?? [])];
-  const v = await verifyForm(where);
+  let v = await verifyForm(where);
+  // asr/exe (formrecover.mjs): a box the form refuses for its format (its error shows the shape it wants) is typed
+  // again in that shape and the form read back once more; nothing has been pressed, and nothing is pressed unless the
+  // second reading holds every required answer.
+  if (!v.ok && (v.problems ?? []).some((p) => p.why === "refused")) {
+    const fixed = await repairFormatsIn(where, noteIntent).catch(() => 0);
+    if (fixed) {
+      RECOVERED.formats += fixed;
+      used("form recovery: a value refused for its format typed again in the form's own shape", fixed);
+      console.log(`    read back: ${fixed} box(es) the form refused for their format typed again in the shape its error shows; reading again`);
+      v = await verifyForm(where);
+    }
+  }
   READBACK.read++;
   READBACK.repaired += v.repaired ?? 0;
   READBACK.unread += v.unread ?? 0;
@@ -735,7 +751,7 @@ export function sameStopAgain(job, outcome) {
 export { sentPerhaps };
 const SENT_PERHAPS_MARK = "[Submit was pressed and the page then left the form: filed as sent and unconfirmed, never sent again]";
 // The files whose change is a reason to offer a parked posting again.
-const APPLYING_CODE = ["apply.mjs", "picktaken.mjs", "bannerchoice.mjs", "phonecountry.mjs", "unknowncap.mjs", "prosequestion.mjs", "humancheck.mjs", "resumeread.mjs", "sealed.mjs", "answers.mjs", "normalize.mjs", "tailor.mjs", "ats.mjs", "quality.mjs", "candidate.mjs", "fromprofile.mjs", "untrusted.mjs", "geo.mjs", "gone.mjs", "samejob.mjs", "school.mjs", "coverletter.mjs", "boardroute.mjs", "pageshape.mjs", "recovery.mjs", "refixed.mjs", "submitgate.mjs", "formkit.mjs", "agent.mjs", "answerpath.mjs", "answerback.mjs", "wording.mjs", "outbound.mjs", "leftafter.mjs", "signupwall.mjs", "syshandoff.mjs", "signinstep.mjs", "prose.mjs", "formverify.mjs", "priorapply.mjs", "blankscreen.mjs", "phasecap.mjs", "legalguard.mjs", "labeltail.mjs", "edublock.mjs", "fillerrors.mjs", "historyaddress.mjs"];
+const APPLYING_CODE = ["apply.mjs", "picktaken.mjs", "bannerchoice.mjs", "phonecountry.mjs", "unknowncap.mjs", "prosequestion.mjs", "humancheck.mjs", "resumeread.mjs", "sealed.mjs", "answers.mjs", "normalize.mjs", "tailor.mjs", "ats.mjs", "quality.mjs", "candidate.mjs", "fromprofile.mjs", "untrusted.mjs", "geo.mjs", "gone.mjs", "samejob.mjs", "school.mjs", "coverletter.mjs", "boardroute.mjs", "pageshape.mjs", "recovery.mjs", "refixed.mjs", "submitgate.mjs", "formkit.mjs", "agent.mjs", "answerpath.mjs", "answerback.mjs", "wording.mjs", "outbound.mjs", "leftafter.mjs", "signupwall.mjs", "syshandoff.mjs", "signinstep.mjs", "prose.mjs", "formverify.mjs", "priorapply.mjs", "blankscreen.mjs", "phasecap.mjs", "legalguard.mjs", "labeltail.mjs", "edublock.mjs", "fillerrors.mjs", "historyaddress.mjs", "formrecover.mjs"];
 
 /**
  * What shape each location field is in — never what it says.
@@ -14592,6 +14608,22 @@ async function applyToJobOnce(context, job, profile, answers) {
         continue;
       }
 
+      // asr/exe (formrecover.mjs): a screen refused over the format of a value already typed (a phone "as (555)
+      // 555-5555", a ZIP code, a date) is repaired in the form's own shape and pressed again, once a screen. A Next or
+      // Continue only: the final Submit is never pressed here (findSubmit ends this loop before any press).
+      if ((moved.rejected ?? []).length && !RECOVERED.tried.has(`${job.id}|${step}`)) {
+        RECOVERED.tried.add(`${job.id}|${step}`);
+        const fixed = await repairFormats(form, noteIntent).catch(() => 0);
+        if (fixed) {
+          RECOVERED.formats += fixed;
+          RECOVERED.screens++;
+          used("form recovery: a value refused for its format typed again in the form's own shape", fixed);
+          console.log(`    step ${step + 1}: refused over the format of ${fixed} value(s) on file; typed again in the shape the form's error shows, pressing again`);
+          lastRefusal = null;
+          step--;
+          continue;
+        }
+      }
       const why = JSON.stringify(moved.rejected ?? []);
       if (why === lastRefusal) {
         console.log(`    step ${step + 1}: refused for the same reason again, so not retrying`);

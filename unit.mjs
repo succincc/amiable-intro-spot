@@ -13648,5 +13648,35 @@ if (process.features?.typescript) {
   ], [true, 2, true, true, true, true, false]);
 }
 
+// asr/exe (formrecover.mjs): a value refused for its format is typed again in the shape the form's own error shows, the
+// same digits; once a screen, before anything is sent; nothing is guessed where the error shows no shape.
+{
+  const fs = await import("node:fs");
+  const F = await import("./formrecover.mjs");
+  const R = await import("./refixed.mjs");
+  const src = fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
+  const r = (k, v, e) => F.reshape(k, v, F.exampleIn(e, k));
+  check("form recovery: a phone, a ZIP code or a date typed again in the example shape its error shows (the same digits, never another number); no shape shown, a value that would not change, or digits that do not fit: nothing", [
+    [r("phone", "7325550100", "Please enter a valid phone number, as (555) 555-5555"), r("phone", "732-555-0100", "Phone must be in the format 555.555.5555"), r("phone", "17325550100", "Enter as +1 555 555 5555"), r("phone", "(732) 555-0100", "Use xxx-xxx-xxxx")],
+    [r("zip", "08753-1234", "Enter a ZIP code, e.g. 12345"), r("zip", "087531234", "ZIP must be 12345-6789"), r("date", "12/08/2026", "Date must be YYYY-MM-DD"), r("date", "2026-12-08", "Use MM/DD/YYYY"), r("date", "12/8/2026", "Use MM/DD/YYYY"), r("date", "12/08/2026", "e.g. 31/12/2024")],
+    [r("phone", "7325550100", "Please enter a valid phone number"), r("phone", "732555010", "as (555) 555-5555"), r("zip", "08753", "ZIP must be 12345-6789"), r("date", "12/08/2026", "e.g. 12/31/2024"), r("phone", "(732) 555-0100", "as (555) 555-5555")],
+    [F.kindOf("Phone *", "7325550100"), F.kindOf("Postal Code", "08753"), F.kindOf("Available start date", "12/08/2026"), F.kindOf("First Name", "Sam"), F.kindOf("Phone", "")],
+  ], [
+    ["(732) 555-0100", "732.555.0100", "+1 732 555 0100", "732-555-0100"],
+    ["08753", "08753-1234", "2026-12-08", "12/08/2026", "12/08/2026", "08/12/2026"],
+    [null, null, null, null, null],
+    ["phone", "zip", "date", null, null],
+  ]);
+  const fx = R.REFIXED.find((f) => f.key === "format-refusal");
+  check("form recovery: wired once a screen in the step loop (a Next, never the final Submit) and once in the read-back before Submit (read again before any press); its stops offered once (REFIXED format-refusal); the module loads where nothing is installed", [
+    /if \(\(moved\.rejected \?\? \[\]\)\.length && !RECOVERED\.tried\.has\(`\$\{job\.id\}\|\$\{step\}`\)\) \{\s*RECOVERED\.tried\.add/.test(src),
+    /const fixed = await repairFormatsIn\(where, noteIntent\)\.catch\(\(\) => 0\);\s*if \(fixed\) \{[\s\S]{0,400}v = await verifyForm\(where\);/.test(src),
+    // the step loop ends before any Submit is pressed: the repair's press is the step's own advance
+    /const submit = await findSubmit\(page, form\);\s*if \(submit\) break;/.test(src),
+    [fx.note.test("Filled 4 fields (each item below named whole), then the portal refused to move past this screen over: phone phone phone please enter a valid phone number, as (555) 555-5555"), fx.note.test("Stopped before clicking: Phone (the form refuses what it holds: Please enter a valid phone number, as (555) 555-5555)"), fx.note.test("then the portal refused to move past this screen over: phone please enter a valid phone number."), fx.note.test("Stopped before clicking: country country country phone")],
+    /^import\s(?![^\n]*from "\.\/formverify\.mjs")/m.test(fs.readFileSync(new URL("./formrecover.mjs", import.meta.url), "utf8")),
+  ], [true, true, true, [true, true, false, false], false]);
+}
+
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);
