@@ -78,7 +78,7 @@ describe("foundation (Confirm these once)", () => {
     ];
     const s = await readFoundation(db(two));
     // The pass's three, then the universal facts it did not list (resume_complete is on its list).
-    expect([s.ready, s.at, s.items.length]).toEqual([true, "2026-12-03T10:00:00Z", 7]);
+    expect([s.ready, s.at, s.items.length]).toEqual([true, "2026-12-03T10:00:00Z", 8]);
     expect(s.items.slice(3).every((i) => i.universal && i.releases === 0 && i.atLeast)).toBe(true);
     // No pass yet (a new member): the universal facts, each once.
     expect((await readFoundation(db([]))).items.map((i) => i.ask)).toEqual(
@@ -90,9 +90,22 @@ describe("foundation (Confirm these once)", () => {
   it("lists a universal fact only until it is given (the date of birth by the profile)", () => {
     const answered = new Map([["standing:relative_employers", 1]]);
     expect(withUniversal([], answered, true).map((i) => i.ask)).toEqual([
+      "standing:unlisted_employers",
       "statement:resume_complete",
       "standing:relative_former_employers",
       "standing:contact_employers",
     ]);
+  });
+
+  it("puts the complete history with its exceptions first", () => {
+    const items = foundationItems(
+      [
+        { ask: "statement:resume_complete", postings: 300, alone: 190, releasable: 150 },
+        { ask: "standing:unlisted_employers", postings: 300, alone: 190, releasable: 120 },
+      ],
+      new Map(),
+      "2026-12-03T10:00:00Z",
+    );
+    expect(items[0]?.ask).toBe("standing:unlisted_employers");
   });
 });

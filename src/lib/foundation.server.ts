@@ -77,7 +77,13 @@ export function foundationItems(
         answeredSincePass: when !== undefined && (!Number.isFinite(at) || when > at),
       };
     })
-    .sort((a, b) => b.releases - a.releases || b.postings - a.postings);
+    .sort(
+      (a, b) =>
+        Number(b.ask === "standing:unlisted_employers") -
+          Number(a.ask === "standing:unlisted_employers") ||
+        b.releases - a.releases ||
+        b.postings - a.postings,
+    );
 }
 
 /**
@@ -85,6 +91,11 @@ export function foundationItems(
  * form): listed for a new member before any pass, and for everyone until given. Labels are the person's.
  */
 export const UNIVERSAL_FOUNDATION: { ask: string; label: string }[] = [
+  {
+    ask: "standing:unlisted_employers",
+    label:
+      'Your resume plus the employers you list here are every employer you have ever worked for. List each employer that is NOT on your resume, or say "none" (your resume lists them all), or "unsure".',
+  },
   {
     ask: "statement:resume_complete",
     label:

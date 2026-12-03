@@ -250,3 +250,36 @@ Lovable prompt (Confirm these once and onboarding):
 > `relative_former_employers` / `contact_employers`). For `profile:date_of_birth` show a date input on the profile's
 > date of birth with the text "Kept private. Never typed into an employer's form: used only to answer age questions
 > yes or no, or by age range." and save it through the existing profile save; optional. Change nothing else.
+
+# cert/qz3: the complete employment history confirmed once, WITH EXCEPTIONS (from main 708d0eb3)
+
+Production resolve 47170691245 (main cc96c48a): 1,518 question instances, 245 settled; 356 distinct facts, 331 open
+(47 for every employer, 284 about one); employment 663 instances, 0 settled, 231 open facts; statement:resume_complete
+on 323 postings is "ANSWERED already" without settling them (answered other than Yes).
+
+| # | Item | Status | Evidence |
+|---|---|---|---|
+| H1 | Standing answer `unlisted_employers` (no migration: standing_answers): "Your resume plus the employers you list here are every employer you have ever worked for ... List each employer NOT on your resume, or none, or unsure" | done (isolated) | standing.mjs + panel twin standing.ts; `history.mjs` |
+| H2 | Confirmed ("none" or "none other: A; B"): read as resume_complete from the time given, with the listed employers in the work history; the engine's own rules decide | done (isolated) | `answerpath.mjs deduce` (one hook): listed Yes; on the resume Yes; unlisted No; a listed subsidiary answers "X or its subsidiaries" Yes (families data); X alone with its subsidiary listed, a predecessor, a listed one asked about now or a window: the person's; "unsure": everything the person's |
+| H3 | Foundation: measured (tried as "none", counted only) and first in "Confirm these once" and onboarding | done (isolated) | foundation.mjs offers it where resume_complete is not a Yes, ranked first; foundation.server.ts UNIVERSAL_FOUNDATION first and sorted first; onboarding foundation step reads the same list |
+
+Local: unit 1578/1578; accuracy 189 cases (12 new: listed, unlisted, a listed subsidiary, a parent with a subsidiary
+listed, a predecessor, unsure, nothing given, ever vs currently, a window), 0 wrong, pass and applier agree on 189;
+parity 48/48; held-out 200/200; defects 0/25; benchmark 44/145, 0 wrong; e2e answerpersist 10/10; vitest 189/189
+(foundation, onboardflow, standing, resolveall, journey-server, questionnaire).
+
+Lovable prompt: in "Confirm these once" and the onboarding foundation step, show `standing:unlisted_employers` (now
+first) with the generic StandingItemEditor as a list input (employers not on the resume, or "none", or "unsure"; saved
+with `setStanding`, key `unlisted_employers`), with its label as the confirmation text. Change nothing else.
+
+## cert/qz3, second push: answered once applies everywhere; educated guesses; no stalling while away
+
+| # | Item | Status | Evidence |
+|---|---|---|---|
+| H4 | Every pass re-reads every waiting question against the CURRENT record | as built: resolvePass reads every parked posting and readRecord the whole record each run (button, save, clock); the Answers page's ladder re-reads every waiting row in the same run | unit "no stalling while away" |
+| H5 | A self-identification stated once (the person's own confirmed answer to ANY wording; the review mark and the profile's column first) answers every wording, mapped onto each form's own list ("Male"/"Man"/"M"; a decline onto "I don't wish to answer"/"Prefer not to say"); disagreeing or assumed answers: no choice | done (isolated) | `selfid.mjs selfIdPrefs(profile, marks, answers)`, `SAME` (M/F); `resolveall.mjs` readRecord, fillFor, the decline line by selfid's own reader, the verifier (the form's own decline line); apply.mjs (QZERO's one-line hunk: SELF.prefs reads the person's own answers); unit "selfid"; accuracy +6 (3 wordings x stated / declined) |
+| H6 | Educated-guess sweep | exists and runs in the same resolve run before the pass: apply.mjs refreshAnswers (the Answers page) climbs the applier's ladder (rules, record, assumed answers marked provenance "assumed", the free model's list pick, non-protected only, a reply that must be a line of the form's list); the pass then settles from them. Its reach on the benchmark as production stands: 29 open non-protected list wordings on 48 postings (a ceiling: a model's pick cannot be judged in isolation); protected never | `loadtest/heldout/factaudit.mjs`; production rc5 "items by way {list pick: 32}", every open item on 3 postings |
+| H7 | No stalling while away | the clock starts the whole pass every 6 h (watch.yml answers.yml|6|pass=true), a round holds it back 6 h at most (watch.yml, answers.yml), the Answers page sweep then the release run with no panel | unit "no stalling while away" (workflow text and resolveall.mjs pass: keep, release, foundation) |
+
+Local: unit 1582/1582; accuracy 195 cases, 0 wrong, pass and applier agree on 195; parity 48/48; held-out 200/200;
+defects 0/25; benchmark 44/145, 0 wrong; e2e answerpersist 10/10; vitest 165/165.

@@ -49,6 +49,7 @@ import { placedByAgency, agencyEntry, staffingAgency } from "./agency.mjs";
 import { standingOf } from "./standing.mjs";
 import { AFFILIATIONS_KEY, affiliationsOf, relativeAt } from "./affiliations.mjs";
 import { scopedRelationAnswer, scopedRelationNeeds } from "./contacts.mjs";
+import { withExceptions } from "./history.mjs";
 import { workAvailability, asksAvailability, availabilityPicks, availabilityAnswer } from "./availprofile.mjs";
 import { questionKey } from "./normalize.mjs";
 import { resumeRoles, knowledgeAnswer, askableOf } from "./knowledge.mjs";
@@ -563,7 +564,19 @@ export function moreStatementAnswer(question, p = {}) {
  * record and the person's statements, or null. `roles` the experience rows,
  * `at` when the person answered each statement ({ id: iso }).
  */
-export function deduce(question, p = {}, roles = [], at = {}) {
+export function deduce(question, p0 = {}, roles0 = [], at0 = {}) {
+  // Question Zero 2.0 (history.mjs): the complete history confirmed with its exceptions reads as resume_complete with
+  // the listed employers in the work history; a related listed employer asked about now or in a window: the person's.
+  let p = p0, roles = roles0, at = at0;
+  {
+    const company = String(p0?.posting_company ?? "");
+    let nowOrWindow = false;
+    try { nowOrWindow = Boolean(windowOf(withoutMachineTail(question))) || (priorEmploymentStrict(question, company) ?? priorFamily(question, company))?.variant === "current"; } catch { nowOrWindow = true; }
+    const related = (pL, rL) => deducePrior("Have you ever been employed by this employer or any of its companies?", { ...pL, posting_company: company }, rL, "2099-01-01T00:00:00Z")?.answer !== "No";
+    const ex = withExceptions(p0, roles0, at0, { nowOrWindow, related });
+    if (ex?.person) return null;
+    if (ex) ({ p, roles, at } = ex);
+  }
   const prior = deducePrior(question, p, roles, at?.resume_complete ?? null);
   if (prior) return prior;
   // ren/night: the family wordings, by the one rule the applier fills them with (deducePriorFamily; priorapply.mjs

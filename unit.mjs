@@ -14777,8 +14777,8 @@ if (process.features?.typescript) {
   check("foundation: each one-time item with its postings, what it alone releases, and what an answer tried without asking would release; the context unchanged; kept short for the panel", [
     list.map((f) => [f.ask, f.postings, f.alone, f.hypothesis?.value, f.hypothesis?.releasable]), ctx.profile.statements, ctx.profile.standing_answers ?? null,
     kept.map((k) => Object.keys(k).join(",")), F.hypothesisFor("profile:citizenship"), F.hypothesisFor("standing:how_heard"),
-  ], [[["statement:resume_complete", 2, 1, "Yes", 1], ["standing:drug_screen", 2, 1, "Yes", 1]], {}, null,
-    ["ask,label,postings,alone,in_order,value,releasable,settled,partial", "ask,label,postings,alone,in_order,value,releasable,settled,partial"], null, null]);
+  ], [[["standing:unlisted_employers", 2, 1, "none", 1], ["statement:resume_complete", 2, 1, "Yes", 1], ["standing:drug_screen", 2, 1, "Yes", 1]], {}, null,
+    ["ask,label,postings,alone,in_order,value,releasable,settled,partial", "ask,label,postings,alone,in_order,value,releasable,settled,partial", "ask,label,postings,alone,in_order,value,releasable,settled,partial"], null, null]);
 }
 
 
@@ -15350,6 +15350,80 @@ if (process.features?.typescript) {
     laneMayStart("rehearse", false), laneMayStart("rehearse", true), laneMayStart("on", false), laneMayStart("on", true), laneMayStart("off", true),
   ], [true, true, false, true, false]);
 }
+
+{
+  // cert/qz3 (history.mjs): the complete employment history confirmed once WITH its exceptions (standing unlisted_employers).
+  process.env.RESOLVEALL_IMPORT_ONLY = "1";
+  const ra = await import("./resolveall.mjs");
+  const H = await import("./history.mjs");
+  const roles = [{ company: "Northwind Traders", title: "Store Manager", start_date: "2021-01", end_date: "" }, { company: "Contoso Ltd", title: "Clerk", start_date: "2018-01", end_date: "2020-12" }];
+  const resume = "PAT EXAMPLE\nStore Manager | Northwind Traders | 2021 - Present\nClerk | Contoso Ltd | 2018 - 2020\n";
+  const at = "2026-12-03T12:00:00Z";
+  const ask = (val, company, q) => {
+    const p = { full_name: "Pat Example", resume_text: resume, statements: { resume_complete: "No" }, standing_answers: val ? { unlisted_employers: { value: val, at } } : {}, posting_company: company };
+    const r = ra.resolveQuestion(q, ["Yes", "No"], { profile: p, facts: {}, roles, answers: [], at: {}, selfid: {}, posting: { company } });
+    const a = ra.applierPick(q, ["Yes", "No"], p, null, roles, {});
+    return `${r.source === "person" ? "person" : r.answer}/${a ?? "person"}`;
+  };
+  check("history with exceptions: listed Yes; unlisted No; on the resume Yes; ended job not current; a listed one now or in a window, unsure, nothing given: the person's; pass and applier agree", [
+    ask("none other: Globex Corporation", "Globex Corporation", "Have you ever worked for Globex Corporation?"),
+    ask("none other: Globex Corporation", "Umbrella Corp", "Have you ever been employed by Umbrella Corp?"),
+    ask("none", "Umbrella Corp", "Have you ever been employed by Umbrella Corp?"),
+    ask("none", "Contoso Ltd", "Have you ever been employed by Contoso Ltd?"),
+    ask("none", "Contoso Ltd", "Are you currently employed by Contoso Ltd?"),
+    ask("none other: Globex Corporation", "Globex Corporation", "Are you currently employed by Globex Corporation?"),
+    ask("none other: Globex Corporation", "Globex Corporation", "Have you worked for Globex Corporation in the last 12 months?"),
+    ask("unsure other: Globex Corporation", "Umbrella Corp", "Have you ever been employed by Umbrella Corp?"),
+    ask(null, "Umbrella Corp", "Have you ever been employed by Umbrella Corp?"),
+    H.historyWithExceptions({ standing_answers: { unlisted_employers: { value: "unsure", at } } }), H.historyWithExceptions({ standing_answers: { unlisted_employers: { value: "none other: A Co; B Co", at } } })?.employers,
+  ], ["Yes/Yes", "No/No", "No/No", "Yes/Yes", "No/No", "person/person", "person/person", "person/person", "person/person", null, ["A Co", "B Co"]]);
+}
+{
+  // cert/qz3 (owner: applications must not stall while the person is away): the clock starts the whole Resolve All
+  // pass every 6 hours (watch.yml), a round holds it back 6 h at most (watch.yml and answers.yml), the same run first
+  // settles the Answers page's waiting rows with the applier's own ladder (rules, the record, assumed answers marked so,
+  // the free model's list pick), then the pass releases what it settles: no panel visit and no press needed.
+  const fs = await import("node:fs");
+  const watch = fs.readFileSync(new URL("./.github/workflows/watch.yml", import.meta.url), "utf8");
+  const ans = fs.readFileSync(new URL("./.github/workflows/answers.yml", import.meta.url), "utf8");
+  const ra = fs.readFileSync(new URL("./resolveall.mjs", import.meta.url), "utf8");
+  const step = (name) => { const i = ans.indexOf(`- name: ${name}`); const j = ans.indexOf("\n      - name:", i + 10); return i < 0 ? "" : ans.slice(i, j < 0 ? undefined : j); };
+  check("no stalling while away: the clock's pass every 6 h, never starved by rounds, sweeping the Answers page then releasing, with no panel", [
+    /^\s+answers\.yml\|6\|pass=true\s*$/m.test(watch),
+    /if \{ \[ "\$round_live" = "1" \] \|\| \[ "\$\{rounds:-1\}" != "0" \]; \} && \[ \$\(\( \$\(date \+%s\) - \$\(date -d "\$\{l:-now\}" \+%s\) \)\) -lt 21600 \]/.test(watch),
+    /"\$\{rounds:-1\}" != "0" \] && \[ "\$age" -lt 21600 \]/.test(ans),
+    /github\.event_name != 'workflow_dispatch' \|\| github\.event\.inputs\.clean == 'none'/.test(step("Go through the questions")) && /ANSWERS_ONLY: "true"/.test(step("Go through the questions")) && /GROQ_API_KEY/.test(step("Go through the questions")),
+    /github\.event\.inputs\.pass == 'true'/.test(step("Resolve All, for the panel's button")) && /node forusers\.mjs resolveall\.mjs pass/.test(step("Resolve All, for the panel's button")),
+    /resolvePass\(\{ db, ruleHeld: rules\?\.fixed \?\? null, keep: true, foundation: true/.test(ra) && !/dryRun: true[^\n]*keep: true, foundation/.test(ra),
+  ], [true, true, true, true, true, true]);
+}
+
+{
+  // cert/qz3 (owner: a fact answered once answers every wording): a self-identification stated once, in the person's
+  // own confirmed answer to any wording, answers every wording on each form's own list; never a guess.
+  process.env.RESOLVEALL_IMPORT_ONLY = "1";
+  const SI = await import("./selfid.mjs");
+  const ra = await import("./resolveall.mjs");
+  const own = (q, a, prov = "person") => ({ question: q, answer: a, confirmed: true, provenance: prov });
+  const prefs = (answers, profile = {}, marks = []) => SI.selfIdPrefs(profile, marks, answers).gender;
+  check("selfid: stated once in the person's own answer (any wording) is their choice; disagreeing answers, assumed answers, nothing: no choice; the review mark first", [
+    prefs([own("What is your gender?", "Male")]), prefs([own("Gender", "I don't wish to answer")])?.choice,
+    prefs([own("What is your gender?", "Male"), own("Gender", "Female")]).choice, prefs([own("Gender", "Male", "assumed")]).choice, prefs([]).choice,
+    prefs([own("Gender", "Male")], {}, [{ item: "selfid:gender", state: "confirmed", value: "decline" }]).choice,
+  ], [{ choice: "own", value: "Male" }, "decline", null, null, null, "decline"]);
+  const ctx = (selfid, declineUnchosen = false) => ({ profile: { statements: {} }, facts: {}, roles: [], answers: [], at: {}, selfid, intel: true, declineUnchosen });
+  const lists = [["What is your gender?", ["Male", "Female", "Non-binary", "Decline to self-identify"]], ["Gender", ["Man", "Woman", "I don't wish to answer"]], ["Please select the gender you identify with", ["M", "F", "Prefer not to say"]]];
+  const read = (c) => lists.map(([q, l]) => { const r = ra.resolveQuestion(q, l, c); return r.source === "person" ? null : r.answer; });
+  check("selfid: one stated gender on three forms' own lists; a decline on each form's decline line; none stated: never a guess (the person's, or only the decline line under the owner's switch)", [
+    read(ctx({ gender: { choice: "own", value: "Male" } })), read(ctx({ gender: { choice: "decline", value: "Decline to self-identify" } })),
+    read(ctx({ gender: { choice: null, value: null } })), read(ctx({ gender: { choice: null, value: null } }, true)),
+  ], [["Male", "Man", "M"], ["Decline to self-identify", "I don't wish to answer", "Prefer not to say"], [null, null, null], ["Decline to self-identify", "I don't wish to answer", "Prefer not to say"]]);
+  check("fillFor: a stated self-identification lands on the form's own line, a decline on its decline line, never a decline on another list", [
+    ra.fillFor("Male", ["M", "F", "Prefer not to say"], "Gender"), ra.fillFor("Decline to self-identify", ["Man", "Woman", "I don't wish to answer"], "Gender"),
+    ra.fillFor("Decline to self-identify", ["Yes", "No"], "Are you willing to relocate?"),
+  ], ["M", "I don't wish to answer", null]);
+}
+
 
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);
