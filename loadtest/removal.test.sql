@@ -36,6 +36,7 @@ begin
     if to_regclass('public.recruiter_visibility') is not null then insert into public.recruiter_visibility (user_id) values (u); end if;
     if to_regclass('public.recruiter_intro_auth') is not null then insert into public.recruiter_intro_auth (user_id, draft_hash, recipient_domain) values (u, repeat('a', 64), 'example.test'); end if;
     if to_regclass('public.employer_addresses') is not null then insert into public.employer_addresses (user_id, employer_key, employer) values (u, 'example freight', 'Example Freight'); end if;
+    if to_regclass('public.support_reports') is not null then insert into public.support_reports (user_id, description) values (u, 'Example report'); end if;
     if to_regclass('public.resume_submissions') is not null then insert into public.resume_submissions (user_id, job_id, text_sha256, mode) values (u, j, repeat('b', 64), 'original'); end if;
   end loop;
 end $$;

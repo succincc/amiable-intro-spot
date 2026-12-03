@@ -21,6 +21,8 @@ async function gemini(prompt: string, maxTokens = 8192, firstOnly = false): Prom
   const { callGemini } = await import("@/lib/gemini.server");
   try {
     return await callGemini({
+      // airouter.ts: scoring is the ranking workload (free models only, never a member's paid key).
+      workload: "ranking",
       prompt,
       apiKey: KEYS.first || (process.env["GEMINI_API_KEY"] ?? ""),
       personal: PERSON.profile,
@@ -35,7 +37,7 @@ async function gemini(prompt: string, maxTokens = 8192, firstOnly = false): Prom
     // caller: put to it whole, it is refused, and the asking is counted.
     if (!KEYS.second || firstOnly) throw e;
     const { callSecond } = await import("@/lib/second-model.server");
-    const other = await callSecond({ prompt, apiKey: KEYS.second, maxTokens, temperature: 0.2, personal: PERSON.profile });
+    const other = await callSecond({ workload: "ranking", prompt, apiKey: KEYS.second, maxTokens, temperature: 0.2, personal: PERSON.profile });
     if (other === null) throw e;
     return other;
   }
@@ -71,6 +73,7 @@ async function scoreInPieces(
       .join("\n\n");
     const ask = () =>
       callSecond({
+        workload: "ranking",
         prompt: `${SCORE_PROMPT}\n\n${FENCE_RULE}\n\nCANDIDATE RESUME:\n${resume}\n\n=== ${piece.length} JOBS ===\n\n${listing}`,
         apiKey,
         personal: PERSON.profile,
