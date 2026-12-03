@@ -48,6 +48,7 @@ import { priorFamily, useSameFirm } from "./priorfamily.mjs";
 import { placedByAgency, agencyEntry, staffingAgency } from "./agency.mjs";
 import { standingOf } from "./standing.mjs";
 import { AFFILIATIONS_KEY, affiliationsOf, relativeAt } from "./affiliations.mjs";
+import { scopedRelationAnswer, scopedRelationNeeds } from "./contacts.mjs";
 import { workAvailability, asksAvailability, availabilityPicks, availabilityAnswer } from "./availprofile.mjs";
 import { questionKey } from "./normalize.mjs";
 import { resumeRoles, knowledgeAnswer, askableOf } from "./knowledge.mjs";
@@ -450,7 +451,7 @@ export function deducePrior(question, p = {}, roles = [], statementAt = null) {
 // ---------------------------------------------------------------------------
 
 /** What the standing answer on relatives does not speak to: the past, and anyone but relatives and household. */
-export const RELATIVE_NOT_NOW = /\b(friends?|acquaintances?|know anyone|ever|previously|formerly|former|in the past|past|used to|been employed|were employed|was employed|has worked|have worked|had worked|retired)\b/;
+export const RELATIVE_NOT_NOW = /\b(friends?|acquaintances?|know anyone|know someone|personal (or professional )?relationships?|close personal|professional relationships?|personal connections?|ever|previously|formerly|former|in the past|past|used to|been employed|were employed|was employed|has worked|have worked|had worked|retired)\b/;
 /** A question that reaches the employer's companies, not the employer alone. */
 const RELATIVE_GROUP = /\b(subsidiar\w*|affiliat\w*|parent|sister compan\w*|family of (?:companies|brands|businesses)|group compan\w*|its (?:companies|brands|divisions|entities|businesses)|related (?:companies|entities|organizations?))\b/;
 
@@ -540,6 +541,8 @@ export function relativesThenDetails(question, company = "") {
 export function moreStatementAnswer(question, p = {}) {
   const company = String(p?.posting_company ?? "");
   if (asksRelatives(question, company)) return relativeSaid(p, company, question);
+  // Question Zero 2.0 (contacts.mjs): relatives in the past, friends and contacts, each from its own standing list.
+  { const sc = scopedRelationAnswer(question, company, p, sameFirm); if (sc !== undefined) return sc; }
   // asr/rec3: the same question followed by "If yes, please name them" (in this field or the next): a "No" settles
   // it; a "Yes" brings the details, which are the person's.
   if (relativesThenDetails(question, company)) { const r = relativeSaid(p, company, question); return r?.answer === "No" ? r : null; }
@@ -697,6 +700,8 @@ export function askOf(question, company = "", p = {}) {
     if (affiliationsOf(standingOf(p)[AFFILIATIONS_KEY]?.value)) { const k0 = questionKey(question, company); return `q:${k0} @${firmWords(company).join(" ")}`; }
     return "statement:relatives";
   }
+  // Question Zero 2.0 (contacts.mjs): a scoped relations question asks the one standing list it still needs.
+  { const need = scopedRelationNeeds(question, company, p); if (need) return `standing:${need}`; }
   if (citizenshipAsked(question)) return citizenshipOnFile(p) ? "statement:other_citizenship" : "profile:citizenship";
   if (licenceAsked(question)) return "statement:licences_complete";
   const fact = factOfQuestion(question);

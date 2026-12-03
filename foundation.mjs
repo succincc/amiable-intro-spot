@@ -33,6 +33,7 @@ export function foundationLabel(ask) {
   if (kind === "fact") return `Confirm: ${id.replace(/_/g, " ")}`;
   if (kind === "availability") return "When can you work? (days, times, hours a week, weekends, travel)";
   if (kind === "selfid") return `Voluntary self-identification: ${id.replace(/_/g, " ")}`;
+  if (kind === "profile" && id === "date_of_birth") return "Your date of birth (optional; kept private; never typed into a form: used only to answer age questions yes or no, or by age range)";
   if (kind === "profile") return `Profile: ${id.replace(/_/g, " ")}`;
   return ask;
 }
@@ -54,7 +55,10 @@ export function hypothesisFor(ask) {
   }
   if (kind === "standing" && STANDING[id]) {
     const k = STANDING[id].kind;
-    const value = k === "yesno" || k === "ack" ? "Yes" : k === "number" ? "50" : null;
+    // Question Zero 2.0: the lists of employers where people the person knows work (affiliations.mjs, contacts.mjs):
+    // tried as "none" (none that they know of), counted only.
+    const LISTS = new Set(["relative_employers", "relative_former_employers", "contact_employers"]);
+    const value = k === "yesno" || k === "ack" ? "Yes" : k === "number" ? "50" : LISTS.has(id) ? "none" : null;
     if (!value) return null;
     return { value, patch: (ctx) => ({ ...ctx, profile: { ...(ctx.profile ?? {}), standing_answers: { ...(ctx.profile?.standing_answers ?? {}), [id]: { value, at: now } } } }) };
   }

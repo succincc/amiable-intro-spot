@@ -15235,5 +15235,65 @@ if (process.features?.typescript) {
     '  by category {"personal":1,"expired_duplicate":1}', true, false]);
 }
 
+{
+  // cert/qz2 (Question Zero 2.0): canonical facts; the date of birth (never typed: the owner's standing rule); ages by
+  // range; people at the employer by scope (current, past, friends) never broadened; universal foundation facts.
+  process.env.RESOLVEALL_IMPORT_ONLY = "1";
+  const ra = await import("./resolveall.mjs");
+  const FK = await import("./factkeys.mjs");
+  const AR = await import("./agerange.mjs");
+  const CT = await import("./contacts.mjs");
+  const FD = await import("./foundation.mjs");
+  const fs = await import("node:fs");
+  const id = (q, c = "Acme") => FK.factId(FK.factOf(q, c), "A");
+  check("factkeys: one fact for wordings of one meaning; never one for another time, polarity, scope or age", [
+    id("Have you ever worked for Acme?") === id("Have you previously been employed by Acme?"),
+    id("Have you ever worked for Acme?") === id("Are you currently employed by Acme?"),
+    id("Do you have any relatives currently working for Acme?") === id("Have any of your relatives ever been employed by Acme?"),
+    id("Are you at least 21 years of age?") === id("Are you 21 or older?"),
+    id("Are you at least 21 years of age?") === id("Are you under 21?"),
+    id("Are you at least 18 years of age?") === id("Are you at least 21 years of age?"),
+    FK.factOf("Date of Birth", "").key, FK.factOf("Birth Month", "").key, FK.factOf("Which age group are you in?", "").key,
+  ], [true, false, false, true, false, false, "age.dob-field", "age.dob-field", "age.range"]);
+  const dob = "1990-05-01";
+  const now = new Date("2026-12-03T00:00:00Z");
+  check("agerange: the one line holding the age; none, two, a decline line, no date of birth: null", [
+    AR.ageRangePick(["Under 18", "18-24", "25-34", "35-44", "45-54", "55+", "Prefer not to say"], dob, now),
+    AR.ageRangePick(["18 to 40", "35 to 60"], dob, now), AR.ageRangePick(["18-24", "25-34"], dob, now), AR.ageRangePick(["35-44"], null, now),
+    AR.ageRangePick(["Under 40", "40 and over"], dob, now),
+  ], ["35-44", null, null, null, "Under 40"]);
+  const p = { full_name: "Pat Example", date_of_birth: dob, over_18: "Yes", statements: {}, posting_company: "Acme" };
+  const ctx = { profile: p, facts: {}, roles: [], answers: [{ question: "Date of Birth", answer: "05/01/1990", confirmed: true }], at: {}, selfid: {} };
+  const dobLabels = ["Date of Birth", "Date of birth (MM/DD/YYYY)", "Birth Month", "Birth Year", "Day of birth", "DOB", "Birthdate", "What is your date of birth?"];
+  check("the date of birth is never typed: no reader answers a date-of-birth field or any part of it, even with one on file and one saved", [
+    dobLabels.map((q) => ra.resolveQuestion(q, [], ctx).answer ?? null), dobLabels.map((q) => ra.applierAnswer(q, p, null, [], { answers: ctx.answers }) ?? null),
+    dobLabels.map((q) => ra.applierPick(q, ["1990", "1991", "May", "01"], p, null, [], { answers: ctx.answers }) ?? null),
+  ], [dobLabels.map(() => null), dobLabels.map(() => null), dobLabels.map(() => null)]);
+  const src = fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
+  check("the date of birth is never typed: the applier's fill and its saved answers skip every date-of-birth field (source)", [
+    /if \(DOB_FIELD\.test\(questionKey\(label\)\)\) \{ skips\.no_answer\+\+; continue; \}/.test(src), /lookupSaved = \(label\) => \{[\s\S]{0,260}if \(DOB_FIELD\.test\(questionKey\(l\)\)\) return null;/.test(src),
+    /const NEVER = [^\n]*birth \(day\|month\|year\)\|\(day\|month\|year\) of birth/.test(src),
+  ], [true, true, true]);
+  check("age: the date of birth settles every threshold yes or no, over-18 included; a two-condition question never", [
+    ["Are you 18 years of age or older?", "Are you under 18?", "Are you at least 21?", "Are you 18 or older and able to lift 50 lbs?", "Which age group are you in?"].map((q) => ra.resolveQuestion(q, /age group/.test(q) ? ["18-24", "25-34", "35-44"] : ["Yes", "No"], ctx).answer ?? null),
+  ], [["Yes", "No", "Yes", null, "35-44"]]);
+  const S = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, { value: v, at: "2026-12-01T00:00:00Z" }]));
+  const pr = (sa) => ({ posting_company: "Acme", standing_answers: S(sa) });
+  const same = (a, b) => a.toLowerCase().includes(b.toLowerCase()) || b.toLowerCase().includes(a.toLowerCase());
+  const R = (q, sa) => { const r = CT.scopedRelationAnswer(q, "Acme", pr(sa), same); return r === undefined ? "n/a" : r?.answer ?? null; };
+  const all = { relative_employers: "none", relative_former_employers: "none", contact_employers: "none" };
+  check("contacts: each scope from its own lists; the past never from the present; friends never from relatives; a conflict, a window, past friends: the person's", [
+    R("Have any of your relatives ever been employed by Acme?", all), R("Have any of your relatives ever been employed by Acme?", { relative_employers: "none" }),
+    R("Have any of your relatives ever been employed by Acme?", { ...all, relative_former_employers: "none other: Acme" }),
+    R("Do you have friends who work at Acme?", { relative_employers: "none" }), R("Do you have friends who work at Acme?", all),
+    R("Do you know anyone at Acme? If yes, please list their names.", { ...all, contact_employers: "none other: Acme" }),
+    R("Do you know anyone at Acme? If yes, please list their names.", all), R("Do you have any relatives currently working for Acme?", all),
+    R("Is a member of your family a government official?", all), R("In the past 7 years, have your family members been employed by Acme?", all),
+    R("Have any of your friends previously worked at Acme?", all), R("Do any of your friends or relatives work for Acme or its subsidiaries?", { ...all, contact_employers: "none other: Beta" }),
+    CT.scopedRelationNeeds("Have any of your relatives ever been employed by Acme?", "Acme", pr({ relative_employers: "none" })),
+  ], ["No", null, "Yes", null, "No", null, "No", "n/a", "n/a", "n/a", "n/a", null, "relative_former_employers"]);
+  check("foundation: the people-at-employers lists tried as none; the date of birth labelled as never typed", [FD.hypothesisFor("standing:contact_employers")?.value, FD.hypothesisFor("standing:relative_former_employers")?.value, /never typed/.test(FD.foundationLabel("profile:date_of_birth"))], ["none", "none", true]);
+}
+
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

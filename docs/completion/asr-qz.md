@@ -213,3 +213,40 @@ R of P postings)" / `atLeast`. The "file, transfer" Answers-page row (stops 56) 
 row list matched notes by raw text, the Answers page by words; it now matches by questionKey as the page does, so the
 next run prints that row's exact stored text. Every built shape of the family, through the applier's own calls
 (applierAnswer, applierPick, whyLeft) with a production-like profile, answers "No"; the stored text differs from all.
+
+# Question Zero 2.0 (branch cert/qz2 from main 64f00c20; Operation Certification)
+
+Baseline, production resolve rc5 (main, 3 Dec 13:00 UTC): 550 postings waiting on the person; 359 distinct open items;
+1,307 open item instances (employer-specific 702, recognition 315, personal 137, researchable 102, equivalent 29,
+answerable 22); paths: prior employment 549, unplaced 477, cut 61, restrictive 50, held fact (over_18) 36, conflict
+and relations 36, self-identification 22, citizenship 19; foundation: resume_complete on 325 postings (191 alone).
+
+| # | Family / item | Status | Evidence |
+|---|---|---|---|
+| Z1 | Canonical fact keys (key, employer this/group/unnamed, time current/ever/former/window, polarity, detail) | done (isolated); in the pass log ("question zero facts", "question zero facts by family") | `factkeys.mjs`; unit "factkeys" (ever vs currently, current vs ever relatives, 21+ vs under 21, 18 vs 21 never one fact) |
+| Z2 | Age and date of birth: every threshold (18 and "under 18" included) yes/no from the date of birth on file, never a two-condition question; an age range from the form's own list; a date-of-birth field or its day/month/year NEVER typed (engine and applier) | done (isolated) | `agerange.mjs`, `resolveall.mjs formIntelAnswer`; apply.mjs (QZERO's two named hunks: the fill loop skips a DOB field; lookupSaved never types a saved answer into one; the Answers page's NEVER list covers birth day/month/year); unit "the date of birth is never typed" (8 labels x 3 readers, with a DOB on file and one saved) and the source check. No migration: `profile.date_of_birth` exists (20261126200000) |
+| Z3 | Employment history | unchanged rules (resume_complete + family data; never "No" without the statement); prior-employment wordings the strict reader misses now share one fact | accuracy: "ever employed by Lakeside" Yes, "currently employed by Bayview" No, "currently employed by Stellar" No |
+| Z4 | People at the employer by scope: relatives now (relative_employers), relatives in the past (new standing relative_former_employers), friends and contacts now (new standing contact_employers); Yes where a needed list names the employer, No only where every needed list says none; conflicts, windows, past friends, details asked: the person's; "relatives or close personal relationships" no longer answered from the relatives list alone | done (isolated) | `contacts.mjs`, `answerpath.mjs` (moreStatementAnswer, askOf, RELATIVE_NOT_NOW), standing.mjs + panel twin standing.ts (no migration: standing_answers); unit "contacts"; accuracy traps |
+| Z5 | Ask the minimum | done (isolated) | foundation.mjs tries the three lists as "none" (counted only); `foundation.server.ts UNIVERSAL_FOUNDATION` + `withUniversal`: resume_complete, the three lists and the date of birth listed for every member until given (a new member before any pass); `onboardflow.server.ts openFoundation` adds the same asks to the onboarding foundation step; foundation.test.ts |
+
+Isolated estimate (`loadtest/heldout/factaudit.mjs`, the 145 production wordings on 308 postings, 50 distinct facts):
+
+| state | settled wordings | postings | open distinct facts (every employer / one employer) | wrong |
+|---|---|---|---|---|
+| as production stands (both U.S. facts) | 21 | 41 | 47 (15 / 32) | 0 |
+| + the universal facts confirmed once | 43 | 115 | 45 (15 / 30) | 0 |
+| the whole fixture (ceiling) | 44 | 118 | 44 (14 / 30) | 0 |
+
+Local: unit 1577/1577; accuracy 177 cases, 0 wrong, pass and applier agree on 177; parity 48/48; held-out 200/200;
+defects 0/25; benchmark 44/145, 0 wrong; e2e answerpersist 10/10; vitest foundation, onboardflow, standing,
+resolveall, journey-server 38/38. sync-scripts' schema-check case fails on main 64f00c20 too (not this branch).
+
+Lovable prompt (Confirm these once and onboarding):
+
+> In the "Confirm these once" card (foundation-card.tsx) and the onboarding foundation step, `getFoundation()` now
+> also returns items with `universal: true` (releases 0, at least). Show them like the others. For
+> `standing:relative_former_employers` and `standing:contact_employers` use the same list input the card already uses
+> for `standing:relative_employers` (employers, or "none that I know of", or "not sure"; saved with `setStanding`, keys
+> `relative_former_employers` / `contact_employers`). For `profile:date_of_birth` show a date input on the profile's
+> date of birth with the text "Kept private. Never typed into an employer's form: used only to answer age questions
+> yes or no, or by age range." and save it through the existing profile save; optional. Change nothing else.

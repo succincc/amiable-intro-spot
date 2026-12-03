@@ -53,6 +53,18 @@ export const CASES = [
   ["prior", true, "Have you previously worked for Stellar Hardware?", YN, S, "No"],
   ["prior", true, "Have you previously worked for Stellar Hardware?", YN, S, null, "nofacts"],
   ["prior", true, "Have you ever worked for Stellar Hardware or any company it has acquired?", YN, S, null],
+  // Question Zero 2.0: timeframe and polarity traps (never broaden a confirmed answer beyond its meaning).
+  ["prior", true, "Have you ever been employed by Lakeside Grocers?", YN, "Lakeside Grocers", "Yes"],
+  ["prior", true, "Are you currently employed by Bayview Pharmacy?", YN, "Bayview Pharmacy", "No"],
+  ["prior", true, "Are you currently employed by Stellar Hardware?", YN, S, "No"],
+  ["relatives", true, "Do you have any relatives currently working for Stellar Hardware?", YN, S, "No"],
+  ["relatives", true, "Have any of your relatives ever been employed by Stellar Hardware?", YN, S, null],
+  ["relatives", true, "Do any of your friends work at Stellar Hardware?", YN, S, null],
+  ["relatives", true, "Do you have any relatives or close personal relationships who are employed by Stellar Hardware?", YN, S, null],
+  ["relatives", true, "In the past 7 years, have you or your immediate family members been employed by Stellar Hardware?", YN, S, null],
+  ["age", true, "Which age group are you in?", ["18-24", "25-34", "35-44", "45+"], S, null],
+  ["age", true, "Date of Birth", [], S, null],
+  ["age", true, "Birth Year", [], S, null],
   // asr/qz: an internal-application notice after the question asks nothing; the person's own address parts.
   ["prior", true, "Have you been employed by Stellar Hardware? **Current employees: please apply via your internal Workday account instead.**", YN, S, "No"],
   ["prior", true, "Have you worked for Stellar Hardware? If yes, please provide your dates and apply via the internal career site.", YN, S, null],

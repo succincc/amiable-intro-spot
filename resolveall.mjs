@@ -59,7 +59,7 @@ import { heldFacts, confirmedBlankFacts, asVerified, statementsFrom, factOfQuest
 import { SENSITIVE_FACTS, confirmedFact, provenanceOf } from "./provenance.mjs";
 import { wordingRows } from "./wording.mjs";
 import { allRows } from "./pages.mjs";
-import { ageAnswer as eligibilityAge } from "./eligibility.mjs";
+import { ageAnswer as eligibilityAge, ageFrom } from "./eligibility.mjs";
 import { legalTopic, legalTopicAboutThem, workAuthFromFacts, factAsked, permitHeldAsked } from "./legaltopic.mjs";
 import { protectedAsk } from "./legalguard.mjs";
 import { plainAnswer } from "./plainrules.mjs";
@@ -74,6 +74,8 @@ import { i9Ability, i9AbilityOn } from "./i9ability.mjs";
 import { jobCountryUS, jobCountryElsewhere, postingElsewhere } from "./jobcountry.mjs";
 import { foundationKept } from "./foundation.mjs";
 import { workWritten } from "./workwritten.mjs";
+import { ageRangePick } from "./agerange.mjs";
+import { AGE_GROUP, DOB_FIELD } from "./factkeys.mjs";
 import { mustRead, notThere, RecordReadError, readFailedLine } from "./recordread.mjs";
 import { usableAnswers } from "./recordanswers.mjs";
 import { workFactAsk } from "./workask.mjs";
@@ -388,12 +390,27 @@ export function formIntelAnswer(question, lines = [], { profile = {}, posting = 
     }
     return { ask: "standing:how_heard", why: "no line in this list is how the posting was found", override: true };
   }
+  // Question Zero 2.0: a date of birth on file settles every age threshold, 18 and "under 18" included, yes or no only
+  // (never typed); the held over-18 default then agrees with it or gives way to it.
+  if (ageFrom(p.date_of_birth) !== null && !isCompound(question) && !secondCondition(k)) {
+    const v = eligibilityAge(question, p);
+    const pick = v && lines.length ? fitAnswer(v, lines, question) : v;
+    if (pick) return { source: "verified", answer: pick, why: "the person's date of birth on file, against the age asked (yes or no only; never typed)", override: true };
+  }
   if (ageThreshold(question) > 18) {
     // The date of birth on file settles every threshold (eligibility.mjs, never typed); else the person's standing answer.
     const byBirth = eligibilityAge(question, p);
     const a = byBirth ? { answer: byBirth, why: "the person's date of birth on file, against the age asked" } : ageAnswer(question, { standing: standingOf(p), over18: p.over_18 ?? null });
     const pick = a && lines.length ? fitAnswer(a.answer, lines, question) : a?.answer;
     return pick ? { source: a.why.startsWith("the person's standing") ? "preference" : "verified", answer: pick, why: a.why, override: true } : { ask: "standing:age_21", why: "an age the person has not said" };
+  }
+  // Question Zero 2.0 (agerange.mjs): an age group from a form's own list, by the date of birth on file (never typed);
+  // a date-of-birth field or any part of it is never answered (the owner's standing rule): the person's.
+  if (DOB_FIELD.test(k)) return { ask: `q:${k}`, why: "a date of birth is never typed into a form: the person's own", override: true };
+  if (AGE_GROUP.test(k) && !/\b(experience|years of|children|dependents)\b/.test(k) && !ageThreshold(question)) {
+    const pick = lines.length ? ageRangePick(lines, p.date_of_birth) : null;
+    if (pick) return { source: "verified", answer: pick, why: "the one age range on the form's list that holds the age from the date of birth on file (never typed)", override: true };
+    return { ask: "profile:date_of_birth", why: "an age range: the date of birth on file settles it, and none is on file (or no one line of the list holds the age)", override: true };
   }
   if (hoursAsked(question) && !lines.length) {
     const h = hoursAnswer(question, workAvailability(p));
@@ -1383,6 +1400,14 @@ async function pass() {
       const all = [...new Set(plans.map(({ job }) => String(job?.company ?? "")).filter(Boolean))];
       const rows = waitingWorkRows(r.ctx?.waiting ?? [], plans.map(({ job }) => job), (q, options, job) => resolveQuestion(q, options, { ...(r.ctx ?? {}), profile: { ...(r.ctx?.profile ?? {}), posting_company: job?.company ?? "" }, posting: job }), legalTopic);
       rows.forEach((w, n) => console.log(`question zero waiting work row ${n + 1}: on ${w.stops} stopped posting(s); path ${w.path}; ${w.options.length} line(s)${w.options.length ? ` [${w.options.slice(0, 6).map((o) => scrubWording(o, [...all, ...w.companies], 60)).join(" | ")}]` : ""}; "${scrubWording(w.q, [...all, ...w.companies], 500)}" (${w.q.length} characters)`));
+    }
+    // Question Zero 2.0 (factkeys.mjs): every question of the pass grouped by the underlying fact it needs (counts only).
+    {
+      const { factInventory } = await import("./factkeys.mjs");
+      const { aliasFor } = await import("./quiet.mjs");
+      const inv = factInventory(plans, (c) => aliasFor(c));
+      console.log(`question zero facts: question instances ${inv.instances} (settled ${inv.settled}, open ${inv.open}); distinct underlying facts ${inv.distinctFacts}; open ${inv.openFacts} (one for every employer ${inv.universalOpen}, about one employer ${inv.employerOpen})`);
+      console.log(`question zero facts by family: ${Object.entries(inv.byFamily).sort((a, b) => b[1].open - a[1].open).map(([k, v]) => `${k} ${v.instances} (settled ${v.settled}, open ${v.open}, open facts ${v.facts})`).join("; ")}`);
     }
     const { foundationLines } = await import("./foundation.mjs");
     for (const l of foundationLines(r.foundation ?? [])) console.log(l);
