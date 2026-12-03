@@ -11155,7 +11155,9 @@ let GREENHOUSE_BOARDS = null;
 async function greenhouseBoard(company) {
   const key = (v) => String(v ?? "").toLowerCase().replace(/[^a-z0-9]+/g, "");
   if (!GREENHOUSE_BOARDS) {
-    const rows = (await db("companies?ats=eq.greenhouse&select=name,token&limit=1000").catch(() => null)) ?? [];
+    // asr/d2 (minimal hunk; apply.mjs is UNLOCK's): every Greenhouse board, paged,
+    // not the database's first 1,000 (the seed list adds up to 4,548).
+    const rows = (await allRows(db, "companies?ats=eq.greenhouse&select=name,token&order=id.asc", 20000).catch(() => null)) ?? [];
     GREENHOUSE_BOARDS = new Map(rows.filter((r) => r?.token).map((r) => [key(r.name), String(r.token)]));
   }
   return GREENHOUSE_BOARDS.get(key(company)) ?? (key(company) || null);

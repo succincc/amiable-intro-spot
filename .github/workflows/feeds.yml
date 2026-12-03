@@ -70,5 +70,10 @@ jobs:
           # applies on ZipRecruiter, and a refusal from this runner is recorded
           # and not asked again for a week (docs/BOARDS.md).
           ZIPRECRUITER: ${{ vars.ZIPRECRUITER }}
+          # The owner-adopted seed list of boards (seedboards.mjs): on unless
+          # the repository variable SEED_BOARDS is "false"; at most
+          # SEED_BOARDS_CAP (default 200) new boards a saving run.
+          SEED_BOARDS: ${{ vars.SEED_BOARDS }}
+          SEED_BOARDS_CAP: ${{ vars.SEED_BOARDS_CAP }}
           APPLY: ${{ github.event_name == 'schedule' || github.event.inputs.apply == 'true' }}
         run: node forusers.mjs feeds.mjs

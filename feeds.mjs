@@ -675,6 +675,13 @@ if (process.env.FEEDS_IMPORT_ONLY !== "1") {
   console.log(`most openings at one employer: ${JSON.stringify(ranked.slice(0, 25).map((c) => c.n))}`);
   if (tally.errors.length) console.log(`errors: ${JSON.stringify(tally.errors.slice(0, 8))}`);
 
+  // asr/d2: the owner-adopted list of boards on systems read here
+  // (seedboards.mjs): counted every run, added (200 a run) when saving.
+  // Before the employers' write below, so a failure there cannot skip it.
+  await import("./seedboards.mjs")
+    .then(({ seedBoards }) => seedBoards({ db, allRows, apply: APPLY }))
+    .catch((e) => console.log(`seed boards: stopped (${String(e?.message ?? e).slice(0, 60)})`));
+
   if (APPLY && fresh.length) {
     for (let i = 0; i < fresh.length; i += 50) {
       await db("company_candidates?on_conflict=user_id,careers_url", {

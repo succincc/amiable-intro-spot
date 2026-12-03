@@ -14781,5 +14781,76 @@ if (process.features?.typescript) {
 }
 
 
+{
+  // asr/d2: the owner-adopted seed list of boards (seedboards.mjs, data/seedboards.json, MIT notices kept).
+  const SB = await import("./seedboards.mjs");
+  const fs = await import("node:fs");
+  const all = SB.loadSeed();
+  const sys = all.reduce((a, b) => ({ ...a, [b.ats]: (a[b.ats] ?? 0) + 1 }), {});
+  check("seed boards: the list as adopted (8,690 boards on systems read from companies; Recruitee left out), with its MIT notices", [
+    all.length, Object.fromEntries(Object.entries(sys).sort()), fs.readFileSync(new URL("./data/seedboards-NOTICE.txt", import.meta.url), "utf8").match(/MIT License/g)?.length, all.every((b) => b.ats !== "workday" || (b.pod && b.site)), SB.boardUrl({ ats: "workday", token: "acme", pod: "wd5", site: "Ext" }),
+  ], [8690, { ashby: 2487, greenhouse: 4548, lever: 1542, smartrecruiters: 84, workable: 2, workday: 27 }, 2, true, "https://acme.wd5.myworkdayjobs.com/Ext"]);
+  const seed = [
+    { ats: "greenhouse", token: "alpha", jobs: 5 }, { ats: "greenhouse", token: "beta", jobs: 50 }, { ats: "lever", token: "gamma", jobs: 9 }, { ats: "ashby", token: "Delta", jobs: 1 },
+    { ats: "workday", token: "eps", pod: "wd1", site: "Ext", jobs: 7 }, { ats: "workday", token: "zeta", pod: null, site: null, jobs: 99 }, { ats: "recruitee", token: "eta", jobs: 80 },
+  ].map((b) => ({ pod: null, site: null, name: b.token, ...b }));
+  const known = [{ ats: "greenhouse", token: "ALPHA", site: null }, { ats: "ashby", token: "delta", site: null, enabled: false }];
+  const plan = SB.seedPlan(seed, known, { cap: 2 });
+  check("seed boards: a board already listed (any letter case, switched off too) is never added again; most openings first; capped; Workday only with its site; unread systems left out", [
+    plan.by, plan.newTotal, plan.add.map((b) => b.token), SB.rowOf(plan.add[0])], [
+    { greenhouse: { listed: 2, known: 1, new: 1 }, lever: { listed: 1, known: 0, new: 1 }, ashby: { listed: 1, known: 1, new: 0 }, workday: { listed: 1, known: 0, new: 1 } }, 3, ["beta", "gamma"],
+    { ats: "greenhouse", token: "beta", pod: null, site: null, name: "beta", enabled: true, careers_url: "https://boards.greenhouse.io/beta#seed:openapply", last_error: null }]);
+  const run = async (o) => {
+    const posts = [];
+    const lines = [];
+    const db = async (path, init = {}) => { if (init.method === "POST") { const rows = JSON.parse(init.body); if (o.down) throw new Error("DB 403: refused"); if (o.refuse && rows.length > 1) throw new Error("DB 409"); if (o.refuse && rows[0].token === o.refuse) throw new Error("DB 409"); posts.push(...rows.map((r) => r.token)); } return null; };
+    const allRows = async () => known;
+    const r = await SB.seedBoards({ db, allRows, apply: o.apply, env: o.env ?? {}, seed, log: (l) => lines.push(l), now: Date.parse("2026-12-03T12:00:00Z") });
+    return [r.mode, r.added ?? null, r.failed ?? null, posts, lines.join(" ").replace(/\{.*\}/, "{...}")];
+  };
+  check("seed boards: report only writes nothing; saving adds up to the cap (at most quick's 400 back-read); one refused (409) is only that one, any other refusal stops; off by SEED_BOARDS=false, said so in a report run too; never in a member's round; an unset cap is the default 200; the list's own repeats counted once", [
+    await run({ apply: false }), await run({ apply: true, env: { SEED_BOARDS_CAP: "2" } }), await run({ apply: true, env: { SEED_BOARDS_CAP: "", SEED_BOARDS: "" }, refuse: "gamma" }),
+    await run({ apply: true, env: { SEED_BOARDS: "false" } }), await run({ apply: true, env: { AP_ACT_AS: "x" } }),
+    await run({ apply: false, env: { SEED_BOARDS: "false" } }), await run({ apply: true, down: true }), (await run({ apply: true, env: { SEED_BOARDS_CAP: "900" } }))[4].includes("(cap 400)"),
+    SB.seedPlan([{ ats: "lever", token: "Dup" }, { ats: "lever", token: "dup" }], []).by,
+  ], [
+    ["report", 0, 0, [], "seed boards (openapply list, MIT): by system {...}; new 3; report only: would add 3 (cap 200)"],
+    ["save", 2, 0, ["beta", "gamma"], "seed boards (openapply list, MIT): by system {...}; new 3; added 2 (cap 2) at 2026-12-03T12:00:00.000Z"],
+    ["save", 2, 1, ["beta", "eps"], "seed boards (openapply list, MIT): by system {...}; new 3; added 2 (cap 200), refused 1 at 2026-12-03T12:00:00.000Z"],
+    ["off", 0, 0, [], "seed boards (openapply list, MIT): by system {...}; new 3; switched off (SEED_BOARDS=false): would add 3"],
+    ["not the owner's round", null, null, [], ""],
+    ["off", 0, 0, [], "seed boards (openapply list, MIT): by system {...}; new 3; switched off (SEED_BOARDS=false): would add 3"],
+    ["save", 0, 0, [], "seed boards (openapply list, MIT): by system {...}; new 3; added 0 (cap 200); stopped: DB 403: refused at 2026-12-03T12:00:00.000Z"], true,
+    { lever: { listed: 1, known: 0, new: 1 } }]);
+}
+{
+  // asr/qz (qzero.mjs): Question Zero, the pass's diagnostic: eight categories, masked wordings, never a protected topic to a model.
+  const Q = await import("./qzero.mjs");
+  const ctx = { facts: { work_authorized: "Yes", needs_sponsorship: "No" }, profile: { city: "Austin" }, answers: [{ question: "Are you willing to work weekends at this location?", answer: "Yes" }] };
+  const item = (question, more = {}) => ({ question, source: "person", ask: `q:${question.toLowerCase()}`, options: [], ...more });
+  const cats = [
+    Q.categoryOf(item("Will you require Acme Widgets to file, transfer, and/or sponsor an immigration case for employment visa status in the United States?"), "Acme Widgets", ctx).cat,
+    Q.categoryOf(item("Have you ever worked for Acme Widgets?"), "Acme Widgets", ctx).cat,
+    Q.categoryOf(item("Are you willing to work weekends at this location?"), "Acme Widgets", ctx).cat,
+    Q.categoryOf(item("Why do you want to join our team?"), "Acme Widgets", ctx).cat,
+    Q.categoryOf(item("Anything", { withheld: "release", path: "pass:release-withheld" }), "Acme Widgets", ctx).cat,
+    Q.categoryOf(item("Have you ever been convicted of a felony?"), "Acme Widgets", ctx).cat,
+    Q.categoryOf(item("Do you have", { cut: true }), "Acme Widgets", ctx).cat,
+  ];
+  check("qzero: categories (sponsorship on record, prior employment, an equivalent on file, prose, withheld, criminal, cut)", cats, [1, 8, 3, 5, 6, 7, 2]);
+  const s = Q.scrubWording("Email jo@x.com about Acme Widgets job 12345 at https://acme.com/jobs/1 by 2026", ["Acme Widgets"]);
+  check("qzero: a public wording names no employer, e-mail, URL or number", [/acme/i.test(s), /@|https?:|\d/.test(s.replace(/employer-[a-z0-9]+/g, "")), /employer-/.test(s)], [false, false, true]);
+  check("qzero: a protected topic is never model-reachable; a plain list is", [
+    Q.modelReachable(item("Are you a veteran?", { options: ["Yes", "No"] }), "", true),
+    Q.modelReachable(item("Have you ever worked for Acme?", { options: ["Yes", "No"] }), "Acme", true),
+    Q.modelReachable(item("Which CRM tools have you used?", { options: ["Salesforce", "HubSpot"] }), "", true),
+  ], [null, null, "list pick"]);
+  const plans = [{ job: { id: 1, company: "Acme Widgets" }, plan: { items: [item("Have you ever worked for Acme Widgets?"), item("Which CRM tools have you used?", { options: ["A", "B"] }), { question: "x", source: "verified" }] } }];
+  const d = Q.diagnose(plans, ctx);
+  const lines = Q.diagnosticLines(d, ["Acme Widgets"]);
+  check("qzero: the diagnostic counts postings by the hardest wait and prints masked items only", [d.waiting, d.postingCats[8], d.items.length, d.model.some, lines.some((l) => /acme/i.test(l)), lines.filter((l) => l.startsWith("question zero item")).length], [1, 1, 2, 1, false, 2]);
+}
+
+
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);
