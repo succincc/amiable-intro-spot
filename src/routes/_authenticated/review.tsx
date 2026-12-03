@@ -7,12 +7,14 @@ import { AvailabilityCard } from "@/components/mission-control/availability-card
 import { EmployerAddressesCard } from "@/components/mission-control/employer-addresses-card";
 import { Cursor } from "@/components/mission-control/async-state";
 import { ResolveAllCard } from "@/components/mission-control/resolve-all-card";
+import { RelativesCard } from "@/components/mission-control/relatives-card";
+import { groupRemaining } from "@/components/mission-control/review-answer-state";
 import { ReviewCard } from "@/components/mission-control/review-card";
 import { StandingAnswersCard } from "@/components/mission-control/standing-answers-card";
 import { WorkAuthQuestions } from "@/components/mission-control/work-auth-questions";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { getStanding, setStanding } from "@/lib/resolveall.functions";
+import { getResolveStatus, getStanding, setStanding } from "@/lib/resolveall.functions";
 import type { ResolveItem, StandingState } from "@/lib/resolveall.server";
 import { confirmShownFacts, listReview, saveReview, type ReviewResult } from "@/lib/review.functions";
 import type { ReviewItem } from "@/lib/review";
@@ -220,6 +222,8 @@ function AnswerOnceSection() {
   const saveOne = useServerFn(saveReview);
   const confirmFacts = useServerFn(confirmShownFacts);
   const saveStanding = useServerFn(setStanding);
+  const loadResolveStatus = useServerFn(getResolveStatus);
+  const resolveQ = useQuery({ queryKey: ["resolve-status"], queryFn: () => loadResolveStatus(), refetchOnWindowFocus: false });
   const reviewQ = useQuery({
     queryKey: ["review"],
     queryFn: () => withTimeout(loadReview()),
@@ -450,12 +454,13 @@ function AnswerOnceSection() {
 
   const items = reviewQ.data
     ? reviewQ.data.items
-        .filter((item) => item.source === "fact" || item.source === "statement")
+        .filter((item) => item.key !== "statement:relatives" && (item.source === "fact" || item.source === "statement"))
         .sort((a, b) => b.frees - a.frees || b.blocks - a.blocks)
     : [];
   const standingItems = standingQ.data
     ? standingQ.data.questions
         .filter((item) => {
+          if (item.key === "relative_employers") return false;
           const st = standingStatus[item.key] ?? "idle";
           return item.value === null || st === "saving" || st === "saved" || st === "failed";
         })
@@ -470,7 +475,11 @@ function AnswerOnceSection() {
     : [];
 
   const bothLoaded = Boolean(reviewQ.data) && Boolean(standingQ.data);
-  if (bothLoaded && !items.length && !standingItems.length) return null;
+  const yoursCount = resolveQ.data?.last
+    ? groupRemaining(resolveQ.data.last.remaining).find((group) => group.layer === "yours")?.items.length ?? 0
+    : reviewQ.data?.requiredToUnblock ?? 0;
+  const relatives = standingQ.data?.questions.find((item) => item.key === "relative_employers");
+  if (bothLoaded && !items.length && !standingItems.length && !relatives) return null;
 
   const hasNonSensitiveAnswers = items.some(
     (item) => !item.sensitive && factStatus[item.key] !== "saving" && (answers[item.key] ?? "").trim(),
@@ -487,7 +496,7 @@ function AnswerOnceSection() {
       ) : reviewQ.data && items.length ? (
         <div className="space-y-4">
           <p className="break-words text-sm text-muted-foreground">
-            {reviewQ.data.waitingPostings} applications are waiting on your answers; {reviewQ.data.requiredToUnblock} answers would release them.
+            {reviewQ.data.waitingPostings} applications are waiting on your answers; {yoursCount} answers would release them.
           </p>
           <div className="space-y-3">
             {items.map((item) => (
@@ -529,6 +538,15 @@ function AnswerOnceSection() {
             />
           ))}
         </div>
+      ) : null}
+      {relatives ? (
+        <RelativesCard value={relatives.value} ready={standingQ.data?.ready ?? false} onSave={async (text) => {
+          const result = await saveStanding({ data: { answers: { relative_employers: text } } });
+          if (!result.ok) throw new Error(result.error ?? "Could not save answer.");
+          const [standingResult, reviewResult] = await Promise.all([standingQ.refetch(), reviewQ.refetch()]);
+          if (standingResult.error || reviewResult.error) throw new Error("Saved, but could not reload. Retry to read your answer back.");
+          await qc.invalidateQueries({ queryKey: ["resolve-status"] });
+        }} />
       ) : null}
     </section>
   );
@@ -572,7 +590,7 @@ function Review() {
       ) : null}
       <AvailabilityCard />
       <div id="review-card-questions">
-        <ReviewCard mode="questions" />
+        <ReviewCard mode="questions" excludedKeys={["statement:relatives"]} />
       </div>
       <EmployerAddressesCard />
     </div>

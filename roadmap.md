@@ -1,3 +1,10 @@
+# Review relatives and question ownership
+- [x] Add relatives card and exclude duplicate relatives questions from plain lists.
+- [x] Group remaining questions by layer with person-only release counts.
+- [x] Build harness passed; 1,157 application tests and 1,430 engine checks passed; wiring 0 dangling, schema 0 errors/0 behind, basic security clear. Signed-in desktop/mobile and over-400 rejection verified without saving personal answers.
+- [x] Publish requested with marker 2026-12-03-2294aaf36e9e.
+- [ ] Verify the published marker.
+
 # OVERDRIVE ordered rollout
 - [x] Confirm cc81c03 ancestry and apply migrations 1–5 with Drizzle mirrors (0095–0100, including exact replay 0098 after a transcription correction; no affected confirmed disability facts found).
 - [ ] Apply migrations 6–16: blocked on engineer-supplied Cloud-compatible new-table migrations; 6, 10, 12, 14 and 16 reference managed auth users, and table grants follow RLS instead of preceding it.

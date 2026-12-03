@@ -902,6 +902,8 @@ Added by `docs/LOVABLE-OVERDRIVE.md` Part 4: `AvailabilityCard` (`availability-c
 
 ## 20. APEX interface pass (apx/ux, 1 Dec 2026)
 
+The review page also includes `RelativesCard` (`relatives-card.tsx`), saving the employer list and the person's explicit None/Not sure choice through the existing standing-answer functions. Resolve All groups remaining items by whose turn it is; only the person's items count as answers needed from them.
+
 The control-by-control audit, the journeys driven on an isolated stack and
 the ordered prompt are in docs/LOVABLE-APEX.md; the competitive comparison is
 in docs/COMPETITIVE-MATRIX.md. New server functions: `applicationEvidence` and `exportMyData`

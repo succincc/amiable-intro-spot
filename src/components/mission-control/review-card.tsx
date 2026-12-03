@@ -30,7 +30,7 @@ const GROUPS: Array<{ key: string; title: string; subtitle?: string; match: (ite
   { key: "answer", title: "Saved answers we can't confirm you gave", match: (item) => item.source === "answer" && item.reason !== "selfid_preference" },
 ];
 
-export function ReviewCard({ mode = "all" }: { mode?: "all" | "setup" | "questions" }) {
+export function ReviewCard({ mode = "all", excludedKeys = [] }: { mode?: "all" | "setup" | "questions"; excludedKeys?: string[] }) {
   const qc = useQueryClient();
   const load = useServerFn(listReview);
   const confirmAll = useServerFn(confirmShownFacts);
@@ -82,7 +82,7 @@ export function ReviewCard({ mode = "all" }: { mode?: "all" | "setup" | "questio
     : mode === "questions"
       ? [...GROUPS.filter((g) => g.key === "question"), ...GROUPS.filter((g) => g.key !== "question")]
       : GROUPS;
-  const visibleItems = q.data.items.filter((item) => orderedGroups.some((g) => g.match(item)));
+  const visibleItems = q.data.items.filter((item) => !excludedKeys.includes(item.key) && orderedGroups.some((g) => g.match(item)));
   const { main, inUseAnswers, cutItems } = partitionReviewItems(visibleItems);
   const totalVisible = visibleItems.length;
   const { headline, detail } = formatReviewHeadline({

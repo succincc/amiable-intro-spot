@@ -66,7 +66,7 @@ export function StandingAnswersCard({ focusKey = null }: { focusKey?: string | n
       </p>
       {!q.data.ready ? <p className="text-xs text-warning">Not switched on yet</p> : null}
       <div className="divide-y divide-border border border-border">
-        {q.data.questions.map((item) => {
+        {q.data.questions.filter((item) => item.key !== "relative_employers").map((item) => {
           const isFocused = focusKey === item.key;
           const isYesNo = item.kind === "yesno" || item.kind === "ack";
           const draft = drafts[item.key] ?? item.value ?? "";

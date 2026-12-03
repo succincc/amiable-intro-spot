@@ -6,8 +6,16 @@ import { getResolveStatus, resolveAll } from "@/lib/resolveall.functions";
 import type { ResolveItem } from "@/lib/resolveall.server";
 import { clockTime, relTime } from "@/hooks/use-mission-control";
 import { ErrorLine } from "./async-state";
+import { groupRemaining } from "./review-answer-state";
 
 const POLL_MS = 30_000;
+const LAYER_COPY = {
+  yours: ["Yours to answer", "Only you can say these. Each is asked once."],
+  researchable: ["We are looking these up", "For example a previous employer's address. Nothing to do unless we ask you to choose."],
+  recognition: ["We could not read these", "The form's wording was not understood. We are working on it; you may answer one if you wish."],
+  "form execution": ["Answered, but the form did not take it", "Your answer is on file. The next attempt tries again."],
+  external: ["Waiting on something else", "For example the daily allowance of the writing model."],
+};
 
 export function ResolveAllCard({ onOpenItem }: { onOpenItem: (item: ResolveItem) => void }) {
   const qc = useQueryClient();
@@ -60,6 +68,9 @@ export function ResolveAllCard({ onOpenItem }: { onOpenItem: (item: ResolveItem)
 
   const data = q.data;
   const last = data.last;
+  const groups = groupRemaining(last?.remaining ?? []);
+  const yours = groups.find((group) => group.layer === "yours")?.items.length ?? 0;
+  const ours = (last?.remaining.length ?? 0) - yours;
   const finishedAfterRequest = Boolean(
     last && (!data.requestedAt || Date.parse(last.at) >= Date.parse(data.requestedAt)),
   );
@@ -119,15 +130,20 @@ export function ResolveAllCard({ onOpenItem }: { onOpenItem: (item: ResolveItem)
             <div className="border border-border p-3">
               <div className="text-2xl font-medium">{last.remainingCount}</div>
               <div className="text-xs font-medium">Remaining</div>
-              <p className="text-xs text-muted-foreground">questions only you can answer</p>
+              <p className="text-xs text-muted-foreground">{yours} yours, {ours} ours</p>
             </div>
           </div>
           {last.at ? (
             <p className="text-xs text-muted-foreground">Last run: {relTime(last.at)} ({new Date(last.at).toLocaleString()})</p>
           ) : null}
           {last.remaining.length > 0 ? (
-            <ul className="divide-y divide-border border border-border">
-              {last.remaining.map((item) => (
+            <div className="space-y-4">
+              {groups.filter((group) => group.items.length > 0).map((group) => (
+                <div key={group.layer} className="space-y-2">
+                  <h3 className="text-sm font-medium">{LAYER_COPY[group.layer][0]} ({group.items.length})</h3>
+                  <p className="text-xs text-muted-foreground">{LAYER_COPY[group.layer][1]}</p>
+                  <ul className="divide-y divide-border border border-border">
+              {group.items.map((item) => (
                 <li key={item.ask} className="flex flex-col gap-2 p-3 sm:flex-row sm:items-center sm:justify-between">
                   <div className="min-w-0 space-y-0.5">
                     <div className="break-words text-sm">{item.label}</div>
@@ -137,17 +153,22 @@ export function ResolveAllCard({ onOpenItem }: { onOpenItem: (item: ResolveItem)
                       </p>
                     ) : null}
                     <div className="text-xs text-muted-foreground">
-                      {typeof item.freedSoFar === "number"
+                      {group.layer !== "yours" ? `on ${item.postings} applications` : typeof item.freedSoFar === "number"
                         ? `Answer in this order: this frees ${item.freesInOrder} application${item.freesInOrder === 1 ? "" : "s"}; ${item.freedSoFar} freed once this and the ones above are answered`
                         : `Answering this frees ${item.freesAlone} application${item.freesAlone === 1 ? "" : "s"} (on ${item.postings})`}
                     </div>
                   </div>
-                  <Button type="button" variant="outline" size="sm" className="min-h-10 shrink-0" onClick={() => onOpenItem(item)}>
-                    Answer
-                  </Button>
+                  {group.layer === "yours" || group.layer === "recognition" ? (
+                    <Button type="button" variant={group.layer === "recognition" ? "link" : "outline"} size="sm" className="min-h-10 shrink-0" onClick={() => onOpenItem(item)}>
+                      {group.layer === "recognition" ? "Answer it anyway" : "Answer"}
+                    </Button>
+                  ) : null}
                 </li>
               ))}
-            </ul>
+                  </ul>
+                </div>
+              ))}
+            </div>
           ) : null}
         </div>
       ) : null}
