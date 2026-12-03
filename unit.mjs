@@ -13377,5 +13377,18 @@ if (process.features?.typescript) {
   ], [true, 2, 2, true, false, false]);
 }
 
+// Assurance (agent LIFE3, public-log audit of 3 Dec): a form's question that names the employer in more words than
+// its record ("worked for <first word> Financial Group before") printed the rest of the name after the alias.
+{
+  const q3 = await import("./quiet.mjs");
+  q3.hideJob({ company: "Quillfrond" });
+  const a = q3.asPrinted("Error-Have you worked for Quillfrond Ledger Group before, incl");
+  const b = q3.asPrinted("Have you ever been employed by Quillfrond Ledger Group, Inc. or any of its");
+  const c = q3.asPrinted("worked for employer-1a2b3 or any of acmef; next");
+  check("quiet: the rest of an employer's name after its alias is not printed", [
+    /^Error-Have you worked for employer-[0-9a-f]{5} before, incl$/.test(a), /Ledger|Group/.test(a), /Ledger|Group|Inc/.test(b), c,
+  ], [true, false, false, "worked for employer-1a2b3 or any of [its companies]; next"]);
+}
+
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);
