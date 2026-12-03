@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link } from "@tanstack/react-router";
-import { Send } from "lucide-react";
+import { UserRound } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -14,29 +14,17 @@ import { BETA_TEXT, SIGNATURE } from "@/lib/brand";
 import { cn } from "@/lib/utils";
 import { ReportProblem } from "./report-problem";
 
-/** The ApplyNow mark: a simple rising path in a rounded square, then the name. */
+/** The wordmark: lowercase "applynow." in heavy, tight display type (the owner's reference). */
 export function Wordmark({ className, size = "md" }: { className?: string; size?: "md" | "lg" }) {
-  const box = size === "lg" ? "size-11 rounded-2xl" : "size-8 rounded-xl";
-  const icon = size === "lg" ? "size-6" : "size-4";
   return (
-    <span className={cn("inline-flex items-center gap-2.5", className)}>
-      <span
-        className={cn(
-          "flex items-center justify-center bg-primary text-primary-foreground shadow-[0_8px_24px_-10px_rgb(142_188_238/0.9)]",
-          box,
-        )}
-        aria-hidden="true"
-      >
-        <Send className={icon} />
-      </span>
-      <span
-        className={cn(
-          "font-semibold tracking-tight text-foreground",
-          size === "lg" ? "text-2xl" : "text-base",
-        )}
-      >
-        ApplyNow
-      </span>
+    <span
+      className={cn(
+        "font-display font-extrabold leading-none text-foreground",
+        size === "lg" ? "text-[2.5rem]" : "text-[1.625rem]",
+        className,
+      )}
+    >
+      applynow<span className="text-primary">.</span>
     </span>
   );
 }
@@ -53,7 +41,7 @@ export function BetaPill({ className }: { className?: string }) {
         aria-haspopup="dialog"
         aria-label="Beta: about this test version"
         className={cn(
-          "relative inline-flex items-center rounded-full border border-primary/50 bg-accent px-2.5 py-0.5 text-xs font-medium text-primary",
+          "relative inline-flex items-center rounded-full border border-white/30 bg-white/[0.04] px-2.5 py-0.5 text-[11px] font-medium uppercase tracking-[0.08em] text-foreground/90",
           // A 44px tap area around a small pill.
           "before:absolute before:-inset-x-1 before:-inset-y-3 before:content-['']",
           className,
@@ -108,7 +96,7 @@ export function PoweredBy({
   withAbout?: boolean;
 }) {
   return (
-    <p className={cn("text-center text-xs tracking-wide text-muted-foreground", className)}>
+    <p className={cn("text-center text-xs tracking-[0.08em] text-muted-foreground", className)}>
       <span>{SIGNATURE}</span>
       {withAbout ? (
         <>
@@ -122,5 +110,21 @@ export function PoweredBy({
         </>
       ) : null}
     </p>
+  );
+}
+
+/** The round translucent avatar button at the top right: the person's Profile. */
+export function AvatarButton({ className }: { className?: string }) {
+  return (
+    <Link
+      to="/profile"
+      aria-label="Your profile"
+      className={cn(
+        "flex size-11 shrink-0 items-center justify-center rounded-full border border-white/15 bg-white/10 text-foreground backdrop-blur-md transition-colors duration-200 hover:bg-white/20",
+        className,
+      )}
+    >
+      <UserRound className="size-5" aria-hidden="true" />
+    </Link>
   );
 }

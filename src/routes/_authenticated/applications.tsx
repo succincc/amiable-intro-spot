@@ -132,15 +132,11 @@ function ApplicationsPage() {
         <ErrorLine error={q.error} onRetry={() => void q.refetch()} />
       ) : (
         <>
-          <section aria-label="Summary" className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <section aria-label="Summary" className="grid grid-cols-3 gap-3">
             <Tile
-              label="Applications sent"
+              label="Applications"
               value={sent}
-              note={capped ? `of your latest ${LIMIT}` : undefined}
-            />
-            <Tile
-              label="Confirmed by employer"
-              value={counts.confirmed + counts.interview + counts.offer}
+              note={`${(counts.confirmed + counts.interview + counts.offer).toLocaleString()} confirmed${capped ? `, of your latest ${LIMIT}` : ""}`}
             />
             <Tile label="Interviews" value={counts.interview} />
             <Tile label="Offers" value={counts.offer} />
@@ -279,10 +275,10 @@ function ApplicationsPage() {
 
 function Tile({ label, value, note }: { label: string; value: number; note?: string | undefined }) {
   return (
-    <div className="glass rounded-2xl p-4">
-      <div className="text-2xl font-semibold tabular-nums">{value.toLocaleString()}</div>
+    <div className="glass rounded-3xl p-4 md:p-5">
       <div className="text-sm text-muted-foreground">{label}</div>
-      {note ? <div className="text-xs text-muted-foreground">{note}</div> : null}
+      <div className="type-stat mt-2">{value.toLocaleString()}</div>
+      {note ? <div className="mt-2 text-xs text-muted-foreground">{note}</div> : null}
     </div>
   );
 }

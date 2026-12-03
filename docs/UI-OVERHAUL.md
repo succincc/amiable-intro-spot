@@ -929,7 +929,10 @@ utilities), the type scale (`type-title`, `type-section`, `type-body`, `type-cap
 prefers-reduced-motion stopping all animation. The shared shadcn parts (button, card, input, select,
 textarea, dialog, sheet, tabs, switch, badge) and the shared building blocks in `async-state.tsx` and
 `settings-primitives.tsx` take the look from the tokens, so every page inherits it with no per-page edit.
-Buttons and inputs are 44px tall on phones.
+Buttons and inputs are 44px tall on phones. The owner's visual reference (3 Dec) is applied in the shared
+system: a diagonal navy to ocean gradient (one rounded 28px panel on desktop), translucent white glass,
+the blue gradient call to action (`bg-cta`, white text at 4.5:1), display type for the wordmark and heroes
+(`font-display`, `type-hero`), and light large numbers for stat tiles (`type-stat`).
 
 Navigation (`app-shell.tsx`, `PRIMARY_NAV`): Home `/dashboard`, Applications `/applications`, Inbox
 `/inbox`, Interviews `/interviews`, Profile `/profile`, Settings `/settings`; a bottom bar on phones, a
@@ -943,7 +946,7 @@ New components and pages:
 
 | Name | File | What it is |
 |---|---|---|
-| `Wordmark`, `BetaPill`, `PoweredBy` | `brand.tsx` | The ApplyNow mark; the Beta pill and its sheet (exact Beta text, "Report a problem"); the signature "Powered by Powerhouse-grade technology." (login, welcome, introduction, app footer, About) |
+| `Wordmark`, `BetaPill`, `PoweredBy`, `AvatarButton` | `brand.tsx` | The lowercase "applynow." wordmark; the round avatar button to Profile (top right); the Beta pill and its sheet (exact Beta text, "Report a problem"); the signature "Powered by Powerhouse-grade technology." (login, welcome, introduction, app footer, About) |
 | `ReportProblem` | `report-problem.tsx` | PLACEHOLDER until PANEL replaces it: says "Coming soon" (uiwiring flags the words, as it should, until then). Contract: open and onClose props |
 | `ConnectedIntelligence` | `connected-intelligence.tsx` | PLACEHOLDER until PANEL replaces it: renders today's `AiKey` and `ResumesCard` (resume mode and the optional premium keys) so nothing is lost. No props |
 | `ProductIntro` | `product-intro.tsx` | The post-onboarding introduction: eight swipeable cards (arrow keys, Next and Back too), Skip on every card, Start or Not yet on the last; never marks itself seen and never presses START (callers do). Settings, About, "Watch the introduction" replays it |

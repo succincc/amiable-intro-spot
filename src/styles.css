@@ -21,6 +21,7 @@
  */
 
 @theme inline {
+  --font-display: "Inter Tight", "Inter", ui-sans-serif, system-ui, -apple-system, "SF Pro Display", sans-serif;
   --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --radius-sm: calc(var(--radius) - 6px);
   --radius-md: calc(var(--radius) - 4px);
@@ -85,29 +86,37 @@
   --ocean: #397cc4;
   --sky: #8ebcee;
   --ice: #eaf3ff;
+  /* The owner's reference (3 Dec): a smooth diagonal from deep navy at the top left to light
+     ocean blue at the bottom right. The far corner stops at #33609E so ice text stays AA. */
   --app-gradient:
-    radial-gradient(120% 55% at 50% 118%, rgb(57 124 196 / 0.55) 0%, rgb(57 124 196 / 0) 70%),
-    linear-gradient(180deg, #07152f 0%, #0b2149 38%, #123c76 78%, #1b4f8e 100%);
+    radial-gradient(70% 60% at 100% 100%, rgb(142 188 238 / 0.22) 0%, rgb(142 188 238 / 0) 70%),
+    linear-gradient(150deg, #0b1e3f 0%, #13294f 25%, #1b3a6b 55%, #2a5189 80%, #33609e 100%);
+  --page-outside: #040b1a;
 
-  /* Glass surfaces: a translucent navy fill keeps text at AA wherever the card sits. */
-  --glass-fill: rgb(10 30 64 / 0.58);
-  --glass-fill-strong: rgb(9 26 56 / 0.86);
-  --glass-border: rgb(234 243 255 / 0.14);
-  --glass-shadow: 0 1px 0 rgb(234 243 255 / 0.06) inset, 0 12px 32px -12px rgb(2 8 23 / 0.55);
-  --glass-blur: 18px;
+  /* Glass: translucent white with blur, a light hairline border, a soft shadow. Used sparingly. */
+  --glass-fill: rgb(255 255 255 / 0.08);
+  --glass-fill-strong: rgb(13 31 64 / 0.72);
+  --glass-border: rgb(255 255 255 / 0.16);
+  --glass-shadow: 0 1px 0 rgb(255 255 255 / 0.08) inset, 0 16px 40px -20px rgb(2 8 23 / 0.6);
+  --glass-blur: 20px;
+
+  /* The call to action: a blue gradient with white text (4.5:1 at its lightest). */
+  --cta-from: #3570d8;
+  --cta-to: #2a56c6;
+  --cta-glow: 0 1px 0 rgb(255 255 255 / 0.28) inset, 0 10px 30px -10px rgb(53 112 216 / 0.85);
 
   --background: #07152f;
   --foreground: #eaf3ff;
-  --card: rgb(10 30 64 / 0.58);
+  --card: rgb(255 255 255 / 0.08);
   --card-foreground: #eaf3ff;
-  --popover: #0d2652;
+  --popover: #10264d;
   --popover-foreground: #eaf3ff;
   --primary: #8ebcee;
   --primary-foreground: #07152f;
   --secondary: rgb(234 243 255 / 0.1);
   --secondary-foreground: #eaf3ff;
   --muted: rgb(234 243 255 / 0.08);
-  --muted-foreground: #c3d6ee;
+  --muted-foreground: #d0e0f4;
   --accent: rgb(142 188 238 / 0.16);
   --accent-foreground: #eaf3ff;
   --destructive: #fca5a5;
@@ -127,7 +136,7 @@
   --chart-3: #fcd34d;
   --chart-4: #c4b5fd;
   --chart-5: #fca5a5;
-  --sidebar: rgb(7 21 47 / 0.72);
+  --sidebar: rgb(255 255 255 / 0.06);
   --sidebar-foreground: #eaf3ff;
   --sidebar-primary: #8ebcee;
   --sidebar-primary-foreground: #07152f;
@@ -162,7 +171,7 @@
 
   body {
     min-height: 100dvh;
-    background-color: var(--midnight);
+    background-color: var(--page-outside);
     color: var(--color-foreground);
     font-size: 1rem;
     line-height: 1.6;
@@ -177,6 +186,14 @@
     z-index: -1;
     background: var(--app-gradient);
     pointer-events: none;
+  }
+  /* On desktop the whole surface is one rounded panel (28px), as in the reference. */
+  @media (min-width: 768px) {
+    body::before {
+      inset: 12px;
+      border-radius: 28px;
+      box-shadow: 0 0 0 1px rgb(255 255 255 / 0.06), 0 30px 80px -30px rgb(0 0 0 / 0.8);
+    }
   }
 
   h1,
@@ -233,12 +250,40 @@
   border-radius: calc(var(--radius) + 4px);
 }
 
+/* The call-to-action surface (Start, Sign in, Save). */
+@utility bg-cta {
+  background-image: linear-gradient(180deg, var(--cta-from), var(--cta-to));
+  color: #ffffff;
+  box-shadow: var(--cta-glow);
+}
+
+/* Display type: the wordmark and heroes. */
+@utility font-display {
+  font-family: var(--font-display);
+  letter-spacing: -0.03em;
+}
+@utility type-hero {
+  font-family: var(--font-display);
+  font-size: clamp(2.25rem, 6vw, 3.25rem);
+  line-height: 1.05;
+  font-weight: 700;
+  letter-spacing: -0.035em;
+}
+@utility type-stat {
+  font-size: 3rem;
+  line-height: 1;
+  font-weight: 300;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+
 /* Typography scale: title, section, body, caption (8px rhythm in line heights). */
 @utility type-title {
-  font-size: 1.75rem;
-  line-height: 2.25rem;
-  font-weight: 650;
-  letter-spacing: -0.02em;
+  font-family: var(--font-display);
+  font-size: 2rem;
+  line-height: 2.5rem;
+  font-weight: 700;
+  letter-spacing: -0.03em;
 }
 @utility type-section {
   font-size: 1.125rem;

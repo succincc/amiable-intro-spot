@@ -152,21 +152,21 @@ function LoginPage() {
 
   return (
     <main className="flex min-h-dvh items-center justify-center px-4 py-10">
-      <div className="w-full max-w-sm space-y-8">
-        <div className="space-y-6 text-center">
-          <div className="flex items-center justify-center gap-2">
+      <div className="w-full max-w-md space-y-8 md:max-w-lg">
+        <div className="space-y-8 text-left">
+          <div className="flex items-center gap-2">
             <Wordmark size="lg" />
             <BetaPill />
           </div>
           <div className="space-y-2">
-            <h1 className="type-title">{mode === "up" ? "Request access" : "Welcome back"}</h1>
+            <h1 className="type-hero">Your career, elevated.</h1>
             <p className="text-base text-muted-foreground">
-              {mode === "up" ? "ApplyNow is invitation only. Ask for access below." : "Sign in to see what ApplyNow is doing for you."}
+              {mode === "up" ? "ApplyNow is invitation only. Ask for access below." : "Your next opportunity is closer than you think."}
             </p>
           </div>
         </div>
 
-        <form onSubmit={handleSubmit} className="glass space-y-5 rounded-3xl p-6">
+        <form onSubmit={handleSubmit} className="glass space-y-5 rounded-[24px] p-6">
           {notice ? (
             <div role="status" className="space-y-2 rounded-xl border border-border bg-muted p-3 text-sm">
               <p>{notice}</p>

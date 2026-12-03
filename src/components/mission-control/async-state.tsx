@@ -73,7 +73,7 @@ export function Btn({
 }) {
   const v = {
     default: "border-input bg-muted text-foreground hover:bg-accent",
-    primary: "border-primary bg-primary text-primary-foreground hover:bg-primary/90",
+    primary: "border-transparent bg-cta hover:brightness-110",
     danger: "border-destructive/60 text-destructive hover:bg-destructive/10",
     ghost: "border-transparent text-muted-foreground hover:text-foreground",
   }[variant];

@@ -16,7 +16,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useEmailStats, useStats } from "@/hooks/use-mission-control";
 import { getActivity, getJourney } from "@/lib/journey.functions";
 import { cn } from "@/lib/utils";
-import { BetaPill, PoweredBy, Wordmark } from "./brand";
+import { AvatarButton, BetaPill, PoweredBy, Wordmark } from "./brand";
 
 // Primary navigation, the same six places on every screen size: a bottom bar
 // on phones, a side rail on desktop. Questions is reached from Home ("Needs
@@ -120,7 +120,7 @@ export function AppShell({
       </a>
 
       {/* Desktop side rail */}
-      <aside className="glass fixed inset-y-3 left-3 z-20 hidden w-[232px] flex-col rounded-3xl md:flex">
+      <aside className="glass fixed inset-y-6 left-6 z-20 hidden w-[232px] flex-col rounded-3xl md:flex">
         <div className="space-y-3 px-5 pb-4 pt-5">
           <div className="flex items-center gap-2">
             <Link to="/dashboard" aria-label="ApplyNow home" className="rounded-xl">
@@ -174,17 +174,23 @@ export function AppShell({
       </aside>
 
       {/* Mobile header */}
-      <header className="glass-strong sticky top-0 z-20 flex min-h-14 items-center justify-between gap-3 rounded-none border-x-0 border-t-0 px-4 pt-[env(safe-area-inset-top)] md:hidden">
+      <header className="sticky top-0 z-20 flex min-h-16 items-center justify-between gap-3 bg-background/50 px-4 pt-[env(safe-area-inset-top)] backdrop-blur-xl md:hidden">
         <div className="flex items-center gap-2">
           <Link to="/dashboard" aria-label="ApplyNow home">
             <Wordmark />
           </Link>
           <BetaPill />
         </div>
-        {statusNode}
+        <div className="flex items-center gap-3">
+          {statusNode}
+          <AvatarButton />
+        </div>
       </header>
 
-      <main id="main" className="px-4 pb-28 pt-6 md:ml-[256px] md:px-8 md:pb-10 md:pt-8">
+      <main id="main" className="relative px-4 pb-28 pt-6 md:ml-[256px] md:px-10 md:pb-12 md:pt-10">
+        <div className="absolute right-10 top-9 hidden md:block">
+          <AvatarButton />
+        </div>
         <div className="mx-auto max-w-5xl">{children}</div>
         <footer className="mx-auto mt-12 max-w-5xl border-t border-border pt-4">
           <PoweredBy withAbout />
@@ -194,7 +200,7 @@ export function AppShell({
       {/* Mobile bottom bar */}
       <nav
         aria-label="Main navigation"
-        className="glass-strong fixed inset-x-0 bottom-0 z-20 grid grid-cols-6 rounded-none border-x-0 border-b-0 pb-[env(safe-area-inset-bottom)] md:hidden"
+        className="fixed inset-x-0 bottom-0 z-20 grid grid-cols-6 border-t border-white/10 bg-background/55 pb-[env(safe-area-inset-bottom)] backdrop-blur-2xl md:hidden"
       >
         {PRIMARY_NAV.map((n) => {
           const Icon = n.icon;
