@@ -7237,7 +7237,8 @@ if (process.features?.typescript) {
     X.planFor({ assessment: { test_kind: "screening_questionnaire" }, snap: { text: "Questions", fields: [{ label: "What are your hourly pay expectations?", type: "text", required: true }, { label: "Describe your customer service experience.", tag: "textarea", type: "textarea" }] }, facts: { desired_pay: "18" }, model: true }).method,
     X.laneMode(undefined), X.laneMode("rehearse"), X.laneMode("ON"),
     C.coverage([{ status: "invited", test_kind: "personality", provider_key: "traitify", has_link: true }, { status: "invited", test_kind: "screening_questionnaire", has_link: true }, { status: "invited", test_kind: "unknown", source: "portal", has_link: true }]).totals,
-  ], [false, "delegation_not_stated", true, true, "delegation_not_stated", "sensitive", "5+", "no_fact", "no_option", "sign_in_wall", "proctored", "timed_delegation_not_stated", false, "sensitive_question", "fill", "off", "rehearse", "on", { execute_if_facts_verified: 1, open_and_read: 0, handoff_unopened: 2 }]);
+  // gen/assess: a cognitive test is the person's even with both written permissions (third value, was true).
+  ], [false, "delegation_not_stated", false, true, "delegation_not_stated", "sensitive", "5+", "no_fact", "no_option", "sign_in_wall", "proctored", "timed_delegation_not_stated", false, "sensitive_question", "fill", "off", "rehearse", "on", { execute_if_facts_verified: 1, open_and_read: 0, handoff_unopened: 2 }]);
 }
 {
   // natcat.mjs: the national catalogue from public lists and from discovery's own finds.
@@ -15150,6 +15151,52 @@ if (process.features?.typescript) {
     hintAt > 0, rs.indexOf("await bestFeed([hinted], c.name)", hintAt) > hintAt, /SHARED\.OWN_PAGE_LAYERS\.has\(String\(ev\.layer/.test(rs), rs.includes("console.log(SHARED.sharedLine())"),
     ap.includes("await useMemberAi(db, profileRow"), ap.includes("console.log(boundaryLine())"), ap.includes("console.log(sharedLine())"),
   ], [true, true, true, true, true, true, true]);
+}
+
+{
+  // gen/assess (credgate.mjs): a posting that requires a license or certification the record does not show is
+  // not qualified; a record that shows it keeps it; soft wording ("preferred", "will train") and non-clinical
+  // titles that only mention the word are never gated; an empty record gates nothing.
+  const G = await import("./credgate.mjs");
+  const retail = "Retail store supervisor with 6 years in customer service, inventory, cash handling, scheduling and training new hires.";
+  const nurse = "Registered Nurse, BSN. 5 years ICU. Active RN license. Supervised CNAs and patient care technicians.";
+  const k = (title, description, rec = retail) => { const v = G.credentialVerdict({ title, description }, rec); return v.keep ? "keep" : v.key; };
+  check("credential gate", [
+    k("Registered Nurse - Med Surg"), k("RN Care Coordinator"), k("Nurse Recruiter"), k("Pharmacist in Charge"), k("Pharmaceutical Sales Representative"),
+    k("Pharmacy Technician", "Pharmacy technician license required by the state board."), k("Pharmacy Technician", "Certification preferred. We will train."),
+    k("CNA - Nights"), k("Patient Care Technician", "Must have active CNA certification."), k("Medical Assistant", "Certification preferred."),
+    k("Medical Assistant", "CMA or RMA certification required."), k("OTR Truck Driver", "Class A CDL required."), k("Store Manager", "Valid driver license required."),
+    k("Caregiver", "CNA preferred."), k("Certified Management Accountant (CMA)"), k("Licensed Practical Nurse (LPN)"), k("Retail Supervisor"),
+    k("Registered Nurse - ICU", "", nurse), k("LPN", "", nurse), k("Pharmacist", "", nurse), k("Registered Nurse", "", ""),
+    k("Cashier (PT)", "PT role, food handler license required."), k("Driver", "OT required, license check."), k("Home Health Aide or Nurse Aide"), k("Caregiver (CNA preferred)"),
+    G.credentialCounts([{ title: "RN", status: "queued" }, { title: "Cashier", status: "queued" }, { title: "CNA", status: "needs_help" }], retail),
+  ], ["rn", "rn", "keep", "pharmacist", "keep", "pharmacy_tech", "keep", "cna", "cna", "keep", "cma", "cdl", "keep", "keep", "keep", "lpn", "keep", "keep", "keep", "pharmacist", "keep", "keep", "keep", "keep", "keep",
+    { postings: 3, excluded: 2, by_family: { rn: 1, cna: 1 }, by_status: { queued: 1, needs_help: 1 }, by_source: { title: 2, text: 0 } }]);
+}
+if (process.features?.typescript) {
+  // gen/assess: the lane never takes a test of the person's own ability; a delegable exercise needs the member's own
+  // authorization (default OFF) on top of both written employer permissions; the reconciliation prints masked lines.
+  const X = await import("./assessexec.mjs");
+  const R = await import("./assessrecon.mjs");
+  const C = await import("./src/lib/assesscat.ts");
+  const both = { ai_stance: "permitted", delegation: "permitted" };
+  const snap = { text: "Work sample. You may use AI tools. This may be completed on your behalf.", fields: [{ label: "Write a short reply to a customer about a delay.", tag: "textarea", type: "textarea" }] };
+  const items = C.categorize({ assessments: [
+    { id: "a", status: "invited", source: "portal", link: "https://acme.wd5.myworkdayjobs.com/External/job/X" },
+    { id: "b", status: "expired", closed_reason: "rejected", provider_key: "traitify", test_kind: "personality", link: "https://assessment.traitify.com/x" },
+  ] }).items;
+  const lines = R.reconLines(items);
+  check("assessment lane: personal participation and member authorization", [
+    X.beforeOpening({ link: "https://x.test/w", test_kind: "work_sample", ...both }).reason,
+    X.beforeOpening({ link: "https://x.test/w", test_kind: "work_sample", ...both }, { authorized: true }).open,
+    X.beforeOpening({ link: "https://x.test/c", test_kind: "coding", ...both }, { authorized: true }).reason,
+    X.planFor({ assessment: { test_kind: "work_sample", link: "https://x.test/w", ...both }, snap, model: true }).reason,
+    X.planFor({ assessment: { test_kind: "work_sample", link: "https://x.test/w", ...both }, snap, model: true, authorized: true }).method,
+    X.planFor({ assessment: { test_kind: "skills_test", link: "https://x.test/s", ...both }, snap, model: true, authorized: true }).method,
+    X.delegationAuthorized({}), X.delegationAuthorized({ assess_delegate: "true" }), X.delegationAuthorized({ assess_delegate: true }),
+    lines[1], /^  #1 portal_stop assessment workday\/unknown -> personal \(inside_their_account\); go to: portal_task/.test(lines[3]), lines.join("\n").includes("traitify.com"),
+  ], ["member_not_authorized", true, "measures_the_person", "member_not_authorized", "agent", "handoff", false, false, true,
+    '  by category {"personal":1,"expired_duplicate":1}', true, false]);
 }
 
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);

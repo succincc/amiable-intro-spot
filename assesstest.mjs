@@ -99,7 +99,7 @@ function fakeDb({ autopilot = true, assessments, jobs }) {
   };
 }
 
-const PROFILE = { first_name: "Sam", last_name: "Fixture", email: "sam@example.test", phone: "555 010 0199", availability: "Weekends, Evenings", desired_pay: "18", years_experience: "3", earliest_start: "Two weeks", education: "High school diploma" };
+const PROFILE = { first_name: "Sam", last_name: "Fixture", email: "sam@example.test", phone: "555 010 0199", availability: "Weekends, Evenings", desired_pay: "18", years_experience: "3", earliest_start: "Two weeks", education: "High school diploma", assess_delegate: true }; // gen/assess: the member's own authorization for the one delegable work sample
 const RESUME = "Sam Fixture, sam@example.test, 555 010 0199. Customer service associate, 3 years: billing questions, refunds, calm de-escalation.";
 const asked = [];
 const model = async ({ question, options, resume }) => {
@@ -122,8 +122,8 @@ try {
     row("sensitive", "/q/sensitive", { test_kind: "screening_questionnaire", job_id: "app-2" }),
     row("timed", "/t/timed"),
     row("timedrec", "/t/timed", { test_kind: "cognitive" }),
-    row("permitted", "/t/permitted", { test_kind: "skills_test", ai_stance: "permitted", delegation: "permitted", job_id: "app-3" }),
-    row("proctored", "/t/proctored", { test_kind: "skills_test", ai_stance: "permitted", delegation: "permitted" }),
+    row("permitted", "/t/permitted", { test_kind: "work_sample", ai_stance: "permitted", delegation: "permitted", job_id: "app-3" }),
+    row("proctored", "/t/proctored", { test_kind: "work_sample", ai_stance: "permitted", delegation: "permitted" }),
     row("video", "/v/interview"),
     row("portal", "/p/portal"),
     row("hirevue", "/v/interview", { link: "https://app.hirevue.com/interview/xyz", test_kind: "video_interview" }),
