@@ -153,17 +153,27 @@ of openapply and Feashliaa/job-board-aggregator are kept in
   - quick.mjs reads each new board back over the freshness window on its
     first read: 200 is under its 400 back-read limit.
   - A board already listed is never added again, in any letter case and
-    even if switched off.
+    even if switched off. A seeded board the owner deletes is added
+    again: switch it off instead.
 - **Switches:** repository variable `SEED_BOARDS=false` turns it off;
-  `SEED_BOARDS_CAP` sets the per-run cap (default 200, at most 1000).
+  `SEED_BOARDS_CAP` sets the per-run cap (default 200, at most 400, the
+  number of new boards quick.mjs reads back at once).
+- **Applying:** `apply.mjs` looks up an employer's Greenhouse board by
+  name from `companies` when a page wraps a Greenhouse form. It read only
+  the first 1,000 rows; it now reads them all (a minimal, separate hunk in
+  UNLOCK's file, `allRows`).
 - **Filters:** every filter (title, exclusions, place, radius, age, type,
   pay at application) and samejob apply unchanged, because these are
   ordinary boards to every reader.
 - **To undo:**
   1. set `SEED_BOARDS=false`;
-  2. remove the owner's `companies` rows whose system and board are in
-     `data/seedboards.json` and were created after the first saving run.
-     That run prints its time.
+  2. delete every `companies` row, in every list, whose `careers_url`
+     ends with `#seed:openapply`. Each seeded row carries this mark (a
+     fragment, never sent to a site), and `catalogue_sync` copies it to
+     members' lists. A Lovable prompt for that delete: "Run once, as a
+     migration-free SQL statement in the database:
+     `delete from public.companies where careers_url like '%#seed:openapply';`
+     Change nothing else."
 - **Load:** the quick reader reads about 900 employers every 2 hours. The
   seed adds up to 400 a day, almost all on Greenhouse, Lever and Ashby:
   one conditional request per board, not Workday, which is the reader

@@ -23,15 +23,21 @@
  * the shared list's notes, not from boards) is left out. A board the owner
  * switched off is never added again. Nothing printed names an employer.
  *
- * To undo: switch off (SEED_BOARDS=false) and remove the `companies` rows
- * whose system and board name are in data/seedboards.json and were created
- * after the first saving run (its time is printed).
+ * Every row it adds carries the mark MARK at the end of its careers_url
+ * (an address fragment: never sent to a site), and catalogue_sync copies
+ * it with the row to every member. To undo: SEED_BOARDS=false, then delete
+ * the `companies` rows whose careers_url ends with MARK, in every list
+ * (docs/PLATFORMS-2026-12-03.md). A seeded board the owner deletes is
+ * added again by the next saving run: switch it off instead.
  */
 import fs from "node:fs";
 import { memberActAs } from "./enginecreds.mjs";
 
 export const SUPPORTED = ["workday", "greenhouse", "lever", "ashby", "smartrecruiters", "workable"];
 export const CAP = 200;
+/** quick.mjs reads new boards back over the freshness window only up to this many at once (BACKFILL_MAX). */
+export const MAX_CAP = 400;
+export const MARK = "#seed:openapply";
 
 /** The seed list: [{ ats, token, pod, site, name, jobs }]. */
 export function loadSeed(file = new URL("./data/seedboards.json", import.meta.url)) {
@@ -66,14 +72,17 @@ export function seedPlan(seed, known, { cap = CAP, supported = SUPPORTED } = {})
   const have = new Set(known.map(boardId));
   const by = {};
   const fresh = [];
+  const once = new Set();
   for (const b of seed) {
     if (!supported.includes(b.ats)) continue;
     if (b.ats === "workday" && !(b.pod && b.site)) continue;
+    // The list itself names a few boards twice (letter case): once only.
+    if (once.has(boardId(b))) continue;
+    once.add(boardId(b));
     const s = (by[b.ats] ??= { listed: 0, known: 0, new: 0 });
     s.listed++;
     if (have.has(boardId(b))) { s.known++; continue; }
     s.new++;
-    have.add(boardId(b));
     fresh.push(b);
   }
   fresh.sort((a, b) => b.jobs - a.jobs);
@@ -81,7 +90,7 @@ export function seedPlan(seed, known, { cap = CAP, supported = SUPPORTED } = {})
 }
 
 /** A companies row for one seed board. */
-export const rowOf = (b) => ({ ats: b.ats, token: b.token, pod: b.pod, site: b.site, name: String(b.name ?? b.token).slice(0, 120), enabled: true, careers_url: boardUrl(b), last_error: null });
+export const rowOf = (b) => ({ ats: b.ats, token: b.token, pod: b.pod, site: b.site, name: String(b.name ?? b.token).slice(0, 120), enabled: true, careers_url: `${boardUrl(b)}${MARK}`, last_error: null });
 
 /**
  * The run's part: counts always; rows added only when `apply` and the
@@ -97,11 +106,12 @@ export async function seedBoards({ db, allRows, apply, env = process.env, owner 
   if (!known) { log("seed boards: the owner's boards could not be read; nothing compared or added."); return { mode: "unreadable" }; }
   // An unset repository variable arrives as "": the default then.
   const asked = Number(env.SEED_BOARDS_CAP);
-  const cap = String(env.SEED_BOARDS_CAP ?? "").trim() !== "" && Number.isFinite(asked) ? Math.max(0, Math.min(1000, Math.floor(asked))) : CAP;
+  const cap = String(env.SEED_BOARDS_CAP ?? "").trim() !== "" && Number.isFinite(asked) ? Math.max(0, Math.min(MAX_CAP, Math.floor(asked))) : CAP;
   const plan = seedPlan(list, known, { cap });
-  const mode = !apply ? "report" : off ? "off" : "save";
+  const mode = off ? "off" : !apply ? "report" : "save";
   let added = 0;
   let failed = 0;
+  let stopped = null;
   if (mode === "save" && plan.add.length) {
     const rows = plan.add.map(rowOf);
     for (let i = 0; i < rows.length; i += 50) {
@@ -109,15 +119,17 @@ export async function seedBoards({ db, allRows, apply, env = process.env, owner 
       try {
         await db("companies", { method: "POST", headers: { Prefer: "return=minimal" }, body: JSON.stringify(part) });
         added += part.length;
-      } catch {
-        // One already there (under another letter case) refuses the whole
-        // batch: each is tried alone, and one refused is only that one.
+      } catch (e) {
+        // A board added meanwhile refuses the whole batch (409, the unique
+        // rule): each is then tried alone, and one refused is only that one.
+        // Any other refusal stops the run's additions, said as it is.
+        if (!/DB 409/.test(String(e?.message ?? e))) { stopped = String(e?.message ?? e).slice(0, 40); break; }
         for (const r of part) {
           try { await db("companies", { method: "POST", headers: { Prefer: "return=minimal" }, body: JSON.stringify([r]) }); added++; } catch { failed++; }
         }
       }
     }
   }
-  log(`seed boards (openapply list, MIT): by system ${JSON.stringify(plan.by)}; new ${plan.newTotal}; ${mode === "save" ? `added ${added} (cap ${cap})${failed ? `, refused ${failed}` : ""} at ${new Date(now).toISOString()}` : mode === "off" ? `switched off (SEED_BOARDS=false): would add ${plan.add.length}` : `report only: would add ${plan.add.length} (cap ${cap})`}`);
+  log(`seed boards (openapply list, MIT): by system ${JSON.stringify(plan.by)}; new ${plan.newTotal}; ${mode === "save" ? `added ${added} (cap ${cap})${failed ? `, refused ${failed}` : ""}${stopped ? `; stopped: ${stopped}` : ""} at ${new Date(now).toISOString()}` : mode === "off" ? `switched off (SEED_BOARDS=false): would add ${plan.add.length}` : `report only: would add ${plan.add.length} (cap ${cap})`}`);
   return { by: plan.by, newTotal: plan.newTotal, added, failed, mode };
 }

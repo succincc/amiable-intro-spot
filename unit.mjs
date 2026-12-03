@@ -14549,24 +14549,29 @@ if (process.features?.typescript) {
   check("seed boards: a board already listed (any letter case, switched off too) is never added again; most openings first; capped; Workday only with its site; unread systems left out", [
     plan.by, plan.newTotal, plan.add.map((b) => b.token), SB.rowOf(plan.add[0])], [
     { greenhouse: { listed: 2, known: 1, new: 1 }, lever: { listed: 1, known: 0, new: 1 }, ashby: { listed: 1, known: 1, new: 0 }, workday: { listed: 1, known: 0, new: 1 } }, 3, ["beta", "gamma"],
-    { ats: "greenhouse", token: "beta", pod: null, site: null, name: "beta", enabled: true, careers_url: "https://boards.greenhouse.io/beta", last_error: null }]);
+    { ats: "greenhouse", token: "beta", pod: null, site: null, name: "beta", enabled: true, careers_url: "https://boards.greenhouse.io/beta#seed:openapply", last_error: null }]);
   const run = async (o) => {
     const posts = [];
     const lines = [];
-    const db = async (path, init = {}) => { if (init.method === "POST") { const rows = JSON.parse(init.body); if (o.refuse && rows.length > 1) throw new Error("DB 409"); if (o.refuse && rows[0].token === o.refuse) throw new Error("DB 409"); posts.push(...rows.map((r) => r.token)); } return null; };
+    const db = async (path, init = {}) => { if (init.method === "POST") { const rows = JSON.parse(init.body); if (o.down) throw new Error("DB 403: refused"); if (o.refuse && rows.length > 1) throw new Error("DB 409"); if (o.refuse && rows[0].token === o.refuse) throw new Error("DB 409"); posts.push(...rows.map((r) => r.token)); } return null; };
     const allRows = async () => known;
     const r = await SB.seedBoards({ db, allRows, apply: o.apply, env: o.env ?? {}, seed, log: (l) => lines.push(l), now: Date.parse("2026-12-03T12:00:00Z") });
     return [r.mode, r.added ?? null, r.failed ?? null, posts, lines.join(" ").replace(/\{.*\}/, "{...}")];
   };
-  check("seed boards: report only writes nothing; saving adds up to the cap; one refused is only that one; off by SEED_BOARDS=false; never in a member's round; an unset cap is the default 200", [
+  check("seed boards: report only writes nothing; saving adds up to the cap (at most quick's 400 back-read); one refused (409) is only that one, any other refusal stops; off by SEED_BOARDS=false, said so in a report run too; never in a member's round; an unset cap is the default 200; the list's own repeats counted once", [
     await run({ apply: false }), await run({ apply: true, env: { SEED_BOARDS_CAP: "2" } }), await run({ apply: true, env: { SEED_BOARDS_CAP: "", SEED_BOARDS: "" }, refuse: "gamma" }),
     await run({ apply: true, env: { SEED_BOARDS: "false" } }), await run({ apply: true, env: { AP_ACT_AS: "x" } }),
+    await run({ apply: false, env: { SEED_BOARDS: "false" } }), await run({ apply: true, down: true }), (await run({ apply: true, env: { SEED_BOARDS_CAP: "900" } }))[4].includes("(cap 400)"),
+    SB.seedPlan([{ ats: "lever", token: "Dup" }, { ats: "lever", token: "dup" }], []).by,
   ], [
     ["report", 0, 0, [], "seed boards (openapply list, MIT): by system {...}; new 3; report only: would add 3 (cap 200)"],
     ["save", 2, 0, ["beta", "gamma"], "seed boards (openapply list, MIT): by system {...}; new 3; added 2 (cap 2) at 2026-12-03T12:00:00.000Z"],
     ["save", 2, 1, ["beta", "eps"], "seed boards (openapply list, MIT): by system {...}; new 3; added 2 (cap 200), refused 1 at 2026-12-03T12:00:00.000Z"],
     ["off", 0, 0, [], "seed boards (openapply list, MIT): by system {...}; new 3; switched off (SEED_BOARDS=false): would add 3"],
-    ["not the owner's round", null, null, [], ""]]);
+    ["not the owner's round", null, null, [], ""],
+    ["off", 0, 0, [], "seed boards (openapply list, MIT): by system {...}; new 3; switched off (SEED_BOARDS=false): would add 3"],
+    ["save", 0, 0, [], "seed boards (openapply list, MIT): by system {...}; new 3; added 0 (cap 200); stopped: DB 403: refused at 2026-12-03T12:00:00.000Z"], true,
+    { lever: { listed: 1, known: 0, new: 1 } }]);
 }
 
 {
