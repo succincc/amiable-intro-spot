@@ -461,7 +461,7 @@ keeps its current behaviour and backend exactly.
 | Your record | `RecordCard` | `onboardingStatus()` |
 | Questions holding up applications | `QuestionnaireCard` | `listQuestionnaire()`, `saveQuestionnaireAnswer({ key, answer })` |
 | Postings held for your yes | `JobReview` (moved from `/review`) | Section 5 |
-| Assessments | `AssessmentsCard`, `AssessmentDetails` | `listAssessments()` |
+| Assessments | `AssessmentsView` (`assessments-view.tsx`, gen/assess: six categories; replaces `AssessmentsCard`) | `listAssessmentCategories()`, `setAssessmentDone({ id, what })` |
 | Review past applications | `PastApplicationsCard` | `listPastApplications()`, `markPastApplicationReviewed({ jobId, reviewed })` |
 | Pipeline | the grid of counts | `v_stats` |
 | Confirmation gap | `ConfirmationCard` | `v_email_stats.applications_sent`, `applications_confirmed` |
@@ -639,7 +639,7 @@ stays where it is, restyled. "Move" = same control and backend, new place.
 | `RecordCard` | `onboardingStatus()` | Keep |
 | `QuestionnaireCard` rows, "Save answer" | `listQuestionnaire()`, `saveQuestionnaireAnswer()` | Keep (the same questions are on the Questions page through `ReviewCard`) |
 | `CallSheet`: number link, "what to say", five outcome buttons, note | `jobs.phone`, `call_state`, `call_note`, `call_at` | Keep |
-| `AssessmentsCard`: open link, details, practice reveal | `listAssessments()` | Keep |
+| `AssessmentsView`: six categories, prep brief and direct link for the personal ones, I've done it / Not needed | `listAssessmentCategories()`, `setAssessmentDone()` | Replaced `AssessmentsCard` (gen/assess) |
 | `AutopilotCard`: checkbox, daily cap | `profile.autopilot`, `search_config.daily_cap`, `applications_today()` | Keep; checkbox through `setAutopilotRunning` (13.2) |
 | `ApplyYourselfCard` (second copy) | as above | Merge: remove this copy; the one on Home (4.6) is the list |
 | `PastApplicationsCard`: "Show answers", "Mark as looked at" | `listPastApplications()`, `markPastApplicationReviewed()` | Keep |

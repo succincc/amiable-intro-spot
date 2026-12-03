@@ -94,6 +94,10 @@ their integrations are employer-side (ATS connectors). Checked from general know
 - Delegated exercises (work sample, written questions only): both employer permissions in writing AND
   `profile.assess_delegate === true` (no column: OFF for everyone).
 - Completion verification and resume: unchanged (`confirmedAfter`, `db.resume`, the mail pass).
+- The full answer foundation (resolveQuestion / Question Zero / the verified record) is reused through the form
+  engine's path: the hourly pass queues a factual questionnaire as its own job row, and the scheduled apply round
+  fills it like an application (same STOP, cap, `begin_submit`, read-back and honest-answers gate). The lane's own
+  `answerFact` stays the narrower fact-only reader for what it opens itself.
 
 ## 6. Qualification accuracy
 
@@ -127,7 +131,11 @@ Diagnosed only, no fix shipped:
   The stops fell earlier in the 24-hour window; the oracle lane is not currently starved of a fix, it is starved of
   queued oracle postings. Continuation: read the oracle `needs_help` reasons with `audit.yml only=holds` (a
   coordinator slot, never beside a round).
-- `icims 5/0`, `greenhouse 21/16`, `workday 9/1`, `queue:stale 384`: not investigated (time).
+- `adapter:greenhouse 21 stops`: in the greenhouse lanes of apply runs 47080368518 and 47088770905, 19 tried, 0
+  sent, every one `needs_help/incomplete` with the verdict "a required answer missing or not taken" (relocation /
+  located-in-country, prior employment, 18 or older, start date, an acknowledgement, and twice the free model at
+  its limit). Not an adapter fault: the answer layer (the owner's open facts), owned by the answer agents.
+- `icims 5/0`, `workday 9/1`, `queue:stale 384`: not investigated (time).
 
 ## 8. Certification
 
@@ -139,6 +147,7 @@ Diagnosed only, no fix shipped:
 | `npx tsc --noEmit -p .` | clean |
 | engine eslint | clean |
 | `node wfcheck.mjs` | 55 files, 0 problems |
+| `code-review` skill (medium) on the diff | 10 findings, all fixed before the first push: bare "PT"/"OT" (part-time/overtime) read as therapy licenses; "or nurse" in a title read as RN; "(CNA preferred)" in a title gated; a closed record hid a new invitation or a new portal stop for the same posting; invitation deadlines lost from the summary; the round's gate read less of the record than the measurement (roles, confirmed license answers now shared via `confirmedLicences`); coverage report ignored the member's authorization; an agent record of a non-delegable kind shown as processing; a mail ref mismatch. Each has a regression case (unit "credential gate", vitest `assesscat`) |
 | accuracy / parity / heldout / production benchmark | 0 wrong / 48 of 48 / 200 passed / 44 of 145, 0 wrong (unchanged) |
 
 ## 9. Limitations
@@ -165,7 +174,7 @@ Diagnosed only, no fix shipped:
 | GN-A7 | Certification | unit, fixtures, gates | done (isolated); CI on branch | section 8 |
 | GN-B1 | License/credential gate | a required credential the record lacks is never applied to | wired in `apply.mjs` | `credgate.mjs`; unit block |
 | GN-B2 | Before/after counts on production | newly excluded by reason | open: needs S1 | `credmeasure.mjs` |
-| GN-C1 | One throughput recoverable | top cause diagnosed | diagnosed (oracle), not fixed | section 7 |
+| GN-C1 | One throughput recoverable | top cause diagnosed | diagnosed (oracle: nothing queued; greenhouse: answer-blocked, not the adapter), not fixed | section 7 |
 
 ## 11. Slot requests (coordinator, main only, after merge; none before 15:00 UTC)
 

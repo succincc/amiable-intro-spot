@@ -320,4 +320,14 @@ describe("assesscat: six categories", () => {
     const lines = categoryLines(categorize({ assessments: RECORD, now: NOW }).items);
     expect(lines.some((l) => l.startsWith("  Personal participation required: 11"))).toBe(true);
   });
+
+  it("the daily summary prints the six categories instead of a generic list to take", async () => {
+    const { composeSummary } = await import("@/lib/summary");
+    const groups = categoryLines(categorize({ assessments: RECORD, tasks: [{ id: "task1", status: "queued" }], now: NOW }).items);
+    const body = composeSummary({ sent: [], replies: [], stuck: [], ready: 0, review: 0, followUps: 0, assessments: [{ what: "x" }], assessmentGroups: groups }).body;
+    expect(body).toContain("ASSESSMENTS\n");
+    expect(body).not.toContain("ASSESSMENTS TO TAKE");
+    expect(body).toContain("Personal participation required: 11");
+    expect(body).toContain("Expired or duplicate: 5");
+  });
 });
