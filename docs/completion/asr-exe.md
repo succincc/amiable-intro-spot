@@ -308,3 +308,18 @@ Paylocity's ("public-candidate-work-history-address-n-..."). Continuation:
    with `fillBox`, `noteIntent` on each so formverify reads it back; a Workday work-history fixture in
    `selftest-workday.mjs` (block builder at line ~120) with a required Location / address group; REFIXED key on the
    note shape "a previous employer's address" for Workday and Paylocity.
+
+## Run 4 (asr/exe4, from main 84f5376): requeue, the layer, the research rehearsal's two asked employers
+
+| # | Requirement | Status | Evidence |
+|---|---|---|---|
+| 4a | A posting held only on a previous employer's address goes back once research settles it | built, tested (isolated) | `resolveall.mjs` (one hunk): the item settles from the stored rows on any system where it is a control the applier types by its machine id (before: Paylocity only); the round's answer path (`answerback.mjs`) re-offers it with its own guards. Unit: before, 1 of 2 held postings went back (Paylocity); after, 2 of 2; 0 of the pressed (submitted_at), uncertain (send_hold), still-asked, no-table, or also-waiting cases; a second pass moves 0 |
+| 4b | backlog layer | built, tested | `backlogclass.mjs layerOf`: "personal: a previous employer's address" -> researchable (as asklayer.mjs), counted in the layers line |
+| 4c | Why a role stays asked, in the round | built, tested | `employerfind.mjs whyAsked`: codes `resolved`, `no-town-on-history`, `discovery-not-run`, `pages-refused`, `no-official-page-read`, `guessed-site-refused`, `name-not-beside`, `no-address-parsed`, `town-mismatch`, `in-town-without-zip`, `in-town-unproven`, `ambiguous-N`; with pages refused by status, parsed, in town, name not beside. Counts only, in the line `employer history: {...}` |
+| 4d | Fixes for the shapes that would ask a findable address | built, tested | an address page (directions/contact/location) proves an address without the name beside it, its footer left out; directions links first, 7 address pages; a brand's own locator tried when its home answers 403, accepted only where the locator names the employer; one store in two spellings is one place; never Route 9 = Route 99, Avenue N = Avenue S, W Main = Main; offered addresses never cached; controls held only by machine id, never a country |
+| 4e | "public records not read (exit 1)" | fixed | the reader (duckdb) was not installed: 1.4.1 and 1.1.3 have no wheel for the runner's Python (rehearsal 47040530190's own pip lines); apply.yml now 1.4.4 then 1.4.3, wheels only; employerplaces.py says an absent reader as that |
+
+Benchmark: `node employerbench.mjs` 9 of 9 as expected, wrong addresses 0; resolvable employers before 0 of 4, now 4 of 4.
+Rehearsal 47040530190 (main 84f5376) read: the step finished (no timeout), discovery reached the live pages
+(osmFound 2, locatorRead 1, discovered 1, cacheAdded 1) and both roles stayed asked; which code applies is what
+the next rehearsal's `why` counts will say.
