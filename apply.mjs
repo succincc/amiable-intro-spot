@@ -13726,7 +13726,7 @@ async function applyToJobOnce(context, job, profile, answers) {
                 // with their spacing made one (a country drawn as its name and its code on two lines read "did not
                 // take" on 7 of 9 forms, with the line chosen), and a widget that shows only the line's own name or
                 // dial code is read by that part.
-                const shows = showsLine(clickedText, await ((await freshEl()) ?? node).evaluate(widgetShown).catch(() => ({})));
+                const shows = showsLine(clickedText, await ((await freshEl().catch(() => null)) ?? node).evaluate(widgetShown).catch(() => ({})));
                 // Where the widget counts its own selections, the count is the
                 // answer. "Shows the text" was also true while the option list
                 // itself was still open under the box — Xylem's source read

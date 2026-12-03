@@ -20,21 +20,32 @@ export const flatText = (t) => String(t ?? "").toLowerCase().replace(/\s+/g, " "
 
 /**
  * Whether what a widget shows is the line that was chosen. `widget` is everything the widget's frame shows,
- * `value` what its own value element shows (or ""), `dial` an intl-tel-input's selected dial code (or ""). Pure.
+ * `value` what its own value element shows (or ""), `dial` an intl-tel-input's selected dial code and `dialName`
+ * what its flag says of the country (or ""). Pure.
  */
-export function showsLine(line, { widget = "", value = "", dial = "" } = {}) {
+export function showsLine(line, { widget = "", value = "", dial = "", dialName = "" } = {}) {
   const want = flatText(line);
   if (!want) return false;
   if (flatText(widget).includes(want)) return true;
   // The same words with no space between the parts ("United States+1": two inline parts, the gap drawn by style).
   const tight = (t) => flatText(t).replace(/\s+/g, "");
   if (tight(widget).includes(tight(want)) && tight(want).length >= 3) return true;
+  const CODE = /^\(?\+\d{1,4}\)?$/;
   const v = flatText(value);
-  // The value element holds the line's own beginning (its name) or the whole of it; two characters are no name.
-  if (v.length >= 3 && (want === v || want.startsWith(`${v} `) || v.startsWith(want))) return true;
-  // A phone widget's flag shows the dial code alone: the line's own last word.
+  // The value element holds the whole line, or the line without its code (its name alone), or the line and a code
+  // after it. Never a longer name that only begins the same ("United States" for "United States Minor Outlying
+  // Islands +1"): what is left over must be a dial code and nothing else.
+  if (v.length >= 3) {
+    if (want === v) return true;
+    if (want.startsWith(`${v} `) && CODE.test(want.slice(v.length).trim())) return true;
+    if (v.startsWith(`${want} `) && CODE.test(v.slice(want.length).trim())) return true;
+  }
+  // A phone widget's flag shows the dial code alone, and many countries share one (+1): read as this line only
+  // where the flag also names the line's own country (its title or its spoken label).
+  // The name must end there ("United States: +1"), never go on ("United States Minor Outlying Islands: +1").
   const d = flatText(dial);
-  if (/^\+\d{1,4}$/.test(d) && (want.endsWith(` ${d}`) || want.endsWith(`(${d})`))) return true;
+  const name = want.replace(/\s*\(?\+\d{1,4}\)?$/, "").trim();
+  if (/^\+\d{1,4}$/.test(d) && (want.endsWith(` ${d}`) || want.endsWith(`(${d})`)) && name.length >= 3 && new RegExp(`(^|[^a-z])${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*(?:[:(+,]|$)`).test(flatText(dialName))) return true;
   return false;
 }
 
@@ -51,5 +62,9 @@ export function widgetShown(nd) {
     widget: scope?.innerText ?? "",
     value: val ? val.innerText ?? "" : "",
     dial: iti ? iti.querySelector(".iti__selected-dial-code")?.innerText ?? "" : "",
+    dialName: (() => {
+      const flag = iti ? iti.querySelector(".iti__selected-country, .iti__selected-flag") : null;
+      return flag ? `${flag.getAttribute("title") ?? ""} ${flag.getAttribute("aria-label") ?? ""} ${flag.querySelector(".iti__a11y-text")?.textContent ?? ""}` : "";
+    })(),
   };
 }

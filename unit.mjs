@@ -13359,13 +13359,17 @@ if (process.features?.typescript) {
   const src = fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
   const line = "United States +1";
   check("pick taken: a widget that shows the chosen line, however its parts are spaced, or only the line's own name or dial code, has taken it; one that shows anything else has not", [
-    [{ widget: "United States\n+1" }, { widget: "Country *\nUnited States\n+1" }, { widget: "United States+1" }, { widget: "UNITED   STATES +1" }, { value: "United States" }, { value: "United States\n+1" }, { dial: "+1" }, { widget: "", value: "", dial: " +1 " }].map((w) => P.showsLine(line, w)),
-    [{}, { widget: "Select..." }, { widget: "Country *" }, { value: "United Kingdom" }, { value: "Un" }, { value: "United States Minor Outlying Islands" }, { dial: "+44" }, { dial: "1" }, { widget: "Canada\n+1" }, { value: "States" }].map((w) => P.showsLine(line, w)),
-    P.showsLine("", { widget: "anything" }), P.showsLine("Yes", { widget: "Are you authorized?\nYes" }), P.showsLine("United States of America (+1)", { dial: "+1" }),
+    [{ widget: "United States\n+1" }, { widget: "Country *\nUnited States\n+1" }, { widget: "United States+1" }, { widget: "UNITED   STATES +1" }, { value: "United States" }, { value: "United States\n+1" }, { dial: "+1", dialName: "United States: +1" }, { widget: "", value: "", dial: " +1 ", dialName: "Selected country: United States +1" }].map((w) => P.showsLine(line, w)),
+    [{}, { widget: "Select..." }, { widget: "Country *" }, { value: "United Kingdom" }, { value: "Un" }, { value: "United States Minor Outlying Islands" }, { dial: "+44" }, { dial: "1" }, { widget: "Canada\n+1" }, { value: "States" },
+      // a flag on its default shows +1 for Canada too: the code alone is nobody's country; nor is one named otherwise
+      { dial: "+1" }, { dial: "+1", dialName: "Canada: +1" }, { dial: "+1", dialName: "United States Minor Outlying Islands: +1" }].map((w) => P.showsLine(line, w)),
+    // a name that only begins the same is another line
+    [P.showsLine("United States Minor Outlying Islands +1", { value: "United States" }), P.showsLine("United States", { value: "United States Minor Outlying Islands" }), P.showsLine("United States", { value: "United States +1" }), P.showsLine("United States (+1)", { value: "United States" })],
+    P.showsLine("", { widget: "anything" }), P.showsLine("Yes", { widget: "Are you authorized?\nYes" }), P.showsLine("United States of America (+1)", { dial: "+1", dialName: "United States of America" }),
     P.flatText("  United   States\n+1 "),
     // the applier asks this of the widget, read afresh, and nothing else decides "took" where the widget keeps no count
-    /const shows = showsLine\(clickedText, await \(\(await freshEl\(\)\) \?\? node\)\.evaluate\(widgetShown\)\.catch\(\(\) => \(\{\}\)\)\);/.test(src),
-  ], [[true, true, true, true, true, true, true, true], [false, false, false, false, false, false, false, false, false, false], false, true, true, "united states +1", true]);
+    /const shows = showsLine\(clickedText, await \(\(await freshEl\(\)\.catch\(\(\) => null\)\) \?\? node\)\.evaluate\(widgetShown\)\.catch\(\(\) => \(\{\}\)\)\);/.test(src),
+  ], [[true, true, true, true, true, true, true, true], [false, false, false, false, false, false, false, false, false, false, false, false, false], [false, false, true, true], false, true, true, "united states +1", true]);
 }
 
 // Assurance (agent EXE, at the coordinator's instruction; the owner's decision): the applier's one condition for
