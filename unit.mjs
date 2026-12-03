@@ -13634,5 +13634,25 @@ if (process.features?.typescript) {
   ], ["No", null, "No", null, "Yes", null, null, null, "No", null, null]);
 }
 
+{
+  // asr/rec3 (owner's P0, sponsorship; production 3 Dec: 74 stops on one wording with a two-line list): a list's lines
+  // that say Yes or No in the question's own words, in another form of a word ("sponsorship" for "sponsor"), or with
+  // no leading Yes or No at all; never a line adding a claim of its own, another country, or a list one line of which
+  // is neither way.
+  const O = await import("./options.mjs");
+  const Q = "Will you now or in the future require the company to file, transfer, and/or sponsor an employment-based visa petition on your behalf?";
+  check("options: Yes or No said in the question's own words", [
+    O.fitAnswer("No", ["Yes - I will require sponsorship", "No - I will not require sponsorship"], Q),
+    O.fitAnswer("No", ["Yes, I will require visa sponsorship now or in the future", "No, I will not require visa sponsorship now or in the future"], Q),
+    O.fitAnswer("No", ["I require sponsorship", "I do not require sponsorship"], Q),
+    O.fitAnswer("Yes", ["I require sponsorship", "I do not require sponsorship"], Q),
+    O.fitAnswer("Yes", ["I can work without sponsorship", "I cannot work without sponsorship"], "Are you able to work in the US without sponsorship?"),
+    O.fitAnswer("Yes", ["I am authorized to work in the United States for any employer", "I require sponsorship"], "Are you legally authorized to work in the United States?"),
+    O.fitAnswer("No", ["I require sponsorship", "I do not require sponsorship in Canada"], Q),
+    O.restatedLine(["Require sponsorship", "Do not require sponsorship", "Prefer not to say"], Q, "no"),
+    O.restatedLine(["Require sponsorship", "Do not require sponsorship", "Maybe later"], Q, "no"),
+  ], ["No - I will not require sponsorship", "No, I will not require visa sponsorship now or in the future", "I do not require sponsorship", "I require sponsorship", "I can work without sponsorship", null, null, "Do not require sponsorship", null]);
+}
+
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

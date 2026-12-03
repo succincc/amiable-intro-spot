@@ -142,6 +142,16 @@ export const CASES = [
   ["prior capacity", true, "Have you ever worked for Stellar Hardware as a seasonal employee?", YN, S, "No", undefined, DIRECT],
   ["prior capacity", true, "Have you ever been employed by Stellar Hardware?", YN, S, "Yes", undefined, FORMER],
   ["prior capacity", true, "Have you ever been employed by, worked as a contingent worker, contractor, intern, or otherwise provided services to Stellar Hardware?", YN, S, "Yes", undefined, FORMER],
+  // asr/rec3 (owner's P0, sponsorship): a two-line list that says Yes or No in the question's own words. The fixture
+  // person confirmed authorization Yes and sponsorship No; production stops (74 on one wording) waited on such lists.
+  ["sponsorship lines", true, "Will you now or in the future require the company to file, transfer, and/or sponsor an employment-based visa petition on your behalf?", ["Yes - I will require sponsorship", "No - I will not require sponsorship"], S, "No - I will not require sponsorship"],
+  ["sponsorship lines", true, "Will you now or in the future require sponsorship for employment visa status (e.g., H-1B visa status)?", ["Yes, I will require visa sponsorship now or in the future", "No, I will not require visa sponsorship now or in the future"], S, "No, I will not require visa sponsorship now or in the future"],
+  ["sponsorship lines", true, "Will you now or in the future require sponsorship to work in the United States?", ["I require sponsorship", "I do not require sponsorship"], S, "I do not require sponsorship"],
+  ["sponsorship lines", true, "Will you now or in the future require sponsorship to work in the United States?", ["I require sponsorship", "I do not require sponsorship"], S, null, "nofacts"],
+  ["sponsorship lines", true, "Are you legally authorized to work in the United States?", ["I am authorized to work in the United States for any employer", "I require sponsorship"], S, null],
+  ["sponsorship lines", true, "Will you now or in the future require sponsorship to work in Canada?", ["I require sponsorship", "I do not require sponsorship"], S, null],
+  ["sponsorship lines", true, "Are you able to work in the United States without sponsorship?", ["I can work without sponsorship", "I cannot work without sponsorship"], S, "I can work without sponsorship"],
+  ["sponsorship lines", true, "Will you now or in the future require sponsorship to work in the United States?", ["I require sponsorship", "I do not require sponsorship", "I require an H-1B transfer"], S, "I do not require sponsorship"],
   // asr/rec3: prior employment within a time window, by the work history's own dates (accuracy.mjs runs on today's
   // date: RECENT's job at the employer goes on, so it is inside every window; FORMER's ended in 2017).
   ["prior window", true, "Have you worked for Stellar Hardware in the last 12 months?", YN, S, "No", undefined, DIRECT],
