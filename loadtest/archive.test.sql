@@ -90,6 +90,12 @@ set session_replication_role = origin;
 
 -- The file a runner would write: each table's keys in the order archive_rows
 -- pages them out, hashed the way archive.mjs hashes them.
+-- As the archive job asks (archive.mjs, since 20261212110000): the owner's login acting for the
+-- person whose rows are read out (x-act-as), and for nobody afterwards. Without that migration
+-- the header changes nothing in what these functions return.
+create function pg_temp.act_for(u uuid) returns void language sql as $$
+  select set_config('request.headers', case when u is null then '{}' else json_build_object('x-act-as', u)::text end, false)
+$$;
 create function pg_temp.file_digest(u uuid, p text) returns jsonb language plpgsql as $$
 declare
   t text;
@@ -102,7 +108,9 @@ begin
     ids := '{}';
     after := null;
     loop
+      perform pg_temp.act_for(u);
       page := public.archive_rows(u, p, t, after, 2);
+      perform pg_temp.act_for(null);
       exit when jsonb_array_length(page) = 0;
       ids := ids || array(select x ->> 'id' from jsonb_array_elements(page) x);
       after := page -> -1 ->> 'id';
@@ -255,9 +263,22 @@ end $$;
 -- 5. The year's rows, paged; never another person's; not a year not yet past.
 do $$
 declare
-  rows jsonb := public.archive_rows('00000000-0000-4000-8000-00000000000a', (select due_p from d), 'jobs', null, 1000);
-  b_rows jsonb := public.archive_rows('00000000-0000-4000-8000-00000000000b', (select due_p from d), 'jobs', null, 1000);
+  rows jsonb;
+  b_rows jsonb;
 begin
+  perform pg_temp.act_for('00000000-0000-4000-8000-00000000000a');
+  rows := public.archive_rows('00000000-0000-4000-8000-00000000000a', (select due_p from d), 'jobs', null, 1000);
+  -- Acting for A, B's rows are not handed out (20261212110000); before it they were, to any session of the owner.
+  if exists (select 1 from pg_proc where proname = 'archive_rows' and pronamespace = 'public'::regnamespace and prosrc like '%not acting for this person%') then
+    begin
+      perform public.archive_rows('00000000-0000-4000-8000-00000000000b', (select due_p from d), 'jobs', null, 1000);
+      raise exception 'FAIL: B''s rows read out while acting for A';
+    exception when insufficient_privilege then null;
+    end;
+  end if;
+  perform pg_temp.act_for('00000000-0000-4000-8000-00000000000b');
+  b_rows := public.archive_rows('00000000-0000-4000-8000-00000000000b', (select due_p from d), 'jobs', null, 1000);
+  perform pg_temp.act_for('00000000-0000-4000-8000-00000000000a');
   if jsonb_array_length(rows) <> 4 then raise exception 'FAIL: rows %', jsonb_array_length(rows); end if;
   if exists (select 1 from jsonb_array_elements(rows) x where x ->> 'user_id' <> '00000000-0000-4000-8000-00000000000a') then raise exception 'FAIL: another person''s row in the file'; end if;
   if exists (select 1 from jsonb_array_elements(rows) x where x ->> 'url' in ('a/keep-mail-this-year', 'a/keep-queued-old')) then raise exception 'FAIL: a row in play went into the file'; end if;
@@ -268,6 +289,7 @@ begin
   exception when raise_exception then
     if sqlerrm like 'FAIL%' then raise; end if;
   end;
+  perform pg_temp.act_for(null);
   if pg_temp.file_digest('00000000-0000-4000-8000-00000000000a', (select due_p from d)) <> public.archive_digest('00000000-0000-4000-8000-00000000000a', (select due_p from d)) then
     raise exception 'FAIL: the file''s keys and the database''s differ';
   end if;
