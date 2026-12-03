@@ -16,6 +16,8 @@
  *   (d) a recoverable technical error: a timeout, a page that closed, was
  *       redrawn or stayed blank, a navigation that failed, a busy server or
  *       a rate limit ("try again later").
+ * A saved sign-in the portal refused is (c) too, but never offered again
+ * from here (a portal locks an account after a few refusals).
  * Anything else is "person" (a question only the person answers), "pressed"
  * (Submit was or may have been pressed: never offered again from here) or
  * "other".
@@ -51,7 +53,9 @@ export const RETRY_AFTER_MS = 12 * 3_600_000;
 export const MAX_ATTEMPTS = 3;
 
 const TRANSIENT = /time(d)? ?out|timeout \d+ ?ms|net::ERR_|ECONNRESET|ECONNREFUSED|socket hang up|target (page, context or browser )?(has been )?closed|browser has been closed|frame was detached|execution context was destroyed|navigation (failed|timeout|to .* was interrupted)|page crashed|was redrawn while it was read|drew its application step with nothing on it|held nothing to press|nothing to press, follow or type into|stayed (blank|empty)|blank page|please try again later|try again later|too many (requests|attempts)|temporarily unavailable|service unavailable|\b50[234]\b|gateway time|server error/i;
-const NAVIGATION = /never reached an application form|no form after \d+ press|the page has no fields on it/i;
+const NAVIGATION = /never reached an application form|no form after \d+ press|the page has no fields on it|no submit button found after filling 0 fields/i;
+const UNSHOWN = /showed no human check|invisible (h?captcha|recaptcha|human) check|nothing to solve/i;
+const CREDENTIAL = /did not accept the saved sign-?in|saved sign-?in (was )?(refused|not accepted)|password (was )?(refused|not accepted)|wrong password/i;
 const SESSION = /session (has |had )?(expired|ended|timed out)|signed (you|us|this program)? ?out|logged out|sign-?in (session )?expired|token (has )?(expired|is invalid)|invalid session|please sign in again|log in again|this portal's sign-in already refused an earlier job in this run/i;
 const ACCOUNT_WALL = /only (from )?(a )?signed-?in|takes applications (only )?(from it )?only signed in|account already exists|already has an account|sign in to ADP|sign-in only|single sign-on|sign in with (google|linkedin|apple|microsoft)|create (an )?account (is )?required|requires an account|password (was )?refused|wrong password|could not get past the sign/i;
 const PRESSED_NOTE = /submit was pressed|pressed submit|after the press|may (already )?be with the employer|sent and unconfirmed/i;
@@ -75,12 +79,16 @@ export function blockClass(row) {
   if (reason === "apply_yourself") return { cls: "a", why: "a job board that takes the application only on its own site" };
   if (reason === "login") {
     if (SESSION.test(note)) return { cls: "c", why: "an expired session, or never tried after an earlier sign-in failed in the run" };
+    // A saved sign-in the portal refused: invalid, not expired. Never tried again from here (a portal locks an
+    // account after a few refusals): the person's password, or the portal's own reset (fc paths), first.
+    if (CREDENTIAL.test(note)) return { cls: "c", why: "a saved sign-in the portal refused (invalid): the person's or the portal's reset first", retry: false };
     if (/human check|captcha/i.test(note) && !/rendered|picture|checkbox|challenge frame/i.test(note)) return { cls: "b", why: "a sign-in stopped by a check's script with nothing rendered" };
     if (TRANSIENT.test(note)) return { cls: "d", why: "the sign-in page timed out or closed" };
     return { cls: "a", why: ACCOUNT_WALL.test(note) ? "a sign-in or account only the person holds" : "a sign-in wall" };
   }
   if (reason === "error" || reason === "no_form") {
     if (SESSION.test(note)) return { cls: "c", why: "the portal's session ended" };
+    if (UNSHOWN.test(note)) return { cls: "b", why: "a step refused with no challenge shown (an invisible check's field at most)" };
     if (TRANSIENT.test(note)) return { cls: "d", why: "a timeout, a closed or blank page, a failed navigation or a busy server" };
     if (reason === "no_form" && ACCOUNT_WALL.test(note)) return { cls: "a", why: "the form is behind a sign-in only the person holds" };
     if (NAVIGATION.test(note)) return { cls: "d", why: "the way from the posting to its form was not found (navigation)" };
@@ -103,7 +111,7 @@ export function recoverableOffers(rows, { now = Date.now(), sentPerhaps = () => 
   for (const r of rows ?? []) {
     if (!r || r.status !== "needs_help") continue;
     const c = blockClass(r);
-    if (!retried(c.cls)) continue;
+    if (!retried(c.cls) || c.retry === false) continue;
     if ((Number(r.attempts) || 0) >= MAX_ATTEMPTS) continue;
     const at = Date.parse(r.updated_at ?? "");
     if (!Number.isFinite(at) || now - at < after) continue;
@@ -163,7 +171,7 @@ export function blockAudit(rows, { all = [], now = Date.now(), sentPerhaps, mayO
 
 /** One line for the log: counts only. */
 export function auditLine(a) {
-  return `blocked applications: ${a.rows} parked; by class ${JSON.stringify(a.byClass)}; offered again now (b, c, d below ${MAX_ATTEMPTS} attempts, parked ${RETRY_AFTER_MS / 3_600_000} h or more) ${JSON.stringify(a.recoverableNow)}; not yet or out of attempts ${JSON.stringify(a.waitingOrSpent)}; genuine (a) ${a.genuine.total}: the same vacancy open under another address ${a.genuine.sameVacancyElsewhere}, already sent there ${a.genuine.alreadySentElsewhere}, the person's hand-off ${a.genuine.handoff}`;
+  return `blocked applications: ${a.rows} parked; by class ${JSON.stringify(a.byClass)}; offered again now (b, c, d below ${MAX_ATTEMPTS} attempts, parked ${RETRY_AFTER_MS / 3_600_000} h or more) ${JSON.stringify(a.recoverableNow)}; not offered now (parked under 12 h, at 3 attempts, or a sign-in the portal refused) ${JSON.stringify(a.waitingOrSpent)}; genuine (a) ${a.genuine.total}: the same vacancy open under another address ${a.genuine.sameVacancyElsewhere}, already sent there ${a.genuine.alreadySentElsewhere}, the person's hand-off ${a.genuine.handoff}`;
 }
 
 /**

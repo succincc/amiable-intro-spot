@@ -13771,6 +13771,9 @@ if (process.features?.typescript) {
     row("r14", "error", "page.goto: Timeout 30000ms exceeded.", { attempts: 3 }),
     row("r15", "error", "page.goto: Timeout 30000ms exceeded.", { updated_at: fresh }),
     row("r16", "apply_yourself", "A job board takes this application only on its own site."),
+    row("r17", "login", "Could not get past the sign-in wall: the portal did not accept the saved sign-in."),
+    row("r18", "error", "The portal's first step refused the email twice and showed no human check (an invisible hcaptcha check's answer field was on the page, nothing to solve)"),
+    row("r19", "error", "No submit button found after filling 0 fields. The page offered: button//on/"),
   ];
   const cls = rows.map((r) => B.blockClass(r).cls);
   const offers = B.recoverableOffers(rows, { now, mayOfferAgain: (r) => r.id !== "r9" }).map((o) => o.id);
@@ -13790,9 +13793,9 @@ if (process.features?.typescript) {
     audit.byClass, audit.recoverableNow, sentNone, n, writes.every(([p2, b]) => /status=eq\.needs_help/.test(p2) && /attempts=lt\.3/.test(p2) && /submitted_at=is\.null/.test(p2) && b.status === "queued" && !("attempts" in b)),
     /if \(LEADS_THE_ROUND\) await requeueRecoverable\(db, \{ dryRun: DRY_RUN, sentPerhaps, mayOfferAgain,/.test(ap),
   ], [
-    ["a", "a", "b", "b", "d", "c", "a", "d", "d", "d", "person", "pressed", "pressed", "d", "d", "a"],
-    ["r3", "r4", "r5", "r6", "r8", "r10"], ["g1>o1"], ["g2"], ["g3"],
-    { a: 4, b: 2, c: 1, d: 6, person: 1, pressed: 2, other: 0 }, { b: 2, c: 1, d: 4 }, 0, 8, true, true,
+    ["a", "a", "b", "b", "d", "c", "a", "d", "d", "d", "person", "pressed", "pressed", "d", "d", "a", "c", "b", "d"],
+    ["r3", "r4", "r5", "r6", "r8", "r10", "r18", "r19"], ["g1>o1"], ["g2"], ["g3"],
+    { a: 4, b: 3, c: 2, d: 7, person: 1, pressed: 2, other: 0 }, { b: 3, c: 1, d: 5 }, 0, 10, true, true,
   ]);
 }
 
