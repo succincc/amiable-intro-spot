@@ -209,6 +209,53 @@ jobs needs_help, answers, experience, review_marks, search_config); a few minute
 `backlog layers`, `backlog read-back ...` (2 lines), `backlog wordings: cut short ...` and its `backlog wording [cut short
 ...]` lines (at most 80), and the three existing wording classes again (to measure this branch on production).
 
+## CI on this branch
+
+| run | commit | result |
+|---|---|---|
+| 46989783631 | e4db3ab (increment 1) | passed, all jobs |
+| 46993313174 | f4d8d34 (increment 2) | passed, all jobs |
+| 46996665808 | 344fc39 (review fixes) | passed, all jobs |
+| 47000351220 | 682ebf7 (increments 3 and 4, on main cd998b2) | **failed in fixtures**: two selftest cases on one fixture form whose two lists were answered by the assumed rules (the smallest line of "accounts in your most recent book"; "Vendor scheduling" from two parts of a resume line). Every other job passed. |
+| 47002974177 | 37b50ad | same two cases expected to fail (dispatched before the fixture was changed) |
+| (next) | the head of this branch | the fixture form now asks what one line of the fixture resume states (`selftest.mjs`, one marked hunk in EXE's file); both cases pass locally |
+
+## Lovable prompts (UI only; no new server functions, no schema changes)
+
+**Relatives (Review page).**
+
+> On `src/routes/_authenticated/review.tsx`, in the "Answer once" section, show one card titled "Relatives and household
+> members at employers" in place of the Yes / No item whose `key` is `statement:relatives`. Data: call the existing
+> `getStanding()` from `@/lib/resolveall.functions` and take the question whose `key` is `relative_employers`.
+> Inputs: (1) a multi-line text box, optional, labelled "Employers where a relative or a member of your household works,
+> one per line"; (2) one required choice, nothing pre-selected: "None that I know of (apart from any I listed)" or
+> "Not sure". Build one text from them: no employers and "None" -> `none`; no employers and "Not sure" -> `unsure`;
+> employers and "None" -> `none other: A; B; C`; employers and "Not sure" -> `unsure other: A; B; C` (each name trimmed,
+> joined with "; "; if the text is longer than 400 characters, say so and do not save). Save it with the existing
+> `setStanding({ data: { answers: { relative_employers: text } } })`, then call `getStanding()` and `listReview()` again.
+> Caption: "Asked once. An employer on your list is answered Yes. Another employer is answered No only if you chose
+> None that I know of. Not sure means each employer's own question comes to you." When `relative_employers` already has
+> a `value`, show it read back (the names as a list, and which of the two choices) with an "Edit" link, and hide the
+> `statement:relatives` item; never call `saveReview` for `statement:relatives` from this card. If the standing list
+> elsewhere on the page shows `relative_employers` as a plain text box, leave it out there. No "Yes" is ever
+> pre-selected and nothing is saved until the person presses Save.
+
+**Whose turn it is (Review page, the list of what the last pass left open).**
+
+> On `src/routes/_authenticated/review.tsx`, where the items of `getResolveStatus()` (from
+> `@/lib/resolveall.functions`) are listed (`last.remaining`), group them by each item's `layer` (a string, one of
+> `yours`, `researchable`, `recognition`, `form execution`, `external`; treat anything else as `yours`), in that order,
+> each group with its count, and stop describing the whole list as questions for the person. Headings and one line
+> each: `yours` -> "Yours to answer" / "Only you can say these. Each is asked once."; `researchable` -> "We are looking
+> these up" / "For example a previous employer's address. Nothing to do unless we ask you to choose."; `recognition` ->
+> "We could not read these" / "The form's wording was not understood. We are working on it; you may answer one if you
+> wish."; `form execution` -> "Answered, but the form did not take it" / "Your answer is on file. The next attempt
+> tries again."; `external` -> "Waiting on something else" / "For example the daily allowance of the writing model."
+> Only the `yours` group shows answer inputs and counts toward "answers would release them"; the other groups show the
+> item's `label` and "on {postings} applications" with no input (for `recognition`, an optional "Answer it anyway" link
+> that opens the same input as a `yours` item). The summary line becomes "{n} yours, {m} ours" where ours is the sum of
+> the other four groups. No new server functions, no schema changes.
+
 ## Production requests (all read-only unless said)
 
 1. `audit.yml` on `main` after merge (as above): the backlog layers, the read-back lines and the four wording classes.
