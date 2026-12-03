@@ -1,13 +1,13 @@
 # asr/life3: every Lovable and database step, in order (3 Dec 2026)
 
-Branch `asr/life3`; its first part (f0530a5) is on main as 2d2766f. Nothing below is applied by us; each step is a prompt to paste into
+Branch `asr/life3`; on main through 36fb4a2 (main 49c47d7). Current to main 49c47d7. Nothing below is applied by us; each step is a prompt to paste into
 Lovable, after the branch is merged to main. Do not apply `20261201150000_urgent_notices_live` at any step.
 Migration numbering follows docs/LOVABLE-ACTIVATION.md: #26 (send_review_band, on main, NOT yet applied: the
 generated types have no `send_review`), #29 (owner least privilege, this branch).
 
 | Order | Step | Kind | Needs |
 |---|---|---|---|
-| 1 | Publish main (2d2766f or later: it holds archive.mjs `actingFor`, merged from this branch) | publish | nothing |
+| 1 | Publish main (49c47d7 or later: it holds archive.mjs `actingFor`, listQuestionsPage, saveStructuredAnswer, listInbox, openInboxMessage) | publish | nothing |
 | 2 | Migration #29 owner least privilege | database | step 1 |
 | 3 | Migration #26 and the held band's switch | database + interface | nothing (inert until the person picks) |
 | 4 | Questions page: reconciled counts, safe edits of confirmed information | interface | step 1 (the two server functions) |
@@ -20,8 +20,8 @@ generated types have no `send_review`), #29 (owner least privilege, this branch)
 ## Step 2. Migration #29: owner least privilege
 
 The owner's decision: equal functionality for every member, not equal authority; the owner administers accounts
-and does not read a member's private content. Independent of #26 and #27. **Apply only after `asr/life2` is on
-main** (the archive job then names the person it reads for; the hourly rounds do not use these functions).
+and does not read a member's private content. Independent of #26 and #27. **Apply after step 1 (archive.mjs `actingFor` is on
+main since 2d2766f)** (the archive job names the person it reads for; the hourly rounds do not use these functions).
 
 Prompt:
 

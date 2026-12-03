@@ -27,6 +27,7 @@
  *
  * Pure apart from the `fetchText(url)` and `nominatim(url)` it is given. Logs: counts only.
  */
+import { publicAddress } from "./publichost.mjs";
 import { stateCode } from "./near.mjs";
 import { addressesFromHtml, postalAddress, dedupe } from "./employerhistory.mjs";
 import { sameEmployer, pageUrl, regionCode, streetKey, plainKey } from "./employerresearch.mjs";
@@ -246,12 +247,15 @@ export async function discover(role, { fetchText, nominatim = async () => null, 
   let pages = 0;
   const seen = new Set();
   const read = async (url) => {
+    // asr/life3: an untrusted address (a record's website tag, a page's link) is read only where it names a public site.
+    if (!publicAddress(url)) return null;
     if (seen.has(url) || pages >= maxPages || Date.now() > until) return null;
     seen.add(url);
     pages++;
     const got = await Promise.resolve(fetchText(url)).catch(() => null);
     if (!got || got.status !== 200 || !got.text) return null;
     counts.pagesRead++;
+    if (got.url && !publicAddress(got.url)) return null;
     return { url: got.url || url, html: String(got.text).slice(0, 1_500_000) };
   };
   const keep = (page, list, hq = false) => {

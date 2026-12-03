@@ -14037,5 +14037,32 @@ if (process.features?.typescript) {
   check("delisted: the quick reader hands on a whole list just read, and only that", seenFull, [["acme", 1]]);
 }
 
+// Assurance (agent LIFE3, security assessment of the combined release): the employer-address discovery reads
+// addresses taken from untrusted text (an OpenStreetMap record's website tag, an employer page's links, a redirect);
+// it never reaches this machine, the runner's metadata service or a private network, by address or by redirect.
+{
+  const PH = await import("./publichost.mjs");
+  check("publichost: only a public site by name, never a number, this machine or a network-only name", [
+    "https://www.example-school.test/directions", "http://169.254.169.254/metadata/instance", "http://127.0.0.1:5432/", "https://localhost/x", "https://[::1]/x",
+    "https://intranet/x", "https://files.internal/x", "https://user:pw@www.example.test/", "file:///etc/passwd", "https://0x7f.1/", "https://2130706433/",
+  ].map((u) => PH.publicAddress(u)), [true, false, false, false, false, false, false, false, false, false, false]);
+  const asked = [];
+  const fake = async (url) => {
+    asked.push(url);
+    if (url === "https://www.chain-example.test/stores") return { status: 302, headers: { get: () => "http://169.254.169.254/metadata/instance?api-version=2021-02-01" } };
+    if (url === "https://www.chain-example.test/a") return { status: 301, headers: { get: () => "/b" } };
+    return { status: 200, headers: { get: () => null }, text: async () => "ok" };
+  };
+  const refused = await PH.fetchPublic("https://www.chain-example.test/stores", {}, { fetchFn: fake });
+  const followed = await PH.fetchPublic("https://www.chain-example.test/a", {}, { fetchFn: fake });
+  const fs = await import("node:fs");
+  const prep = fs.readFileSync(new URL("./employerprep.mjs", import.meta.url), "utf8");
+  const find = fs.readFileSync(new URL("./employerfind.mjs", import.meta.url), "utf8");
+  check("publichost: a redirect to the metadata service is never asked; a redirect on the same site is; the employer-address reader uses it for every page and robots file", [
+    refused, asked.includes("http://169.254.169.254/metadata/instance?api-version=2021-02-01"), followed?.finalUrl, followed?.status,
+    /redirect: "follow"/.test(prep), (prep.match(/fetchPublic\(/g) ?? []).length >= 2, /if \(!publicAddress\(url\)\) return null;/.test(find), /if \(got\.url && !publicAddress\(got\.url\)\) return null;/.test(find),
+  ], [null, false, "https://www.chain-example.test/b", 200, false, true, true, true]);
+}
+
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);
