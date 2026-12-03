@@ -24,7 +24,7 @@ Production state: autopilot is **OFF** (the owner's STOP). It stays off until th
 application can be production-proven tonight as sent. Rehearsals (submit unchecked) and read-only audits are the
 production evidence available.
 
-Last reconciled: 04:45 UTC. main = 070e15f.
+Last reconciled: 05:20 UTC. main = 2d2766f.
 
 ## A. Discovery and platform expansion
 
@@ -59,7 +59,11 @@ Last reconciled: 04:45 UTC. main = 070e15f.
 | B10 | Duplicate prevention and accurate submission evidence | THRU | TESTED | submitgate / begin_submit / send_hold unchanged. "Not offered again: 14" in round 47028313677. |
 | B11 | Confirmed / probable / failed / held classification accurate | THRU/LIFE | WIP | |
 | B12 | Greenhouse phone-country verdict (picktaken) | EXE | TESTED | Merged 3fa7515. checks 47021308576 8/8. |
-| B13 | Raw form controls filled, never asked (Paylocity, end-date ids, question_NNN) | EXE/REC | WIP | Resolve pass 47030796597 still lists "end-date-year-0" and "question_2048…". |
+| B13 | Raw form controls filled, never asked (Paylocity, end-date ids, question_NNN) | EXE/REC | TESTED (EXE part) | EXE ae6a0fd merged: historyaddress.mjs; checks 47031330649 8/8. Paylocity rehearsal 47034309350 running (submit off). REC part (end-date, question_NNN) WIP. |
+| B14 | Form recovery: format refusals retyped in the asked shape | EXE | TESTED | formrecover.mjs, REFIXED format-refusal; selftest 3/3 (before 1/3). |
+| B15 | Human-verification / access-restriction classifications audited: genuine vs misclassified form failure vs expired session vs recoverable error | THRU | WIP | Owner priority, 05:15 UTC. |
+| B16 | Blocked opportunities recovered through authorized alternatives (same vacancy on the employer site or another ATS, employer-direct URL); counts before/after | THRU | WIP | Never bypass a check; otherwise a clear hand-off. |
+| B17 | Original-versus-current comparison (discovery, throughput, automation, reliability, user intervention) | COORD | WIP | Morning report. |
 
 ## C. Question and recognition intelligence
 
@@ -113,7 +117,7 @@ Last reconciled: 04:45 UTC. main = 070e15f.
 | # | Requirement | Owner | Status | Evidence / next |
 |---|---|---|---|---|
 | F1 | Fresh security assessment of the combined release | LIFE | WIP | |
-| F2 | Authentication, authorization, least privilege | LIFE | WIP | Migration 20261212110000 plus adversarial tests. |
+| F2 | Authentication, authorization, least privilege | LIFE | TESTED (not applied) | Merged 2d2766f: migration 20261212110000. e2e 47025305717: the owner reads 0 of another person's rows in 42 tables, 0 of 4 credential columns; members refused 7 of 7 admin functions; the owner still approves and revokes. checks 47032730223 8/8; loadtest 47032733576. Lovable must apply it (handoff). |
 | F3 | Tenant isolation, credential protection | LIFE | TESTED | Earlier RLS, sealing and isolation tests. Re-assessed in F1. |
 | F4 | Untrusted posting and email content | LIFE | TESTED | Earlier fencing. Re-assessed in F1. |
 | F5 | START/STOP enforced | COORD | PROVEN | Every lane of rounds 47021696519 and 47028313677 logs "Autopilot is off — nothing will be applied to". |
@@ -122,7 +126,8 @@ Last reconciled: 04:45 UTC. main = 070e15f.
 | F8 | Production evidence | COORD | WIP | |
 | F9 | Rollback and recovery | COORD | TESTED | Every merge is a merge commit and revertible. Migrations are additive and idempotent. |
 | F10 | Technical and maintenance documentation | COORD | WIP | docs/HANDOFF-2026-12-03.md, at the end. |
-| F11 | Public logs carry no employer names | REC | WIP | Defect found tonight: resolve pass 47030796597 prints raw wordings with employer names. |
+| F12 | Fixtures carry no real address of a person's former employer | COORD | TESTED | 95486b6 replaced every real street, house number and ZIP (unit 1453/1453). Older commits keep them in history (owner decision: rewriting public history is not done). |
+| F11 | Public logs carry no employer names | REC/LIFE | WIP | Defect found tonight: resolve pass 47030796597 prints raw wordings with employer names. |
 
 ## Integration log (tonight)
 
@@ -130,3 +135,6 @@ Last reconciled: 04:45 UTC. main = 070e15f.
 - e79aa9d / a9e9ae0: asr/rec2 (persistence e2e, relatives by scope, capacity, questiongroups, address columns). checks on c9874a5 (47028041339): 8/8.
 - c9874a5: Lovable applied 20261212100000, verified all true.
 - 8a7b07e: Lovable, three-section Questions page plus one-click saving (no server files touched).
+- ae6a0fd: asr/exe (address controls never person questions; format-refusal recovery). checks 47031330649 8/8.
+- 95486b6: privacy scrub of real addresses in fixtures, plus this tracker.
+- 2d2766f: asr/life3 f0530a5 (least privilege, Settings and Inbox reads small). checks 47032730223 8/8.
