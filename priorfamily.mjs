@@ -22,6 +22,7 @@
  */
 import { questionKey } from "./normalize.mjs";
 import { onceAsked } from "./labelagain.mjs";
+import { agencyClause } from "./agency.mjs";
 
 /** Every word a prior-employment question may use besides the employer. */
 const VOCAB = new Set(("have has had are were was is do did will you your ever previously currently presently now before past prior previous former current at any time " +
@@ -55,7 +56,8 @@ const GROUP = [
   /\s*(?:or|and)\s+any\s+(?:entity|company|organization|business)\s+related\s+(?:in any way\s+)?to\s+(?:these companies|this employer|it|them)\b/g,
 ];
 /** "employed by a X brand", "an X legal entity": one of the employer's own, said with the employer's name. */
-const OWN_ONE = /\b(?:a|an|any|the)\s+this employer\s+(?:affiliate|subsidiary|company|brand|legal entity|entity|division|practice)\b/g;
+// (asr/rec2, owner 3 Dec 2026: "an X agency", "an X firm" is the employer's own unit too; a staffing agency is agency.mjs's.)
+const OWN_ONE = /\b(?:a|an|any|the)\s+this employer\s+(?:affiliate|subsidiary|company|brand|legal entity|entity|division|practice|agency|firm|business)\b/g;
 // --- What may follow the question (Operation Assurance, agent REC; production wordings of 2 Dec 2026) ---------------
 // Read sentence by sentence, by what a sentence DOES, never by its exact words. A sentence that asks for anything in
 // this field (a date, a reason, a name, a list) leaves the whole question to the person, as before.
@@ -209,9 +211,13 @@ function readFamily(question, company = "") {
   // Cut short ("... or any of"): only the start, never read as whole.
   if (/\b(or|and|of|any|its|their|our|the|by|for|at|with|including|as|a|an|to|either|in|such)$/.test(k) || /…|\[…\]|\.\.\.$/.test(first)) return no("cut short");
   if (!/^(have|has|had|are|were|was|is|do|did) you\b/.test(k)) return no("not asked of the person as a yes or no");
-  if (UNCOVERED.test(k)) return no("what the complete-history statement does not cover", k.match(UNCOVERED)?.slice(0, 1) ?? []);
+  // asr/rec2 (agency.mjs): the employer's own agency is one of its companies (the group); work there THROUGH a staffing
+  // agency is a clause of its own, read and set aside here (the answer then needs a work history with no placement on it).
   let group = false;
   { const next = k.replace(OWN_ONE, "this employer"); if (next !== k) { group = true; k = next; } }
+  const clause = agencyClause(k);
+  if (clause) k = clause.rest;
+  if (UNCOVERED.test(k)) return no("what the complete-history statement does not cover", k.match(UNCOVERED)?.slice(0, 1) ?? []);
   for (const re of GROUP) {
     const next = k.replace(re, " ").replace(/\s+/g, " ").trim();
     if (next !== k) { group = true; k = next; }
@@ -247,5 +253,5 @@ function readFamily(question, company = "") {
   const variant = narrowed || /\b(not|excluding|except)\b/.test(k) ? "capacity" : "any";
   // The employer's own name in another writing ("Acme" for Acme Parts) is the employer, not another name to look for.
   const others = [...new Set(extra)].filter((n) => !SAME(n, company));
-  return { ok: true, read: { names: [String(company).trim(), ...others], group: group || others.length > 0, variant, key: k, ...(after ? { followUp: true } : {}) } };
+  return { ok: true, read: { names: [String(company).trim(), ...others], group: group || others.length > 0, variant, key: k, ...(after ? { followUp: true } : {}), ...(clause ? { agency: true } : {}) } };
 }

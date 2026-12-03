@@ -45,6 +45,7 @@ import { withoutMachineTail } from "./labeltail.mjs";
 import { itemCut, WHOLE_RE } from "./stopwords.mjs";
 import { mayName } from "./employerfamily.mjs";
 import { priorFamily, useSameFirm } from "./priorfamily.mjs";
+import { placedByAgency, agencyEntry, staffingAgency } from "./agency.mjs";
 import { standingOf } from "./standing.mjs";
 import { AFFILIATIONS_KEY, affiliationsOf, relativeAt } from "./affiliations.mjs";
 import { workAvailability, asksAvailability, availabilityPicks, availabilityAnswer } from "./availprofile.mjs";
@@ -399,7 +400,11 @@ export function deducePrior(question, p = {}, roles = [], statementAt = null) {
   if (names.some((n) => joined(n).length < 2)) return null;
   const yesNames = [...aliasesOf(q.names), ...(q.group ? ownedBy(q.names) : [])];
   const history = workHistory(roles, p?.resume_text ?? "");
-  const there = history.filter((h) => yesNames.some((n) => historyNames(h, n)));
+  // asr/rec2 (agency.mjs; owner, 3 Dec 2026): an entry that reads as a placement ("Adecco (assigned to X)", "X via
+  // Adecco") is never direct employment at X: an unrelated staffing agency is not the employer. It is the employer
+  // only where the question is about the agency itself, or the families' data makes the two one company (yesNames).
+  const asksAgency = q.names.some((n) => staffingAgency(n));
+  const there = history.filter((h) => yesNames.some((n) => historyNames(h, n)) && (asksAgency || !agencyEntry(h.name)));
   // Named on the work history only as a related company: theirs to say.
   if (!there.length && history.some((h) => names.some((n) => historyNames(h, n)))) return null;
   if (there.length) {
@@ -536,6 +541,10 @@ export function deducePriorFamily(question, p = {}, roles = [], statementAt = nu
   const r = deducePrior(plainPrior(fam), p, roles, statementAt);
   if (!r?.answer) return null;
   if (r.answer === "Yes" && (fam.variant === "capacity" || fam.followUp)) return null;
+  // asr/rec2 (agency.mjs; owner, 3 Dec 2026): the wording covers work there through a staffing agency. An agency that
+  // placed the person is not the employer and may be all their resume names: a "No" only where the work history shows
+  // no staffing agency and no placement; a "Yes" still only from direct employment on the work history (above).
+  if (fam.agency && r.answer === "No" && placedByAgency(roles, p?.resume_text ?? "")) return null;
   // asr/rec: the other names the question gives the employer (its brands in brackets, a parent, a name the posting
   // does not carry): a "No" only where the resume and the work history name none of them either, in any spelling;
   // named anywhere, it is the person's (never a "Yes" from a name the posting does not carry).

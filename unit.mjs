@@ -12767,11 +12767,11 @@ if (process.features?.typescript) {
     read("Are you currently, or have you previously worked within an Acme Parts agency?"), read("Have you ever worked for Acme Parts directly or through an agency?"), read("Have you ever worked for Beta Foods or an affiliated organization?"), read("Have you worked for or its affiliated practices?"),
     read("Have you ever been employed by, worked as a contingent worker, contractor, intern, extern, or otherwise provided services to Acme Parts or any of its affiliates or subsidiaries, including Acme Tools/Hardware, Boltwell, Cogsworth Care, and Oak Lane Supply?"),
   ], [[false, "capacity", true, []], [false, "any", true, []], [true, "capacity", true, []], [false, "any", true, []],
-    [true, "any", true, ["bolts 33", "gearhouse", "sprocket supply"]], [true, "any", true, ["bj gears", "gearhouse", "sprocket"]], [true, "any", false, []], [false, "any", false, []], [false, "any", true, []], [false, "any", false, []], "what the complete-history statement does not cover", "what the complete-history statement does not cover", "named by a name the posting does not carry", "the employer is not named",
+    [true, "any", true, ["bolts 33", "gearhouse", "sprocket supply"]], [true, "any", true, ["bj gears", "gearhouse", "sprocket"]], [true, "any", false, []], [false, "any", false, []], [false, "any", true, []], [false, "any", false, []], [true, "any", false, []], [false, "any", false, []], "named by a name the posting does not carry", "the employer is not named",
     [true, "any", false, ["acme tools", "acme hardware", "boltwell", "cogsworth care", "oak lane supply"]]]);
   check("prior employment, what stays the person's: acquisitions, predecessors, legacy companies, an agency, a government, relatives, applications, interviews, details asked here, a termination, another organisation, a tool, a job title, a label in title case", [
     "Have you ever worked for Acme Parts or any company it has acquired (e.g. Gearhouse)?", "Have you ever worked for Acme Parts or any of its predecessor companies?", "Have you ever been employed by Acme Parts or any of its legacy companies?",
-    "Have you ever worked for Acme Parts directly or through an agency?", "Have you ever worked for Acme Parts or a government entity?", "Have you or a relative ever worked for Acme Parts?", "Have you applied for employment with Acme Parts previously?",
+    "Have you ever worked for Acme Parts or through a government agency?", "Have you ever worked for Acme Parts or a government entity?", "Have you or a relative ever worked for Acme Parts?", "Have you applied for employment with Acme Parts previously?",
     "Have you ever interviewed with Acme Parts?", "Have you ever worked for Acme Parts? If so, when?", "Have you ever worked for Acme Parts? Please Explain.", "Have you worked at Acme Parts before? (Dates)", "Have you ever been employed and Terminated by Acme Parts?",
     "Have you ever worked for Beta Foods?", "Have you worked with Excel?", "Have you ever worked for Acme Parts as a Driver?",
     "Have you ever been employed by Acme Parts? If yes, please provide the dates and your manager.", "Have you worked for or its affiliated practices?",
@@ -12811,7 +12811,7 @@ if (process.features?.typescript) {
   const m = String(run.stdout).match(/settled (\d+) of (\d+) \([\d.]+%\), postings (\d+) of (\d+) \([\d.]+%\); wrong (\d+)/);
   const stands = String(run.stdout).match(/as production stands[^:]*: settled (\d+) wordings on (\d+) postings/);
   check("production wordings (loadtest/heldout/production): no wrong answer on any masked production wording, and the share settled does not fall below the certified one",
-    [run.status, m ? [Number(m[5]), Number(m[1]) >= 41, Number(m[3]) >= 111, Number(m[2])] : null, stands ? Number(stands[2]) >= 41 : null], [0, [0, true, true, 145], true]);
+    [run.status, m ? [Number(m[5]), Number(m[1]) >= 42, Number(m[3]) >= 116, Number(m[2])] : null, stands ? Number(stands[2]) >= 41 : null], [0, [0, true, true, 145], true]);
 }
 
 {
@@ -13467,6 +13467,46 @@ if (process.features?.typescript) {
     /to anon/.test(body), body.indexOf("grant select, insert, update, delete on public.employer_addresses to authenticated") < body.indexOf("enable row level security"), /\bexecute\s+(format|'|\$)/i.test(body), /set search_path = ''/.test(body),
     /security definer/i.test(body), /drop (table|column)\b/i.test(body), fs.existsSync(new URL("./loadtest/employer-address-evidence.test.sql", import.meta.url)),
   ], [5, true, true, false, true, false, true, false, false, true]);
+}
+
+{
+  // asr/rec2 (owner, 3 Dec 2026): a staffing agency told apart from direct employment (agency.mjs). The employer's own
+  // agency is one of its companies; work there through a staffing agency is answered "No" only where the work history
+  // shows no agency and no placement; an unrelated agency on the history is never the employer.
+  process.env.RESOLVEALL_IMPORT_ONLY = "1";
+  const AG = await import("./agency.mjs");
+  const AP = await import("./answerpath.mjs");
+  const { priorFamily } = await import("./priorfamily.mjs");
+  const C = "Acme Parts";
+  check("agency: a staffing firm by its name (the national ones, or the words such a name carries), never a shop that starts the same; the clause of a question that speaks of work through one, never a government agency or the employer's own", [
+    ["Adecco", "Kelly Services", "Robert Half International", "Hartsdale Staffing LLC", "Lakeside Grocers", "Kellys Bakery", "Volta Charging", "Apex Parts"].map(AG.staffingAgency),
+    ["have you ever worked for this employer either directly or through a staffing agency", "have you ever worked at this employer as an agency temp or contractor", "have you worked for this employer through an agency",
+      "have you ever worked for a government agency", "have you worked within an this employer agency"].map((k) => AG.agencyClause(k)?.rest ?? null),
+  ], [[true, true, true, true, false, false, false, false],
+    ["have you ever worked for this employer", "have you ever worked at this employer or contractor", "have you worked for this employer", null, null]]);
+  const direct = [{ company: "Lakeside Grocers", title: "Cashier", start_date: "2019-01", end_date: "2024-01" }];
+  const placed = [{ company: "Adecco", title: "Picker", start_date: "2017-01", end_date: "2018-01", details: "Assigned to a parts warehouse" }, ...direct];
+  check("agency: a work history shows a placement by an agency's name, a role that says so, or a resume line; a plain one shows none", [
+    AG.placedByAgency(direct, "Cashier, Lakeside Grocers, 2019 - 2024"), AG.placedByAgency(placed, ""), AG.placedByAgency([{ company: "Ridgeline Logistics", title: "Warehouse Temp" }], ""),
+    AG.placedByAgency([], "Picker, Adecco, 2018 - 2019"), AG.placedByAgency([], "Analyst (contract through Insight Global), Brightline, 2020 - 2021"), AG.placedByAgency([{ company: "Brightline", title: "Analyst", details: "Reported weekly" }], "Analyst, Brightline, 2020 - 2021"),
+  ], [false, true, true, true, true, false]);
+  const at = "2026-12-01T12:00:00Z";
+  const person = (roles, resume, said = "Yes") => [{ posting_company: C, resume_text: resume, statements: said ? { resume_complete: said } : {} }, roles, said ? at : null];
+  const ans = (q, roles, resume, said) => { const [p, r, t] = person(roles, resume, said); return (AP.deducePrior(q, p, r, t) ?? AP.deducePriorFamily(q, p, r, t))?.answer ?? null; };
+  const through = "Have you ever worked for Acme Parts, either directly or through a staffing agency?";
+  const temp = "Have you ever worked at Acme Parts as an employee, an agency temp or a contractor?";
+  const own = "Are you currently, or have you previously worked within an Acme Parts agency?";
+  const plain = "Cashier, Lakeside Grocers, 2019 - 2024";
+  check("agency, the answer: through an agency is No only under the statement and where the history shows no agency and no placement; a placement, or no statement, is the person's; an unrelated agency on the history is never a Yes, direct employment is; the employer's own agency is its group", [
+    ans(through, direct, plain), ans(temp, direct, plain), ans(through, direct, plain, null), ans(through, placed, `Picker, Adecco, 2017 - 2018\n${plain}`), ans(temp, [{ company: "Ridgeline Logistics", title: "Warehouse Temp", start_date: "2016-01", end_date: "2017-01" }], "Warehouse Temp, Ridgeline Logistics, 2016 - 2017"),
+    ans("Have you ever worked for Acme Parts?", placed, `Picker, Adecco, 2017 - 2018\n${plain}`), ans(through, [{ company: "Adecco", title: "Picker", details: "Assigned to Acme Parts" }], "Picker, Adecco (assigned to Acme Parts), 2017 - 2018"),
+    ans(through, [{ company: "Acme Parts", title: "Clerk", start_date: "2015-01", end_date: "2016-01" }], "Clerk, Acme Parts, 2015 - 2016"),
+    ans(own, direct, plain), ans(own, direct, plain, null), Boolean(priorFamily(own, C)?.group), Boolean(priorFamily(through, C)?.agency), priorFamily("Have you ever worked for Acme Parts or through a government agency?", C),
+    AP.deducePrior("Have you previously worked for Adecco?", { posting_company: "Adecco", resume_text: plain, statements: { resume_complete: "Yes" } }, direct, at)?.answer ?? null,
+    AP.deducePrior("Have you previously worked for Adecco?", { posting_company: "Adecco", resume_text: "Picker, Adecco, 2017 - 2018", statements: { resume_complete: "Yes" } }, placed, at)?.answer ?? null,
+    ans("Have you ever worked for Acme Parts?", [{ company: "Adecco", title: "Picker", details: "Assigned to Acme Parts" }], "Picker, Adecco (assigned to Acme Parts), 2017 - 2018"),
+    ans("Have you ever worked for Acme Parts?", [{ company: "Acme Parts (via Adecco)", title: "Picker" }], "Picker, Acme Parts (via Adecco), 2017 - 2018"),
+  ], ["No", "No", null, null, null, "No", null, "Yes", "No", null, true, true, null, "No", "Yes", null, null]);
 }
 
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
