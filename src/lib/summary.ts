@@ -54,6 +54,8 @@ export function composeSummary(d: {
   coming?: Array<{ when: string; what: string }>;
   /** Every assessment still to take, wherever it was asked for: by email or on a portal. */
   assessments?: Array<{ what: string; due?: string | null; link?: string | null }>;
+  /** gen/assess: the six categories, already worded (assesscat.ts categoryLines); replaces "to take" when given. */
+  assessmentGroups?: string[];
   /** How the last thirty days of ApplyNow's own applications have been answered; `byYou` is the person's own, apart. */
   month?: { sent: number; interviews: number; offers: number; rejected: number; byYou?: number };
   /** What cannot wait and is still open (urgent_notices, once notices are live): who, what is asked, by when, the one thing to do. */
@@ -74,7 +76,11 @@ export function composeSummary(d: {
     for (const c of d.coming.slice(0, 10)) say(`  ${c.when} - ${short(c.what, 70)}`);
     say();
   }
-  if (d.assessments?.length) {
+  if (d.assessmentGroups?.length) {
+    say("ASSESSMENTS");
+    for (const l of d.assessmentGroups.slice(0, 60)) say(l);
+    say();
+  } else if (d.assessments?.length) {
     say(`ASSESSMENTS TO TAKE: ${d.assessments.length}`);
     for (const x of d.assessments.slice(0, 12)) say(`  ${short(x.what, 60)}${x.due ? ` - due ${x.due}` : ""}${x.link ? `\n    ${x.link}` : ""}`);
     say();

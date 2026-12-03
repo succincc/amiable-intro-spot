@@ -22,6 +22,7 @@ import { login, memberActAs, ownerRound, signInEmail } from "./enginecreds.mjs";
 import { sendsReviewBand, storedReviewChoice } from "./reviewband.mjs";
 import { passwordFits, makePassword } from "./passwords.mjs";
 import { employmentVerdict } from "./employment.mjs";
+import { confirmedLicences, credentialVerdict, recordText } from "./credgate.mjs"; // gen/assess: a license the record does not show
 import { postedFrom } from "./postdate.mjs";
 import { systemWall, wallNote, sightingAt } from "./walls.mjs";
 import { watchLeaving, nothingLeft } from "./leftafter.mjs";
@@ -18164,6 +18165,20 @@ const main = async () => {
               console.log(`    not applying to ${job.title} @ ${job.company ?? "?"}: ${v.why}`);
               await patchJob(job.id, { status: "skipped", skip_reason: v.why }).catch(() => {});
               used("set aside at the last moment: an employment type not chosen");
+              taken--;
+              continue;
+            }
+          }
+          // gen/assess (credgate.mjs): a posting that requires a license or certification (RN, LPN, CNA,
+          // pharmacist, therapist, CDL...) that the resume, the target role and the confirmed qualifications
+          // do not show is not qualified: never opened. A record that shows it keeps every such posting.
+          {
+            const v = credentialVerdict(job, recordText({ profile: profileRow ?? {}, roles: ROLE_ROWS, confirmed: [...CONFIRMED_QUALS, ...confirmedLicences(KNOW.answers)] }));
+            if (!v.keep) {
+              hideJob(job);
+              console.log(`    not applying: a ${v.key} credential is required and the record does not show one`);
+              await patchJob(job.id, { status: "skipped", skip_reason: v.why }).catch(() => {});
+              used("set aside at the last moment: a license or certification the record does not show");
               taken--;
               continue;
             }

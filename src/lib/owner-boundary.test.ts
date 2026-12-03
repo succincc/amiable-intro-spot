@@ -75,7 +75,21 @@ describe("the panel never hands the owner's session another person's rows", () =
   it("the browser reaches only the signed-in person's own folder of the file store, and never the archive", () => {
     const uses = all.filter((f) => /\.storage\s*\.\s*from\(|storage\.from\(/.test(noComments(f.text))).map((f) => f.path).sort();
     // The upload (the person's own folder) and the owner's removal of a person (the server's key, behind the owner's check).
-    expect(uses).toEqual(["components/mission-control/resume-upload.tsx", "lib/memberpurge.server.ts"]);
+    // GENESIS (GEN-PANEL): and the owner's short-lived links to the screenshots members attach to a problem report,
+    // made with the owner's own session (storage RLS) in a handler that has asked is_app_owner first, from the
+    // "support" bucket only.
+    // GENESIS (GEN-PANEL): a problem report's screenshot, uploaded to the member's own folder of the "support" bucket.
+    expect(uses).toEqual(["components/mission-control/report-problem.tsx", "components/mission-control/resume-upload.tsx", "lib/memberpurge.server.ts", "lib/support.functions.ts"]);
+    const report = noComments(all.find((f) => f.path === "components/mission-control/report-problem.tsx")!.text);
+    expect(report).toMatch(/const me = \(await supabase\.auth\.getUser\(\)\)\.data\.user\?\.id;/);
+    expect(report).toMatch(/const path = `\$\{me\}\/\$\{crypto\.randomUUID\(\)\}\.\$\{ext\}`;/);
+    expect([...report.matchAll(/\.storage\s*\.\s*from\(([^)]*)\)\s*\.\s*(\w+)/g)].map((m) => `${m[1]}.${m[2]}`)).toEqual(['"support".upload']);
+    const support = noComments(all.find((f) => f.path === "lib/support.functions.ts")!.text);
+    expect([...support.matchAll(/\.storage\s*\.\s*from\(([^)]*)\)\s*\.\s*(\w+)/g)].map((m) => `${m[1]}.${m[2]}`)).toEqual(['"support".createSignedUrl']);
+    const listing = support.slice(support.indexOf("export const listReports"), support.indexOf("export const", support.indexOf("export const listReports") + 10));
+    expect(listing.indexOf("await isOwner(sb)")).toBeGreaterThan(-1);
+    expect(listing.indexOf("await isOwner(sb)")).toBeLessThan(listing.indexOf(".storage"));
+    expect(support).not.toMatch(/client\.server/);
     const upload = all.find((f) => f.path === "components/mission-control/resume-upload.tsx")!.text;
     expect(upload).toMatch(/const path = `u\/\$\{me\}\/resume\/\$\{sha256\}\.\$\{ext\}`;/);
     expect(upload).toMatch(/const me = \(await supabase\.auth\.getUser\(\)\)\.data\.user\?\.id;/);
