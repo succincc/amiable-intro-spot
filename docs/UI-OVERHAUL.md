@@ -928,7 +928,6 @@ whose result never lands stops being pending after 30 minutes and reads
 (remoteonly.mjs).
 
 
-<<<<<<< HEAD
 ## 21. Genesis consumer interface shell (gen/ui, 3 Dec 2026)
 
 The interface is built in code now (owner decision, 3 Dec). Design brief: docs/genesis/coord-lovable.md
@@ -956,20 +955,20 @@ New components and pages:
 | Name | File | What it is |
 |---|---|---|
 | `Wordmark`, `BetaPill`, `PoweredBy`, `AvatarButton` | `brand.tsx` | The lowercase "applynow." wordmark; the round avatar button to Profile (top right); the Beta pill and its sheet (exact Beta text, "Report a problem"); the signature "Powered by Powerhouse-grade technology." (login, welcome, introduction, app footer, About) |
-| `ReportProblem` | `report-problem.tsx` | PLACEHOLDER until PANEL replaces it: says "Coming soon" (uiwiring flags the words, as it should, until then). Contract: open and onClose props |
-| `ConnectedIntelligence` | `connected-intelligence.tsx` | PLACEHOLDER until PANEL replaces it: renders today's `AiKey` and `ResumesCard` (resume mode and the optional premium keys) so nothing is lost. No props |
+| `ReportProblem` | `report-problem.tsx` | PANEL's form (see the GENESIS Home section); the Beta sheet opens it. Contract: open and onClose props |
+| `ConnectedIntelligence` | `connected-intelligence.tsx` | PANEL's component, rendered in Settings, Connected Intelligence. No props |
 | `ProductIntro` | `product-intro.tsx` | The post-onboarding introduction: eight swipeable cards (arrow keys, Next and Back too), Skip on every card, Start or Not yet on the last; never marks itself seen and never presses START (callers do). Settings, About, "Watch the introduction" replays it |
 | `PageHeader` | `page-header.tsx` | A page's title and one plain sentence |
 | `SettingsSection` | `settings-controls.tsx` | One group of the existing settings blocks: account, search, notifications, calling, contact, work, resume, interview-availability |
 | `/applications` | `applications.tsx` | Applications in words (`@/lib/appstatus`): Sent, awaiting confirmation; Confirmed; Interview; Offer; Not selected; and Needs you listed apart. An attempt is never counted as an application; tiles for sent, confirmed, interviews, offers; each row opens the posting details |
 | `/interviews` | `interviews.tsx` | Booked interviews (`getActivity` booked list), interview requests from the inbox (`listInbox`, category interview), when you can interview (availability and `SchedulingCard`), practice |
-| `/profile` | `profile.tsx` | Contact details, resume, work history, Answers on file (to `/review` and `/answers`), preferences |
+| `/profile` | `profile.tsx` | Contact details, resume (with the resume mode, `ResumesCard`), work history, Answers on file (to `/review` and `/answers`), preferences |
 | `/settings` | `settings.tsx` | Sections: Account, Search preferences, Connected Intelligence, Notifications, Calling, About, Administration (owner only) |
 | `/about` | `about.tsx` | About ApplyNow, under the hood: the eleven technology cards and the heritage text from `@/lib/brand`, measured facts only, no multiplier against Advanced DM Bot; public, linked from every footer |
 
 The approved words (signature, Beta text, catalog, heritage, introduction) live in `@/lib/brand` and
 brand.test.ts holds them to the brief.
-=======
+
 ## GENESIS: Home, Connected Intelligence, Report a Problem (GEN-PANEL, 3 Dec 2026)
 
 Built in GitHub (the owner's change of 3 Dec: the interface is ours; Lovable applies migrations and publishes).
@@ -982,4 +981,3 @@ activity in sentences, and `HomeFooter` (the signature and a link to About Apply
 `getConnectedIntelligence`, `saveConnectedIntelligence`, `revokeConnection`). The Beta sheet opens `ReportProblem`
 (`report-problem.tsx`, `submitReport`; the screenshot goes to the member's own folder of the `support` bucket).
 `listMyReports` has no control yet.
->>>>>>> origin/main

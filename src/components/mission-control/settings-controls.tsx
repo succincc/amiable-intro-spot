@@ -132,7 +132,11 @@ export function SettingsSection({ name, isOwner = false }: { name: SettingsSecti
     case "work":
       return <ExperienceBlock />;
     case "resume":
-      return <ResumeUpload initial={profile} open />;
+      // The resume mode (and its optional premium keys) lives with the resume.
+      return <div className="space-y-3">
+        <ResumeUpload initial={profile} open />
+        <ResumesCard />
+      </div>;
     case "interview-availability":
       return <div className="space-y-3">
         <InterviewAvailabilityBlock initial={profile} />

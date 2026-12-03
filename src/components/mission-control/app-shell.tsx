@@ -1,5 +1,5 @@
 import { type ReactNode } from "react";
-import { Link, useNavigate } from "@tanstack/react-router";
+import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import {
@@ -51,6 +51,8 @@ export function AppShell({
   isOwner?: boolean;
 }) {
   const navigate = useNavigate();
+  // Home carries its own footer (HomeFooter); every other page gets the signature here.
+  const onHome = useRouterState({ select: (st) => st.location.pathname === "/dashboard" });
   const loadJourney = useServerFn(getJourney);
   const loadActivity = useServerFn(getActivity);
   const journey = useQuery({
@@ -192,9 +194,11 @@ export function AppShell({
           <AvatarButton />
         </div>
         <div className="mx-auto max-w-5xl">{children}</div>
-        <footer className="mx-auto mt-12 max-w-5xl border-t border-border pt-4">
-          <PoweredBy withAbout />
-        </footer>
+        {onHome ? null : (
+          <footer className="mx-auto mt-12 max-w-5xl border-t border-border pt-4">
+            <PoweredBy withAbout />
+          </footer>
+        )}
       </main>
 
       {/* Mobile bottom bar */}
