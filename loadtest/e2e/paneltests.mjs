@@ -21,6 +21,10 @@ const MEMBER = "00000000-0000-4000-8000-000000000002";
 const FILES = [
   ["src/lib/assessments.e2e.test.ts", 3, {}],
   ["src/lib/assess-permitted.e2e.test.ts", 1, { E2E_MOCK2: "1", M2_UID: MEMBER, M2_PORTAL: PORTAL, SEAL_KEY: "" }],
+  // asr/life: one click on a structured answer (idempotent, compare-and-set, legal answers confirmed, per person).
+  ["src/lib/oneclick.e2e.test.ts", 7, {}],
+  // asr/life: the Inbox reads headers only, a page at a time; a message opened is marked read; per person.
+  ["src/lib/inbox.e2e.test.ts", 3, {}],
   ["src/lib/journey.e2e.test.ts", 6, {}],
 ];
 await stack(2, 1, {});

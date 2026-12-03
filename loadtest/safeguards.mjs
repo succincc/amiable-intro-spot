@@ -219,7 +219,9 @@ function env(db, { as = OWNER } = {}) {
   e.rpc = (name, body = {}) => hit(name, { body }, async () => {
     // An array argument as PostgREST passes one to an array parameter (text[], uuid[]); an object as jsonb.
     const args = Object.entries(body).map(([k, v]) => `${k} := ${Array.isArray(v) ? lit(arrayLiteral(v)) : lit(v)}`).join(", ");
-    return JSON.parse(await psql(db, `select to_jsonb(public.${name}(${args}))`, as));
+    // As archive.mjs sends it (actingFor): the owner's login acting for the person whose rows are read out.
+    const act = ar.actingFor(name, body, as)["x-act-as"];
+    return JSON.parse(await psql(db, `${act ? `set request.headers = '{"x-act-as":"${act}"}'; ` : ""}select to_jsonb(public.${name}(${args}))`, as));
   });
   e.storage = {
     put: (path, buf) => hit("put", { path, md5: md5(buf) }, async () => {
