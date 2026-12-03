@@ -158,7 +158,7 @@ Interface: one sentence changes. On the assessment card, after "I did it", show 
 now reads "Marked done. The application that was waiting on it goes back in the queue once the employer's page or
 their mail shows the assessment complete."). If the card already shows `said`, nothing is needed.
 
-## Owner least privilege (3 Dec 2026): migration #28
+## Owner least privilege (3 Dec 2026): migration #29
 
 The owner's decision: equal functionality for every member, not equal authority; the owner administers accounts
 and does not read a member's private content. Independent of #26 and #27. **Apply only after `asr/life2` is on
@@ -177,7 +177,7 @@ Verify (read only): "Run, not as a migration: `select (select count(*) from pg_p
 
 And that nothing of anybody's is open to a signed-in person but their own (read only): "Run, not as a migration: `select count(*) as person_tables, count(*) filter (where not c.relrowsecurity) as without_row_security from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind = 'r' and exists (select 1 from pg_attribute a where a.attrelid = c.oid and a.attname = 'user_id' and not a.attisdropped);`" expect `without_row_security = 0`.
 
-Rollback: "Run once: `drop policy if exists "app owner reads artifacts" on storage.objects; create policy "app owner manages artifacts" on storage.objects for all to authenticated using (bucket_id = 'artifacts' and public.is_app_owner()) with check (bucket_id = 'artifacts' and public.is_app_owner());`" and re-apply `archive_rows` from 20261129070000 and `archive_rows2` from 20261129100000. The engine works with or without #28.
+Rollback: "Run once: `drop policy if exists "app owner reads artifacts" on storage.objects; create policy "app owner manages artifacts" on storage.objects for all to authenticated using (bucket_id = 'artifacts' and public.is_app_owner()) with check (bucket_id = 'artifacts' and public.is_app_owner());`" and re-apply `archive_rows` from 20261129070000 and `archive_rows2` from 20261129100000. The engine works with or without #29.
 
 No interface change. The owner's page already shows accounts and counts only (`admin_overview`), and the panel
 sends no `x-act-as` (tested).
