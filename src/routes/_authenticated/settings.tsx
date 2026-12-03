@@ -8,6 +8,7 @@ import { ConnectedIntelligence } from "@/components/mission-control/connected-in
 import { PageHeader } from "@/components/mission-control/page-header";
 import { ProductIntro } from "@/components/mission-control/product-intro";
 import { SettingsSection } from "@/components/mission-control/settings-controls";
+import { NeverShowAssessmentsRow } from "@/components/mission-control/assess-never-show";
 import { cn } from "@/lib/utils";
 import { getJourney } from "@/lib/journey.functions";
 export const Route = createFileRoute("/_authenticated/settings")({
@@ -135,7 +136,12 @@ function SectionBody({ name, isOwner }: { name: SectionKey; isOwner: boolean }) 
     case "account":
       return <SettingsSection name="account" isOwner={isOwner} />;
     case "search":
-      return <SettingsSection name="search" isOwner={isOwner} />;
+      return (
+        <div className="space-y-4">
+          <SettingsSection name="search" isOwner={isOwner} />
+          <NeverShowAssessmentsRow />
+        </div>
+      );
     case "connected":
       return <ConnectedIntelligence />;
     case "notifications":

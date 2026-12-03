@@ -1,3 +1,4 @@
+import { SetAsideApplications } from "@/components/mission-control/assess-never-show";
 import { useState } from "react";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
@@ -261,6 +262,13 @@ function Tile({
       <div className="text-sm text-muted-foreground">{label}</div>
       <div className="type-stat mt-2">{value === null ? "…" : value.toLocaleString()}</div>
       {note ? <div className="mt-2 text-xs text-muted-foreground">{note}</div> : null}
+      <section className="glass-card space-y-3 p-5" aria-labelledby="set-aside-title">
+        <h2 id="set-aside-title" className="type-section">Set aside</h2>
+        <p className="text-sm text-muted-foreground">
+          Applications set aside because the employer requires a test you must take yourself. Reopen any of them.
+        </p>
+        <SetAsideApplications />
+      </section>
     </div>
   );
 }
