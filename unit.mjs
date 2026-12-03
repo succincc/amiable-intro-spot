@@ -13847,5 +13847,50 @@ if (process.features?.typescript) {
 }
 
 
+// asr/exe4 (the coordinator, 3 Dec): a posting held only on a previous employer's address goes back by itself once the
+// research settles that address (the round's answer path, answerback.mjs, as answers and facts do), on every system the
+// applier types those controls on; feature-detected, idempotent, never a posting whose Submit was or may have been
+// pressed. And the backlog's layer for that class is the program's research, as asklayer.mjs says.
+{
+  const AB = await import("./answerback.mjs");
+  const BC = await import("./backlogclass.mjs");
+  const items = ["street address", "city", "state", "ZIP code"].map((w) => `work history address (form block 0): a previous employer's ${w}, held for the program's research`);
+  const note = (extra = []) => `A previous employer's street address is not on file yet; held while the program researches it (employer-abcde: no confirmed address for this employer). Filled 13 fields, but ${items.length + extra.length} required items are still empty — submitting would be rejected. Each item is named whole. Stopped before clicking: ${[...items, ...extra].join("; ")}`;
+  const job = (id, url, more = {}) => ({ id, company: "Fixture Payroll Co", title: "Dock Coordinator", status: "needs_help", help_reason: "incomplete", applied_at: null, confirm_state: null, confirmed_at: null, send_hold: null, submitted_at: null, last_error: note(), url, apply_url: url, ...more });
+  const row = (status) => ({ employer_key: "fixture goods", employer: "Fixture Goods LLC", branch_key: "toms river|NJ", role_city: "Toms River", role_state: "NJ", status, street: status === "asked" ? null : "200 Fixture Way", street2: null, city: status === "asked" ? null : "Toms River", region: status === "asked" ? null : "NJ", postal_code: status === "asked" ? null : "08753", source: "employer_site", reason: "x", options: [] });
+  const run = async ({ jobs, rows }) => {
+    const patched = [];
+    const guards = /status=eq\.needs_help&help_reason=eq\.incomplete&applied_at=is\.null&confirm_state=is\.null&confirmed_at=is\.null&send_hold=is\.null&submitted_at=is\.null/;
+    const open = (j) => j.status === "needs_help" && j.help_reason === "incomplete" && !j.applied_at && !j.confirm_state && !j.confirmed_at && !j.send_hold && !j.submitted_at;
+    const db = async (path, init = {}) => {
+      if (path.startsWith("jobs?") && init.method === "PATCH") {
+        if (!guards.test(path)) throw new Error("an update without the guards");
+        const ids = (path.match(/id=in\.\(([^)]*)\)/)?.[1] ?? "").split(",").map(Number);
+        for (const j of jobs) if (ids.includes(j.id) && open(j)) { j.status = "queued"; j.help_reason = null; patched.push(j.id); }
+        return null;
+      }
+      if (path.startsWith("jobs?")) { if (!guards.test(path)) throw new Error("a read without the guards"); return jobs.filter(open); }
+      if (path.startsWith("employer_addresses")) { if (rows === null) throw new Error('DB 404: {"code":"PGRST205"}'); return rows; }
+      return [];
+    };
+    const moved = await AB.answerableBack({ db, profile: { city: "Princeton", state: "NJ", address: "1 Main St" }, roles: [{ company: "Fixture Goods LLC", title: "Owner", location: "Toms River, NJ", start_date: "2019", end_date: "2025" }], answers: [], greenhouse: false, submitColumn: true });
+    return [moved, patched];
+  };
+  const P = "https://recruiting.paylocity.com/Recruiting/Jobs/Details/1";
+  const W = "https://fixture.wd1.myworkdayjobs.com/en-US/External/job/1";
+  const jobs = () => [job(1, P), job(2, W), job(3, P, { submitted_at: "2026-12-03T10:00:00Z" }), job(4, W, { send_hold: "uncertain" }), job(5, P, { last_error: note(["Do you hold a current forklift operator certification?"]) })];
+  const twice = jobs();
+  const first = await run({ jobs: twice, rows: [row("resolved")] });
+  const again = await run({ jobs: twice, rows: [row("resolved")] });
+  check("previous employer's address: held postings go back once the research settles it (Paylocity and any other system's control), only those held on nothing else; never one pressed or held as uncertain; nothing while the address is still asked, or without the table; a second pass moves nothing", [
+    first, again,
+    await run({ jobs: jobs(), rows: [row("asked")] }),
+    await run({ jobs: jobs(), rows: null }),
+  ], [[2, [1, 2]], [0, []], [0, []], [0, []]]);
+  check("backlog layers: a previous employer's address is the program's to research (researchable), as asklayer.mjs says; the person's own facts stay the person's", [
+    BC.layerOf("personal: a previous employer's address"), BC.layerOf("personal: U.S. visa sponsorship"), BC.layerOf("personal: prior employment at this employer", "the complete-history statement not confirmed"),
+  ], ["researchable", "person", "person"]);
+}
+
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);
