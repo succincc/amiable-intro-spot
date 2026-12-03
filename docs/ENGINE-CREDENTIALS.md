@@ -316,3 +316,44 @@ service role; confirm with Lovable), and change the
 - Step 3: each allowlisted function refused to a member, allowed to the
   engine, and the two admin tools refused to the engine.
 - Step 4: the owner with `x-act-as` reads only the owner's rows.
+
+## 8. The owner's ordinary account and a member's content (3 Dec 2026, asr/life2)
+
+The owner's decision: members have the same personal job-seeking functions as the owner and none of the
+owner's authority; and a person's applications, answers, mail, credentials and resumes are theirs alone, also
+from the owner's ordinary account. The owner administers accounts: approve, revoke, remove, reset, counts.
+
+**What holds after migration `20261212110000_owner_least_privilege.sql`** (`loadtest/owner-least-privilege.test.sql`):
+
+- The owner's own panel session (the owner's token, no `x-act-as`) reads 0 rows of another person in every
+  table of people's rows (43), changes none, and is handed none by any function: `archive_rows` and
+  `archive_rows2`, which handed back whole rows of any person named, now answer only a caller acting for that
+  person. The owner's login reads a person's uploaded file and no longer writes, replaces or deletes it.
+- The owner still reads the list of people, approves, revokes, removes, resets a workspace, and sees the
+  account overview: names, addresses, states and counts; no posting, answer, message, credential or resume.
+- A member, and a revoked person, reach no owner function and nobody else's rows; a member naming the owner in
+  `x-act-as` is still themselves.
+- The panel never sends `x-act-as` or `x-person` from a signed-in session, and every route that works for a
+  named person proves the engine's key first (`src/lib/owner-boundary.test.ts`).
+
+**The remaining gap, on purpose.** Until the engine has its own login, a request that carries the owner's
+token and `x-act-as: <a person>` is the engine's path: it reads and writes that person's rows (every round
+does). The database cannot tell who sent it. Three things rest on the owner's token today and close together
+at the cut-over:
+
+| What | Why the engine needs it | Closes when |
+|---|---|---|
+| `app_uid()` honours `x-act-as` for the owner's login | every round acts for a person | the cut-over draft is applied (section 5): the owner's login loses the header; a listed engine keeps it |
+| Storage: "app owner reads artifacts" (every person's uploaded resume file) | the applier attaches the person's own file (`apply.mjs ownResumeFile`) | after the cut-over the policy can drop `is_app_owner()` and keep `is_engine()`; it already names both |
+| Storage: the owner reads, writes and removes every person's archive file; the archive functions are the owner's | the archive job (`archive.mjs`, in `OWNER_RIGHTS`) | the archive job moves to the engine login: take `archive.mjs` out of `OWNER_RIGHTS`, give the archive bucket's four policies and the archive functions `is_engine()` beside the owner (the two row functions already have it) |
+
+Not known, and to be read in production before storage is narrowed to "acting for that person": whether the
+Storage API passes the request's `x-act-as` header to the database (`request.headers`). If it does, the two
+storage read policies can require `(storage.foldername(name))[n] = app_uid()::text` as the tables do.
+
+**Also found, not changed here:** `admin_reset_workspace` empties 16 tables and leaves the person's rows in 28
+newer ones (assessments, application_evidence, booking_requests, candidate_knowledge, answer_picks, job_events,
+resume_submissions, resume_usage, review_marks, scheduling_prefs, reply_switches, urgent_notices and others).
+Nobody but the person can read them; a reset should still remove them. Step: recreate the function over the
+panel's own list (`scope.server.ts OWN_TABLES`), with `loadtest/removal.test.sql`'s check that no row is left.
+

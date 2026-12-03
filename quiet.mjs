@@ -238,7 +238,13 @@ function swap(line) {
   // the employer's own record (30 Nov: "worked for <three words> before?"
   // reached a public log): whatever capitalised words follow the phrase are
   // the employer's, whoever wrote them.
-  s = s.replace(/\b((?:worked|work|working|been employed|employed|an? (?:former |current )?employee|provided services|done work|relatives?(?: who)? (?:works?|working)) (?:for|by|of|at|to|with)(?: the)?) ((?:[A-Z][\w&.'’-]*)(?:[ ,]+(?:[A-Z0-9&][\w&.'’-]*|of|and|&))*)/g, (m, lead, name) => (/^employer-[0-9a-f]{5}/.test(name) ? m : `${lead} [the employer]`));
+  // The rest of a name whose first word was struck out above is the employer's too (3 Dec, asr/life: a
+  // public log read "worked for employer-xxxxx Financial Group before"): the alias stands for all of it.
+  s = s.replace(/\b((?:worked|work|working|been employed|employed|an? (?:former |current )?employee|provided services|done work|relatives?(?: who)? (?:works?|working)) (?:for|by|of|at|to|with)(?: the)?) ((?:employer-[0-9a-f]{5}|[A-Z][\w&.'’-]*)(?:[ ,]+(?:[A-Z0-9&][\w&.'’-]*|of|and|&))*)/g, (m, lead, name) => {
+    // Only the capitalised words straight after the alias are the name's; "and", "of" and what follows stay.
+    const alias = /^employer-[0-9a-f]{5}((?:[ ,]+[A-Z0-9&][\w&.'’-]*)*)/.exec(name);
+    return alias ? `${lead} ${name.slice(0, 14)}${name.slice(alias[0].length)}` : `${lead} [the employer]`;
+  });
   // Which state the owner searches in is the owner's.
   s = s.replace(/\boutside [A-Z]{2}\b/g, "outside the state").replace(/\b[A-Z]{2} is far beyond \d+ mi\b/g, "another state, far beyond the radius");
   // A town with its state is a place, whoever wrote it.

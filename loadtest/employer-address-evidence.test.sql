@@ -59,7 +59,7 @@ declare a uuid := '00000000-0000-4000-8000-00000000f002'; p text;
 begin
   delete from public.employer_addresses where user_id = a and employer_key like 'evi-%';
   insert into public.employer_addresses (user_id, employer_key, employer, branch_key, status, street, city, region, postal_code, source, reason, source_url, verified_at, evidence, research_method, provenance)
-    values (a, 'evi-researched', 'Example One', 'hartsdale|NJ', 'resolved', '3140 Route 35', 'Hartsdale', 'NJ', '07730', 'employer_site', 'researched', 'https://stores.example.test/nj/hartsdale/3140-route-35', now(), 'the page shows this street in Hartsdale, NJ 07730', 'place_page', 'user_confirmed');
+    values (a, 'evi-researched', 'Example One', 'hartsdale|NJ', 'resolved', '4280 Route 99', 'Hartsdale', 'NJ', '07999', 'employer_site', 'researched', 'https://stores.example.test/nj/hartsdale/4280-route-99', now(), 'the page shows this street in Hartsdale, NJ 07999', 'place_page', 'user_confirmed');
   select provenance into p from public.employer_addresses where user_id = a and employer_key = 'evi-researched';
   perform pg_temp.check(p = 'researched', 'address evidence: a researched row written as user_confirmed is stored as researched');
   insert into public.employer_addresses (user_id, employer_key, employer, branch_key, status, street, city, region, source)

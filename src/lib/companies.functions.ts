@@ -69,16 +69,16 @@ export const getCompanySummary = createServerFn({ method: "POST" })
     // Not kept yet (or the table is not on this database): counted now, exactly, without reading rows.
     const head = (t: string) => sb.from(t).select("id", { count: "exact", head: true });
     const asOf = new Date().toISOString();
-    const mine = {
-      source: "production measurement (live count)",
-      as_of: asOf,
-      employer_records: await exact(head("companies")),
-      monitored: await exact(head("companies").eq("enabled", true)),
-      hiring: await exact(head("companies").eq("enabled", true).gt("job_count", 0)),
-      with_errors: await exact(head("companies").not("last_error", "is", null)),
-      eligible_vacancies: await exact(head("jobs").eq("status", "queued").is("submitted_at", null)),
-      applications_submitted: await exact(head("jobs").not("submitted_at", "is", null).or("apply_mode.is.null,apply_mode.not.in.(by_hand,found_applied)")),
-    };
+    // asr/life performance: the six counts at once (they were six round trips one after another).
+    const [employer_records, monitored, hiring, with_errors, eligible_vacancies, applications_submitted] = await Promise.all([
+      exact(head("companies")),
+      exact(head("companies").eq("enabled", true)),
+      exact(head("companies").eq("enabled", true).gt("job_count", 0)),
+      exact(head("companies").not("last_error", "is", null)),
+      exact(head("jobs").eq("status", "queued").is("submitted_at", null)),
+      exact(head("jobs").not("submitted_at", "is", null).or("apply_mode.is.null,apply_mode.not.in.(by_hand,found_applied)")),
+    ]);
+    const mine = { source: "production measurement (live count)", as_of: asOf, employer_records, monitored, hiring, with_errors, eligible_vacancies, applications_submitted };
     let catalogue: { [k: string]: Json } | null = null;
     if (owner) {
       const { data: stats } = await sb.from("v_candidate_stats").select("total,pending,resolved,failed,skipped").maybeSingle();

@@ -98,7 +98,12 @@ function engine(db) {
   const files = new Map();
   const psql = (sql) => sh(["-d", db, "-c", `set app.archive_db_bytes = '${400 * 1024 * 1024}'; set request.jwt.claim.sub = '${OWNER}'; set role authenticated; ${sql}`]).split("\n").pop();
   const lit = (v) => (v === null || v === undefined ? "null" : typeof v === "number" ? String(v) : typeof v === "object" ? `${q(JSON.stringify(v))}::jsonb` : q(v));
-  const rpc = async (name, body = {}) => JSON.parse(psql(`select to_jsonb(public.${name}(${Object.entries(body).map(([k, v]) => `${k} := ${lit(v)}`).join(", ")}))`));
+  // As archive.mjs sends it (actingFor, migration 20261212110000): the owner's login acting for the person whose rows are read out.
+  const rpc = async (name, body = {}) => {
+    const named = ar.actingFor(name, body, OWNER)["x-act-as"];
+    const act = named ? `set request.headers = '{"x-act-as":"${named}"}'; ` : "";
+    return JSON.parse(psql(`${act}select to_jsonb(public.${name}(${Object.entries(body).map(([k, v]) => `${k} := ${lit(v)}`).join(", ")}))`));
+  };
   const storage = {
     async put(path, buf) {
       files.set(path, Buffer.from(buf));
