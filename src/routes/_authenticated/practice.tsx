@@ -137,7 +137,7 @@ function Practice() {
       <div className="space-y-6">
         <Section title="Practice interview">
           <p className="text-xs text-muted-foreground">
-            pick the job. it asks out loud, from that posting and your resume; you answer by speaking or typing; it tells you what each answer had and what it was missing. nothing leaves this page.
+            Pick a job. It asks out loud, from that posting and your resume; you answer by speaking or typing; it tells you what each answer had and what it was missing. Nothing leaves this page.
           </p>
           <label className="flex items-center gap-2 text-xs">
             <input type="checkbox" checked={timed} onChange={(e) => setTimed(e.target.checked)} /> Timed, like a recorded interview: two minutes an answer

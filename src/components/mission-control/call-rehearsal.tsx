@@ -61,7 +61,7 @@ export function CallRehearsal({ jobs, me }: { jobs: J[]; me: Me }) {
       {!job || !call ? (
         <div className="divide-y divide-border border border-border">
           {jobs.slice(0, 25).map((j) => (
-            <button key={j.id} onClick={() => begin(j)} className="block w-full truncate px-2 py-2 text-left text-xs hover:bg-accent">
+            <button key={j.id} onClick={() => begin(j)} className="block min-h-11 w-full truncate px-2 py-3 text-left text-xs hover:bg-accent">
               {j.company} <span className="text-muted-foreground">- {j.title}</span>
             </button>
           ))}

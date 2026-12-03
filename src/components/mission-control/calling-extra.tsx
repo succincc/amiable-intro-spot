@@ -49,20 +49,20 @@ export function CallingExtra({ initial }: { initial: Record<string, unknown> }) 
         Optional, and not part of the free service. An assistant phones a place you applied to, says it is an AI assistant calling about your application, asks for the hiring manager and makes your case in your own recorded voice. You connect your own accounts and those services bill you directly: a voice service (about $5 to $22 a month) and a phone number (about $1 to $2 a month, plus a few cents a minute). Rehearse it free on the <a className="underline" href="/practice">Practice page</a> first.
       </p>
       <ol className="list-decimal space-y-1 pl-4 text-muted-foreground">
-        <li><b>Voice.</b> Open an account at <a className="underline" href="https://elevenlabs.io/app/sign-up" target="_blank" rel="noreferrer">elevenlabs.io</a> and choose a paid plan (the smallest one includes cloning your voice). go to <a className="underline" href="https://elevenlabs.io/app/voice-lab" target="_blank" rel="noreferrer">Voices</a>, add a voice, choose Instant Voice Clone, and record or upload about a minute of yourself talking normally. Open the new voice and copy its Voice ID into "your cloned voice's id".</li>
-        <li><b>Voice key.</b> Open <a className="underline" href="https://elevenlabs.io/app/settings/api-keys" target="_blank" rel="noreferrer">API Keys at elevenlabs.io</a> (under Developers, or your profile), and create a key. paste it into "voice service key".</li>
+        <li><b>Voice.</b> Open an account at <a className="underline" href="https://elevenlabs.io/app/sign-up" target="_blank" rel="noreferrer">elevenlabs.io</a> and choose a paid plan (the smallest one includes cloning your voice). Go to <a className="underline" href="https://elevenlabs.io/app/voice-lab" target="_blank" rel="noreferrer">Voices</a>, add a voice, choose Instant Voice Clone, and record or upload about a minute of yourself talking normally. Open the new voice and copy its Voice ID into "Your cloned voice's ID".</li>
+        <li><b>Voice key.</b> Open <a className="underline" href="https://elevenlabs.io/app/settings/api-keys" target="_blank" rel="noreferrer">API Keys at elevenlabs.io</a> (under Developers, or your profile), and create a key. Paste it into "Voice service key".</li>
         <li><b>Phone.</b> Open an account at <a className="underline" href="https://www.twilio.com/try-twilio" target="_blank" rel="noreferrer">twilio.com</a> and upgrade it by adding credit ($20 is the usual minimum); a trial account can only ring your own phone. under <a className="underline" href="https://console.twilio.com/us1/develop/phone-numbers/manage/search" target="_blank" rel="noreferrer">Phone Numbers</a>, buy one local number with Voice.</li>
-        <li><b>Phone keys.</b> On the <a className="underline" href="https://console.twilio.com/" target="_blank" rel="noreferrer">Twilio console</a>'s first page, copy Account SID into "phone account id" and Auth Token into "phone account token". Put the number you bought into "your number there", like +17325550100.</li>
+        <li><b>Phone keys.</b> On the <a className="underline" href="https://console.twilio.com/" target="_blank" rel="noreferrer">Twilio console</a>'s first page, copy Account SID into "Phone account ID" and Auth Token into "Phone account token". Put the number you bought into "Your number there", like +17325550100.</li>
         <li><b>Save, then switch calls on.</b> Nothing else to set up: the panel creates the assistant and attaches the number in your voice account on the first call. Calls go out on weekdays, 10 to 12 and 2 to 4, one per place, a dozen a day at most. Each conversation is filed beside its application and an agreed time is emailed to you with a calendar entry.</li>
         <li><b>To stop,</b> Switch calls off, or press disconnect to remove your keys. Both services bill you directly and can be cancelled there at any time.</li>
       </ol>
       <div className={connected ? "text-success" : "text-muted-foreground"}>{connected ? `● connected, calling from ${q.data?.ok ? q.data.number : ""}` : "○ not connected"}</div>
       <div className="grid gap-2 sm:grid-cols-2">
-        {box("voice_key", "voice service key", q.data?.ok === true && q.data.voice)}
-        {box("voice_id", "your cloned voice's id", q.data?.ok === true && q.data.voiceId)}
-        {box("phone_sid", "phone account id", q.data?.ok === true && q.data.phone)}
-        {box("phone_token", "phone account token", q.data?.ok === true && q.data.phone)}
-        {box("phone_number", "your number there", q.data?.ok === true && Boolean(q.data.number))}
+        {box("voice_key", "Voice service key", q.data?.ok === true && q.data.voice)}
+        {box("voice_id", "Your cloned voice's ID", q.data?.ok === true && q.data.voiceId)}
+        {box("phone_sid", "Phone account ID", q.data?.ok === true && q.data.phone)}
+        {box("phone_token", "Phone account token", q.data?.ok === true && q.data.phone)}
+        {box("phone_number", "Your number there", q.data?.ok === true && Boolean(q.data.number))}
       </div>
       <label className="block space-y-1">Where calls are placed
         <select aria-label="Where calls are placed" className={inputCls} value={jurisdiction ?? (q.data?.ok ? q.data.jurisdiction ?? "" : "")} onChange={(event) => setJurisdiction(event.target.value)}>

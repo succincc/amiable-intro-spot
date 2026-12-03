@@ -466,7 +466,7 @@ function SettingsForm({
                           v === true ? [...f.workloads, w] : f.workloads.filter((x) => x !== w),
                       })
                     }
-                    className="mt-0.5"
+                    className="relative mt-0.5 before:absolute before:-inset-3.5 before:content-['']"
                   />
                   <div className="min-w-0 flex-1">
                     <Label htmlFor={`ci-w-${w}`} className="font-medium">
@@ -518,6 +518,7 @@ function SettingsForm({
             <Checkbox
               checked={f.scope === "strongest"}
               onCheckedChange={(v) => setF({ ...f, scope: v === true ? "strongest" : "every" })}
+              className="relative before:absolute before:-inset-3.5 before:content-['']"
             />
             Use the paid model only for my strongest matches
           </label>

@@ -160,7 +160,7 @@ function JobsPage() {
                 : (STATUS_LABELS[j.status] ?? j.status);
             return (
             <div key={j.id} className="border-b border-border last:border-b-0">
-              <button onClick={() => setOpen(open === j.id ? null : j.id)} className="flex h-9 w-full items-center gap-2 px-2 text-left hover:bg-accent">
+              <button onClick={() => setOpen(open === j.id ? null : j.id)} className="flex min-h-11 w-full items-center gap-2 px-2 text-left hover:bg-accent">
                 <span className={`w-16 shrink-0 ${scoreClass(j.score)}`}>{j.score != null ? `${j.score} match` : "--"}</span>
                 <span className="min-w-0 flex-1 truncate">{j.title}</span>
                 <EmploymentTypeTags types={j.employment_type} className="hidden lg:inline-flex" />
