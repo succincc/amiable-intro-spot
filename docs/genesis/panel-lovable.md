@@ -86,7 +86,7 @@ Paste each section as its own prompt, in order. The server functions exist on br
 >
 > 1. **Beta indicator**: a small "Beta" badge next to the app name in the header, on every signed-in page. Clicking
 >    it opens the Report a Problem dialog.
-> 2. **Report a Problem** dialog (also reachable from the user menu): a textarea "What went wrong?" (required,
+> 2. **Report a Problem** dialog (also reachable from the user menu): a line "This goes to the ApplyNow owner, who reads it to fix the problem.", a textarea "What went wrong?" (required,
 >    max 2000 characters, live counter), an optional "Attach a screenshot" file input (png, jpg or webp, at most
 >    2 MB; refuse larger files in the browser), and Send / Cancel.
 >    - If a file is chosen: upload it with the browser Supabase client to bucket `support` at path

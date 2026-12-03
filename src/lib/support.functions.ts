@@ -36,7 +36,7 @@ export const submitReport = createServerFn({ method: "POST" })
   .inputValidator((d: import("@/lib/support").ReportInput) => d ?? {})
   .handler(async ({ context, data }) => {
     const sb = context.supabase as Sb;
-    const { reportRow, ownerNotice, REPORTS_PER_HOUR } = await import("@/lib/support");
+    const { reportRow, REPORTS_PER_HOUR } = await import("@/lib/support");
     const email = typeof (context.claims as { email?: unknown })?.email === "string" ? String((context.claims as { email: string }).email) : null;
     const v = reportRow(data, { userId: String(context.userId), email });
     if (!v.ok) return v;
@@ -46,21 +46,9 @@ export const submitReport = createServerFn({ method: "POST" })
     if ((recent.count ?? 0) >= REPORTS_PER_HOUR) return { ok: false as const, message: "Thank you: several reports have arrived from you this hour. Please send this one a little later." };
     const { data: row, error } = await sb.from("support_reports").insert(v.row).select("id, page, app_version, screenshot_path").single();
     if (error) return missing(error) ? NOT_OPEN : { ok: false as const, message: "The report could not be sent; try again in a minute." };
-    // The owner's notice: best effort, never in the way of the report.
-    let notified = false;
-    try {
-      const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-      const { keeperId } = await import("@/lib/catalogueread.server");
-      const owner = await keeperId(supabaseAdmin);
-      if (owner) {
-        const { forUser } = await import("@/lib/scope.server");
-        const { sendToSelf } = await import("@/lib/gmail.server");
-        const n = ownerNotice(row);
-        notified = (await sendToSelf(forUser(supabaseAdmin, owner), n.subject, n.body)).ok;
-      }
-    } catch {
-      notified = false;
-    }
+    // The owner's notice: best effort, never in the way of the report (support.server.ts).
+    const { notifyOwner } = await import("@/lib/support.server");
+    const notified = await notifyOwner(row);
     return { ok: true as const, id: String(row.id), notified };
   });
 

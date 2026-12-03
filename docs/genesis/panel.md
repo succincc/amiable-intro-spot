@@ -98,8 +98,9 @@ Reads are paged (1,000 a page, at most 20,000 rows a list; a cut list is named i
   tokens, Bearer headers, OAuth `code=`/`state=`, long hex/base64) and SSN-shaped numbers are cut; e-mail addresses
   other than the member's own are replaced; depth 4, 40 keys a level, 20 items a list, 500 characters a string,
   12 KB in all. The description keeps the member's words with credentials cut out.
-- **Owner notice**: `sendToSelf` on the owner's own connected Gmail (scoped with `forUser(supabaseAdmin, owner)`, as
-  the cron passes do), naming the page, build and report id only, never the description. Best effort; no mail path
+- **Owner notice** (`support.server.ts notifyOwner`): `sendToSelf` on the owner's own connected Gmail (scoped with
+  `forUser(supabaseAdmin, owner)`, as the cron passes do; kept out of `support.functions.ts`, which never imports the
+  server's client, `activeperson.test.ts`), naming the page, build and report id only, never the description. Best effort; no mail path
   (Gmail not connected) returns `notified: false` and the report is still stored. Rate limit: 5 reports a member
   an hour.
 - Isolation test `loadtest/support-reports.test.sql` (added to loadtest.yml's isolation step; passed locally),
@@ -124,6 +125,11 @@ Reads are paged (1,000 a page, at most 20,000 rows a list; a cut list is named i
 - Every new function reads and writes with the signed-in member's session (RLS); the service key is used only to
   find the owner and send the owner's notice (`submitReport`), never to read a member's rows.
 - Owner-only functions check `is_app_owner` on the server; the table and bucket policies enforce the same.
+- Problem reports are the one member-written content the owner reads (the owner-least-privilege rule keeps
+  applications, answers, mail, credentials and resumes from the owner): a member sends a report to the owner on
+  purpose, and the dialog says so. `owner-boundary.test.ts` was extended (not loosened): the list of files that
+  touch the file store now names `support.functions.ts`, and the test checks that it only makes signed links from
+  the `support` bucket, after `is_app_owner`, and never imports the server's client.
 - `panelGate` keeps guarded classes from every panel model call; the model calls stay de-identified (deident.ts).
 - Public logs: none of the new code prints content; `panelRouterCounts` keeps counts only.
 
