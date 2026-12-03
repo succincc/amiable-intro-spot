@@ -35,8 +35,8 @@ production resolve pass ("question zero foundation" lines) and the holds audit.
 
 | # | Item | Note |
 |---|---|---|
-| 13 | OpenAI "Sign in with ChatGPT" interest form | Needed before any member's ChatGPT plan could power the hosted backend; approval is OpenAI's (docs/NEXUS-2026-12-03.md) |
-| 14 | Members' own Anthropic API key | Optional cost billed to the member; not built |
+| 13 | OpenAI "Sign in with ChatGPT" interest form (confirmed: hosted apps need OpenAI's approval) | Needed before any member's ChatGPT plan could power the hosted backend; approval is OpenAI's (docs/NEXUS-2026-12-03.md) |
+| 14 | Members' own Anthropic (Claude) API key | Built and tested (NEXUS): optional cost billed to the member who chooses it, hard monthly limit, free fallback. To offer it: approve, then Lovable step 9 (migration + Resumes card field). Leave it unapproved and nothing changes |
 | 15 | Seed boards | On: up to 200 new ATS boards per saving feeds run from the MIT-licensed openapply list. Off: `SEED_BOARDS=false` |
 | 16 | Old public log 47015143821 | Holds a partial employer name; delete the run's logs in GitHub Actions if wanted |
 | 17 | `JOBPOSTING_UA` | An identifying contact for the employer-page reader's user agent, if you want one other than the default |
