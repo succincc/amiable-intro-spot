@@ -75,3 +75,33 @@ there is not "mark only, Yes or No". The next round's line says which of the oth
 >        or (status = 'resolved' and provenance is null)
 >        or (status in ('asked', 'declined') and provenance is not null)) as provenance_follows_status;
 > ```
+
+# Third run (agent REC3, relaunch of REC2 on the same branch; 3 Dec 2026)
+
+Owner's P0 of 3 Dec 2026 (recognition and answer intelligence). Built and tested in isolation; nothing here is on
+main or proven in production.
+
+| # | Requirement | Acceptance | Status | Evidence |
+|---|---|---|---|---|
+| P0-4 | Semantic grouping of questions for the panel and the pass | one group per fact, employer, jurisdiction and scope; machine names, numeric suffixes, the field's message, a placeholder and a doubled label taken off; never two employers, never two ways round, never another country with the US, never a two-condition question with either condition; a cut-short label completed only where exactly one occurrence gives the whole (a stem under 30 characters only from the same posting); a conditional question set aside only where its parent's answer is known and does not meet it | built (pure module), not hooked in (the coordinator's files) | `src/lib/questiongroups.ts`, `src/lib/questiongroups.test.ts` 17 of 17 |
+| P0-5 | Auto-reconsider after a save | the held posting goes back with no Resolve All press | already so, proven: the database on the save itself (`questionnaire_reconsider`, migration 20261205100000), and the round's own step (`answerback.mjs answerableBack`, every round that leads; apply.yml is started hourly by the clock, `watch.yml`) | `loadtest/e2e/answerpersist.mjs` checks 5 and 6 |
+| P0-6 | Persistence end to end | saved as the panel saves it; in the database after signing out and in; read by the pass (`readRecord` + `resolveQuestion`) and the applier's call (`applierAnswer` from the round's own read) and used | done (isolated) | `loadtest/e2e/answerpersist.mjs` 6 of 6 locally (local Postgres 16, PostgREST 12, every migration since the baseline); new e2e.yml step |
+
+## questiongroups: the hook-in (for the coordinator; questionnaire.ts, review.ts and journey.server.ts untouched)
+
+- Panel: after `buildQuestionnaire`, map each `Group` to `{ id: g.key, label: g.question, company: <the member's
+  company> , jobIds: g.jobIds, cut: g.cut }` (one item per member where members differ by employer), call
+  `groupQuestions(items, known)` with `known` = the answers already settled by item id (empty is safe), and show one
+  entry per returned group (its `label`), listing its members' postings once. Saving the one entry saves each member
+  as that member saves today (`saveTo`, `savedWording`): a group only ever holds wordings that take the same answer.
+  `skipped` items are not shown (each has its `why`).
+- Pass (`resolve_passes.remaining`): items `{ id: ask, label, jobIds: job_ids, cut }` with the posting's company,
+  the same call; `order` from the note's order on each posting makes the conditional rule work.
+- Nothing is answered by the module; it only decides what is shown once.
+
+## Production benchmark (loadtest/heldout/production.mjs)
+
+| | wordings settled | postings | wrong |
+|---|---|---|---|
+| main 271a12a (brief) | 41 of 145 | 111 of 308 | 0 |
+| this branch at the start of the third run (38b3dc3) | 42 of 145 | 116 of 308 | 0 |
