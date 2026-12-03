@@ -34,6 +34,7 @@ begin
     if to_regclass('public.panel_summary') is not null then insert into public.panel_summary (user_id) values (u); end if;
     if to_regclass('public.resolve_passes') is not null then insert into public.resolve_passes (user_id, source) values (u, 'button'); end if;
     if to_regclass('public.recruiter_visibility') is not null then insert into public.recruiter_visibility (user_id) values (u); end if;
+    if to_regclass('public.member_setup') is not null then insert into public.member_setup (user_id, search_mode) values (u, 'both'); end if;
     if to_regclass('public.recruiter_intro_auth') is not null then insert into public.recruiter_intro_auth (user_id, draft_hash, recipient_domain) values (u, repeat('a', 64), 'example.test'); end if;
     if to_regclass('public.employer_addresses') is not null then insert into public.employer_addresses (user_id, employer_key, employer) values (u, 'example freight', 'Example Freight'); end if;
     if to_regclass('public.resume_submissions') is not null then insert into public.resume_submissions (user_id, job_id, text_sha256, mode) values (u, j, repeat('b', 64), 'original'); end if;

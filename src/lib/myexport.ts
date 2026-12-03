@@ -31,6 +31,7 @@ export const EXPORT_TABLES = [
   "notice_prefs",
   "reply_switches",
   "recruiter_visibility",
+  "member_setup",
   "recruiter_intro_auth",
   "posting_reconsiderations",
   "past_application_audit",
