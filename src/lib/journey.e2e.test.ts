@@ -218,14 +218,20 @@ describe.skipIf(!REST || !DB || !SECRET)(
       );
       const today = await (as(A) as unknown as { rpc: JourneyDb["rpc"] }).rpc("applications_today");
       expect(today.error).toBeNull();
+      // The day the function counts: since 20261210100000 the person's own day (here nobody set a
+      // zone: America/New_York), before it the UTC day. Counted the same way here, or this fails
+      // every night between midnight UTC and midnight Eastern (e2e 46999168134, 00:17 UTC: 1, not 0).
+      const day = `(case when to_regprocedure('public.person_day_start()') is not null
+                         then date_trunc('day', now() at time zone 'America/New_York') at time zone 'America/New_York'
+                         else date_trunc('day', now()) end)`;
       const onRecord = Number(
         psql(
-          `select count(*) from public.jobs where user_id = '${A}' and applied_at >= date_trunc('day', now())`,
+          `select count(*) from public.jobs where user_id = '${A}' and applied_at >= ${day}`,
         ),
       );
       const own = Number(
         psql(
-          `select count(*) from public.jobs where user_id = '${A}' and applied_at >= date_trunc('day', now()) and apply_mode = 'by_hand'`,
+          `select count(*) from public.jobs where user_id = '${A}' and applied_at >= ${day} and apply_mode = 'by_hand'`,
         ),
       );
       expect(own).toBe(2);
