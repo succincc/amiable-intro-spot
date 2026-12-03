@@ -155,4 +155,33 @@ After a timed round on main: re-run the read-only answers audit and read "left f
 |---|---|---|
 | checks 46997040503 | faa1ac8 (= 63dffb2 after rebase): fixes A, B, C, banner switch | all 8 jobs passed |
 | e2e 46997043954 | faa1ac8, with_migrations: resolve-all, resolve-all-release, fresh-person, refixed-offer | 4 of 4 passed (the ZB_FIELD_RELEASE baseline) |
-RESULTS_PLACEHOLDER
+| checks 47000355747 | d9db0d0 (A, B, C + increment 4 + field release on) | all 8 jobs passed |
+| e2e 47000359760 | d9db0d0, with_migrations: resolve-all, resolve-all-release, released-unfilled, fresh-person, refixed-offer, receipt-confirms | scenarios 6 of 6 passed (field release ON: released rows 18 and 18, as with it off; fresh-person confirmed 4 of 4 sent, fresh 0, partly 0; receipt-confirms 17 checks: 10 of 10 named applications confirmed, 5 held without a receipt still held, none received twice). The run's own conclusion is "failure" on another step: `src/lib/journey.e2e.test.ts` "the day's cap is the engine's own" (LIFE's): it counts today by UTC while `applications_today` (migration #25) counts the person's own day, so it fails between 00:00 UTC and the person's midnight (passed at 23:4x, failed at 00:23) |
+| checks 47004713979 | 78f34c0 (= 5f2768e before the rebase on bc98c56: + D, E, F, G and the review fixes) | see the hand-back |
+
+Review (code-review skill, on the worktree, diff cd998b2..HEAD): 10 findings, all addressed in 5f2768e. The ones
+that changed behaviour: a field's own long label (a label wrapped round its list, a help sentence after the name)
+would have stopped filling under D: a field rule now reads a question's first six words instead of nothing; the
+door's wait ran on every look for the form (after a sign-in too): now only where the posting is first opened, and
+judged on the page's own document (a human check's badge frame no longer makes a blank page "drawn"); the phone
+country "US"/"USA" written as the list writes it; the registry's date was a guessed hour (02:00Z): moved to
+12:00Z so a posting parked by old code before the merge is still offered; the refusal-first switch (off) narrowed
+to cookie banners by name, never a data-privacy consent, and never accepts after refusing.
+
+## Previous employers' addresses on Workday (REC's request, 00:30 UTC): NOT started
+
+Why not in this run: it must be built on REC's branch once it is on main (c6e8ecc rewrites employerprep.mjs,
+employerresearch.mjs, resolveall.mjs and 197 lines of apply.mjs); and there is no page shape: no Workday form in
+round 46983934974 reached its work-history step, and every "previous employer's address" item in the audit is
+Paylocity's ("public-candidate-work-history-address-n-..."). Continuation:
+1. Merge REC, then asr/exe. One Workday rehearsal (`ats=workday`, submit unchecked); read its "labels:" line on
+   the My Experience step: the address or location field's names per block ("workExperience-N--location" is the
+   standard block's one free-text Location box; an address group, if a tenant has one, will show its own ids).
+2. Where the fill lives today: `apply.mjs fillHistoryBox` (called only under `onPaylocity`, ~13061), `historyAddresses`
+   (~9444), `addressKind` (paylocity.mjs), `employerhistory.mjs addressFor`; the pass's side is
+   `fieldanswer.mjs historyAddressesReady`, settled only where every block can be typed.
+3. To build: an `addressKind` for the Workday block's ids (new module), the block's employer read from the same
+   block (`workdayWorkHistory` already walks them), the value from the same `applierAnswer` call REC names, typed
+   with `fillBox`, `noteIntent` on each so formverify reads it back; a Workday work-history fixture in
+   `selftest-workday.mjs` (block builder at line ~120) with a required Location / address group; REFIXED key on the
+   note shape "a previous employer's address" for Workday and Paylocity.
