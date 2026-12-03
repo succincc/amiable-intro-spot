@@ -165,6 +165,46 @@ const SAME_WORD = { need: "require", needs: "require", needed: "require", needin
 /** The words that turn a line or a question round. */
 const TURNS = /\b(not|no|never|dont|doesnt|didnt|cannot|cant|wont|without|unable|neither|nor)\b/;
 
+/** asr/rec5: a list whose lines are immigration statuses (a citizen, a permanent resident, visa types): the person's to choose, never one fact. */
+export function statusList(options) {
+  const lines = real(options);
+  if (lines.length < 3) return false;
+  const hits = lines.filter((o) => STATUS_LINE.test(key(o)) || /\b(h ?1 ?b|f ?1|j ?1|l ?1|o ?1|tn|e ?3|h ?4|daca|tps)\b/.test(key(o))).length;
+  return hits * 2 >= lines.length;
+}
+
+/** A claim about who the person is, which a line may add and the record may not say (citizenship, residence, a visa held). */
+const STATUS_CLAIM = /\b(citizens?|citizenship|nationals?|permanent|residents?|residency|green card|asylee|refugee|holder|hold|held|have|has|currently on|opt|cpt|ead|stem)\b/;
+
+/**
+ * asr/rec5 (production pass 47050250840: "answered No, no line of the list fits [2 lines: yes/no]"): a list of two
+ * lines that are the Yes and the No of one statement ("Yes, I will need the company to sponsor my visa" / "No, I will
+ * not need the company to sponsor my visa"): the same words once the leading Yes or No and the turning words are
+ * taken off. Read only where that statement shares a word with the question, claims nothing about who the person is
+ * (a citizenship, a residence, a visa or status held) and names no other country the question did not; the line of
+ * the wanted way round. Otherwise null. Pure.
+ */
+export function mirroredLine(options, question, want) {
+  const lines = real(options);
+  if (lines.length !== 2 || (want !== "yes" && want !== "no")) return null;
+  const q = key(question);
+  const read = lines.map((o) => {
+    const k = key(o);
+    const lead = NO_LEAD.test(k) ? "no" : YES_LEAD.test(k) ? "yes" : null;
+    const rest = k.replace(/^(yes|no|y|n|true|false)\b/, "").split(" ").filter((w) => w && !TURNS.test(w)).map(stem).join(" ");
+    return { text: o, k, lead, rest };
+  });
+  const [a, b] = read;
+  if (!a || !b || !a.lead || !b.lead || a.lead === b.lead) return null;
+  if (a.rest !== b.rest) return null;
+  const ws = a.rest.split(" ").filter(Boolean);
+  const asked = new Set(words(question).map(stem));
+  if (!ws.some((w) => !BENIGN.has(w) && asked.has(w))) return null;
+  if (read.some((r) => STATUS_CLAIM.test(r.k.replace(/\b(the company|sponsor\w*|visa petition|employment based)\b/g, " ")) && !STATUS_CLAIM.test(q))) return null;
+  if (read.some((r) => OTHER_COUNTRY.test(r.k)) && !OTHER_COUNTRY.test(q)) return null;
+  return read.find((r) => r.lead === want)?.text ?? null;
+}
+
 /**
  * asr/rec3 (owner's P0, sponsorship): a yes or no where the list says it in the question's own words and not with a
  * leading Yes or No ("I require sponsorship" / "I do not require sponsorship", "Will require" / "Will not require").
@@ -262,7 +302,7 @@ export function fitAnswer(answer, options, question = "", also = []) {
     if (hits.length) return hits[0].text;
     // No line leads with the wanted Yes or No: one that says it in the question's own words, every line of the list
     // a restatement of the question (restatedLine).
-    return restatedLine(lines, question, want);
+    return mirroredLine(lines, question, want) ?? restatedLine(lines, question, want);
   }
   const num = a.replace(/[$,\s]/g, "");
   if (/^\d+(\.\d+)?$/.test(num)) return bucketOption(lines, Number(num));

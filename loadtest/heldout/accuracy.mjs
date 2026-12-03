@@ -152,6 +152,9 @@ export const CASES = [
   ["sponsorship lines", true, "Will you now or in the future require sponsorship to work in Canada?", ["I require sponsorship", "I do not require sponsorship"], S, null],
   ["sponsorship lines", true, "Are you able to work in the United States without sponsorship?", ["I can work without sponsorship", "I cannot work without sponsorship"], S, "I can work without sponsorship"],
   ["sponsorship lines", true, "Will you now or in the future require sponsorship to work in the United States?", ["I require sponsorship", "I do not require sponsorship", "I require an H-1B transfer"], S, "I do not require sponsorship"],
+  // asr/rec5 (production pass 47050250840): the Yes and the No of one statement; a line claiming a status is never taken.
+  ["sponsorship lines", true, "Will you now or in the future require the company to file, transfer, and/or sponsor an employment-based visa petition on your behalf?", ["Yes, I will need the company to sponsor my work visa", "No, I will not need the company to sponsor my work visa"], S, "No, I will not need the company to sponsor my work visa"],
+  ["sponsorship lines", true, "Will you now or in the future require the company to file, transfer, and/or sponsor an employment-based visa petition on your behalf?", ["Yes", "No, I am a U.S. citizen or permanent resident"], S, null],
   // asr/rec3: prior employment within a time window, by the work history's own dates (accuracy.mjs runs on today's
   // date: RECENT's job at the employer goes on, so it is inside every window; FORMER's ended in 2017).
   ["prior window", true, "Have you worked for Stellar Hardware in the last 12 months?", YN, S, "No", undefined, DIRECT],
