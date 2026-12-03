@@ -134,6 +134,8 @@ describe("resolve all", () => {
       freesInOrder: 0,
       freedSoFar: null,
       cut: false,
+      // asr/rec: a pass kept before layers were written says "yours", as the page did.
+      layer: "yours",
     });
   });
 
@@ -157,5 +159,7 @@ describe("resolve all", () => {
     });
     const r = await readResolve(db);
     expect(r.last?.remaining.map((e) => [e.freesInOrder, e.freedSoFar, e.cut])).toEqual([[12, 12, false], [2, 14, true]]);
+    // asr/rec: the layer the pass wrote is kept; one it did not write, or a word that is no layer, reads "yours".
+    expect(r.last?.remaining.map((e) => e.layer)).toEqual(["yours", "yours"]);
   });
 });

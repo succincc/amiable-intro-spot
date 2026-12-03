@@ -131,6 +131,14 @@ export const STANDING = {
     kind: "text",
     asks: (k) => /^(how did you (hear|learn|find out) about|how did you find|where did you (hear|learn|find out) about|where did you (see|find) (this|our))\b|^(source|referral source|job source|how heard)$/.test(k) && !/\b(name|who referred|referr\w* (by|name)|employee name)\b/.test(k),
   },
+  // asr/rec (affiliations.mjs; owner, 3 Dec 2026): what the person knows of relatives and household members at employers,
+  // said once. Never answered as a standing question itself (asks: never): relatives questions are matched against it.
+  relative_employers: {
+    label: "Where does a relative or a member of your household work, as far as you know? List the employers, or say \"none\" (none that you know of) or \"unsure\".",
+    kind: "text",
+    max: 400,
+    asks: () => false,
+  },
 };
 
 export const STANDING_KEYS = Object.keys(STANDING);
@@ -151,7 +159,7 @@ export function standingOf(profile = {}) {
     const e = raw[k];
     if (!e || typeof e !== "object" || blank(e.value) || blank(e.at) || !Number.isFinite(Date.parse(e.at))) continue;
     const kind = STANDING[k].kind;
-    const v = kind === "yesno" || kind === "ack" ? yesNo(e.value) : kind === "number" ? (Number.isFinite(Number(e.value)) && Number(e.value) >= 0 ? String(Number(e.value)) : null) : String(e.value).trim().slice(0, 80);
+    const v = kind === "yesno" || kind === "ack" ? yesNo(e.value) : kind === "number" ? (Number.isFinite(Number(e.value)) && Number(e.value) >= 0 ? String(Number(e.value)) : null) : String(e.value).trim().slice(0, STANDING[k].max ?? 80);
     if (v === null) continue;
     out[k] = { value: v, at: String(e.at) };
   }

@@ -13288,5 +13288,59 @@ if (process.features?.typescript) {
   }
 }
 
+{
+  // asr/rec (owner, 3 Dec 2026): relatives at an employer are answered from what the person knows, said once: a list of
+  // employers, "none that I know of", or "not sure" (affiliations.mjs; the standing answer relative_employers). The
+  // statement it replaces asked of every employer, future ones included.
+  process.env.RESOLVEALL_IMPORT_ONLY = "1";
+  const AF = await import("./affiliations.mjs");
+  const AP = await import("./answerpath.mjs");
+  const ra = await import("./resolveall.mjs");
+  const st = await import("./standing.mjs");
+  check("affiliations: the three things a person may say, read from their one text; a bare list says nothing of other employers", [
+    AF.affiliationsOf("none"), AF.affiliationsOf("None that I know of"), AF.affiliationsOf("not sure"), AF.affiliationsOf("none other: Acme Parts; Beta Foods"), AF.affiliationsOf("unsure other: Acme Parts"), AF.affiliationsOf("Acme Parts; Beta Foods"), AF.affiliationsOf(""), AF.affiliationsOf("none other: "),
+    AF.affiliationsText({ employers: ["Acme Parts", "Beta Foods"], others: "none" }), AF.affiliationsText({ employers: [], others: "none" }), AF.affiliationsText({}), st.STANDING_KEYS.includes(AF.AFFILIATIONS_KEY), st.standingAsked("Do you have any relatives working at Acme Parts?", "Acme Parts"),
+  ], [{ employers: [], others: "none" }, { employers: [], others: "none" }, { employers: [], others: "unsure" }, { employers: ["Acme Parts", "Beta Foods"], others: "none" }, { employers: ["Acme Parts"], others: "unsure" }, { employers: ["Acme Parts", "Beta Foods"], others: "unsure" }, null, { employers: [], others: "none" },
+    "none other: Acme Parts; Beta Foods", "none", "unsure", true, []]);
+  const at = "2026-12-03T00:00:00Z";
+  const person = (text, company, statements = {}) => ({ profile: { posting_company: company, resume_text: "Cashier, 2019 - 2024", statements, standing_answers: text === null ? null : { relative_employers: { value: text, at } } }, facts: {}, roles: [], answers: [], selfid: {}, at: {}, posting: { company, title: "Clerk" } });
+  const Q = (c) => `Do you have any relatives currently employed by ${c}?`;
+  const ans = (text, company, statements) => { const r = ra.resolveQuestion(Q(company), ["Yes", "No"], person(text, company, statements)); return r.source === "person" ? null : r.answer; };
+  check("relatives at an employer: No only under 'none that I know of' and where the employer is not listed; listed, Yes; 'not sure' is the person's and never a Yes; with no list the older statement stands, and the list once given outranks it", [
+    ans("none", "Acme Parts"), ans("unsure", "Acme Parts"), ans("none other: Beta Foods; Gearhouse", "Acme Parts"), ans("none other: Beta Foods; Acme Parts", "Acme Parts"), ans("none other: Acme", "Acme Parts Inc."),
+    ans("unsure other: Beta Foods", "Acme Parts"), ans("unsure other: Acme Parts", "Acme Parts"), ans("Beta Foods", "Acme Parts"), ans(null, "Acme Parts"), ans(null, "Acme Parts", { relatives: "No" }), ans("unsure", "Acme Parts", { relatives: "No" }),
+    AP.relativeSaid(person("none", "Acme Parts").profile, "Acme Parts")?.answer ?? null,
+    AP.askOf(Q("Acme Parts"), "Acme Parts", person(null, "Acme Parts").profile), AP.askOf(Q("Acme Parts"), "Acme Parts", person("unsure", "Acme Parts").profile),
+    (() => { const r = ra.resolveQuestion("Do you have any relatives employed by Acme Parts? If yes, please give their name and relationship.", ["Yes", "No"], person("none other: Acme Parts", "Acme Parts")); return r.source === "person" ? null : r.answer; })(),
+  ], ["No", null, "No", "Yes", "Yes", null, "Yes", null, null, "No", null, "No", "statement:relatives", "q:do you have any relatives currently employed by this employer @acme parts", null]);
+}
+
+{
+  // asr/rec (owner, 3 Dec 2026): each item the pass leaves open says whose turn it is (asklayer.mjs), and the pass's
+  // own record keeps it, so the Review page stops calling everything the person's.
+  process.env.RESOLVEALL_IMPORT_ONLY = "1";
+  const AL = await import("./asklayer.mjs");
+  const ra = await import("./resolveall.mjs");
+  const fs = await import("node:fs");
+  const L = (item) => AL.layerOfAsk(item, "Acme Parts");
+  check("layers: a fact, a statement, a standing answer, a legal question and a question about the person are theirs; a previous employer's address is researchable; a label that is no question is recognition; a cut stop, an answer the form did not take and a withheld release are form execution; the model allowance is external", [
+    L({ ask: "fact:needs_sponsorship", sample: "Will you need visa sponsorship to work?" }), L({ ask: "statement:resume_complete", sample: "Have you ever worked for Acme Parts?" }), L({ ask: "standing:drug_screen", sample: "Will you take a drug screen?" }),
+    L({ ask: "q:x", sample: "Have you ever been convicted of a felony?" }), L({ ask: "q:x", sample: "Do you have experience supporting a manufacturing company?" }), L({ ask: "q:x", sample: "Do you hold an active insurance license?" }),
+    L({ ask: "q:x", sample: "Work History Address Line 1" }), L({ ask: "q:x", sample: "ai policy for application ai policy for" }), L({ ask: "q:x", sample: "question_35522267003 input_question" }), L({ ask: "q:x", sample: "" }),
+    L({ ask: "q:x", sample: "Are you willing to relocate for", cut: true }), L({ ask: "q:x", sample: "What is your desired pay?", why: "the employer's list did not take the answer on file" }), L({ ask: "q:x", sample: "Have you worked for Acme Parts?", withheld: "release" }),
+    L({ ask: "q:x", sample: "Why do you want this role?", why: "waiting on the free model allowance" }), L({ ask: "q:x", sample: "Why do you want this role?" }),
+    AL.LAYERS,
+  ], ["yours", "yours", "yours", "yours", "yours", "yours", "researchable", "recognition", "recognition", "recognition", "form execution", "form execution", "form execution", "external", "yours",
+    ["yours", "researchable", "recognition", "form execution", "external"]]);
+  const plans = [{ job: { id: 1, company: "Acme Parts" }, plan: { asks: ["fact:over_18", "q:ai policy"], items: [{ source: "person", ask: "fact:over_18", question: "Are you 18 or older?" }, { source: "person", ask: "q:ai policy", question: "ai policy for application ai policy for" }] } }];
+  const con = ra.consolidate(plans);
+  const kept = [];
+  await ra.keepPass(async (path, init) => { kept.push(JSON.parse(init.body)[0]); return null; }, { resolved: 0, released: 0, remaining: con.items, order: con.order, postings: 1, items: 2 }, "round");
+  const ts = fs.readFileSync(new URL("./src/lib/resolveall.server.ts", import.meta.url), "utf8");
+  check("layers: the pass's record keeps each item's layer and their count; the panel's reader passes it on, and its list of layers is the engine's",
+    [con.items.map((e) => [e.ask, e.layer]).sort(), kept[0]?.remaining.map((e) => e.layer).sort(), kept[0]?.detail.byLayer, AL.LAYERS.every((l) => ts.includes(`"${l}"`)), /layer: \(RESOLVE_LAYERS as readonly string\[\]\)\.includes/.test(ts)],
+    [[["fact:over_18", "yours"], ["q:ai policy", "recognition"]], ["recognition", "yours"], { yours: 1, recognition: 1 }, true, true]);
+}
+
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

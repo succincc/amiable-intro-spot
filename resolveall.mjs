@@ -68,6 +68,7 @@ import { fieldAnswer, workHistoryAddressAsked, historyAddressesReady } from "./f
 import { recordAnswer } from "./recordanswer.mjs";
 import { withoutMachineTail } from "./labeltail.mjs";
 import { onceAsked } from "./labelagain.mjs";
+import { layerOfAsk } from "./asklayer.mjs";
 import { addressFor, rolesFrom, loadStored } from "./employerhistory.mjs";
 import { refusedIntoPass, REFUSED_KEY } from "./refusedback.mjs";
 import { cleanLabel, notApplicationField, howHeardAnswer, discoveryOf, ageThreshold, ageAnswer, hoursAsked, hoursAnswer, citizenshipBare, citizenshipGroupAsked, citizenshipOtherAsked, citizenshipAnswer, licenceLettersAsked, licenceLettersAnswer, priorPhraseQuestion, termsAuthorized, gpaAsked, gpaAnswer, middleNameAnswer, timeZoneAnswer, contactMethodAnswer } from "./formintel.mjs";
@@ -905,13 +906,13 @@ export function consolidate(plans) {
     needs.set(job.id, new Set(plan.asks));
     for (const i of plan.items) {
       if (i.source !== "person") continue;
-      const e = on.get(i.ask) ?? { ask: i.ask, kind: askKind(i.ask), postings: new Set(), sample: i.question ?? "", options: i.options ?? [], cut: Boolean(i.cut) };
+      const e = on.get(i.ask) ?? { ask: i.ask, kind: askKind(i.ask), postings: new Set(), sample: i.question ?? "", options: i.options ?? [], cut: Boolean(i.cut), layer: layerOfAsk({ ask: i.ask, cut: i.cut, sample: i.question ?? "", why: i.why, withheld: i.withheld }, job?.company ?? "") };
       e.postings.add(job.id);
       on.set(i.ask, e);
     }
   }
   const alone = (ask) => [...needs.values()].filter((s) => s.size === 1 && s.has(ask)).length;
-  const items = [...on.values()].map((e) => ({ ask: e.ask, kind: e.kind, label: itemLabel(e.ask, e.sample), options: e.options, cut: e.cut, postings: e.postings.size, jobIds: [...e.postings], freesAlone: alone(e.ask) }))
+  const items = [...on.values()].map((e) => ({ ask: e.ask, kind: e.kind, layer: e.layer, label: itemLabel(e.ask, e.sample), options: e.options, cut: e.cut, postings: e.postings.size, jobIds: [...e.postings], freesAlone: alone(e.ask) }))
     .sort((a, b) => b.freesAlone - a.freesAlone || b.postings - a.postings);
   // Greedy: the ask that completes most postings next.
   const left = new Map([...needs].map(([k, v]) => [k, new Set(v)]));
@@ -1064,11 +1065,11 @@ export function orderedRemaining(remaining = [], order = []) {
 
 /** The pass's own record for the panel (migration 20261203130000): counts and the consolidated items; feature-detected. */
 export async function keepPass(db, r, source = "round") {
-  const remaining = orderedRemaining(r.remaining, r.order).slice(0, 60).map((e) => ({ ask: e.ask, kind: e.kind, label: String(e.label ?? "").slice(0, 300), options: (e.options ?? []).slice(0, 30), postings: e.postings, frees_alone: e.freesAlone, frees_in_order: e.freesInOrder, freed_so_far: e.freedSoFar, cut: Boolean(e.cut), job_ids: e.jobIds.slice(0, 200) }));
+  const remaining = orderedRemaining(r.remaining, r.order).slice(0, 60).map((e) => ({ ask: e.ask, kind: e.kind, layer: e.layer ?? "yours", label: String(e.label ?? "").slice(0, 300), options: (e.options ?? []).slice(0, 30), postings: e.postings, frees_alone: e.freesAlone, frees_in_order: e.freesInOrder, freed_so_far: e.freedSoFar, cut: Boolean(e.cut), job_ids: e.jobIds.slice(0, 200) }));
   return db("resolve_passes?on_conflict=user_id,source", {
     method: "POST",
     headers: { Prefer: "resolution=merge-duplicates,return=minimal" },
-    body: JSON.stringify([{ source, at: new Date().toISOString(), resolved: r.resolved, released: r.released, remaining_count: r.remaining.length, remaining, detail: { postings: r.postings, items: r.items, releasable: r.releasable, byCategory: r.byCategory, byClass: r.byClass } }]),
+    body: JSON.stringify([{ source, at: new Date().toISOString(), resolved: r.resolved, released: r.released, remaining_count: r.remaining.length, remaining, detail: { byLayer: (r.remaining ?? []).reduce((t, e) => { const k = e.layer ?? "yours"; t[k] = (t[k] ?? 0) + 1; return t; }, {}), postings: r.postings, items: r.items, releasable: r.releasable, byCategory: r.byCategory, byClass: r.byClass } }]),
   }).then(() => true, () => false);
 }
 

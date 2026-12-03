@@ -22,12 +22,13 @@ export type StandingKey =
   | "interview_recording"
   | "ai_screening"
   | "future_roles"
-  | "how_heard";
+  | "how_heard"
+  | "relative_employers";
 
 export type StandingEntry = { value: string; at: string };
 export type StandingAnswers = Partial<Record<StandingKey, StandingEntry>>;
 
-export const STANDING: Record<StandingKey, { label: string; kind: StandingKind }> = {
+export const STANDING: Record<StandingKey, { label: string; kind: StandingKind; max?: number }> = {
   drug_screen: {
     label: "If an employer offers you a job, will you take its pre-employment drug screen?",
     kind: "yesno",
@@ -87,6 +88,13 @@ export const STANDING: Record<StandingKey, { label: string; kind: StandingKind }
       'How do you want "How did you hear about this job?" answered (for example: Company website, Job board)?',
     kind: "text",
   },
+  // The engine's key (standing.mjs, affiliations.mjs): what the person knows of relatives at employers, said once.
+  relative_employers: {
+    label:
+      'Where does a relative or a member of your household work, as far as you know? List the employers, or say "none" (none that you know of) or "unsure".',
+    kind: "text",
+    max: 400,
+  },
 };
 
 export const STANDING_KEYS = Object.keys(STANDING) as StandingKey[];
@@ -108,7 +116,7 @@ export function standingValue(key: StandingKey, v: unknown): string | null {
   }
   const t = String(v ?? "")
     .trim()
-    .slice(0, 80);
+    .slice(0, STANDING[key].max ?? 80);
   return t || null;
 }
 

@@ -45,6 +45,8 @@ import { withoutMachineTail } from "./labeltail.mjs";
 import { itemCut, WHOLE_RE } from "./stopwords.mjs";
 import { mayName } from "./employerfamily.mjs";
 import { priorFamily, useSameFirm } from "./priorfamily.mjs";
+import { standingOf } from "./standing.mjs";
+import { AFFILIATIONS_KEY, affiliationsOf, relativeAt } from "./affiliations.mjs";
 import { workAvailability, asksAvailability, availabilityPicks, availabilityAnswer } from "./availprofile.mjs";
 import { questionKey } from "./normalize.mjs";
 import { resumeRoles, knowledgeAnswer, askableOf } from "./knowledge.mjs";
@@ -466,12 +468,24 @@ export function licenceNo(question, p = {}) {
 }
 
 /**
+ * A relative or household member at this employer, from what the person said (asr/rec, owner 3 Dec 2026): the list of
+ * employers they know of (affiliations.mjs, the standing answer `relative_employers`): on the list "Yes", not on it
+ * "No" only where they said "none that I know of" for the rest, "not sure" the person's. Where they keep no list, the
+ * older statement's "No" stands as before (it is never asked anew once the list is given). { answer, why } or null.
+ */
+export function relativeSaid(p = {}, company = "") {
+  const aff = affiliationsOf(standingOf(p)[AFFILIATIONS_KEY]?.value);
+  if (aff) return relativeAt(company, aff, sameFirm);
+  return p?.statements?.relatives === "No" ? { answer: "No", why: "the person said no relative works for an employer they apply to" } : null;
+}
+
+/**
  * The person's answer to one of MORE_STATEMENTS's questions, or null. "No"
  * (nothing adverse) answers every wording; "Yes" none of them.
  */
 export function moreStatementAnswer(question, p = {}) {
   const company = String(p?.posting_company ?? "");
-  if (asksRelatives(question, company)) return p?.statements?.relatives === "No" ? { answer: "No", why: "the person said no relative works for an employer they apply to" } : null;
+  if (asksRelatives(question, company)) return relativeSaid(p, company);
   if (licenceAsked(question)) return licenceNo(question, p);
   const listed = citizenshipAsked(question);
   if (listed) {
@@ -564,7 +578,13 @@ export function askOf(question, company = "", p = {}) {
   const st = statementFor(question, company);
   if (st) return `statement:${st}`;
   if (priorEmployment(question, company)) return "statement:resume_complete";
-  if (asksRelatives(question, company)) return "statement:relatives";
+  // asr/rec: once the person has said what they know of relatives at employers (the standing answer
+  // relative_employers), a question it leaves open ("not sure", for this employer) is theirs as that question; until
+  // then the one item is the statement's, as before (the Review page shows the new input in its place).
+  if (asksRelatives(question, company)) {
+    if (affiliationsOf(standingOf(p)[AFFILIATIONS_KEY]?.value)) { const k0 = questionKey(question, company); return `q:${k0} @${firmWords(company).join(" ")}`; }
+    return "statement:relatives";
+  }
   if (citizenshipAsked(question)) return citizenshipOnFile(p) ? "statement:other_citizenship" : "profile:citizenship";
   if (licenceAsked(question)) return "statement:licences_complete";
   const fact = factOfQuestion(question);
@@ -870,9 +890,11 @@ export function stemPlan(stem, company = "", p = {}, at = {}) {
     return v && /^(yes|no)$/i.test(v) ? { answer: v, why: "the sponsorship fact on file; the applier reads the whole question on the form" } : null;
   }
   if (RELATIVE_STEM.test(k) && !/\b(conflict|financial|interest|government|official|competitor|client|customer|vendor|supplier|name|relationship)\b/.test(k)) {
-    if (p?.statements?.relatives !== "No") return null;
+    // Only a "No" from a start: a "Yes" is given on the whole question alone (the applier reads it whole on the form).
+    const said = relativeSaid(p, company);
+    if (said?.answer !== "No") return null;
     if (!(namesEmployer(k, company) || /\b(employed|works?|working|employees?)\b/.test(k))) return null;
-    return { answer: "No", why: "the person said no relative works for an employer they apply to; the applier reads the whole question on the form" };
+    return { answer: "No", why: `${said.why}; the applier reads the whole question on the form` };
   }
   return null;
 }

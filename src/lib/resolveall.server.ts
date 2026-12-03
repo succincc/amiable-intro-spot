@@ -33,7 +33,12 @@ export type ResolveItem = {
   freedSoFar: number | null;
   /** apx/ans: only the start of this question is on record (shown as such, never hidden). */
   cut: boolean;
+  /** asr/rec (asklayer.mjs): whose turn it is. A pass kept before this was written says "yours", as the page did. */
+  layer: ResolveLayer;
 };
+
+export const RESOLVE_LAYERS = ["yours", "researchable", "recognition", "form execution", "external"] as const;
+export type ResolveLayer = (typeof RESOLVE_LAYERS)[number];
 
 export type ResolvePassView = {
   source: "round" | "button";
@@ -93,6 +98,7 @@ type RemainingRow = {
   frees_in_order?: number;
   freed_so_far?: number | null;
   cut?: boolean;
+  layer?: string;
 };
 
 function view(row: PassRow | null | undefined): ResolvePassView | null {
@@ -114,6 +120,7 @@ function view(row: PassRow | null | undefined): ResolvePassView | null {
       freesInOrder: Number(e.frees_in_order) || 0,
       freedSoFar: e.freed_so_far === null || e.freed_so_far === undefined ? null : Number(e.freed_so_far) || 0,
       cut: e.cut === true,
+      layer: (RESOLVE_LAYERS as readonly string[]).includes(String(e.layer)) ? (e.layer as ResolveLayer) : "yours",
     })),
   };
 }

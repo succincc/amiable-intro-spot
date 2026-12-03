@@ -102,6 +102,89 @@ note for current employees between asterisks, and a note followed by a validatio
 
 Professional written: none among these wordings (the one written question is about work authorization: the person's).
 
+## Increment 3 (production round 46983934974: a confirmed sponsorship fact not entered; an "assumed" experience answer)
+
+**Sponsorship.** Six Workday lists logged "wanted null" and twenty Greenhouse forms left the list empty for a person
+whose round held only three facts (over 18, background check, relocation): sponsorship was neither held nor on file.
+
+- Replicated on main with the applier's own chain: with the column filled and the review's mark, all six production
+  wordings are answered "No"; with the mark and an EMPTY column, none is. The column's default was withdrawn (migration
+  20261203120500 sets an unconfirmed value to NULL) and a confirmation "at the value on file" writes the mark without
+  the column (`src/lib/review.server.ts saveFact`, `same`). Fix, engine side: `factgate.mjs confirmedBlankFacts`: the
+  person's own confirmed mark (Yes or No) is the fact where the column is empty, read by the round (`apply.mjs`, before
+  anything is held) and by the pass (`resolveall.mjs readRecord`). Never over a value on file, never one fact from another.
+  **Not verified against production data** (I cannot read it): request below.
+- Greenhouse: the label is "<question>? question_<id> <question, thinned>?". With the fact on file the engine still
+  answered nothing (replicated). Fix: `labelagain.mjs` drops the control's own id between the copies.
+- Polarity rules untouched. Accuracy set: 8 production wordings added (6 answered "No" with the fact, 2 without it the
+  person's): 88 cases, pass 37 / applier 35 correct, 0 wrong.
+
+**"Assumed".** `apply.mjs evidenceOption` took the line of a list of which HALF the words occurred anywhere in the resume,
+as parts of words ("direct" in "Director"); its sibling took "None of the above" where the resume used none of a list's
+words; `rangeOption` took the smallest line of any list of sizes; one checkbox rule ticked "None of the above" for
+everybody; `lastResort` read a licence or "experience with X" from words scattered over the resume.
+
+- New `resumeclaims.mjs`: a claim is answered only where ONE line of the resume states it (its words whole, in order,
+  together); two lines of a list stated, or none: the person's. Never "None" from silence, never the smallest size.
+  Every caller goes through it (`evidenceOption`, `rangeOption`, `lastResort`, `defaultYesNo`); the blind "None of the
+  above" tick now needs the person's own saved answer; a known answer is matched to an option by whole words ("male"
+  no longer matches "female"). No log line or path says "assumed" any more (unit: "no assumed answer reaches a form").
+- **Can lower sending:** yes. Forms whose list questions were answered by those rules now wait for the person; the
+  one-time answer is their own answer to that question on the Answers page.
+- Edits in `apply.mjs` outside my three functions (the coordinator's instruction; each marked "asr/rec"): `evidenceOption`,
+  `rangeOption`, their two callers' arguments, the "None of the above" tick, the option match by whole words, and the
+  round's read of the marks before `heldFacts`.
+
+## Increment 4 (previous employers' addresses, researched and verified)
+
+Why nothing was ever resolved (root causes, from production logs and a live read of the public record):
+
+1. The step "Previous employers' addresses (before the round)" **timed out after 8 minutes in 3 of 3 rounds read**
+   (46967830859, 46983934974, 46985825678) and printed nothing: every employer's site read in turn, then a 200-second
+   Overture read, per person, and nothing saved until the end.
+2. Overture now writes a region as "US-NJ"; `employerplaces.py` kept only "NJ": **every place it read was dropped**.
+3. A place only the public record knew was offered, never resolved, although the record carries the place's own page.
+4. An employer missing from the catalogue had no site at all.
+5. A role once stored as "asked" was never looked at again.
+
+Built (`employerresearch.mjs` new, `employerprep.mjs prepare`, `employerplaces.py`, `employerhistory.mjs`):
+
+- public records first (region normalised; "St" / "Saint", a trailing "Pharmacy"), then each place in the role's own town
+  checked against its OWN page (structured data, the page's text, or a script-drawn page's data), tracking taken off the
+  address, never a social network's or a hiring system's page; where the page is gone, its archived copy;
+- resolved only where the page shows the same street in that town (source "employer_site", reason "researched <date>:
+  <page> shows this street in <town> ..."), or, for a role that has ended whose page is gone for certain, from the one
+  public record in that town (source "business_record"); several branches in one town, a page that refuses, a job still
+  held, another town: the person is asked, with the candidates offered;
+- within a time budget (100 seconds a person by default), saved as each role is settled; an "asked" row is updated only
+  while it is still "asked"; a confirmed or declined row and a remote role are never touched;
+- status stays "resolved" (never "confirmed": only the person confirms); the verification date, the page and what it
+  shows are kept in `reason` (no migration: the table has no column for them; an additive migration is the follow-up);
+- the pass settles a previous employer's address box from these rows on Paylocity, where the applier types the block
+  (selftest "paylocity: work history"); on other systems the applier does not type these blocks yet (EXE).
+
+Measured:
+
+- **Live, local, 2 Dec 2026 (Overture 2026-11-18.0, read through `employerplaces.py` in 22 seconds):** for the owner's
+  three roles, from the employer's name, town and state alone: found in the role's town 3 of 3, exactly one record there
+  3 of 3, the expected street 3 of 3, each with its own page. Before: 0 of 3 (the read dropped every row, and the step
+  never finished).
+- **Verification against the three live pages could not be run here**: this machine's network reaches Overture and
+  nothing else (the employers' sites and the Internet Archive are refused by the proxy). With the network closed all
+  three are "asked", which is the rule working. The unit fixtures are fictional employers in the shapes of the live
+  records; the owner's employers and towns are deliberately in no file of this public repository.
+- Production wordings benchmark: unchanged by this increment (41 of 145 wordings, 111 of 308 postings; wrong 0).
+
+## Increment 5 (relatives) and 6 (layers)
+
+- `affiliations.mjs` + the standing answer `relative_employers` (text, 400 characters; **no migration**: the existing
+  `standing_answers` column): a list of employers, "none", "unsure", or a list with either. A relatives question about
+  an employer: on the list "Yes"; not on it "No" only under "none"; "unsure" the person's, never a "Yes". With no
+  list the older statement stands as before. `src/lib/standing.ts` carries the key (one member, one label, the length).
+- `asklayer.mjs`: each item the pass leaves open says its layer (yours, researchable, recognition, form execution,
+  external); `resolve_passes.remaining[].layer` and `detail.byLayer` keep it (no migration: the JSON columns);
+  `src/lib/resolveall.server.ts` passes `layer` on (a pass kept before reads "yours").
+
 ## Findings for the coordinator
 
 - **Label defects (EXE, read-back or label extraction):** in 11+ postings the stored label lacks the employer's name where
@@ -125,6 +208,17 @@ Professional written: none among these wordings (the one written question is abo
 jobs needs_help, answers, experience, review_marks, search_config); a few minutes; writes nothing. Send back the lines
 `backlog layers`, `backlog read-back ...` (2 lines), `backlog wordings: cut short ...` and its `backlog wording [cut short
 ...]` lines (at most 80), and the three existing wording classes again (to measure this branch on production).
+
+## Production requests (all read-only unless said)
+
+1. `audit.yml` on `main` after merge (as above): the backlog layers, the read-back lines and the four wording classes.
+2. One read of the owner's rows, counts and booleans only: whether `profile.needs_sponsorship` is empty; whether
+   `review_marks` holds `fact:needs_sponsorship` confirmed and with which of Yes / No; how many `answers` rows with
+   provenance "person" map to that fact. This confirms or refutes the cause in increment 3.
+3. One `apply.yml` round on `main` after merge (writes, as every round): the step "Previous employers' addresses" must
+   end within its 8 minutes and print `employer history: public records release ...` and
+   `employer history: {"roles":..,"resolved":..,"asked":..,"shown":..,"archived":..}`. Expected for the owner: 3 roles
+   researched; resolved 2 or 3 (the closed store depends on what its old page answers), asked the rest.
 
 ## Continuation
 
