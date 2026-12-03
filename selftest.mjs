@@ -431,11 +431,14 @@ const GH_PHONE_FORM_LIVE = GH_PHONE_FORM
   .replace('<div class="phone-input">', '<fieldset class="phone-input"><legend class="visually-hidden">Phone</legend>')
   .replace('aria-required="true" value=""></div>\n  </div>\n  <div class="field"><label for="resume">', 'aria-required="true" value=""></div>\n  </fieldset>\n  <div class="field"><label for="resume">')
   .replace('<div class="select__menu" id="menu" role="listbox" style="display:none"></div></div>', '<div class="select__menu" id="menu" style="display:none"></div><input class="select__required-input" tabindex="-1" aria-hidden="true" required value="" oninput="this.value=\'\'" style="opacity:0;pointer-events:none;position:absolute;bottom:0;left:0;right:0;width:100%"></div>')
-  .replace(`'<div role="option" class="select__option">'`, `'<div class="select__option">'`)
-  .replace('for (const o of menu.querySelectorAll("[role=option]")) o.addEventListener', 'for (const o of menu.querySelectorAll(".select__option")) o.addEventListener')
-  .replace('const o = menu.querySelector("[role=option]"); if (o) pick(o.textContent);', 'const o = menu.querySelector(".select__option"); if (o) pick(o.textContent);')
-  .replace('ph.className = "select__single-value"; ph.textContent = c;', 'ph.className = "select__single-value"; ph.textContent = c; document.querySelector(".select__required-input")?.remove();');
-if (!/<fieldset class="phone-input">[\s\S]*<\/fieldset>/.test(GH_PHONE_FORM_LIVE) || /role="option"|\[role=option\]|role="listbox"/.test(GH_PHONE_FORM_LIVE) || !/select__required-input"\)\?\.remove/.test(GH_PHONE_FORM_LIVE)) throw new Error("selftest: the live phone form was not built from the phone form");
+  // Rehearsal 47014667255: a line is drawn in two parts, the country's name and its code, each an element of its
+  // own (the widget then reads "United States" and "+1" on two lines), in the list and in the value it shows.
+  .replace(`menu.innerHTML = list.map((c) => '<div role="option" class="select__option">' + c + "</div>").join("");`, `menu.innerHTML = list.map((c) => '<div class="select__option" data-c="' + c + '">' + twoParts(c) + "</div>").join("");`)
+  .replace('for (const o of menu.querySelectorAll("[role=option]")) o.addEventListener("mousedown", (e) => { e.preventDefault(); pick(o.textContent); });', 'for (const o of menu.querySelectorAll(".select__option")) o.addEventListener("mousedown", (e) => { e.preventDefault(); pick(o.dataset.c); });')
+  .replace('const o = menu.querySelector("[role=option]"); if (o) pick(o.textContent);', 'const o = menu.querySelector(".select__option"); if (o) pick(o.dataset.c);')
+  .replace('ph.className = "select__single-value"; ph.textContent = c;', 'ph.className = "select__single-value"; ph.innerHTML = twoParts(c); document.querySelector(".select__required-input")?.remove();')
+  .replace('const draw = () => {', 'const twoParts = (c) => "<div>" + c.replace(/ \\+\\d+$/, "") + "</div><div>" + (c.match(/\\+\\d+$/) || [""])[0] + "</div>";\nconst draw = () => {');
+if (!/<fieldset class="phone-input">[\s\S]*<\/fieldset>/.test(GH_PHONE_FORM_LIVE) || /role="option"|\[role=option\]|role="listbox"/.test(GH_PHONE_FORM_LIVE) || !/const twoParts = /.test(GH_PHONE_FORM_LIVE) || !/pick\(o\.dataset\.c\)[\s\S]*pick\(o\.dataset\.c\)/.test(GH_PHONE_FORM_LIVE) || !/ph\.innerHTML = twoParts\(c\)/.test(GH_PHONE_FORM_LIVE) || !/select__required-input"\)\?\.remove/.test(GH_PHONE_FORM_LIVE)) throw new Error("selftest: the live phone form was not built from the phone form");
 // Renaissance (handover 9.5; stop split (b) "a profile field the record holds, left empty"): one form of the controls
 // production named in those stops, each asking for something the record holds: a state as a react-select of full
 // names and as a native list of abbreviations, a country as a native list of long names and as a drawn list, a degree

@@ -19,6 +19,7 @@
 // ============================================================================
 
 import { login, memberActAs, ownerRound, signInEmail } from "./enginecreds.mjs";
+import { sendsReviewBand, storedReviewChoice } from "./reviewband.mjs";
 import { passwordFits, makePassword } from "./passwords.mjs";
 import { employmentVerdict } from "./employment.mjs";
 import { postedFrom } from "./postdate.mjs";
@@ -120,6 +121,7 @@ import { applierAnswer, secondCondition } from "./resolveall.mjs";
 import { noteIntent, verifyForm, verifySummary } from "./formverify.mjs"; // closure REL: the form read back before every press
 import { fieldWords } from "./prosequestion.mjs"; // Assurance: a question in words is never answered from a word it holds
 import { unknownsToRecord, unknownKey, UNKNOWNS_A_SCREEN } from "./unknowncap.mjs"; // Assurance: a screen's unknown questions, each once, none dropped silently
+import { showsLine, widgetShown } from "./picktaken.mjs"; // Assurance: whether a list shows the line just chosen
 import { phoneCountryAsked, phoneCountryAnswer } from "./phonecountry.mjs"; // Assurance: a phone group's country list
 import { DECLINE_WORDS, preferDecline, mayDecline, cookieBanner } from "./bannerchoice.mjs"; // Assurance: a banner's refusal first, where asked (off by default)
 import { screenShape, isEmptyShape, isChromeOnly, giveScreenTime, giveDoorTime, EMPTY_SCREEN_NOTE, HEADER_ONLY_NOTE } from "./blankscreen.mjs"; // closure REL: a screen drawn late
@@ -731,7 +733,7 @@ export function sameStopAgain(job, outcome) {
 export { sentPerhaps };
 const SENT_PERHAPS_MARK = "[Submit was pressed and the page then left the form: filed as sent and unconfirmed, never sent again]";
 // The files whose change is a reason to offer a parked posting again.
-const APPLYING_CODE = ["apply.mjs", "bannerchoice.mjs", "phonecountry.mjs", "unknowncap.mjs", "prosequestion.mjs", "humancheck.mjs", "resumeread.mjs", "sealed.mjs", "answers.mjs", "normalize.mjs", "tailor.mjs", "ats.mjs", "quality.mjs", "candidate.mjs", "fromprofile.mjs", "untrusted.mjs", "geo.mjs", "gone.mjs", "samejob.mjs", "school.mjs", "coverletter.mjs", "boardroute.mjs", "pageshape.mjs", "recovery.mjs", "refixed.mjs", "submitgate.mjs", "formkit.mjs", "agent.mjs", "answerpath.mjs", "answerback.mjs", "wording.mjs", "outbound.mjs", "leftafter.mjs", "signupwall.mjs", "syshandoff.mjs", "signinstep.mjs", "prose.mjs", "formverify.mjs", "priorapply.mjs", "blankscreen.mjs", "phasecap.mjs", "legalguard.mjs", "labeltail.mjs", "edublock.mjs", "fillerrors.mjs"];
+const APPLYING_CODE = ["apply.mjs", "picktaken.mjs", "bannerchoice.mjs", "phonecountry.mjs", "unknowncap.mjs", "prosequestion.mjs", "humancheck.mjs", "resumeread.mjs", "sealed.mjs", "answers.mjs", "normalize.mjs", "tailor.mjs", "ats.mjs", "quality.mjs", "candidate.mjs", "fromprofile.mjs", "untrusted.mjs", "geo.mjs", "gone.mjs", "samejob.mjs", "school.mjs", "coverletter.mjs", "boardroute.mjs", "pageshape.mjs", "recovery.mjs", "refixed.mjs", "submitgate.mjs", "formkit.mjs", "agent.mjs", "answerpath.mjs", "answerback.mjs", "wording.mjs", "outbound.mjs", "leftafter.mjs", "signupwall.mjs", "syshandoff.mjs", "signinstep.mjs", "prose.mjs", "formverify.mjs", "priorapply.mjs", "blankscreen.mjs", "phasecap.mjs", "legalguard.mjs", "labeltail.mjs", "edublock.mjs", "fillerrors.mjs"];
 
 /**
  * What shape each location field is in — never what it says.
@@ -13720,15 +13722,11 @@ async function applyToJobOnce(context, job, profile, answers) {
               let settled = false;
               if (clickedText) {
                 const n = await chosenCount();
-                const shows = await node
-                  .evaluate((nd, t) => {
-                    const box =
-                      nd.closest('[data-automation-id="multiselectInputContainer"]') ??
-                      nd.parentElement;
-                    const scope = box?.parentElement ?? box;
-                    return (scope?.innerText ?? "").toLowerCase().includes(String(t).toLowerCase());
-                  }, clickedText)
-                  .catch(() => false);
+                // Assurance (picktaken.mjs; Greenhouse rehearsal 47014667255): the widget's words against the line's
+                // with their spacing made one (a country drawn as its name and its code on two lines read "did not
+                // take" on 7 of 9 forms, with the line chosen), and a widget that shows only the line's own name or
+                // dial code is read by that part.
+                const shows = showsLine(clickedText, await ((await freshEl()) ?? node).evaluate(widgetShown).catch(() => ({})));
                 // Where the widget counts its own selections, the count is the
                 // answer. "Shows the text" was also true while the option list
                 // itself was still open under the box — Xylem's source read
@@ -17289,9 +17287,10 @@ const main = async () => {
   // The owner's standing order: postings scored into the middle band are
   // sent, not held for a yes. Done once a round, by the first lane, on a
   // round that sends for real.
-  // It is the owner's order about the owner's own search. Anyone else's
-  // middle band stays held for their yes: their bar is theirs.
-  if (process.env.SEND_REVIEW !== "false" && !DRY_RUN && LEADS_THE_ROUND && ownerRound()) {
+  // Each person's own choice (reviewband.mjs, search_config.send_review): stored on their own row
+  // where they made one. Never chosen: the owner's order stands and anyone else's middle band
+  // stays held for their yes, as before. SEND_REVIEW=false still holds everybody's.
+  if (!DRY_RUN && LEADS_THE_ROUND && sendsReviewBand({ stored: await storedReviewChoice(db), owner: ownerRound() }).send) {
     const moved =
       (await db("jobs?status=eq.review", {
         method: "PATCH",

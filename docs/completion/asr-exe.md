@@ -170,6 +170,47 @@ country "US"/"USA" written as the list writes it; the registry's date was a gues
 12:00Z so a posting parked by old code before the merge is still offered; the refusal-first switch (off) narrowed
 to cookie banners by name, never a data-privacy consent, and never accepts after refusing.
 
+## Greenhouse rehearsal 47014667255 (3 Dec, main 7a07639, Submit off): what it shows about the phone country
+
+Read from the lane's own log (scratchpad copy `reh-47014667255-143941720909.log`), not from the one line that says "empty":
+
+| Measure | Round 46983934974 (before fix B) | Rehearsal 47014667255 (with fix B) |
+|---|---|---|
+| Forms whose labels carry "country country country phone" | 20 | 16 |
+| What the list was asked for | the phone number ("a 10-letter answer") | the country ("a 13-letter answer") |
+| "missing" lines naming it | 25 | 0 |
+| Stops naming it | 20 of 20 | 0 of 18 |
+| Forms complete ("Dry run: filled N fields, did not submit") | 0 | 2 |
+
+So fix B holds on the live form: the country is chosen. What the rehearsal does show is a second defect, in the
+applier's own verdict: `chose "United States +1"` then `clicked "United States +1" -> did not take` and `wanted a
+13-letter answer -> empty` (19 times, "took" 0). The list draws a country as its name and its code in two
+elements, so the widget reads "United States" and "+1" on two lines, and the check looked for "united states +1"
+as written. Judged not taken: the choice was not noted for the read-back (which then cannot choose it again where
+the page lets go of it), the log said "empty", and Down and Enter were pressed at a list that already held its
+answer.
+
+- Fix: `picktaken.mjs showsLine/widgetShown` (spacing made one; a widget that shows only the line's own name, or an
+  intl-tel-input flag's dial code, is read by that part; a widget showing anything else has not taken the line).
+- Fixture: the live phone form now draws its lines and its value in two parts. Before: FAIL with the rehearsal's
+  own three lines, then stopped on "country country country phone" once the page let go of the country (no intent
+  to repair from). After: "-> took", "-> 1 selected", sent once with country and number.
+- The control is Greenhouse's own react-select (id `country`, frames `select__input-container`,
+  `select__value-container`, `select__control`); the intl-tel-input on the page is the number box's, its search box
+  hidden ("skipped as invisible"), and nothing in the log shows it as the thing that stops a form. No driver for it
+  was built and no `greenhouse-iti-country` key registered: there is no stop for such a key to offer, and the
+  stop's own key (`greenhouse-phone-legend`, postings parked before 2026-12-03T12:00Z) already offers every posting
+  parked on the list. `picktaken.mjs` is accounted under that key.
+- Not shown by a rehearsal with Submit off: that the employer's side accepts the form with this country. The
+  required scan, the read-back and two complete forms say the page holds it.
+
+## Review band (LIFE's hunk, applied at the coordinator's instruction; the owner's decision)
+
+`apply.mjs`: the one condition that sends a held band asks `reviewband.mjs sendsReviewBand` with the person's own
+stored choice (`search_config.send_review`) and whether it is the owner's round. `SEND_REVIEW=false` still holds
+everybody's: it is read inside `sendsReviewBand` (unit: the stop holds whatever is stored and whoever it is). Never
+chosen, or a database without the column: as before. Unit "review band: the applier sends a held band only ...".
+
 ## Previous employers' addresses on Workday (REC's request, 00:30 UTC): NOT started
 
 Why not in this run: it must be built on REC's branch once it is on main (c6e8ecc rewrites employerprep.mjs,
