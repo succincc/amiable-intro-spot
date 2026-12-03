@@ -116,10 +116,10 @@ import { deducePrior, statementsWithTimes, writtenSound } from "./answerpath.mjs
 import { answerableBack } from "./answerback.mjs";
 import { applierAnswer, secondCondition } from "./resolveall.mjs";
 import { noteIntent, verifyForm, verifySummary } from "./formverify.mjs"; // closure REL: the form read back before every press
-import { asksInWords } from "./prosequestion.mjs"; // Assurance: a question in words is never answered from a word it holds
+import { fieldWords } from "./prosequestion.mjs"; // Assurance: a question in words is never answered from a word it holds
 import { unknownsToRecord, unknownKey, UNKNOWNS_A_SCREEN } from "./unknowncap.mjs"; // Assurance: a screen's unknown questions, each once, none dropped silently
 import { phoneCountryAsked, phoneCountryAnswer } from "./phonecountry.mjs"; // Assurance: a phone group's country list
-import { DECLINE_WORDS, preferDecline, mayDecline } from "./bannerchoice.mjs"; // Assurance: a banner's refusal first, where asked (off by default)
+import { DECLINE_WORDS, preferDecline, mayDecline, cookieBanner } from "./bannerchoice.mjs"; // Assurance: a banner's refusal first, where asked (off by default)
 import { screenShape, isEmptyShape, isChromeOnly, giveScreenTime, giveDoorTime, EMPTY_SCREEN_NOTE, HEADER_ONLY_NOTE } from "./blankscreen.mjs"; // closure REL: a screen drawn late
 import { stepReached, lastPhase, forgetPhase, bounded, SIGNIN_MS, signInLateOn } from "./phasecap.mjs";
 import { protectedAsk, fallbackMay } from "./legalguard.mjs"; // closure REL: no default answers a legally significant question // closure REL: no phase holds the whole budget
@@ -1597,9 +1597,11 @@ function datePart(label, d) {
 function fieldValue(label, p) {
   // Assurance (prosequestion.mjs): a question asked in words is never answered from a word it happens to hold (an
   // essay question naming "the central part of the state" was answered "New Jersey" and sent). `field` is `has`
-  // for a field's own label and matches nothing in such a question; the rules below that answer a QUESTION by
-  // its own wording (how heard, a start date, pay, notice, a signature, years) keep `has`.
-  const field = asksInWords(label) ? () => false : has;
+  // for a field's own label; in such a question it reads the label's first words only (a field's label begins
+  // with its name, a question mentions a word in passing). The rules below that answer a QUESTION by its own
+  // wording (how heard, a start date, pay, notice, a signature, years) keep `has`.
+  const head = fieldWords(label);
+  const field = (_l, ...needles) => has(head, ...needles);
   if (field(label, "first name", "given name", "forename")) return p.first_name;
   if (field(label, "last name", "surname", "family name")) return p.last_name;
   if (field(label, "preferred name", "nickname")) return p.preferred_name || p.first_name;
@@ -1875,16 +1877,17 @@ const readLabel = (el) => {
   // then never pulled into a label that has its own words.
   let longText = "";
   for (let d = 0; probe && d < 3; d++, probe = probe.parentElement) {
-    const texts = Array.from(probe.childNodes)
+    const raw = Array.from(probe.childNodes)
       .filter((n) => n.nodeType === 3)
-      .map((n) => n.textContent.replace(/\s+/g, " ").trim());
-    const t = texts.filter((x) => x.length > 2 && x.length < 160).join(" ");
+      .map((n) => n.textContent.trim());
+    const texts = raw.map((x) => x.replace(/\s+/g, " "));
+    const t = raw.filter((x) => x.length > 2 && x.length < 160).join(" ");
     if (t) {
       parts.push(t);
       break;
     }
     // Only a text that asks (it holds a question mark), only beside this box alone, and never a page's worth.
-    if (!longText && probe.querySelectorAll("input:not([type=hidden]), select, textarea").length === 1) longText = texts.find((x) => x.length >= 160 && x.length <= 900 && x.includes("?")) || "";
+    if (!longText && probe.querySelectorAll("input:not([type=hidden]), select, textarea").length === 1) longText = texts.find((x, i) => raw[i].length >= 160 && x.length >= 160 && x.length <= 900 && x.includes("?")) || "";
   }
   const labelled = !!((el.id && document.querySelector('label[for="' + CSS.escape(el.id) + '"]')) || (el.closest && el.closest("label")) || (el.getAttribute && (el.getAttribute("aria-label") || el.getAttribute("aria-labelledby"))));
   if (longText && !labelled && !parts.some((x) => /[a-z]{3,} [a-z]{2,}/i.test(String(x ?? "")))) {
@@ -10645,17 +10648,23 @@ async function dismissBanners(page) {
   for (const frame of framesOf(page)) {
     // Assurance (bannerchoice.mjs; off unless BANNER_PREFER_DECLINE=1): the banner's own refusal first, where it has one.
     if (preferDecline()) {
+      let declined = false;
       for (const el of (await frame.$$("button, [role=button]").catch(() => [])).slice(0, 80)) {
         const t = ((await el.innerText().catch(() => "")) || (await el.getAttribute("aria-label").catch(() => "")) || "").replace(/\s+/g, " ").trim();
         if (!DECLINE_WORDS.test(t) || !(await el.isVisible().catch(() => false))) continue;
         const facts = await el.evaluate(bannerFacts).catch(() => ({ sendsForm: true }));
-        if (!mayDecline({ ...facts, text: t })) continue;
+        const cookies = await el.evaluate(cookieBanner).catch(() => false);
+        // The banner step's own guard as well (outbound.mjs): never a form's button, never a link off the posting's sites.
+        if (!mayDecline({ ...facts, text: t, cookies }) || !bannerMayPress(facts, pageChain(page))) continue;
         if (await el.click({ timeout: 3000, force: true }).then(() => true).catch(lost("press", false))) {
           console.log(`    dismissed a banner: "${t.slice(0, 24)}" (its own refusal, as asked)`);
           await page.waitForTimeout(600);
+          declined = true;
           break;
         }
       }
+      // Refused: nothing of this frame is accepted after it (a second layer, a banner slow to go).
+      if (declined) continue;
     }
     // ADP draws its buttons as its own element, <sdf-button>; its consent
     // banner sat over the Apply button through four presses. Looked for on
@@ -10771,7 +10780,7 @@ async function applicationLike(frame) {
     .catch(() => true); // unreadable: behave as before
 }
 
-async function revealForm(page) {
+async function revealForm(page, { door = false } = {}) {
   // Before anything is clicked, because everything after this depends on
   // clicks actually reaching what they are aimed at.
   await dismissBanners(page).catch(() => {});
@@ -10785,12 +10794,14 @@ async function revealForm(page) {
   // Assurance (blankscreen.mjs giveDoorTime; round 46983934974, 5 Workday postings): a posting's page with nothing
   // drawn on it at all is given its time and loaded again once before its way in is looked for; a banner that then
   // arrives is answered here, before the first press, as at the door.
-  {
-    const door = await giveDoorTime(page, () => framesOf(page));
-    if (door.blank) {
-      used(door.drawn ? "posting page drawn with nothing on it at the door: drawn after its time or a reload" : "posting page drawn with nothing on it at the door: still empty after its time and a reload");
-      console.log(`    the posting's page held nothing to press, follow or type into; ${door.drawn ? `drawn after ${door.reloaded ? "a reload" : "waiting"}` : "still empty after waiting and a reload"}`);
-      if (door.drawn) {
+  // Only where the posting is first opened: after a sign-in or a portal's own first step a screen between two
+  // pages is never loaded again from here.
+  if (door) {
+    const at = await giveDoorTime(page, () => framesOf(page));
+    if (at.blank) {
+      used(at.drawn ? "posting page drawn with nothing on it at the door: drawn after its time or a reload" : "posting page drawn with nothing on it at the door: still empty after its time and a reload");
+      console.log(`    the posting's page held nothing to press, follow or type into; ${at.drawn ? `drawn after ${at.reloaded ? "a reload" : "waiting"}` : "still empty after waiting and a reload"}`);
+      if (at.drawn) {
         await dismissBanners(page).catch(() => {});
         await page.waitForSelector("input:not([type=hidden]), textarea, select", { timeout: 4000 }).catch(() => {});
       }
@@ -12048,7 +12059,7 @@ async function applyToJobOnce(context, job, profile, answers) {
       }
     }
 
-    let revealed = await revealForm(page);
+    let revealed = await revealForm(page, { door: true });
     let form = revealed.frame;
     // The application may have opened in another tab; everything after this
     // must act on that one.
@@ -16727,16 +16738,16 @@ async function recordUnknowns(all) {
   // application after. But a question that never reaches the table is a
   // question nobody can answer, and there has been no way to tell the two
   // apart from a run log.
-  if (unknowns.length) used(Q_PERSON, unknowns.length);
-  if (unknowns.length) {
+  // Assurance (unknowncap.mjs): each question once, up to a screen's bound (it was the first 12 readings, the
+  // rest dropped without a word); what does not fit is counted and said. The tally is of what is handed over.
+  const handed = unknownsToRecord(unknowns);
+  if (handed.take.length) used(Q_PERSON, handed.take.length);
+  if (handed.take.length) {
     console.log(
-      `    asking the panel about ${unknowns.length}: ` +
-        JSON.stringify(unknowns.slice(0, 5).map((u) => String(u.question).slice(0, 44))),
+      `    asking the panel about ${handed.take.length}${handed.repeats ? ` (${handed.repeats} more reading(s) of the same question)` : ""}: ` +
+        JSON.stringify(handed.take.slice(0, 5).map((u) => String(u.question).slice(0, 44))),
     );
   }
-  // Assurance (unknowncap.mjs): each question once, up to a screen's bound (it was the first 12 readings, the
-  // rest dropped without a word); what does not fit is counted and said.
-  const handed = unknownsToRecord(unknowns);
   if (handed.left) {
     used("unknown questions past a screen's bound, not handed to the person this visit", handed.left);
     console.log(`    ${handed.left} more unknown question(s) on this screen than a visit hands over (${UNKNOWNS_A_SCREEN}); they are read again on the next visit`);

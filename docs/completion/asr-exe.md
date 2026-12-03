@@ -52,48 +52,107 @@ Review (code-review skill, on the worktree): 2 findings fixed (a matrix this rea
 "unknown" and reported; a job line with a trailing comment), 1 not a defect (unit.mjs already fails on
 `UNIT_REQUIRE_PROBES=1` when the probes are skipped, line 12030).
 
-## Increment 2: read-back stops (investigated; NOT fixed here: handed back after increment 1 as briefed)
+## After increment 1 (on main as cd998b2): what round 46983934974 showed, fixed
 
-What the production record says (public log of the read-only answers audit 46976333790, job 143804763401; counts
-only). The brief's "read-back 155 / 115: required fields the gate names empty" is two different things in the record:
+Production evidence read from the round's own public lane logs (2 Dec 22:20 UTC, main 3332970; 0 sent, 51 set out).
+Everything below is built and tested in isolation; none of it is proven in production until a round on main runs it.
 
-| What | Items | What it is | State |
+| # | Production shape (count) | Root cause | Fix | Baseline -> result (isolated) | REFIXED |
+|---|---|---|---|---|---|
+| A | Workday "No submit button found after filling 0 fields. The page offered: ... Decline / Accept Cookies ..." (5) and "Never reached an application form" with Apply still on the page (1 of 3) | not the banner: the POSTING's page had drawn nothing when the way in was looked for, so no banner was answered and Apply never pressed; the step loop's reload then drew the posting itself | `blankscreen.mjs giveDoorTime` (wait, then one reload, BEFORE the way in is looked for), hook in `revealForm` | selftest `workday door`: FAIL before ("Never reached an application form", the same log lines as production) -> PASS, sent once, banner answered once | `workday-blank-door` |
+| B | Greenhouse "country country country phone" required and empty: 20 of 20 forms reached (25 "missing" lines); 90 parked postings carry it | the live group is a fieldset whose legend is "Phone": the list read as a phone field and was answered with the phone NUMBER; its 244 lines carry no roles, so read-back repair could not re-choose it | `phonecountry.mjs` (asked for the country on record, before the phone rule); `formverify.mjs` repair reads a list drawn without roles | selftest `readback: greenhouse phone as the live form draws it`: FAIL before with production's own lines ("wanted a 10-letter answer -> empty") -> PASS, sent once with country and number | `greenhouse-phone-legend` |
+| C | every unanswered Greenhouse list named and counted twice ("16 required items" for 8; "country ...; phone"); its second reading cut to 60 characters (stop split (c) "a label kept to 60": 50) | the list's own hidden required stand-in box was read as a second required item, its question taken from the container kept to 60 | `drawnpick.mjs listStandIn`, skipped in the required scan only where the list's own box is itself required | selftest `readback: the same live phone form ... no country`: "2 required items ... country country country phone; phone" -> "1 required item ... country country country phone" | same key |
+| D | (found by fixture, on main) an essay question naming "the central part of the state" answered "New Jersey" and SENT | the applier's profile-field word rules (`fieldValue`: state, phone, mobile, city, school, address, location, name ...) were applied to any label, a question in sentences included | `prosequestion.mjs asksInWords`; those rules are held back in a question in words (a question mark and 14 words, or 30 words); the rules that answer a question by its wording are not | selftest `long question, labelled`: FAIL before (sent with "New Jersey") -> PASS | none: withholds a wrong answer only |
+| E | a required question written as one long bare text (160+) beside a box with no label: named "q_7 q_7" for the person (audit: "machine names in the label" 82) | `readLabel` passed over a text node of 160 characters and more | the long text is the question only where the box has no label of its own, the text asks, and the box stands alone beside it | selftest `long question`: stopped on "q_7 q_7; q_8 q_8" -> read as the questions they are (handled as a labelled question is) | none: a question, released by its answer |
+| F | first 12 unknown readings of a screen kept, the rest dropped without a word | `recordUnknowns` | `unknowncap.mjs`: each question once (a twin reading is the same question), up to 60, the rest counted and said | unit | none |
+| G | a question for the person, a hand-off's record, an answer, a stop's mark, a written resume: write errors discarded (10 places) | `.catch(() => {})` | `fillerrors.mjs notWritten`: counted in the run's tally by what it was and the failure's class | unit | none |
+
+Changes that can lower sending, said as the rules ask:
+- D: a long question formerly answered by a keyword (rightly or wrongly) now goes to the saved answers, the answer
+  engine or the person. One-time answer that restores it: the person's answer to that question (Questions page).
+- B's rule answers the phone's country from the record's country only; a person with no country on record is asked
+  once (before: the number was typed and the form stopped anyway).
+
+BANNER_PREFER_DECLINE (`bannerchoice.mjs`): built, OFF. The applier answers banners by accepting, as before. With
+the switch on it presses the banner's own refusal first, only inside something about cookies, never a form's
+button, a link or a tick box (selftest `workday door, the banner's refusal preferred`). The owner decides; one
+Workday rehearsal first (a declined banner returns on some tenants and can break sign-in: apply.mjs 10603).
+
+Not fixed, with evidence, for other owners:
+- Workday `wd1[7]`: Apply pressed twice, landed on ".../apply" at "current step 1 of 6 Create Account/Sign In" with
+  no box and the header's Sign In: the account step drawn without its widget (REFIXED `workday-bare-step` exists;
+  it waited and the widget never came). 1 posting. Next: a fixture of the header's "Sign In" opening the widget.
+- Workday `wd2[4]`: the posting's page stayed empty through the wait and a reload (portal trouble): said as that.
+- For REC: sponsorship lists left unanswered in that round ("wanted null": 6 Workday pickers; 20 Greenhouse
+  "missing" lines); and one Greenhouse line `assumed "Both direct and through ..." for "have you sold through a
+  channel partner" (the resume's own words)` (not sent). The in-house writer answers "Which of our three shifts
+  would you choose first, and why?" with "My background lines up with this ... role" (selftest `long question`).
+- Greenhouse "location (city)" search box: 15 of 15 left empty (never required on those forms).
+
+## ZB_FIELD_RELEASE: on by default (d9db0d0 before rebase; one-line hunks in REC's resolveall.mjs and LIFE's answers.yml)
+
+- No workflow ever read the repository variable: setting it to 1 would have changed nothing. Now the pass releases
+  by default and answers.yml hands the variable to the pass: `ZB_FIELD_RELEASE=0` is the switch back.
+- The applier has read these answers all along (`applierContext: fieldRelease true`); unit, parity (48 of 48) and
+  accuracy (63 of 63, 0 wrong) are the same with it on and off.
+- Baseline, default off: e2e 46997043954 on faa1ac8: resolve-all, resolve-all-release, fresh-person, refixed-offer
+  4 of 4 (released rows 18 and 18; fresh-person confirmed 4 of 4 sent, fresh 0, partly 0).
+- Result, default on: see "CI" below.
+- Not met: RENAISSANCE-FINAL-REPORT's own condition ("after one production round shows profile fields entered").
+  The 22:20 round showed the phone country NOT entered (fixed above, isolated). A posting released and not filled
+  is read back and never pressed empty; the cost of being wrong is a posting parked again.
+
+## Increment 4: confirmation accuracy
+
+| # | Requirement | Status | Evidence |
 |---|---|---|---|
-| Layer "read-back" (backlogclass.mjs `layerOf`) | 155 (stop split (c): 151) | a stop's question **cut short with no whole wording on record**, not an empty control | by what cut it: a label kept to 60: 50; "cut short" (no cause on the note): 46; the note's 300 cap: 37; visibly cut (longer than a question is kept, 300): 15; the portal's own list: 3. By system: greenhouse 103, workday 39, paylocity 8, unknown 3, eightfold 1, lever 1. The 60 cut (Apex), the 300 cap (`fitNote`, ren-exe) are fixed in code: these are old notes, cleared only by a visit (answerback offers each once to be read whole: 60 offered) |
-| Stop split (b) "an answer on record not taken" | 102 | the control kinds that stay empty when the engine has an answer | **a profile field the record holds, left empty: 90**; a file left unattached: 5; the record answers it now (a box): 6; a list would not take the answer: 1 |
-| The 90 | 90x shape "country country country _" | Greenhouse's phone-country react-select (label, name and id all "country"), required, read empty at the gate | fix on main since the closure release (REFIXED `greenhouse-phone-country`, selftest `readback`); the audit's layer puts these under "recognition" (a profile field read as a question), not "read-back" |
-| Paylocity work-history address | 26 + 15 + 11 + 10 + 5 + 4 = 71 | previous employer's address line, postal code, state ("public-candidate-work-history-address-n-...") | not a fill defect: typed only from the person's stored employer addresses (`historyAddresses`, employerhistory.mjs); settled in the pass only under ZB_FIELD_RELEASE (`historyAddressesReady`) |
+| 4a | One scenario, realistic form, mock mailbox: press -> applied -> the employer's receipt | built; e2e below | `loadtest/e2e/scenarios.mjs receipt-confirms` (17 checks) + `src/lib/receipt-confirm.e2e.test.ts` (the mail pipeline's own `ingestMessages`, per-person client). Per person: one realistic-form application (its receipt comes), one sent with no receipt, two pressed with the confirmation never read (one receipt comes, one never) |
+| 4b | Confirmed only by a matching receipt | built; e2e below | checks `appliedIsNotConfirmed`, `ownReceiptConfirms`, `withoutAReceiptSentAndUnconfirmed`, `heldConfirmedByItsReceipt`, `heldWithoutAReceiptStaysHeld`, `anEmployerNobodyAppliedToConfirmsNothing`, `anotherPersonsReceiptConfirmsNothing`, `everyReceiptUnderItsOwnPerson`, `onlyTheNamedApplicationsConfirmed`, `readAgainChangesNothing` |
+| 4c | Never resent | built; e2e below | two more rounds with everything set out aged past the applying code and the mail wait: `neverSentAgain` (the portal's count per posting unchanged, 1 each), `recordUnchangedByTheRounds` |
 
-Not established (needs production, which no round has given since the release: 0 sent on 2 Dec, two rounds stopped
-at the gate): whether the phone-country fix holds on the live Greenhouse form, and how many of the 90 have been
-visited since. Continuation:
-1. Coordinator: after the next timed round on main, re-run the read-only answers audit and read the line
-   "answer audit: left for the person, by shape": the count before "personal/legal: country country country _"
-   (baseline 90), and "stop split (b)" (baseline 90 / 5 / 6 / 1). In the round's Greenhouse lane read
-   "read back before Submit:" (held, repaired) and "fill path:" lines.
-2. If the 90 do not fall: fixture the live control from the lane's "fill path" line (screen, control kind, cause),
-   fix in `formverify.mjs` / the phone-country helper (apply.mjs ~4221), new REFIXED entry (the old one is spent:
-   `reoffered_for` keeps each to once).
-3. Files left unattached (5) and boxes (6): too few to fixture from counts alone; same lines name them.
-4. ZB_FIELD_RELEASE default: NOT changed. Baseline to state before turning it on: e2e resolve-all-release and
-   fresh-person on this branch (last green on ren/exe: 46941023907, 46946432847), then the same two with the default
-   flipped in `resolveall.mjs` line 648; the 71 Paylocity address items are the ones it would settle, and only for a
-   person whose employer addresses are stored.
+Found by it (the mail phase run locally against an isolated stack, no browser):
+1. **A job title alone placed a message under an application** (`classify.server.ts matchJob`, LIFE's file; minimal
+   hunk): the title scored 4, the threshold. A receipt from an employer nobody applied to, with the same title,
+   was filed under the person's newest application with that title and the database confirmed it; a rejection would
+   have marked it rejected. Fixed: the title counts only once the company is there (the comment beside it already
+   said so). `classify-title-only.test.ts` (2 of 5 fail before); the 108 existing matcher tests pass.
+2. **NOT changed, needs a production measurement first (LIFE):** one shared word of an employer's name is enough.
+   Probe: a receipt from "American Express" is filed under an application at "American Airlines" (confirmed); a
+   rejection from "First Republic" under "First Energy Partners" (rejected). In the fixture a receipt naming
+   another person's employer confirmed this person's HELD, uncertain application on one shared word. Proposed:
+   every distinctive word of the name in the body (`tokens.every`), the sender's own domain as now; measure with
+   `receiptgap.mjs` before and after, since it can lower the receipt match rate where the record's name is longer
+   than the employer signs its mail.
+3. Two applications at one employer whose names differ only by a short token are one name to the matcher: the
+   receipt goes to the newest (known: `spreadReceipts`). The scenario gives every fixture employer its own name.
 
-## Increments 3 and 4: not started
+## Increment 3
 
-Continuation exactly as `ren-exe.md` "Open, with exact continuation" (nine postings: holds report 2, 3, 4, 12, 16,
-17, 18, 19, 20; iCIMS email step; readLabel's 160; 12 unknowns a screen) and the brief's increment 4 (press to
-"applied" to receipt on the realistic form with a mock mailbox).
+Done: D, E, F, G above (readLabel's 160; 12 unknowns a screen; discarded write errors).
+Not done:
+- The nine unreproduced postings and the iCIMS email step: no rehearsal lines yet. Requests below.
+- Navigation load-state waits (18), sign-in reads (10) and the requeue writes that already return false to a caller
+  that counts them: left as they are (a wait or a read, or already counted).
 
-Rehearsal requests for the coordinator (each `apply.yml` on main, `submit` unchecked = fills and stops, nothing sent;
-one at a time; reads the queue, writes parked notes only):
+Rehearsal requests (each `apply.yml` on main AFTER this branch is merged, `submit` unchecked, `quick=true`; one at
+a time; reads the queue, writes parked notes only; 10 to 25 minutes):
 | Class | Inputs | Read in the lane's log |
 |---|---|---|
-| Greenhouse give-ups / no form / "only N fields" (holds 2, 3, 4, 12) | `ats=greenhouse`, `max_jobs=10`, `quick=true` | "fill path: N action(s)...", "Last step reached", "read back before Submit:" |
-| Paylocity give-up | `ats=other` (lanes.mjs has no Paylocity lane: its postings are in "other"), `max_jobs=15`, `quick=true` | the same |
-| Oracle no-submit (16, 17) | `ats=oracle`, `max_jobs=5`, `quick=true` | "Last step reached"; marked "the same again": offered only with a registry entry |
-| SuccessFactors registration (19, 20) | `ats=successfactors`, `max_jobs=5`, `quick=true` | the same |
-| iCIMS email step | `ats=other` (no iCIMS lane either; or the same run as Paylocity), `max_jobs=15`, `quick=true` | "icims: the email step stopped; outbound guard ..." (a refused request to icims.com or a human-check provider is this program's cause; none refused and cookies held is the portal's own check) |
-Expected 10 to 25 minutes each. Whether the nine postings themselves are claimed depends on the queue's order; the
-log names postings as employer-xxxxx only.
+| Greenhouse (holds 2, 3, 4, 12) and fix B | `ats=greenhouse`, `max_jobs=10` | `combo "country country country phone" wanted ... -> 1 selected` (fix B holds live), "missing" lines (each list once), "read back before Submit:" |
+| Workday and fix A | `ats=workday`, `max_jobs=12` | "the posting's page held nothing to press, follow or type into; drawn after ..." then "pressed \"Apply\"" (fix A), no "No submit button found after filling 0 fields ... Accept Cookies" |
+| Oracle (16, 17) | `ats=oracle`, `max_jobs=5` | "fill path:", "Last step reached" |
+| SuccessFactors (19, 20) | `ats=successfactors`, `max_jobs=5` | the same |
+| Paylocity (18) | `ats=paylocity`, `max_jobs=5` (also runs the previous-employers'-addresses step) | the same |
+| iCIMS email step | `ats=icims`, `max_jobs=3` | "icims: the email step stopped; outbound guard ..." |
+`ats` takes any system's name (`ats=eq.<name>`) and "other" (every system without a lane); checked in apply.mjs
+17677 and peek.mjs 70.
+After a timed round on main: re-run the read-only answers audit and read "left for the person, by shape" for
+"country country country" (baseline 90) and "stop split (b)" (90 / 5 / 6 / 1) and "(c) a label kept to 60" (50).
+
+## CI (branch asr/exe)
+
+| Run | Commit | Result |
+|---|---|---|
+| checks 46997040503 | faa1ac8 (= 63dffb2 after rebase): fixes A, B, C, banner switch | all 8 jobs passed |
+| e2e 46997043954 | faa1ac8, with_migrations: resolve-all, resolve-all-release, fresh-person, refixed-offer | 4 of 4 passed (the ZB_FIELD_RELEASE baseline) |
+RESULTS_PLACEHOLDER

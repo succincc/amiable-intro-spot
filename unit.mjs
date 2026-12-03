@@ -12798,7 +12798,7 @@ if (process.features?.typescript) {
     offer(row("workday", "error", seen + NP)),
     offer(row("workday", "no_form", "Never reached an application form — the page has no fields on it at all. It is most likely still the job description, with the form behind an Apply button or a sign-in.")),
     offer(row("workday", "error", seen + NP, { reoffered_for: "workday-blank-door" })),
-    offer(row("workday", "error", seen + NP, { updated_at: "2026-12-03T02:00:01Z" })),
+    offer(row("workday", "error", seen + NP, { updated_at: "2026-12-03T12:00:01Z" })),
     offer(row("workday", "error", seen)), // the note itself says no Submit button was found: a pre-press stop, as the registry's other "No submit button" shapes
     offer(row("workday", "error", seen + NP, { submitted_at: "2026-12-02T22:00:00Z" })), offer(row("workday", "error", seen + NP, { send_hold: "uncertain" })), offer(row("workday", "error", seen + NP, { applied_at: "x" })),
     offer(row("greenhouse", "error", seen + NP)), offer(row("oracle", "no_form", "Never reached an application form")),
@@ -12826,12 +12826,13 @@ if (process.features?.typescript) {
     [{ blank: true, drawn: false, reloaded: true }, 1],
     { blank: false, drawn: true, reloaded: false }]);
 
-  const cookie = { aboutCookies: true };
+  const cookie = { cookies: true };
   check("banner choice: off by default; with it on, only a banner's own refusal about cookies is pressed, never a form's button, a link, a tick box, or the same word on a form", [
     C.preferDecline({}), C.preferDecline({ BANNER_PREFER_DECLINE: "0" }), C.preferDecline({ BANNER_PREFER_DECLINE: "1" }),
     ["Decline", "Reject All", "Reject all cookies", "Necessary only", "Use necessary cookies only", "Accept only essential cookies", "Deny", "Continue without accepting"].map((text) => C.mayDecline({ ...cookie, text })),
     ["Accept Cookies", "Accept all", "I decline to self-identify", "Decline to answer", "No", "Submit", "Read Full Privacy Message", "Manage preferences"].map((text) => C.mayDecline({ ...cookie, text })),
-    C.mayDecline({ text: "Decline" }), C.mayDecline({ text: "Decline", overlay: true }), C.mayDecline({ text: "Reject all cookies" }),
+    // privacy or consent words around it are not enough (a portal's data-privacy consent: refusing ends the application); cookies by name are
+    C.mayDecline({ text: "Decline" }), C.mayDecline({ text: "Decline", overlay: true, aboutCookies: true }), C.mayDecline({ text: "Reject all cookies" }),
     C.mayDecline({ ...cookie, text: "Decline", sendsForm: true }), C.mayDecline({ ...cookie, text: "Decline", href: "https://elsewhere.example/" }), C.mayDecline({ ...cookie, text: "Decline", tick: true }),
     // the default path's words never include a refusal: with the switch off the applier presses exactly what it pressed before
     /decline|reject|necessary/i.test(String(fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8").match(/const WORDS =\s*\n\s*(\/\^\(accept[^\n]+)/)?.[1] ?? "x decline")),
@@ -12850,9 +12851,12 @@ if (process.features?.typescript) {
     ["country country country phone", "Country country country Phone", "country phone", "country country phone number", "country country country mobile"].map(P.phoneCountryAsked),
     ["country country country", "country", "phone", "phone phone phone phone", "country phone code", "phone country code", "country code", "country of residence phone", "what country is your phone registered in?", "country country country phone extension", ""].map(P.phoneCountryAsked),
     P.phoneCountryAnswer({ country: "United States", phone: "7325550100" }), P.phoneCountryAnswer({ country: " ", phone: "7325550100" }), P.phoneCountryAnswer({ phone: "7325550100" }), P.phoneCountryAnswer(null),
+    // as these lists write it ("United States +1"); another country is the record's own word
+    ["US", "usa", "U.S.", "U.S.A.", "United States of America", "UK", "Canada"].map((country) => P.phoneCountryAnswer({ country })),
     // asked before the general phone rule, which would answer it with the number
     (() => { const src = fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8"); const a = src.indexOf("if (phoneCountryAsked(label)) return phoneCountryAnswer(p);"); const b = src.indexOf('(label, "phone", "mobile", "telephone", "cell", "contact number")) return p.phone;'); return a > 0 && b > a; })(),
-  ], [[true, true, true, true, true], [false, false, false, false, false, false, false, false, false, false, false], "United States", null, null, null, true]);
+  ], [[true, true, true, true, true], [false, false, false, false, false, false, false, false, false, false, false], "United States", null, null, null,
+    ["United States", "United States", "United States", "United States", "United States", "United Kingdom", "Canada"], true]);
 
   // listStandIn runs in the page; here on stand-in objects with the page's own names.
   const el = (o) => ({ tagName: "INPUT", tabIndex: 0, parentElement: null, _a: {}, getAttribute(k) { return this._a[k] ?? null; }, ...o });
@@ -12884,7 +12888,7 @@ if (process.features?.typescript) {
   const offer = (r) => (R.markedOfferable(r) ? R.refixedStop(r)?.key ?? null : null);
   check("refixed: a Greenhouse posting stopped on the phone's country as the live form names it is offered once for this fix, after the two earlier fixes were spent; never another system's, one offered already, or one marked after it", [
     offer(row("greenhouse")), offer(row("greenhouse", { reoffered_for: "profile-field-controls" })), offer(row("greenhouse", { reoffered_for: "greenhouse-phone-legend" })),
-    offer(row("greenhouse", { updated_at: "2026-12-03T02:00:01Z" })), offer(row("lever")), offer(row("greenhouse", { send_hold: "uncertain" })), offer(row("greenhouse", { submitted_at: "2026-12-02T22:00:00Z" })),
+    offer(row("greenhouse", { updated_at: "2026-12-03T12:00:01Z" })), offer(row("lever")), offer(row("greenhouse", { send_hold: "uncertain" })), offer(row("greenhouse", { submitted_at: "2026-12-02T22:00:00Z" })),
     g.NOT_PRESSED.length > 0,
   ], ["greenhouse-phone-legend", "greenhouse-phone-legend", null, null, null, null, null, true]);
 }
@@ -12905,12 +12909,20 @@ if (process.features?.typescript) {
       "Will you now or in the future require sponsorship for employment visa status? question_39416324002 Will you now or in the future require sponsorship for employment visa status?",
       "", null].map(Q.asksInWords),
     Q.PROSE_WORDS_ASKED, Q.PROSE_WORDS_ANY,
-  ], [[true, true, true, true], [false, false, false, false, false, false, false, false, false, false, false, false], 14, 30]);
+    // What a field rule reads: a field's own label whole; of a question in words its first words only, so a long
+    // label that BEGINS with the field's name (a label wrapped round its list, a help sentence after the name) is still the field's.
+    [Q.fieldWords("state"), Q.fieldWords(essay), /\bstate\b/.test(Q.fieldWords(essay)),
+      /^state\b/.test(Q.fieldWords(`state ${Array.from({ length: 50 }, (_, i) => `name${String.fromCharCode(97 + (i % 26))}land`).join(" ")}`)),
+      /linkedin/i.test(Q.fieldWords("LinkedIn profile URL - don't have a LinkedIn profile? you may paste a link to your resume or portfolio instead if that is easier")),
+      /email/i.test(Q.fieldWords("Email address (we will send a copy of your application and any follow-up questions from the hiring team to this address, so please check it is one you read)")),
+      /phone|mobile/i.test(Q.fieldWords("Why do you want to join us, and what would you bring to the mobile team in your first ninety days here with us?"))],
+  ], [[true, true, true, true], [false, false, false, false, false, false, false, false, false, false, false, false], 14, 30,
+    ["state", "This role supports several client sites", false, true, true, true, false]]);
   // In the applier: only the rules that take one word for a profile field are held back; the rules that answer a question by its own wording keep `has`.
   const src = fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
   const body = src.slice(src.indexOf("function fieldValue(label, p) {"), src.indexOf("\n}\n", src.indexOf("function fieldValue(label, p) {")));
   check("prose question: every profile-field word rule of the applier is held back in a question in words, and the question rules are not", [
-    /const field = asksInWords\(label\) \? \(\) => false : has;/.test(body),
+    /const head = fieldWords\(label\);\s*const field = \(_l, \.\.\.needles\) => has\(head, \.\.\.needles\);/.test(body),
     ["first name", "last name", "email", "phone", "linkedin", "zip", "city", "state", "street", "address", "country", "location", "current company", "current title", "school", "degree"].filter((w) => !new RegExp(`field\\(label, "${w}"`).test(body)),
     // none of them still reads the label with `has` at the head of its rule
     (body.match(/^ {2}if \((?:!asksYesNo && )?has\(label, "(first name|last name|preferred name|full name|email|phone|linkedin|github|portfolio|zip|city|state|street|address|country|location|current company|current title|school|degree)"/gm) ?? []).length,
@@ -12940,14 +12952,16 @@ if (process.features?.typescript) {
   const src = fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
   const tally = {};
   const used = (k, n = 1) => { tally[k] = (tally[k] ?? 0) + n; };
-  const back = [F.notWritten(used, "a question for the person")(new Error("db 500: internal error for row 1234")), F.notWritten(used, "a question for the person", false)(new Error("fetch failed")),
-    F.notWritten(used, "a hand-off's record", null)(new Error("403 permission denied for table board_routes")), F.notWritten(() => { throw new Error("tally down"); }, "a stop's mark", 7)(new Error("x"))];
+  const back = [F.notWritten(used, "a question for the person")(new Error("DB 500: internal error for row 1234")), F.notWritten(used, "a question for the person", false)(new Error("fetch failed")),
+    F.notWritten(used, "a hand-off's record", null)(new Error("DB 403: permission denied for table board_routes")), F.notWritten(() => { throw new Error("tally down"); }, "a stop's mark", 7)(new Error("x"))];
   check("records: a write that fails is counted by what it was and the failure's class (never the database's words), and returns what the old catch returned", [
     back, tally,
-    ["401 unauthorized", "new row violates row-level security policy", "409 conflict", "400 invalid input syntax", "502 bad gateway", "The operation was aborted due to timeout", "fetch failed", "something else"].map((m) => F.writeCause(new Error(m))),
+    ["DB 401: unauthorized", "new row violates row-level security policy", "DB 409: conflict", "DB 400: invalid input syntax", "DB 502: bad gateway", "The operation was aborted due to timeout", "fetch failed", "something else",
+      // the database's own status first: a number further on is anything's
+      "timed out after 500 ms", "request aborted after 450 ms", "DB 500: duplicate key 403"].map((m) => F.writeCause(new Error(m))),
     F.writeCause(null),
   ], [[undefined, false, null, 7], { "record not written: a question for the person (database error)": 1, "record not written: a question for the person (unreachable)": 1, "record not written: a hand-off's record (refused)": 1 },
-    ["refused", "refused", "already there", "rejected", "database error", "timeout", "unreachable", "other"], "other"]);
+    ["refused", "refused", "already there", "rejected", "database error", "timeout", "unreachable", "other", "timeout", "timeout", "database error"], "other"]);
   check("records: no question for the person, hand-off record, answer or stop mark is written with its error thrown away", [
     (src.match(/recordUnknowns\([^\n]*\)\.catch\(\(\) => \{\}\)/g) ?? []).length, (src.match(/recordUnknowns\([^\n]*\)\.catch\(notWritten\(used, "a question for the person"\)\)/g) ?? []).length,
     /await post\(row\)\.catch\(notWritten\(used, "a question for the person"\)\);/.test(src), /\.catch\(notWritten\(used, "a hand-off's record"\)\)/.test(src),

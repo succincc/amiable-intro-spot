@@ -93,12 +93,17 @@ export function fillSummary(c = fillCounts()) {
  */
 export function writeCause(e) {
   const m = String(e?.message ?? e ?? "").toLowerCase();
-  if (/\b(401|403)\b|permission denied|not authori[sz]ed|row-level security/.test(m)) return "refused";
-  if (/\b409\b|duplicate key|already exists/.test(m)) return "already there";
-  if (/\b4\d\d\b|violates|invalid input|could not find the/.test(m)) return "rejected";
-  if (/\b5\d\d\b/.test(m)) return "database error";
+  // The database's own answer first (apply.mjs db: "DB <status>: ..."): a number further on is anything's.
+  const status = Number((m.match(/^db (\d{3})\b/) ?? [])[1] ?? 0);
+  if (status === 401 || status === 403) return "refused";
+  if (status === 409) return "already there";
+  if (status >= 400 && status < 500) return "rejected";
+  if (status >= 500) return "database error";
   if (/timeout|timed out|aborted/.test(m)) return "timeout";
   if (/fetch failed|network|econn|enotfound|socket|eai_again/.test(m)) return "unreachable";
+  if (/permission denied|not authori[sz]ed|row-level security/.test(m)) return "refused";
+  if (/duplicate key|already exists/.test(m)) return "already there";
+  if (/violates|invalid input|could not find the/.test(m)) return "rejected";
   return "other";
 }
 

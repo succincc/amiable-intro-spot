@@ -38,8 +38,12 @@ const CLOSURE = "2026-12-02T02:24:14Z";
 /** The end of Operation Renaissance (22:05 UTC, 2 Dec): its own fixes reach main at or after this. */
 const RENAISSANCE = "2026-12-02T22:05:00Z";
 
-/** The end of Operation Assurance (3 Dec, 02:00 UTC): its own fixes reach main at or before this. */
-const ASSURANCE = "2026-12-03T02:00:00Z";
+/**
+ * Operation Assurance's fixes reach main some hours into 3 Dec; the hour is not known when this is written. Set
+ * late on purpose: a posting parked by the OLD code any time before the merge is still offered, and one parked by
+ * the new code before this hour is offered once more at most (`reoffered_for` keeps each to once).
+ */
+const ASSURANCE = "2026-12-03T12:00:00Z";
 
 /** How many parked postings one round puts back after a change to the applying code (apply.mjs requeueStaleParked). */
 export const STALE_A_ROUND = 200;
