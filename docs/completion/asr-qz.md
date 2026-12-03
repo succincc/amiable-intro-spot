@@ -8,3 +8,142 @@ Branch `asr/qz` (from main dcf488b). Times UTC, 3 Dec 2026. Built and tested in 
 
 The categorization is a heuristic over the engine's own readers (legalguard, legaltopic, asklayer, answerpath leftKind,
 a token-overlap test for an equivalent answer on file); it only classifies, never answers or releases.
+
+## Production diagnostic (resolve run 47087550507, main 6522747, 3 Dec 2026)
+
+614 postings waiting; by the hardest item: employer-specific 359, missing personal fact 141, recognition 91, researchable 15,
+answerable from the record 5, equivalent on file 3. 419 distinct items. Paths: planAnswer:catchall/topic-prior 589,
+topic-other 556, cut 79, fact-item-held 66, topic-restrictive 58, topic-conflict 37, topic-compound 22. Model reach: every
+open item on 3 postings, at least one on 37 (38 list picks, 0 prose): the pass/applier model difference explains at most
+3 postings wholly. The round printed "statements answered: 1 of 4": the employment-history-complete statement
+(`statement:resume_complete`) is the precondition for every prior-employment "No" (priorfamily/priorapply), so the 589
+topic-prior instances wait on that one owner statement, not on a software rule (to be confirmed by `resolveall.mjs audit`).
+
+| # | Requirement | Status | Evidence |
+|---|---|---|---|
+| Q2 | Internal-application notice after a prior-employment question ("current employees: please apply via your internal account") read as asking nothing | done (isolated) | `answerpath.mjs coreQuestion` INTERNAL_APPLY; benchmark lines 31, 53 now settled No as expected; unit "coreQuestion: an internal-application notice" |
+| Q3 | Employer's name missing from the label ("worked for inc. or any of its subsidiaries", "employed by or one of our subsidiaries") | built, OFF (`QZ_BLANK_FIRM=1`): owner decision | `blankfirm.mjs`; on: +6 wordings / +23 postings, all six against hand labels "P" (lines 7, 11, 22, 24, 56, 102); not relabelled by this agent |
+| Q4 | Pass starvation: the clock's pass skipped whenever a round ran | done (isolated) | watch.yml and answers.yml: a round holds the pass back for 6 h at most, then it runs beside it, as the "resolve" event always has (production 47030796597, 47087550507 ran during rounds). Release is a guarded PATCH (status=needs_help, help_reason, applied_at, confirm_state, confirmed_at, send_hold, submitted_at all checked in the filter): a posting a round has claimed is never matched, so no double release. Clock look script 19,982 of 20,000 characters |
+
+## Production benchmark, each of the 103 unresolved wordings (main dcf488b: 42 of 145 settled)
+
+Categories: (a) genuinely missing personal information, (b) recognition failure, (c) researchable, (d) answer-generation
+failure, (e) overly conservative verification. Masked as in wordings-2026-12-02.txt (no wording reprinted here).
+
+| line | expected (hand label) | class | category | why |
+|---|---|---|---|---|
+| 3 | C | prior employment | (b) | masked in the benchmark ([name]); production holds the name |
+| 4 | C | prior employment | (b) | prior employment at the employer, masked or cut in the benchmark |
+| 7 | P | prior employment | (b) | the form left its employer's name out of the label (blankfirm.mjs, built OFF: owner decision) |
+| 8 | C | prior employment, masked beyond judging | (b) | masked in the benchmark ([name]); production holds the name |
+| 11 | P | prior employment | (b) | the form left its employer's name out of the label (blankfirm.mjs, built OFF: owner decision) |
+| 12 | P | prior employment | (c) | corporate history (predecessor, acquired, legacy, brands, family, agency): needs the employer's family data |
+| 13 | C | prior employment | (b) | prior employment at the employer, masked or cut in the benchmark |
+| 17 | C | prior employment | (b) | prior employment at the employer, masked or cut in the benchmark |
+| 18 | C | prior employment | (c) | corporate history (predecessor, acquired, legacy, brands, family, agency): needs the employer's family data |
+| 19 | P | prior employment | (c) | corporate history (predecessor, acquired, legacy, brands, family, agency): needs the employer's family data |
+| 20 | P | prior employment | (c) | corporate history (predecessor, acquired, legacy, brands, family, agency): needs the employer's family data |
+| 21 | S:No | prior employment | (b) | an internal-application notice after the question (FIXED for 31, 53; 21 still open: the employer's short name) |
+| 22 | P | prior employment | (b) | the form left its employer's name out of the label (blankfirm.mjs, built OFF: owner decision) |
+| 23 | C | prior employment | (b) | prior employment at the employer, masked or cut in the benchmark |
+| 24 | P | prior employment | (b) | the form left its employer's name out of the label (blankfirm.mjs, built OFF: owner decision) |
+| 25 | P | prior employment | (c) | corporate history (predecessor, acquired, legacy, brands, family, agency): needs the employer's family data |
+| 26 | C | prior employment | (b) | masked in the benchmark ([name]); production holds the name |
+| 29 | P | prior employment | (c) | corporate history (predecessor, acquired, legacy, brands, family, agency): needs the employer's family data |
+| 30 | C | prior employment | (b) | prior employment at the employer, masked or cut in the benchmark |
+| 31 | S:No | prior employment | (b) | an internal-application notice after the question (FIXED for 31, 53; 21 still open: the employer's short name) |
+| 33 | P | prior employment | (b) | employer missing and an agency clause |
+| 34 | P | prior employment | (b) | employer missing and an agency clause |
+| 36 | C | prior employment, masked beyond judging | (b) | masked in the benchmark ([name]); production holds the name |
+| 37 | C | prior employment | (c) | corporate history (predecessor, acquired, legacy, brands, family, agency): needs the employer's family data |
+| 38 | P | prior employment | (c) | corporate history (predecessor, acquired, legacy, brands, family, agency): needs the employer's family data |
+| 39 | C | prior employment, masked beyond judging | (b) | masked in the benchmark ([name]); production holds the name |
+| 41 | C | prior employment | (c) | corporate history (predecessor, acquired, legacy, brands, family, agency): needs the employer's family data |
+| 43 | C | prior employment | (b) | masked in the benchmark ([name]); production holds the name |
+| 44 | C | prior employment, masked beyond judging | (b) | masked in the benchmark ([name]); production holds the name |
+| 46 | C | prior employment | (b) | masked in the benchmark ([name]); production holds the name |
+| 48 | P | prior employment | (c) | corporate history (predecessor, acquired, legacy, brands, family, agency): needs the employer's family data |
+| 49 | C | prior employment | (b) | prior employment at the employer, masked or cut in the benchmark |
+| 51 | P | prior employment | (c) | corporate history (predecessor, acquired, legacy, brands, family, agency): needs the employer's family data |
+| 53 | S:No | prior employment | (b) | an internal-application notice after the question (FIXED for 31, 53; 21 still open: the employer's short name) |
+| 54 | C | prior employment | (b) | masked in the benchmark ([name]); production holds the name |
+| 56 | P | label defect | (b) | the form left its employer's name out of the label (blankfirm.mjs, built OFF: owner decision) |
+| 57 | P | not a question (a notice or a heading) | (b) | not a question (a notice, a heading): the form's, never the person's |
+| 58 | P | personal fact | (a) | the record does not hold it (a licence, transportation, a relationship, an earlier application, a self-assessment, a standing preference not given) |
+| 60 | P | prior employment with details asked | (b) | prior employment with details: the No settles it |
+| 61 | P | prior employment with details asked | (b) | prior employment with details: the No settles it |
+| 62 | P | personal fact | (a) | the record does not hold it (a licence, transportation, a relationship, an earlier application, a self-assessment, a standing preference not given) |
+| 63 | C | masked beyond judging | (a) | masked beyond judging |
+| 64 | C | prior employment, masked beyond judging | (b) | prior employment at the employer, masked or cut in the benchmark |
+| 65 | P | personal fact | (a) | the record does not hold it (a licence, transportation, a relationship, an earlier application, a self-assessment, a standing preference not given) |
+| 66 | P | prior employment | (c) | corporate history (predecessor, acquired, legacy, brands, family, agency): needs the employer's family data |
+| 67 | C | masked beyond judging | (b) | masked: probably sponsorship |
+| 68 | P | personal fact | (a) | the record does not hold it (a licence, transportation, a relationship, an earlier application, a self-assessment, a standing preference not given) |
+| 69 | P | professional yes or no | (a) | professional yes/no: the fixture's resume does not say it; Yes is built where a resume names it (options.mjs), never No |
+| 70 | P | professional yes or no | (a) | professional yes/no: the fixture's resume does not say it; Yes is built where a resume names it (options.mjs), never No |
+| 71 | P | professional yes or no | (a) | professional yes/no: the fixture's resume does not say it; Yes is built where a resume names it (options.mjs), never No |
+| 72 | P | label defect | (b) | the form left its employer's name out of the label (blankfirm.mjs, built OFF: owner decision) |
+| 73 | P | personal fact | (a) | the record does not hold it (a licence, transportation, a relationship, an earlier application, a self-assessment, a standing preference not given) |
+| 74 | P | personal fact | (a) | the record does not hold it (a licence, transportation, a relationship, an earlier application, a self-assessment, a standing preference not given) |
+| 75 | P | not a question (a notice or a heading) | (b) | not a question (a notice, a heading): the form's, never the person's |
+| 76 | P | not a question (a notice or a heading) | (b) | not a question (a notice, a heading): the form's, never the person's |
+| 77 | P | not a question (a notice or a heading) | (b) | not a question (a notice, a heading): the form's, never the person's |
+| 78 | P | not a question (a notice or a heading) | (b) | not a question (a notice, a heading): the form's, never the person's |
+| 79 | P | not a question (a notice or a heading) | (b) | not a question (a notice, a heading): the form's, never the person's |
+| 80 | C | masked beyond judging | (b) | masked in the benchmark ([name]); production holds the name |
+| 81 | C | prior employment, masked beyond judging | (b) | masked in the benchmark ([name]); production holds the name |
+| 82 | P | personal fact | (a) | the record does not hold it (a licence, transportation, a relationship, an earlier application, a self-assessment, a standing preference not given) |
+| 83 | P | personal fact | (a) | the record does not hold it (a licence, transportation, a relationship, an earlier application, a self-assessment, a standing preference not given) |
+| 84 | C | record-answerable | (b) | education field, list unknown |
+| 85 | P | personal fact | (a) | the record does not hold it (a licence, transportation, a relationship, an earlier application, a self-assessment, a standing preference not given) |
+| 86 | P | professional yes or no | (a) | professional yes/no: the fixture's resume does not say it; Yes is built where a resume names it (options.mjs), never No |
+| 87 | P | professional yes or no | (a) | professional yes/no: the fixture's resume does not say it; Yes is built where a resume names it (options.mjs), never No |
+| 88 | P | professional yes or no | (a) | professional yes/no: the fixture's resume does not say it; Yes is built where a resume names it (options.mjs), never No |
+| 89 | P | professional yes or no | (a) | professional yes/no: the fixture's resume does not say it; Yes is built where a resume names it (options.mjs), never No |
+| 90 | P | professional yes or no | (a) | professional yes/no: the fixture's resume does not say it; Yes is built where a resume names it (options.mjs), never No |
+| 91 | P | professional yes or no | (a) | professional yes/no: the fixture's resume does not say it; Yes is built where a resume names it (options.mjs), never No |
+| 92 | P | standing preference | (a) | the record does not hold it (a licence, transportation, a relationship, an earlier application, a self-assessment, a standing preference not given) |
+| 93 | P | professional yes or no | (a) | professional yes/no: the fixture's resume does not say it; Yes is built where a resume names it (options.mjs), never No |
+| 94 | P | prior employment | (c) | corporate history (predecessor, acquired, legacy, brands, family, agency): needs the employer's family data |
+| 96 | P | professional yes or no | (a) | professional yes/no: the fixture's resume does not say it; Yes is built where a resume names it (options.mjs), never No |
+| 97 | P | professional yes or no | (a) | professional yes/no: the fixture's resume does not say it; Yes is built where a resume names it (options.mjs), never No |
+| 98 | P | personal fact | (a) | the record does not hold it (a licence, transportation, a relationship, an earlier application, a self-assessment, a standing preference not given) |
+| 100 | P | professional yes or no | (a) | professional yes/no: the fixture's resume does not say it; Yes is built where a resume names it (options.mjs), never No |
+| 101 | C | prior employment, masked beyond judging | (b) | prior employment at the employer, masked or cut in the benchmark |
+| 102 | P | label defect | (b) | the form left its employer's name out of the label (blankfirm.mjs, built OFF: owner decision) |
+| 103 | C | prior employment, masked beyond judging | (b) | masked in the benchmark ([name]); production holds the name |
+| 104 | P | record-answerable by calculation only wh | (a) | years in a field: no dated role on record matches; a 0 is not safe (experience outside the history) |
+| 105 | P | record-answerable by calculation only wh | (a) | years in a field: no dated role on record matches; a 0 is not safe (experience outside the history) |
+| 106 | P | record-answerable by calculation only wh | (a) | years in a field: no dated role on record matches; a 0 is not safe (experience outside the history) |
+| 107 | P | record-answerable by calculation only wh | (a) | years in a field: no dated role on record matches; a 0 is not safe (experience outside the history) |
+| 108 | P | record-answerable by calculation only wh | (a) | years in a field: no dated role on record matches; a 0 is not safe (experience outside the history) |
+| 109 | P | record-answerable by calculation only wh | (a) | years in a field: no dated role on record matches; a 0 is not safe (experience outside the history) |
+| 110 | P | record-answerable by calculation only wh | (a) | years in a field: no dated role on record matches; a 0 is not safe (experience outside the history) |
+| 111 | P | record-answerable by calculation only wh | (a) | years in a field: no dated role on record matches; a 0 is not safe (experience outside the history) |
+| 112 | P | record-answerable by calculation only wh | (a) | years in a field: no dated role on record matches; a 0 is not safe (experience outside the history) |
+| 113 | C | acknowledgement, cut short | (b) | acknowledgement cut short |
+| 114 | P | self-identification | (a) | the record does not hold it (a licence, transportation, a relationship, an earlier application, a self-assessment, a standing preference not given) |
+| 115 | P | personal fact | (a) | the record does not hold it (a licence, transportation, a relationship, an earlier application, a self-assessment, a standing preference not given) |
+| 119 | C | prior employment, masked beyond judging | (b) | prior employment at the employer, masked or cut in the benchmark |
+| 120 | C | prior employment, masked beyond judging | (b) | prior employment at the employer, masked or cut in the benchmark |
+| 128 | P | several real conditions (commute, reloca | (a) | the record does not hold it (a licence, transportation, a relationship, an earlier application, a self-assessment, a standing preference not given) |
+| 129 | P | work authorization joined to identity, o | (a) | I-9 identity documents / a verification notice: the person's (owner judgement of 3 Dec) |
+| 130 | P | work authorization joined to identity, o | (a) | I-9 identity documents / a verification notice: the person's (owner judgement of 3 Dec) |
+| 131 | P | work authorization joined to identity, o | (d) | a written status from both confirmed U.S. facts: generatable, not built (legal wording; owner decision) |
+| 133 | P | personal fact | (a) | the record does not hold it (a licence, transportation, a relationship, an earlier application, a self-assessment, a standing preference not given) |
+| 134 | P | personal fact | (a) | the record does not hold it (a licence, transportation, a relationship, an earlier application, a self-assessment, a standing preference not given) |
+| 135 | P | personal fact | (a) | the record does not hold it (a licence, transportation, a relationship, an earlier application, a self-assessment, a standing preference not given) |
+| 144 | P | work authorization joined to identity, o | (a) | I-9 identity documents / a verification notice: the person's (owner judgement of 3 Dec) |
+| 145 | P | several real conditions (commute, reloca | (a) | the record does not hold it (a licence, transportation, a relationship, an earlier application, a self-assessment, a standing preference not given) |
+
+Counts: (a) 44, (b) 45, (c) 13, (d) 1
+
+(e) is 0: no benchmark wording is refused by verification. Answerable subset = 145 − 44 (a) = 101.
+
+| | settled | of the answerable 101 | wrong |
+|---|---|---|---|
+| before (main dcf488b) | 42 of 145 | 42 (41.6%) | 0 |
+| after (asr/qz, blank-firm off) | 44 of 145 | 44 (43.6%) | 0 |
+| after, blank-firm on (owner decision) | 50 of 145 | 50 (49.5%) | 6 against the hand labels "P" |
+
+Accuracy 146 cases 0 wrong; parity 48 of 48; unit 1503 of 1503.

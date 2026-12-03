@@ -372,13 +372,11 @@ jobs:
               echo "$wf: not its hour"
               continue
             fi
-            # The whole pass never runs beside an application round: not while
-            # one is queued or running (any kind: timed, fresh, by hand), and
-            # not in the look that started one or the measuring that hands on
-            # to one. It waits for the next look, twenty-five minutes on.
+            # A round holds the pass back, 6 h at most (asr/qz)
             if [ "$wf" = "answers.yml" ]; then
               rounds=$(gh api "repos/$REPO/actions/workflows/apply.yml/runs?per_page=20" --jq '[.workflow_runs[] | select(.status != "completed")] | length' 2>/dev/null || echo 1)
-              if [ "$round_live" = "1" ] || [ "${rounds:-1}" != "0" ]; then
+              l=$(gh api "repos/$REPO/actions/workflows/answers.yml/runs?branch=main&status=completed&per_page=1" -q '.workflow_runs[0].created_at' || true)
+              if { [ "$round_live" = "1" ] || [ "${rounds:-1}" != "0" ]; } && [ $(( $(date +%s) - $(date -d "${l:-now}" +%s) )) -lt 21600 ]; then
                 echo "| $wf | - | - | waits: an application round is running |" >> "$GITHUB_STEP_SUMMARY"
                 echo "$wf: waits, an application round is running or was just started"
                 continue

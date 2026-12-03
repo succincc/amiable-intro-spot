@@ -14510,5 +14510,24 @@ if (process.features?.typescript) {
   check("qzero: the diagnostic counts postings by the hardest wait and prints masked items only", [d.waiting, d.postingCats[8], d.items.length, d.model.some, lines.some((l) => /acme/i.test(l)), lines.filter((l) => l.startsWith("question zero item")).length], [1, 1, 2, 1, false, 2]);
 }
 
+{
+  // asr/qz: an empty employer slot (blankfirm.mjs, built OFF until the owner decides) and an internal-application notice after a prior-employment question.
+  const B = await import("./blankfirm.mjs");
+  const AP = await import("./answerpath.mjs");
+  check("blankfirm: the posting's employer put into an empty slot only; a named employer, another question or no employer unchanged; off by default", [
+    B.fillBlankFirm("do you now or have you previously worked for inc. or any of its subsidiaries?", "Globex"),
+    B.fillBlankFirm("have you previously been employed by", "Globex"),
+    B.fillBlankFirm("have you worked for Initech?", "Globex"),
+    B.fillBlankFirm("do you have experience with or without supervision?", "Globex"),
+    B.fillBlankFirm("have you previously been employed by", ""),
+    B.blankFirmOn({}), B.blankFirmOn({ QZ_BLANK_FIRM: "1" }),
+  ], ["do you now or have you previously worked for Globex or any of its subsidiaries?", "have you previously been employed by Globex?", "have you worked for Initech?", "do you have experience with or without supervision?", "have you previously been employed by", false, true]);
+  check("coreQuestion: an internal-application notice after the question asks nothing; a follow-up asking details still does", [
+    AP.coreQuestion("have you been employed by Globex? **current employees: please apply via your internal workday account instead.**", "Globex").text,
+    AP.coreQuestion("have you worked for Globex? if you currently work for Globex please close this application and apply via the internal career site.", "Globex").text,
+    AP.coreQuestion("have you worked for Globex? if yes, please provide your dates and apply via the internal career site.", "Globex").text === "have you worked for Globex?",
+  ], ["have you been employed by Globex?", "have you worked for Globex?", false]);
+}
+
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

@@ -69,6 +69,7 @@ import { historyAddressHeld } from "./historyaddress.mjs"; // asr/exe4: a previo
 import { recordAnswer } from "./recordanswer.mjs";
 import { withoutMachineTail } from "./labeltail.mjs";
 import { onceAsked } from "./labelagain.mjs";
+import { fillBlankFirm, blankFirmOn } from "./blankfirm.mjs";
 import { mustRead, notThere, RecordReadError, readFailedLine } from "./recordread.mjs";
 import { usableAnswers } from "./recordanswers.mjs";
 import { workFactAsk } from "./workask.mjs";
@@ -625,6 +626,10 @@ function resolveLayers(question0, options = [], ctx0 = {}) {
   // accessible name with the emphasised words left out): never weighed as a second question.
   ctx0 = { ...ctx0, answers: answersAsAsked(question0, ctx0) };
   question0 = asAsked(question0);
+  // asr/qz (blankfirm.mjs): a prior-employment label the form printed without its employer's name reads as the
+  // posting's employer's; the engine's own prior-employment rules then decide, every guard kept.
+  // Built, OFF until the owner decides (the benchmark's hand labels call these the person's): QZ_BLANK_FIRM=1 turns it on.
+  if (blankFirmOn()) question0 = fillBlankFirm(question0, String(ctx0.profile?.posting_company ?? ctx0.posting?.company ?? ""));
   // asr/rec6 (workcore.mjs; production passes 47050250840, 47054551193): a U.S. work question without the examples,
   // the purpose and the answering instructions forms put round it, which were read as second questions.
   {
