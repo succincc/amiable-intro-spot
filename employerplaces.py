@@ -51,7 +51,13 @@ def main():
     if not want:
         print(json.dumps(out))
         return
-    import duckdb
+    try:
+        import duckdb
+    except ImportError:
+        # The reader is optional (apply.yml installs it from wheels): said as that, never as a failure (exit 1).
+        out["error"] = "not read: Overture's reader (duckdb) is not installed here"
+        print(json.dumps(out))
+        return
     con = duckdb.connect()
     # A local file stands in for Overture in the self-test (OVERTURE_SRC); otherwise the latest release, its licence checked first.
     src = os.environ.get("OVERTURE_SRC", "")

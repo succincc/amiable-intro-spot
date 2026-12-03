@@ -26,7 +26,7 @@ import { aliasKeys, recordPlaces, verifyPlaces, resolveResearched, streetKey } f
 export { placesFromCache };
 import { vendorHost } from "./outbound.mjs";
 import { parseRobots, allowed as robotsAllow } from "./robots.mjs";
-import { discover, politeNominatim, withoutEchoes, onePerPlace } from "./employerfind.mjs";
+import { discover, politeNominatim, withoutEchoes, onePerPlace, whyAsked } from "./employerfind.mjs";
 guardLogs();
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -150,9 +150,10 @@ export async function prepare({ db, fetchText, overture, siteOf = async () => nu
     // asr/exe (employerfind.mjs): still open: the public record's own website, the employer's address pages and a
     // chain's store locator, each address proven on an official page of the role's own town.
     let looked = res.status === "resolved";
+    let d = null;
     if (res.status !== "resolved" && left() > 20_000) {
       looked = true;
-      const d = await discover(role, { fetchText, nominatim, siteOf, until: until - 8_000, now });
+      d = await discover(role, { fetchText, nominatim, siteOf, until: until - 8_000, now });
       counts.pagesRead += d.counts.pagesRead; counts.osmFound += d.counts.osmFound; counts.locatorRead += d.counts.locator;
       if (d.counts.sites) counts.sitesRead += d.counts.sites;
       const proven = d.places.filter((p) => p.verified);
@@ -179,11 +180,13 @@ export async function prepare({ db, fetchText, overture, siteOf = async () => nu
       await db(`employer_addresses?employer_key=eq.${encodeURIComponent(row.employer_key)}&branch_key=eq.${encodeURIComponent(row.branch_key ?? "")}&status=eq.asked`, { method: "PATCH", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ ...change, updated_at: now.toISOString() }) }).catch(() => {});
     }
     counts[res.status === "resolved" ? "resolved" : "asked"]++;
-    // asr/exe4: why a role stays asked, as counts (rehearsal 47040530190: a branch proven and the role still asked).
-    if (res.status !== "resolved") {
-      const here = places.filter((p) => p.state === role.state && String(p.city ?? "").toLowerCase() === String(role.city ?? "").toLowerCase());
-      const why = !role.city || !role.state ? "no town on the history" : !here.length ? "nothing in the role's town" : here.some((p) => p.verified) ? `${new Set(here.map((p) => streetKey(p.street))).size} places in the role's town, ${here.filter((p) => p.verified).length} proven` : "only unproven records in the role's town";
-      counts.askedWhy = { ...(counts.askedWhy ?? {}), [why]: (counts.askedWhy?.[why] ?? 0) + 1 };
+    // asr/exe4 (rehearsal 47040530190: a branch proven and the role still asked): each role's outcome as a code, counts
+    // only (employerfind.mjs whyAsked), and the discovery's own reads where it ran.
+    {
+      const why = whyAsked(role, d, res, places);
+      counts.why = { ...(counts.why ?? {}), [why]: (counts.why?.[why] ?? 0) + 1 };
+      if (d) for (const [k, v] of Object.entries(d.counts.refused ?? {})) counts.refusedPages = { ...(counts.refusedPages ?? {}), [k]: (counts.refusedPages?.[k] ?? 0) + v };
+      if (d) { counts.parsed = (counts.parsed ?? 0) + d.counts.parsed; counts.inTown = (counts.inTown ?? 0) + d.counts.inTown; counts.nameNotBeside = (counts.nameNotBeside ?? 0) + d.counts.nameNotBeside; }
     }
   }
   return { counts, note };

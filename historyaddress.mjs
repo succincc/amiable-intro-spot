@@ -100,10 +100,29 @@ export function historyAddressItem(ctl, tag = "") {
   return `work history address (form block ${ctl.entry}): a previous employer's ${PART_WORDS[ctl.part] ?? "address"}${who}, held for the program's research`;
 }
 
-/** Whether an item of a stop note, or a question about to be recorded, is such a control or the item written for one. */
+/**
+ * The control a text names by a machine id of its own (a token with separators and a digit, as a box's id or name is
+ * written: "public-candidate-work-history-address-0-zip", "workexperience-42--location", "employment[0].address.city"),
+ * or null. Never a label's plain words ("Employer 1 City"): the applier types a control it finds by its id or name only.
+ */
+export function machineControl(text) {
+  for (const t of String(text ?? "").slice(0, 600).match(/[A-Za-z][A-Za-z0-9]*(?:[-_.[\]]+[A-Za-z0-9]+)+\]?/g) ?? []) {
+    if (!/\d/.test(t)) continue;
+    const c = historyAddressControl(t);
+    if (c) return c;
+  }
+  return null;
+}
+
+/**
+ * Whether an item of a stop note, or a question about to be recorded, is a control the applier types or holds (by its
+ * machine id; never a country, which the applier leaves to its own rules) or the item written for one.
+ */
 export function historyAddressHeld(text) {
   const s = String(text ?? "");
-  return /^work history address \(form block \d{1,3}\): a previous employer's /.test(s) || !!historyAddressControl(s);
+  if (/^work history address \(form block \d{1,3}\): a previous employer's /.test(s)) return !/^work history address \(form block \d{1,3}\): a previous employer's country\b/.test(s);
+  const c = machineControl(s);
+  return !!c && c.part !== "country";
 }
 
 /**

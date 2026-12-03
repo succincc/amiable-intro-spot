@@ -95,7 +95,7 @@ import { drawnOptions, listStandIn } from "./drawnpick.mjs";
 import { isPaylocityHost, homeBox, fillHomeBox, paylocityChosen, fillBox, addressKind, historyBlockOf, historyEntryShapes, fillHowHeard, isHowHeardBox } from "./paylocity.mjs";
 import { rolesFrom, loadStored, enrich, addressFor, employerTag, employerKey } from "./employerhistory.mjs";
 import { repairFormats, repairFormatsIn } from "./formrecover.mjs"; // asr/exe: a value refused for its format typed again in the form's own shape, before anything is sent
-import { historyAddressControl, historyAddressItem, partValue, heldNotAsked, holdLabel, beginHeld, loadCounties, countyFor, exactLine } from "./historyaddress.mjs"; // asr/exe: a previous employer's address control, never a question
+import { historyAddressControl, machineControl, historyAddressItem, partValue, heldNotAsked, holdLabel, beginHeld, loadCounties, countyFor, exactLine } from "./historyaddress.mjs"; // asr/exe: a previous employer's address control, never a question
 import { ukgStep, ukgAccountsAllowed, ukgTestRecord, THIRD_PARTY, HUMAN_CHECK, ukgStopNote } from "./ukgflow.mjs";
 import { isSealed } from "./sealed.mjs";
 import { parseRobots, allowed as robotsAllow } from "./robots.mjs";
@@ -14925,8 +14925,9 @@ async function applyToJobOnce(context, job, profile, answers) {
         console.log(`    missing "${String(label).slice(0, 34)}": ${JSON.stringify(about)}`);
 
         // asr/exe (historyaddress.mjs): a previous employer's address control is named as what it is, never by its machine id.
-        const hctl = historyAddressControl(`${label} ${(await el.getAttribute("id").catch(() => null)) ?? ""} ${(await el.getAttribute("name").catch(() => null)) ?? ""}`);
-        if (hctl) missing.push(historyAddressItem(hctl));
+        // Named by its own machine id only (the applier types nothing it finds by a label's words), never a country.
+        const hctl = machineControl(`${(await el.getAttribute("id").catch(() => null)) ?? ""} ${(await el.getAttribute("name").catch(() => null)) ?? ""} ${label}`);
+        if (hctl && hctl.part !== "country") missing.push(historyAddressItem(hctl));
         else missing.push(wholeItem(label)); // apx/ans: whole (stopwords.mjs); kept to 60 it was the commonest "cut short" question
       } catch {
         // A field that cannot be read is not evidence that it is empty.
