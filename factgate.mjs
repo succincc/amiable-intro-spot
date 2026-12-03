@@ -155,15 +155,69 @@ export function factOfQuestion(question) {
  * value (the column stands, and a mark that disagrees with it confirms nothing), never another value than Yes or No,
  * never one fact from the other. Pure.
  */
-export function confirmedBlankFacts(p, marks = []) {
+export function confirmedBlankFacts(p, marks = [], answers = []) {
   const out = {};
   for (const f of ["work_authorized", "needs_sponsorship"]) {
     if (!blank(p?.[f])) continue;
     const mark = (marks ?? []).find((m) => m?.item === `fact:${f}` && m?.state === "confirmed");
-    const v = String(mark?.value ?? "").trim();
-    if (v === "Yes" || v === "No") out[f] = v;
+    const v = yesNoSaid(mark?.value);
+    if (v) { out[f] = v; continue; }
+    // No mark: the person's own answer to the fact's OWN question (FACT_ITEM, the wording the panel asks it in), where
+    // every such answer of theirs says the same. Never another wording's answer, never one the rules gave.
+    const own = (answers ?? []).filter((a) => a?.provenance === "person" && a?.confirmed !== false && ownItem(a, f)).map((a) => yesNoSaid(a?.answer)).filter(Boolean);
+    if (own.length && new Set(own).size === 1) out[f] = own[0];
   }
   return out;
+}
+
+/** "Yes" / "No" as a person or the panel may have saved it (yes, Y, true; no, N, false), else null. */
+export const yesNoSaid = (v) => { const t = String(v ?? "").trim(); return /^(y|yes|true)$/i.test(t) ? "Yes" : /^(n|no|false)$/i.test(t) ? "No" : null; };
+const ownItem = (a, f) => { const k = questionKey(FACT_ITEM[f]); return String(a?.q_key ?? "") === k || questionKey(a?.question ?? "") === k; };
+
+/**
+ * Where each fact stands on the person's record, for the round's one line (asr/rec, owner 3 Dec 2026: a confirmed
+ * sponsorship answer was "not held and not answered" in production, and nothing said which of these it was):
+ *   column   the profile's own column holds a value        mark   the review holds it confirmed
+ * { field: { state, held, answers } }: state one of
+ *   "both"                              column and a confirmed mark at the same value
+ *   "both, differing"                   column and a confirmed mark at another value (the column stands; the mark confirms nothing)
+ *   "column only"                       a value the person entered (not the column's default), no mark
+ *   "column only, at its default"       the default nobody confirmed: held
+ *   "mark only"                         confirmed in the review, the column empty: read from the mark (confirmedBlankFacts)
+ *   "mark only, not a yes or no"        a confirmed mark whose value is neither: read as nothing
+ *   "mark only, not confirmed"          a mark in another state (skipped): nothing
+ *   "answer only"                       no column, no mark; the person's own answer to the fact's own question
+ *   "neither"                           nothing on file: the question is theirs
+ *   "read failed"                       the review's record could not be read
+ * `answers`: how many of the person's own answers ask this fact in any wording (factOfQuestion), and whether they
+ * agree. Names and counts only: never a value. Pure.
+ */
+export function factStates(p, marks = [], answers = [], { marksFailed = false, now = new Date() } = {}) {
+  const out = {};
+  const mine = (answers ?? []).filter((a) => a?.provenance === "person");
+  for (const f of Object.keys(FACT_DEFAULTS)) {
+    const col = !blank(p?.[f]);
+    const m = (marks ?? []).find((x) => x?.item === `fact:${f}`);
+    const asked = mine.filter((a) => { try { return factOfQuestion(String(a?.question || a?.q_key || "")) === f; } catch { return false; } });
+    const said = new Set(asked.map((a) => String(a?.answer ?? "").trim().toLowerCase()).filter(Boolean));
+    const answersNote = { count: asked.length, agree: said.size <= 1 };
+    let state;
+    if (marksFailed) state = "read failed";
+    else if (col && m?.state === "confirmed") state = String(m.value ?? "").trim() === String(p[f]).trim() ? "both" : "both, differing";
+    else if (col) state = String(p[f]).trim() === FACT_DEFAULTS[f] && factClass(f, p, marks, now) === "unverified" ? "column only, at its default" : "column only";
+    else if (m?.state === "confirmed") state = yesNoSaid(m.value) || !["work_authorized", "needs_sponsorship", "over_18", "can_background_check", "willing_to_relocate"].includes(f) ? "mark only" : "mark only, not a yes or no";
+    else if (m) state = "mark only, not confirmed";
+    else if (mine.some((a) => a?.confirmed !== false && ownItem(a, f) && yesNoSaid(a?.answer))) state = "answer only";
+    else state = "neither";
+    out[f] = { state, held: !marksFailed && factClass(f, p, marks, now) === "unverified", answers: answersNote };
+  }
+  return out;
+}
+
+/** The round's line for factStates: each fact, its state, whether it is held, and the person's own answers that ask it. */
+export function factStatesLine(states) {
+  const part = ([f, s]) => `${f} ${s.state}${s.held ? " (held)" : ""}${s.answers.count ? ` [own answers asking it: ${s.answers.count}, ${s.answers.agree ? "agreeing" : "differing"}]` : ""}`;
+  return `facts on file, by where each stands (column, mark, both, neither): ${Object.entries(states).map(part).join("; ")}`;
 }
 
 /** The profile as the applier may answer from it: each held fact as though not on file (a veteran status, declined). */

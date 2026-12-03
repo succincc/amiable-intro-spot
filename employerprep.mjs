@@ -146,7 +146,7 @@ export async function prepare({ db, fetchText, overture, siteOf = async () => nu
       await db("employer_places?on_conflict=employer_key,street,city,region", { method: "POST", headers: { Prefer: "resolution=ignore-duplicates,return=minimal" }, body: JSON.stringify(add) }).then(() => { counts.cacheAdded += add.length; cache.push(...add); }).catch(() => {});
     }
     // 4. The person's own row.
-    const next = rowFor(role, res.status === "resolved" ? res : { ...res, reason: `researched ${now.toISOString().slice(0, 10)}: ${res.reason}`.slice(0, 200) });
+    const next = rowFor(role, res.status === "resolved" ? res : { ...res, reason: `researched ${now.toISOString().slice(0, 10)}: ${res.reason}`.slice(0, 200) }, { now });
     if (!row) {
       await db("employer_addresses?on_conflict=user_id,employer_key,branch_key", { method: "POST", headers: { Prefer: "resolution=ignore-duplicates,return=minimal" }, body: JSON.stringify(next) }).catch(() => {});
     } else {

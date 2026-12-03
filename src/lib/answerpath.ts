@@ -235,6 +235,20 @@ function twice(raw: string, company: string): { text: string; followUp: boolean 
   return { text: raw, followUp: false };
 }
 
+/** As answerpath.mjs CAPACITY_QUALIFIER. */
+const CAPACITY_QUALIFIER =
+  /\b(?:as|in) (?:an? |any )?(?:[a-z]+ (?:or|and|and or) )*(?:seasonal|temporary|temp|part time|parttime|full time|contract|contingent|hourly|salaried|regular|permanent|per diem|casual|union|w 2|1099|intern|interns|co op|coop|student|apprentice|trainee|freelance)\b/;
+
+/** As answerpath.mjs BROAD and capacityOnly. */
+const BROAD =
+  /\b(employed|or otherwise|provided (?:any )?services|performed (?:any )?services|in any capacity|any capacity)\b/;
+function capacityOnly(head = "", tail = ""): boolean {
+  return (
+    CAPACITY_QUALIFIER.exec(String(tail).trim())?.index === 0 ||
+    (CAPACITY_QUALIFIER.test(head) && !BROAD.test(head.replace(CAPACITY_QUALIFIER, " ")))
+  );
+}
+
 /** As answerpath.mjs priorEmployment. */
 export function priorEmployment(question: string, company = ""): Prior | null {
   // "Previous employment with X or its affiliates", written as a phrase (formintel.ts priorPhraseQuestion).
@@ -307,20 +321,35 @@ export function priorEmployment(question: string, company = ""): Prior | null {
   return {
     names,
     group,
-    variant: current ? "current" : generic && !excludes ? "any" : "capacity",
+    // asr/rec3: one capacity named ("as a seasonal employee"): as answerpath.mjs CAPACITY_QUALIFIER.
+    variant: current
+      ? "current"
+      : generic && !excludes && !capacityOnly(head, tail)
+        ? "any"
+        : "capacity",
   };
 }
 
+/** As answerpath.mjs RELATIVE_NOT_NOW. */
+const RELATIVE_NOT_NOW =
+  /\b(friends?|acquaintances?|know anyone|ever|previously|formerly|former|in the past|past|used to|been employed|were employed|was employed|has worked|have worked|had worked|retired)\b/;
+
 /** As answerpath.mjs asksRelatives. */
 export function asksRelatives(question: string, company = ""): boolean {
-  const k = employmentKey(question, company);
-  if (!/^(do|does|are|is|have|has) (you|any)\b/.test(k)) return false;
+  // asr/rec3: "works here" is this employer; "is anyone in your family ..." as "is any member ...".
+  const k = employmentKey(question, company).replace(
+    /\b(works?|working|employed|employees?) here\b/g,
+    "$1 at this employer",
+  );
+  if (!/^(do|does|are|is|have|has) (you|any|anyone|anybody|someone)\b/.test(k)) return false;
   if (
     /\b(explain|describe|details?|name|names|relationship|list|provide|if so|if yes|please (state|indicate|specify)|conflict|financial|interest|referred|government|official|competitor|client|customer|vendor|supplier)\b/.test(
       k,
     )
   )
     return false;
+  // asr/rec3: the past, or friends: another question than the person's standing answer (who works there now).
+  if (RELATIVE_NOT_NOW.test(k)) return false;
   if (
     !/\b(relatives?|family members?|immediate family|household|related to (anyone|an employee|any employee|someone|a current|any current)|spouse|domestic partner|significant other)\b/.test(
       k,

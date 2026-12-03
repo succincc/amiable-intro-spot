@@ -7,7 +7,7 @@
 3	C	prior employment
 4	C	prior employment
 5	S:No	prior employment
-6	P	prior employment: agency
+6	S:No	prior employment: the employer's own agency, one of its companies (owner's decision of 3 Dec 2026; the person's until then)
 7	P	prior employment: label lacks the employer
 8	C	prior employment, masked beyond judging: the name is the employer's own or another organisation's
 9	S:No	prior employment

@@ -1,0 +1,141 @@
+# Operation Assurance, second branch: agent REC (answer engine) tracker
+
+Branch `asr/rec2` (from main 271a12a, which has `asr/rec` at 7a07639). Times UTC, 3 Dec 2026. Built and tested in
+isolation (unit, held-out runners, local Postgres 16, checks.yml and e2e.yml on this branch). Nothing here is on main
+or proven in production.
+
+| # | Requirement | Acceptance | Status | Evidence |
+|---|---|---|---|---|
+| 3a | A failed read of the person's record is never a missing answer | the round stops before anything is applied; the pass before anything is released or kept; only a relation this database lacks reads as nothing | done | `recordread.mjs`; `apply.mjs` main (gate, marks, own answers, answers, roles); `resolveall.mjs readRecord`, `pass`; unit "a read of the record", "the pass: ... unread is an error", "the round: ... each a read that stops the round" |
+| 3b | The round says where each fact stands | one counts-only line every round: column, mark, both, neither, read failed, held or not, and the person's own answers that ask it | done | `factgate.mjs factStates, factStatesLine`; unit "facts, where each stands", "facts, the round's line" |
+| 3c | The person's own word reaches the engine where the column is empty | the confirmed mark (yes or no in any casing), else their own answer to the fact's own question; never another wording's answer, never a rule's | done | `factgate.mjs confirmedBlankFacts`; unit as above |
+| 1 | Structured employer addresses | additive migration 20261212100000; written from the research; `reason` kept; feature-detected; loadtest SQL applied twice with member isolation; Lovable prompt with a verification query | done | below |
+| 2 | Agencies | see increments | | |
+| 3d | Answer persistence end to end (e2e scenario) | see increments | | |
+
+## Which states leave a fact "not held and not answered" (from the code)
+
+For `needs_sponsorship` (default "No"; `factgate.mjs factClass` holds a fact only where the column is AT its default
+and nothing confirms it), a round prints "held: ... (not needs_sponsorship)" and still has no answer in these states:
+
+| state | column | review mark | read by the engine | printed as |
+|---|---|---|---|---|
+| nothing saved | empty | none | no: the question is the person's | `neither` |
+| confirmed, the column never written | empty | confirmed, Yes or No | **yes since asr/rec** (the mark is the fact) | `mark only` |
+| confirmed with another spelling | empty | confirmed, "no" / "false" | **yes since this branch** | `mark only` |
+| a mark that says neither | empty | confirmed, other words | no | `mark only, not a yes or no` |
+| a mark not confirmed | empty | skipped or another state | no | `mark only, not confirmed` |
+| answered as a question, not as the fact | empty | none; the person's own answer to the fact's own question | **yes since this branch**, where every such answer agrees | `answer only` |
+| answered in other wordings only | empty | none; their answers to other sponsorship wordings | no (each answers its own wording); counted | `neither [own answers asking it: n]` |
+| a value the readers cannot read | words that are neither yes nor no | any | no | `column only` or `both` |
+| the review unread | any | read failed | **the round stops** (it used to answer every default as confirmed) | `read failed` |
+
+The column's default was withdrawn by migration 20261203120500 (an unconfirmed "No" became NULL), which is how the
+column comes to be empty for a person who never typed it. Rehearsals 47014667255 and 47014670782 (main 7a07639, with
+the mark reading) still show the owner's sponsorship lists unanswered and no "confirmed facts read" line: so the state
+there is not "mark only, Yes or No". The next round's line says which of the others it is.
+
+## Structured employer addresses (item 1)
+
+- Migration `supabase/migrations/20261212100000_employer_address_evidence.sql`: five nullable columns, four checks, one
+  trigger that writes `provenance` from the row's status (never `user_confirmed` without the person; always
+  `user_confirmed` once they confirm; none on an asked or declined row); a backfill of provenance for rows written
+  before; grants restated before row level security; nothing to anon; no policy changed.
+- Engine: `employerhistory.mjs loadStored` feels for the columns (`EVIDENCE.columns`), `evidenceOf` and `rowFor` write
+  them where they are there; `employerresearch.mjs` hands the page, the time and what the page shows. `reason` is
+  written exactly as before in both cases.
+- Local Postgres 16 (`rec_addr`: production structure, migrations 20261129110000 onward, 53 files): the migration
+  applied twice cleanly; `loadtest/sec-isolation.test.sql` 20 of 20 after it; `loadtest/employer-address-evidence.test.sql`
+  22 of 22, run twice; a row as the engine writes it inserted as member A under row level security.
+- For LIFE (loadtest.yml is theirs), one step after the sec-isolation step, in the same database:
+  `psql ... -f supabase/migrations/20261212100000_employer_address_evidence.sql` twice, then
+  `psql ... -qtA -f loadtest/employer-address-evidence.test.sql | grep -E "ok:|FAILED|address-evidence"`.
+
+**Lovable prompt (migration only; no interface change).**
+
+> Apply the migration file `supabase/migrations/20261212100000_employer_address_evidence.sql` exactly as written, with no
+> edits (it is additive and safe to apply twice). Then mirror it into `drizzle/migrations` and regenerate
+> `src/integrations/supabase/types.ts`, the whole file. Do not change any page, component or server function. Then run
+> this query and paste its one row back; every value must be `true`:
+>
+> ```sql
+> select
+>   (select count(*) = 5 from information_schema.columns where table_schema = 'public' and table_name = 'employer_addresses'
+>      and column_name in ('source_url', 'provenance', 'verified_at', 'evidence', 'research_method')) as five_columns,
+>   (select count(*) = 4 from pg_constraint where conrelid = 'public.employer_addresses'::regclass
+>      and conname in ('employer_addresses_source_url_shape', 'employer_addresses_provenance_known',
+>                      'employer_addresses_evidence_short', 'employer_addresses_method_shape')) as four_checks,
+>   (select count(*) = 1 from pg_trigger where tgrelid = 'public.employer_addresses'::regclass
+>      and tgname = 'trg_employer_address_provenance' and not tgisinternal) as one_trigger,
+>   (not has_table_privilege('anon', 'public.employer_addresses', 'select')
+>      and not has_function_privilege('anon', 'public.employer_address_provenance()', 'execute')) as nothing_to_anon,
+>   (select relrowsecurity from pg_class where oid = 'public.employer_addresses'::regclass) as row_level_security_on,
+>   (select count(*) = 0 from public.employer_addresses
+>     where (status = 'confirmed' and provenance is distinct from 'user_confirmed')
+>        or (status = 'resolved' and provenance is null)
+>        or (status in ('asked', 'declined') and provenance is not null)) as provenance_follows_status;
+> ```
+
+# Third run (agent REC3, relaunch of REC2 on the same branch; 3 Dec 2026)
+
+Owner's P0 of 3 Dec 2026 (recognition and answer intelligence). Built and tested in isolation; nothing here is on
+main or proven in production.
+
+| # | Requirement | Acceptance | Status | Evidence |
+|---|---|---|---|---|
+| P0-4 | Semantic grouping of questions for the panel and the pass | one group per fact, employer, jurisdiction and scope; machine names, numeric suffixes, the field's message, a placeholder and a doubled label taken off; never two employers, never two ways round, never another country with the US, never a two-condition question with either condition; a cut-short label completed only where exactly one occurrence gives the whole (a stem under 30 characters only from the same posting); a conditional question set aside only where its parent's answer is known and does not meet it | built (pure module), not hooked in (the coordinator's files) | `src/lib/questiongroups.ts`, `src/lib/questiongroups.test.ts` 17 of 17 |
+| P0-5 | Auto-reconsider after a save | the held posting goes back with no Resolve All press | the save starts the pass (coordinator, asr/perf a3874a6, `requestPass`); proven here that each of the three reconsider paths re-applies the newly confirmed answer and releases the held posting: the database on the save itself (`questionnaire_reconsider`), the round's own step (`answerback.mjs answerableBack`), and the resolve pass itself (`resolveall.mjs resolvePass`, with its record kept for the panel) | `loadtest/e2e/answerpersist.mjs` checks 5 to 9; e2e run 47021953212 (32ba366, the first six checks) success |
+| P0-6 | Persistence end to end | saved as the panel saves it; in the database after signing out and in; read by the pass (`readRecord` + `resolveQuestion`) and the applier's call (`applierAnswer` from the round's own read) and used | done (isolated) | `loadtest/e2e/answerpersist.mjs` 9 of 9 locally (local Postgres 16, PostgREST 12, every migration since the baseline); e2e.yml step |
+| P0-2 | Relatives by the question's scope | the standing answer (who works there NOW, relatives and household) never answers the past ("ever been employed", "previously", "former") or friends; a question reaching the employer's companies with employers on the list is the person's (a relationship the record may not know); "If yes, name them" after the question settled by a No only; "works here", "is anyone in your family" read | done (isolated) | `answerpath.mjs asksRelatives, relativeSaid, relativesThenDetails`, TS mirror `src/lib/answerpath.ts asksRelatives` with 5 new shared examples (`loadtest/answer-path.json`); unit "relatives by scope"; accuracy 8 new cases: the old engine gave 3 legally significant wrong answers on them, now 0 |
+| P0-1 | Prior employment by the question's scope | a question naming one capacity ("as a seasonal employee", "in a temporary capacity") is never a Yes from a work history (which says where, not in which capacity); a No (never there in any capacity, history confirmed complete) stands; a list offering more ("employed by, worked as a contractor, or otherwise ...", "or engaged as a contractor") is not one capacity | done (isolated) | `answerpath.mjs CAPACITY_QUALIFIER, capacityOnly`, `priorfamily.mjs`, TS mirror; unit "one capacity named"; accuracy 4 new cases (the old engine said Yes to the seasonal one) |
+| P0-1 | Completeness mark | how "employment history confirmed complete" is recorded | exists, universal: review mark `statement:resume_complete` = Yes with its time (`answerpath.mjs statementsWithTimes`); the wording covers employee, contractor, consultant, temporary or contingent worker, intern, and the larger company each belonged to; a group-scope No needs the mark given after GROUP_WORDING_AT. No migration needed | — |
+
+## questiongroups: the hook-in (for the coordinator; questionnaire.ts, review.ts and journey.server.ts untouched)
+
+- Panel: after `buildQuestionnaire`, map each `Group` to `{ id: g.key, label: g.question, company: <the member's
+  company> , jobIds: g.jobIds, cut: g.cut }` (one item per member where members differ by employer), call
+  `groupQuestions(items, known)` with `known` = the answers already settled by item id (empty is safe), and show one
+  entry per returned group (its `label`), listing its members' postings once. Saving the one entry saves each member
+  as that member saves today (`saveTo`, `savedWording`): a group only ever holds wordings that take the same answer.
+  `skipped` items are not shown (each has its `why`).
+- Pass (`resolve_passes.remaining`): items `{ id: ask, label, jobIds: job_ids, cut }` with the posting's company,
+  the same call; `order` from the note's order on each posting makes the conditional rule work.
+- Nothing is answered by the module; it only decides what is shown once.
+- Ids stay stable: the module never changes an item's id (a pass ask such as `fact:x`, `standing:k`, `statement:s`,
+  or a questionnaire key). `QGroup.key` is a display grouping only; anything keyed by ask (readResolve's
+  `answeredSincePass`, saves) keeps using the members' own ids (`QGroup.members[].id`).
+
+## Production benchmark (loadtest/heldout/production.mjs)
+
+| | wordings settled | postings | wrong |
+|---|---|---|---|
+| main 271a12a (brief) | 41 of 145 | 111 of 308 | 0 |
+| this branch at the start of the third run (38b3dc3) | 42 of 145 | 116 of 308 | 0 |
+| this branch after the third run | 42 of 145 | 116 of 308 | 0 |
+
+The third run's changes withhold answers the old engine gave wrongly (none of them is in the production wordings) and
+add a No for relatives followed by "If yes, name them"; the benchmark's settled count is unchanged. Held-out accuracy:
+88 cases at main, 99 at 38b3dc3, 111 now; 0 wrong throughout on this branch; parity 48 of 48.
+
+## Owner decisions asked (third run)
+
+1. A group-scope "No" to prior employment ("X or any of its affiliates") rests on the families data knowing X's
+   corporate group; for an employer the data does not cover, a former employer's unknown subsidiary would be answered
+   "No". Keep (today's rule), or require that the posting's employer be in the verified data before a group-scope No
+   (fewer answers; every group-scope No in the production benchmark would go back to the person)?
+2. Relatives: the standing answer speaks of who works there now. Questions about relatives who worked there in the past,
+   or about friends, now go to the person per employer. Extend the standing answer to cover them (one more choice in
+   the same input), or keep them per employer?
+3. src/lib/questionnaire.ts (coordinator's) still files an age question other than 18 under `date_of_birth`; the owner's
+   rule is over 18 only, never a date of birth. For the coordinator.
+
+## Certification (third run)
+
+- 32ba366 (increment 1): checks 47021949359 success (gate-env Node 20 and 22), e2e 47021953212 success (6 checks).
+- 2fbd55a (final code): checks 47024425771 success (gate-env 20/1, 20/40, 22/1; applier; panel; fixtures; window),
+  e2e 47024427890 success (answer persistence 9 of 9).
+- Local: unit 1445 of 1445; vitest answerpath, questionnaire, questiongroups 181+; parity 48 of 48; accuracy 111 cases
+  0 wrong; production benchmark 42 of 145 wordings, 116 of 308 postings, 0 wrong.
+- Review by hand (the code-review skill reviews the session's own directory, not this worktree): found and fixed a
+  numeric-suffix rule that would have joined "Java 8" with "Java 11", and an identifier rule that would have cut
+  "COVID-19".

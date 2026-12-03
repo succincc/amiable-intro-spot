@@ -12767,11 +12767,11 @@ if (process.features?.typescript) {
     read("Are you currently, or have you previously worked within an Acme Parts agency?"), read("Have you ever worked for Acme Parts directly or through an agency?"), read("Have you ever worked for Beta Foods or an affiliated organization?"), read("Have you worked for or its affiliated practices?"),
     read("Have you ever been employed by, worked as a contingent worker, contractor, intern, extern, or otherwise provided services to Acme Parts or any of its affiliates or subsidiaries, including Acme Tools/Hardware, Boltwell, Cogsworth Care, and Oak Lane Supply?"),
   ], [[false, "capacity", true, []], [false, "any", true, []], [true, "capacity", true, []], [false, "any", true, []],
-    [true, "any", true, ["bolts 33", "gearhouse", "sprocket supply"]], [true, "any", true, ["bj gears", "gearhouse", "sprocket"]], [true, "any", false, []], [false, "any", false, []], [false, "any", true, []], [false, "any", false, []], "what the complete-history statement does not cover", "what the complete-history statement does not cover", "named by a name the posting does not carry", "the employer is not named",
+    [true, "any", true, ["bolts 33", "gearhouse", "sprocket supply"]], [true, "any", true, ["bj gears", "gearhouse", "sprocket"]], [true, "any", false, []], [false, "any", false, []], [false, "any", true, []], [false, "any", false, []], [true, "any", false, []], [false, "any", false, []], "named by a name the posting does not carry", "the employer is not named",
     [true, "any", false, ["acme tools", "acme hardware", "boltwell", "cogsworth care", "oak lane supply"]]]);
   check("prior employment, what stays the person's: acquisitions, predecessors, legacy companies, an agency, a government, relatives, applications, interviews, details asked here, a termination, another organisation, a tool, a job title, a label in title case", [
     "Have you ever worked for Acme Parts or any company it has acquired (e.g. Gearhouse)?", "Have you ever worked for Acme Parts or any of its predecessor companies?", "Have you ever been employed by Acme Parts or any of its legacy companies?",
-    "Have you ever worked for Acme Parts directly or through an agency?", "Have you ever worked for Acme Parts or a government entity?", "Have you or a relative ever worked for Acme Parts?", "Have you applied for employment with Acme Parts previously?",
+    "Have you ever worked for Acme Parts or through a government agency?", "Have you ever worked for Acme Parts or a government entity?", "Have you or a relative ever worked for Acme Parts?", "Have you applied for employment with Acme Parts previously?",
     "Have you ever interviewed with Acme Parts?", "Have you ever worked for Acme Parts? If so, when?", "Have you ever worked for Acme Parts? Please Explain.", "Have you worked at Acme Parts before? (Dates)", "Have you ever been employed and Terminated by Acme Parts?",
     "Have you ever worked for Beta Foods?", "Have you worked with Excel?", "Have you ever worked for Acme Parts as a Driver?",
     "Have you ever been employed by Acme Parts? If yes, please provide the dates and your manager.", "Have you worked for or its affiliated practices?",
@@ -12811,7 +12811,7 @@ if (process.features?.typescript) {
   const m = String(run.stdout).match(/settled (\d+) of (\d+) \([\d.]+%\), postings (\d+) of (\d+) \([\d.]+%\); wrong (\d+)/);
   const stands = String(run.stdout).match(/as production stands[^:]*: settled (\d+) wordings on (\d+) postings/);
   check("production wordings (loadtest/heldout/production): no wrong answer on any masked production wording, and the share settled does not fall below the certified one",
-    [run.status, m ? [Number(m[5]), Number(m[1]) >= 41, Number(m[3]) >= 111, Number(m[2])] : null, stands ? Number(stands[2]) >= 41 : null], [0, [0, true, true, 145], true]);
+    [run.status, m ? [Number(m[5]), Number(m[1]) >= 42, Number(m[3]) >= 116, Number(m[2])] : null, stands ? Number(stands[2]) >= 41 : null], [0, [0, true, true, 145], true]);
 }
 
 {
@@ -13125,7 +13125,7 @@ if (process.features?.typescript) {
   const src = fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
   const rsrc = fs.readFileSync(new URL("./resolveall.mjs", import.meta.url), "utf8");
   check("confirmed in the review, the column empty: the round and the pass both read the mark before anything is held",
-    [/Object\.assign\(profileRow, fromMarks\);[\s\S]{0,400}HOLD\.held = marks === null \? \[\] : heldFacts\(profileRow, marks\)/.test(src), /confirmedBlankFacts\(profileRow0, marks\)/.test(rsrc)], [true, true]);
+    [/Object\.assign\(profileRow, fromMarks\);[\s\S]{0,400}HOLD\.held = marks === null \? \[\] : heldFacts\(profileRow, marks\)/.test(src), /confirmedBlankFacts\(profileRow0, marks, every\)/.test(rsrc)], [true, true]);
   const C = "Acme Parts";
   const row = { needs_sponsorship: null, work_authorized: null, citizenship: null, resume_text: "Cashier, 2019 - 2024" };
   const person = (marks) => { const p = { ...row, ...fg.confirmedBlankFacts(row, marks), posting_company: C, statements: {} }; return ra.applierContext(p, {}, [], {}); };
@@ -13390,6 +13390,203 @@ if (process.features?.typescript) {
     /^import\s/m.test(fs.readFileSync(new URL("./reviewband.mjs", import.meta.url), "utf8")),
   ], [true, true, 1, [false, false, false, false], [true, false], false]);
 }
+
+{
+  // asr/rec2 (owner, 3 Dec 2026): an answer the person saved must be read, and a read that fails is a failure, never an
+  // empty record (recordread.mjs); where each fact stands is said in one line a round always prints (factgate.mjs).
+  process.env.RESOLVEALL_IMPORT_ONLY = "1";
+  const fs = await import("node:fs");
+  const RR = await import("./recordread.mjs");
+  const fg = await import("./factgate.mjs");
+  const ra = await import("./resolveall.mjs");
+  let n = 0;
+  const flaky = (fails, err = "DB 500: upstream") => async () => { if (n++ < fails) throw new Error(err); return [{ ok: 1 }]; };
+  const tryRead = async (fails, err) => { n = 0; const r = await RR.mustRead(flaky(fails, err), { wait: 0 }); return [r.rows?.length ?? null, r.failed, r.missing]; };
+  check("a read of the record: tried twice; a relation or column this database does not have yet is 'not there'; any other failure is a failed read, never empty rows", [
+    await tryRead(0), await tryRead(1), await tryRead(2), await tryRead(9, 'DB 404: {"code":"PGRST205","message":"Could not find the table"}'), await tryRead(9, 'DB 400: {"code":"42703","message":"column review_marks.at does not exist"}'),
+    await tryRead(9, "DB 401: JWT expired"), await tryRead(9, "fetch failed"), RR.notThere(new Error("DB 503: upstream connect error")),
+    /could not be read; nothing is applied this round, and nothing is set out as the person's/.test(RR.readFailedLine(["review_marks"])),
+  ], [[1, false, false], [1, false, false], [null, true, false], [null, false, true], [null, false, true], [null, true, false], [null, true, false], false, true]);
+  // The pass: a failed read of marks, answers, roles or the parked postings stops it; a table not there reads as nothing.
+  const profile = [{ id: 1, needs_sponsorship: null, resume_text: "Cashier, 2019 - 2024" }];
+  const dbWith = (bad, err = "DB 500: boom") => async (path) => {
+    if (bad && path.startsWith(bad)) throw new Error(err);
+    if (path.startsWith("profile?")) return profile;
+    return [];
+  };
+  const outcome = async (bad, err) => { try { const r = await ra.readRecord(dbWith(bad, err), {}); return r ? ["read", r.marks.length] : ["no profile"]; } catch (e) { return [e.name, e.what]; } };
+  check("the pass: marks, answers, roles, the profile or the parked postings unread is an error naming what failed (never an empty record a question is then asked from); a table this database lacks reads as nothing", [
+    await outcome(null), await outcome("review_marks?"), await outcome("answers?"), await outcome("experience?"), await outcome("profile?"), await outcome("jobs?status=eq.needs_help&help_reason=eq.incomplete"),
+    await outcome("review_marks?", 'DB 404: {"code":"PGRST205"}'), await outcome("experience?", 'DB 404: {"code":"PGRST205"}'),
+  ], [["read", 0], ["RecordReadError", ["review_marks"]], ["RecordReadError", ["answers"]], ["RecordReadError", ["experience"]], ["RecordReadError", ["profile"]], ["RecordReadError", ["jobs"]], ["read", 0], ["read", 0]]);
+  const src = fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
+  const rsrc = fs.readFileSync(new URL("./resolveall.mjs", import.meta.url), "utf8");
+  check("the round: the review's gate, its marks, the person's answers and their roles are each a read that stops the round when it fails; none falls back to 'nothing held' or 'no answers'", [
+    /\.then\(\(r\) => r \?\? \[\], \(\) => null\)/.test(src), /rpc\/question_statement[^\n]*\.then\(\(\) => true, \(\) => false\)/.test(src),
+    (src.match(/if \((?:gate|marksRead|ownRead|answersRead)\.failed\) \{ console\.log\(readFailedLine\(/g) ?? []).length, /if \(ROLES_FAILED\) \{ console\.log\(readFailedLine\("experience"\)\); process\.exit\(0\); \}/.test(src),
+    /console\.log\(factStatesLine\(factStates\(profileRow, marks \?\? \[\], ownAnswers\)\)\);[\s\S]{0,700}Object\.assign\(profileRow, fromMarks\)/.test(src),
+    /if \(e instanceof RecordReadError\) \{ console\.log\(readFailedLine\(e\.what, "nothing is released and the last pass on record is kept"\)\); return; \}/.test(rsrc),
+    /review_marks\?select=item,state,value,at&order=item\.asc", 5000\)\.catch\(\(\) => \[\]\)/.test(rsrc),
+  ], [false, false, 4, true, true, true, false]);
+  // Where each fact stands: every state that leaves a fact "not held and not answered", by name.
+  const mark = (f, v, state = "confirmed") => ({ item: `fact:${f}`, state, value: v });
+  const own = (q, a) => ({ q_key: (q), question: q, answer: a, provenance: "person", confirmed: true });
+  const st = (p, marks, answers, o) => fg.factStates(p, marks, answers, o).needs_sponsorship;
+  const S = "needs_sponsorship";
+  check("facts, where each stands: both, column only (held at its default), mark only (read, or not a yes or no, or not confirmed), the person's own answer only, neither, read failed; with the person's own answers that ask it", [
+    st({ [S]: "No" }, [mark(S, "No")]), st({ [S]: "Yes" }, [mark(S, "No")]), st({ [S]: "Yes" }, []), st({ [S]: "No" }, []), st({ [S]: null }, [mark(S, "No")]), st({ [S]: null }, [mark(S, "not needed")]),
+    st({ [S]: null }, [mark(S, "No", "skipped")]), st({ [S]: null }, [], [own("Will you need visa sponsorship to work?", "No")]), st({ [S]: null }, []), st({ [S]: null }, [], [], { marksFailed: true }),
+    st({ [S]: null }, [], [own("Will you now or in the future require sponsorship for employment visa status?", "No"), own("Do you require sponsorship to work in the United States?", "no")]),
+  ].map((x) => [x.state, x.held, x.answers.count, x.answers.agree]), [
+    ["both", false, 0, true], ["both, differing", false, 0, true], ["column only", false, 0, true], ["column only, at its default", true, 0, true], ["mark only", false, 0, true], ["mark only, not a yes or no", false, 0, true],
+    ["mark only, not confirmed", false, 0, true], ["answer only", false, 1, true], ["neither", false, 0, true], ["read failed", false, 0, true], ["neither", false, 2, true],
+  ]);
+  const line = fg.factStatesLine(fg.factStates({ [S]: null, work_authorized: "Yes", over_18: "Yes" }, [mark(S, "No")], [own("Will you need visa sponsorship to work?", "No")]));
+  check("facts, the round's line: names and states only, never a value; and the person's own mark or own answer to the fact's own question is the fact where the column is empty (yes and no in any casing), never another wording's answer",
+    [/needs_sponsorship mark only \[own answers asking it: 1, agreeing\]/.test(line), /work_authorized column only, at its default \(held\)/.test(line), /\b(Yes|No)\b/.test(line.replace(/not a yes or no/g, "")),
+      fg.confirmedBlankFacts({ [S]: null }, [mark(S, "no")]), fg.confirmedBlankFacts({ [S]: null }, [mark(S, "FALSE")]), fg.confirmedBlankFacts({ [S]: null }, [], [own("Will you need visa sponsorship to work?", "No")]),
+      fg.confirmedBlankFacts({ [S]: null }, [], [own("Will you need visa sponsorship to work?", "No"), own("Will you need visa sponsorship to work?", "Yes")]),
+      fg.confirmedBlankFacts({ [S]: null }, [], [own("Will you now or in the future require sponsorship for employment visa status?", "No")]),
+      fg.confirmedBlankFacts({ [S]: null }, [], [{ ...own("Will you need visa sponsorship to work?", "No"), provenance: "rule" }]), fg.confirmedBlankFacts({ [S]: null }, [mark(S, "not needed")])],
+    [true, true, false, { [S]: "No" }, { [S]: "No" }, { [S]: "No" }, {}, {}, {}, {}]);
+}
+{
+  // asr/rec2 (owner, 3 Dec 2026; migration 20261212100000): a previous employer's address says where it came from in
+  // columns of its own, written only where the database has them; `reason` reads as before either way.
+  process.env.EMPLOYERPREP_IMPORT_ONLY = "1";
+  const fs = await import("node:fs");
+  const EH = await import("./employerhistory.mjs");
+  const EP = await import("./employerprep.mjs");
+  const now = new Date("2026-12-03T10:00:00Z");
+  const role = EH.rolesFrom([{ company: "Gearhouse", title: "Clerk", location: "Hartsdale, NJ", start_date: "2013-01", end_date: "2016-08" }], [])[0];
+  const addr = { street: "3140 Route 35", city: "Hartsdale", state: "NJ", zip: "07730", source: "employer_site" };
+  const page = { status: "resolved", rule: "town", address: addr, how: "researched 2026-12-03: stores.gearhouse.test/nj/hartsdale/3140-route-35 shows this street in Hartsdale, NJ 07730 (the page's structured data); the public record agrees",
+    evidence: { url: "https://stores.gearhouse.test/nj/hartsdale/3140-route-35", how: "the page's structured data", shows: "Hartsdale, NJ 07730", at: "2026-12-03", time: "2026-12-03T09:00:00.000Z", archived: false } };
+  const cols = (r) => [r.source_url ?? null, r.provenance ?? null, r.verified_at ?? null, r.research_method ?? null, r.evidence ?? null];
+  const EV = (res) => { const e = EH.evidenceOf(res, now); return [e.provenance, e.research_method, e.source_url, e.verified_at]; };
+  check("address evidence: a researched row carries its page, when it was verified, what the page shows and how it was found; the person's own address is user_entered; an asked row carries none; without the columns the row is exactly the older one", [
+    cols(EH.rowFor(role, page, { evidence: true, now })), Object.keys(EH.rowFor(role, page, { evidence: false, now })).filter((k) => ["source_url", "provenance", "verified_at", "evidence", "research_method"].includes(k)),
+    EH.rowFor(role, page, { evidence: true, now }).reason === page.how, EH.rowFor(role, page, { evidence: false, now }).reason === page.how,
+    EV({ ...page, evidence: { ...page.evidence, archived: true } }), EV({ status: "resolved", rule: "closed", address: { ...addr, source: "business_record" }, evidence: { url: "", how: "closed", shows: "Hartsdale, NJ", at: "2026-12-03", time: "2026-12-03T09:00:00.000Z", record: true } }),
+    EV({ status: "resolved", rule: "given", address: { ...addr, source: "person" }, how: "the person's own address for the role" }), EV({ status: "resolved", rule: "town", address: addr, how: "the only published location in the role's town" }),
+    EV({ ...page, evidence: { ...page.evidence, url: "http://plain.gearhouse.test/x" } })[2], EV({ ...page, evidence: { ...page.evidence, url: "javascript:alert(1)" } })[2],
+    cols(EH.rowFor(role, { status: "ask", reason: "two locations", options: [] }, { evidence: true, now })),
+  ], [
+    ["https://stores.gearhouse.test/nj/hartsdale/3140-route-35", "researched", "2026-12-03T09:00:00.000Z", "place_page", "the page shows this street in Hartsdale, NJ 07730 (the page's structured data)"], [], true, true,
+    ["researched", "archived_page", "https://stores.gearhouse.test/nj/hartsdale/3140-route-35", "2026-12-03T09:00:00.000Z"], ["researched", "public_record", null, "2026-12-03T09:00:00.000Z"],
+    ["user_entered", "role_text", null, "2026-12-03T10:00:00.000Z"], ["researched", "employer_site", null, "2026-12-03T10:00:00.000Z"], null, null, [null, null, null, null, null],
+  ]);
+  // The reader feels for the columns: with them, the rows carry them; without, the older select; with no table, null.
+  const reads = [];
+  const dbOf = (mode) => async (path) => { reads.push(path.includes("provenance")); if (mode === "none") throw new Error('DB 404: {"code":"PGRST205"}'); if (mode === "old" && path.includes("provenance")) throw new Error('DB 400: {"code":"42703","message":"column employer_addresses.provenance does not exist"}'); return []; };
+  const feel = async (mode) => { const rows = await EH.loadStored(dbOf(mode)); return [rows === null ? null : rows.length, EH.EVIDENCE.columns]; };
+  const felt = [await feel("new"), await feel("old"), await feel("none")];
+  check("address evidence: the engine feels for the columns and runs without the migration as before", felt, [[0, true], [0, false], [null, false]]);
+  // The step writes the columns where they are there, and not where they are not.
+  const stepWrites = async (mode) => {
+    const writes = [];
+    const db = async (path, init = {}) => {
+      if (init.method) { writes.push(JSON.parse(init.body)); return null; }
+      if (path.startsWith("employer_addresses?")) { if (mode === "old" && path.includes("provenance")) throw new Error('DB 400: {"code":"42703"}'); return []; }
+      if (path.startsWith("experience?")) return [{ company: "Gearhouse", title: "Clerk", location: "Hartsdale, NJ", start_date: "2013-01", end_date: "2016-08" }];
+      return [];
+    };
+    const records = { gearhouse: [{ name: "Gearhouse", street: "3140 Route 35", city: "Hartsdale", state: "US-NJ", zip: "07730", website: "https://stores.gearhouse.test/nj/hartsdale/3140-route-35", confidence: 0.99, overture_id: "o-3" }] };
+    const html = `<script type="application/ld+json">${JSON.stringify({ "@type": "LocalBusiness", address: { "@type": "PostalAddress", streetAddress: "3140 State Route 35", addressLocality: "Hartsdale", addressRegion: "NJ", postalCode: "07730" } })}</script>`;
+    await EP.prepare({ db, fetchText: async (url) => ({ status: 200, url, text: html }), overture: async () => ({ places: records, note: "fixture" }), now, budgetMs: 60_000 });
+    const row = writes.flat().find((w) => w.employer_key === "gearhouse" && w.status === "resolved");
+    return row ? [row.provenance ?? null, row.research_method ?? null, row.source_url ?? null, /^researched 2026-12-03: stores\.gearhouse\.test/.test(row.reason)] : null;
+  };
+  check("address evidence, the step: with the columns the researched row says researched, its method and its page; without them the row is the older one, the reason kept",
+    [await stepWrites("new"), await stepWrites("old")], [["researched", "place_page", "https://stores.gearhouse.test/nj/hartsdale/3140-route-35", true], [null, null, null, true]]);
+  const sql = fs.readFileSync(new URL("./supabase/migrations/20261212100000_employer_address_evidence.sql", import.meta.url), "utf8");
+  const body = sql.split("\n").filter((l) => !l.trim().startsWith("--")).join("\n");
+  check("address evidence, the migration: additive and idempotent in form (columns if not exists, each check and the trigger dropped before it is made), nothing to anon, grants before row level security, no dynamic SQL, the function's search path empty", [
+    (body.match(/add column if not exists/g) ?? []).length, (body.match(/drop constraint if exists/g) ?? []).length === (body.match(/add constraint/g) ?? []).length, /drop trigger if exists trg_employer_address_provenance/.test(body),
+    /to anon/.test(body), body.indexOf("grant select, insert, update, delete on public.employer_addresses to authenticated") < body.indexOf("enable row level security"), /\bexecute\s+(format|'|\$)/i.test(body), /set search_path = ''/.test(body),
+    /security definer/i.test(body), /drop (table|column)\b/i.test(body), fs.existsSync(new URL("./loadtest/employer-address-evidence.test.sql", import.meta.url)),
+  ], [5, true, true, false, true, false, true, false, false, true]);
+}
+
+{
+  // asr/rec2 (owner, 3 Dec 2026): a staffing agency told apart from direct employment (agency.mjs). The employer's own
+  // agency is one of its companies; work there through a staffing agency is answered "No" only where the work history
+  // shows no agency and no placement; an unrelated agency on the history is never the employer.
+  process.env.RESOLVEALL_IMPORT_ONLY = "1";
+  const AG = await import("./agency.mjs");
+  const AP = await import("./answerpath.mjs");
+  const { priorFamily } = await import("./priorfamily.mjs");
+  const C = "Acme Parts";
+  check("agency: a staffing firm by its name (the national ones, or the words such a name carries), never a shop that starts the same; the clause of a question that speaks of work through one, never a government agency or the employer's own", [
+    ["Adecco", "Kelly Services", "Robert Half International", "Hartsdale Staffing LLC", "Lakeside Grocers", "Kellys Bakery", "Volta Charging", "Apex Parts"].map(AG.staffingAgency),
+    ["have you ever worked for this employer either directly or through a staffing agency", "have you ever worked at this employer as an agency temp or contractor", "have you worked for this employer through an agency",
+      "have you ever worked for a government agency", "have you worked within an this employer agency"].map((k) => AG.agencyClause(k)?.rest ?? null),
+  ], [[true, true, true, true, false, false, false, false],
+    ["have you ever worked for this employer", "have you ever worked at this employer or contractor", "have you worked for this employer", null, null]]);
+  const direct = [{ company: "Lakeside Grocers", title: "Cashier", start_date: "2019-01", end_date: "2024-01" }];
+  const placed = [{ company: "Adecco", title: "Picker", start_date: "2017-01", end_date: "2018-01", details: "Assigned to a parts warehouse" }, ...direct];
+  check("agency: a work history shows a placement by an agency's name, a role that says so, or a resume line; a plain one shows none", [
+    AG.placedByAgency(direct, "Cashier, Lakeside Grocers, 2019 - 2024"), AG.placedByAgency(placed, ""), AG.placedByAgency([{ company: "Ridgeline Logistics", title: "Warehouse Temp" }], ""),
+    AG.placedByAgency([], "Picker, Adecco, 2018 - 2019"), AG.placedByAgency([], "Analyst (contract through Insight Global), Brightline, 2020 - 2021"), AG.placedByAgency([{ company: "Brightline", title: "Analyst", details: "Reported weekly" }], "Analyst, Brightline, 2020 - 2021"),
+  ], [false, true, true, true, true, false]);
+  const at = "2026-12-01T12:00:00Z";
+  const person = (roles, resume, said = "Yes") => [{ posting_company: C, resume_text: resume, statements: said ? { resume_complete: said } : {} }, roles, said ? at : null];
+  const ans = (q, roles, resume, said) => { const [p, r, t] = person(roles, resume, said); return (AP.deducePrior(q, p, r, t) ?? AP.deducePriorFamily(q, p, r, t))?.answer ?? null; };
+  const through = "Have you ever worked for Acme Parts, either directly or through a staffing agency?";
+  const temp = "Have you ever worked at Acme Parts as an employee, an agency temp or a contractor?";
+  const own = "Are you currently, or have you previously worked within an Acme Parts agency?";
+  const plain = "Cashier, Lakeside Grocers, 2019 - 2024";
+  check("agency, the answer: through an agency is No only under the statement and where the history shows no agency and no placement; a placement, or no statement, is the person's; an unrelated agency on the history is never a Yes, direct employment is; the employer's own agency is its group", [
+    ans(through, direct, plain), ans(temp, direct, plain), ans(through, direct, plain, null), ans(through, placed, `Picker, Adecco, 2017 - 2018\n${plain}`), ans(temp, [{ company: "Ridgeline Logistics", title: "Warehouse Temp", start_date: "2016-01", end_date: "2017-01" }], "Warehouse Temp, Ridgeline Logistics, 2016 - 2017"),
+    ans("Have you ever worked for Acme Parts?", placed, `Picker, Adecco, 2017 - 2018\n${plain}`), ans(through, [{ company: "Adecco", title: "Picker", details: "Assigned to Acme Parts" }], "Picker, Adecco (assigned to Acme Parts), 2017 - 2018"),
+    ans(through, [{ company: "Acme Parts", title: "Clerk", start_date: "2015-01", end_date: "2016-01" }], "Clerk, Acme Parts, 2015 - 2016"),
+    ans(own, direct, plain), ans(own, direct, plain, null), Boolean(priorFamily(own, C)?.group), Boolean(priorFamily(through, C)?.agency), priorFamily("Have you ever worked for Acme Parts or through a government agency?", C),
+    AP.deducePrior("Have you previously worked for Adecco?", { posting_company: "Adecco", resume_text: plain, statements: { resume_complete: "Yes" } }, direct, at)?.answer ?? null,
+    AP.deducePrior("Have you previously worked for Adecco?", { posting_company: "Adecco", resume_text: "Picker, Adecco, 2017 - 2018", statements: { resume_complete: "Yes" } }, placed, at)?.answer ?? null,
+    ans("Have you ever worked for Acme Parts?", [{ company: "Adecco", title: "Picker", details: "Assigned to Acme Parts" }], "Picker, Adecco (assigned to Acme Parts), 2017 - 2018"),
+    ans("Have you ever worked for Acme Parts?", [{ company: "Acme Parts (via Adecco)", title: "Picker" }], "Picker, Acme Parts (via Adecco), 2017 - 2018"),
+  ], ["No", "No", null, null, null, "No", null, "Yes", "No", null, true, true, null, "No", "Yes", null, null]);
+}
+
+{
+  // asr/rec3 (owner's P0, 3 Dec 2026): the standing answer on relatives (who works there now, of relatives and
+  // household) applied by the question's own scope: the past and friends are other questions; a question reaching the
+  // employer's companies with employers on the person's list is theirs (a corporate relationship the record may not
+  // know); "If yes, name them" after the question is settled by a No, never by a Yes; "works here" is this employer.
+  process.env.RESOLVEALL_IMPORT_ONLY = "1";
+  const AP = await import("./answerpath.mjs");
+  const ra = await import("./resolveall.mjs");
+  const at = "2026-12-03T00:00:00Z";
+  const person = (text, company, statements = {}) => ({ profile: { posting_company: company, resume_text: "Cashier, 2019 - 2024", statements, standing_answers: text === null ? null : { relative_employers: { value: text, at } } }, facts: {}, roles: [], answers: [], selfid: {}, at: {}, posting: { company, title: "Clerk" } });
+  const ans = (q, text, company = "Acme Parts", statements) => { const r = ra.resolveQuestion(q, ["Yes", "No"], person(text, company, statements)); return r.source === "person" ? null : r.answer; };
+  const group = "Do you have a relative or household member currently employed by Acme Parts or any of its subsidiaries?";
+  const details = "Do you have any relatives currently employed by Acme Parts? If yes, please give their name and relationship.";
+  check("relatives by scope: the past and friends never answered from the standing answer; a group question with employers listed is the person's; details after the question settled by a No only; 'here' is this employer", [
+    ans("Have any of your relatives ever been employed by Acme Parts?", "none"), ans("Do you have friends or relatives working for Acme Parts?", "none"),
+    ans("Has a member of your household previously worked for Acme Parts?", "none"),
+    ans(group, "none"), ans(group, "none other: Beta Foods"), ans(group, "none other: Acme Parts"), ans(group, null, "Acme Parts", { relatives: "No" }),
+    ans(details, "none"), ans(details, "none other: Acme Parts"), ans(details, "unsure"),
+    ans("Do you have a relative who works here?", "none"), ans("Is anyone in your immediate family employed by Acme Parts?", "none other: Acme Parts"),
+    AP.relativesThenDetails(details, "Acme Parts"), AP.relativesThenDetails("Do you have any relatives at Acme Parts? Do you have a conflict of interest?", "Acme Parts"),
+    AP.asksRelatives("Do you have friends or relatives working for Acme Parts?", "Acme Parts"), AP.asksRelatives("Do you have a relative who works here?", "Acme Parts"),
+  ], [null, null, null, "No", null, "Yes", "No", "No", null, null, "No", "Yes", true, false, false, true]);
+}
+
+{
+  // asr/rec3: one capacity named for the work asked about ("as a seasonal employee", "in a temporary capacity") is a
+  // capacity a work history does not say: a Yes is the person's; a list that offers more ("employed by, worked as a
+  // contractor, or otherwise", "or engaged as a contractor") is not one capacity. ("including as a contractor or intern"
+  // in brackets was a capacity question for the strict reader before this change, and stays one.)
+  const AP = await import("./answerpath.mjs");
+  const { priorFamily } = await import("./priorfamily.mjs");
+  const v = (q) => (AP.priorEmploymentStrict(q, "Acme Parts") ?? priorFamily(q, "Acme Parts"))?.variant ?? null;
+  check("prior employment: one capacity named is a capacity question; a list offering more is not", [
+    v("Have you ever worked for Acme Parts as a seasonal employee?"), v("Have you ever been employed by Acme Parts in a temporary capacity?"), v("Have you ever worked as a part-time employee for Acme Parts?"),
+    v("Have you ever been employed by Acme Parts?"), v("Have you previously worked for Acme Parts (including as a contractor or intern)?"), v("Have you previously been employed by Acme Parts or engaged as a contingent resource?"),
+    v("Have you ever been employed by, worked as a contingent worker, contractor, intern, or otherwise provided services to Acme Parts?"), v("Have you ever worked for Acme Parts in any capacity?"),
+  ], ["capacity", "capacity", "capacity", "any", "capacity", "any", "any", "any"]);
+}
+
 
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

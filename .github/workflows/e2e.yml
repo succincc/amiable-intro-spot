@@ -155,6 +155,14 @@ jobs:
         run: |
           set -o pipefail
           node loadtest/e2e/boards.mjs | tee "$RUNNER_TEMP/boards.txt"
+      # asr/rec3 (owner's P0 of 3 Dec, items 5 and 6): an answer saved as the panel saves it is in the database after
+      # signing out, read by every pathway of the one answer engine, and the posting it held is put back with no press.
+      # SYNTHETIC; seconds; its own database (every migration since the baseline).
+      - name: An answer saved is an answer used (save, sign out, the engine reads it, the held posting goes back)
+        if: ${{ !cancelled() && steps.pgrst.outcome == 'success' }}
+        run: |
+          set -o pipefail
+          node loadtest/e2e/answerpersist.mjs | tee "$RUNNER_TEMP/answerpersist.txt"
       # apx/perf: an empty lane's cost, the peek (peek.mjs) against the
       # applier's start-up, and the peek never calling a lane empty where the
       # applier would claim. SYNTHETIC; a few minutes; its own database.

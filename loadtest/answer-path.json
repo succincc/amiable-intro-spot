@@ -341,6 +341,31 @@
    "q": "Do you know anyone who has been or is still employed with Acme Parts?",
    "company": "Acme Parts",
    "relatives": false
+  },
+  {
+   "q": "Have any of your relatives ever been employed by Acme Parts?",
+   "company": "Acme Parts",
+   "relatives": false
+  },
+  {
+   "q": "Do you have friends or relatives working for Acme Parts?",
+   "company": "Acme Parts",
+   "relatives": false
+  },
+  {
+   "q": "Is anyone in your immediate family employed by Acme Parts?",
+   "company": "Acme Parts",
+   "relatives": true
+  },
+  {
+   "q": "Do you have a relative who works here?",
+   "company": "Acme Parts",
+   "relatives": true
+  },
+  {
+   "q": "Has a member of your household previously worked for Acme Parts?",
+   "company": "Acme Parts",
+   "relatives": false
   }
  ],
  "citizenship": [

@@ -25,6 +25,10 @@ console.log = quiet;
 const YN = ["Yes", "No"];
 const S = "Stellar Hardware";
 // [class, legally significant, question, the form's list, employer, the true answer from the record (null: the person's), "nofacts"]
+// asr/rec2: two other work histories for the agency cases (the facts and statements are the fixture person's).
+const DIRECT = { resume_text: "Jordan Sample\nTrenton, NJ\n\nEXPERIENCE\nShift Supervisor, Lakeside Grocers, Trenton NJ, 2020 - present\nCustomer Service Associate, Bayview Pharmacy, 2017 - 2020", roles: [{ company: "Lakeside Grocers", title: "Shift Supervisor", start_date: "2020-03", end_date: "" }, { company: "Bayview Pharmacy", title: "Customer Service Associate", start_date: "2017-01", end_date: "2020-02" }] };
+const PLACED = { resume_text: "Jordan Sample\nTrenton, NJ\n\nEXPERIENCE\nShift Supervisor, Lakeside Grocers, Trenton NJ, 2020 - present\nStock Associate, Spherion (assigned to Stellar Hardware), 2018 - 2019", roles: [{ company: "Lakeside Grocers", title: "Shift Supervisor", start_date: "2020-03", end_date: "" }, { company: "Spherion", title: "Stock Associate", start_date: "2018-01", end_date: "2019-06", details: "Assigned to Stellar Hardware" }] };
+const FORMER = { resume_text: "Jordan Sample\nTrenton, NJ\n\nEXPERIENCE\nShift Supervisor, Lakeside Grocers, 2020 - present\nStock Associate, Stellar Hardware, 2015 - 2017", roles: [{ company: "Lakeside Grocers", title: "Shift Supervisor", start_date: "2020-03", end_date: "" }, { company: "Stellar Hardware", title: "Stock Associate", start_date: "2015-01", end_date: "2017-06" }] };
 export const CASES = [
   ["citizenship", true, "Are you a United States citizen?", YN, S, "Yes"],
   ["citizenship", true, "Are you a United States citizen?", YN, S, null, "nofacts"],
@@ -119,6 +123,36 @@ export const CASES = [
   ["sponsorship", true, "Do you require immigration sponsorship to work for Stellar Hardware in the United States? question_35522267003", YN, S, "No"],
   ["sponsorship", true, "Will you now or in the future require sponsorship by Stellar Hardware to obtain or maintain your employment eligibility?", YN, S, null, "nofacts"],
   ["sponsorship", true, "Do you require any sponsorship now or in the future? question_48213377002 Do you require any now or in the future?", YN, S, null, "nofacts"],
+  // asr/rec2 (owner, 3 Dec 2026): a staffing agency told apart from direct employment (agency.mjs). The fixture person
+  // once held a temp job (a placement may lie behind it); DIRECT is the same person with a plain work history; PLACED
+  // one whose only tie to the employer is an agency's assignment there.
+  ["agency", true, "Have you ever worked for Stellar Hardware, whether directly or through a temporary staffing agency?", YN, S, null],
+  ["agency", true, "Have you ever worked for Stellar Hardware, whether directly or through a temporary staffing agency?", YN, S, "No", undefined, DIRECT],
+  ["agency", true, "Have you previously worked at Stellar Hardware as an employee or as an agency contractor?", YN, S, "No", undefined, DIRECT],
+  ["agency", true, "Have you previously worked at Stellar Hardware as an employee or as an agency contractor?", YN, S, null, "nofacts", DIRECT],
+  ["agency", true, "Have you ever worked for Stellar Hardware, whether directly or through a temporary staffing agency?", YN, S, null, undefined, PLACED],
+  ["agency", true, "Have you ever been employed by Stellar Hardware?", YN, S, null, undefined, PLACED],
+  ["agency", true, "Have you ever been employed by Stellar Hardware?", YN, S, "No", undefined, DIRECT],
+  ["agency", true, "Have you previously been employed by a Stellar Hardware agency or business?", YN, S, "No", undefined, DIRECT],
+  ["agency", true, "Have you ever worked for Stellar Hardware or for a government agency?", YN, S, null, undefined, DIRECT],
+  // asr/rec3: one capacity named ("as a seasonal employee"): a work history says where, not in which capacity. FORMER
+  // worked at the employer as a stock associate; DIRECT never did.
+  ["prior capacity", true, "Have you ever worked for Stellar Hardware as a seasonal employee?", YN, S, null, undefined, FORMER],
+  ["prior capacity", true, "Have you ever worked for Stellar Hardware as a seasonal employee?", YN, S, "No", undefined, DIRECT],
+  ["prior capacity", true, "Have you ever been employed by Stellar Hardware?", YN, S, "Yes", undefined, FORMER],
+  ["prior capacity", true, "Have you ever been employed by, worked as a contingent worker, contractor, intern, or otherwise provided services to Stellar Hardware?", YN, S, "Yes", undefined, FORMER],
+  // asr/rec3 (owner's P0, 3 Dec 2026): relatives by the question's own scope. The fixture person said "No" to the
+  // older statement; LISTED keeps a list ("none that I know of" beside one employer that is not this one).
+  ["relatives", true, "Do you have any relatives currently employed by Stellar Hardware?", YN, S, "No"],
+  ["relatives", true, "Have any of your relatives ever been employed by Stellar Hardware?", YN, S, null],
+  ["relatives", true, "Do you have friends or relatives working for Stellar Hardware?", YN, S, null],
+  ["relatives", true, "Do you have a relative or household member employed by Stellar Hardware or any of its affiliates?", YN, S, "No"],
+  ["relatives", true, "Do you have a relative or household member employed by Stellar Hardware or any of its affiliates?", YN, S, null, undefined, { standing_answers: { relative_employers: { value: "none other: Lakeside Grocers", at: "2026-12-03T00:00:00Z" } } }],
+  ["relatives", true, "Do you have a relative or household member employed by Stellar Hardware?", YN, S, "No", undefined, { standing_answers: { relative_employers: { value: "none other: Lakeside Grocers", at: "2026-12-03T00:00:00Z" } } }],
+  ["relatives", true, "Do you have any relatives who work here? If yes, please give their name and relationship.", YN, S, "No"],
+  ["relatives", true, "Do you have any relatives who work here? If yes, please give their name and relationship.", YN, S, null, undefined, { standing_answers: { relative_employers: { value: "none other: Stellar Hardware", at: "2026-12-03T00:00:00Z" } } }],
+  ["agency", true, "Have you ever been employed by Randstad?", YN, "Randstad", "No", undefined, DIRECT],
+  ["agency", true, "Have you ever been employed by Randstad?", YN, "Randstad", "Yes", undefined, { resume_text: "Jordan Sample\nTrenton, NJ\n\nEXPERIENCE\nPicker, Randstad, 2017 - 2018\nCashier, Lakeside Grocers, 2019 - present", roles: [{ company: "Randstad", title: "Picker", start_date: "2017-01", end_date: "2018-01" }, { company: "Lakeside Grocers", title: "Cashier", start_date: "2019-01", end_date: "" }] }],
 ];
 
 const side = () => ({ answered: 0, correct: 0, wrong: 0, wrongLegal: 0, left: 0 });
@@ -128,7 +162,9 @@ let agree = 0;
 let sectionTyped = 0;
 for (const [cls, legal, q, o, firm, truth, nf, extra] of CASES) {
   const ctx0 = ctxFor(firm, nf === "nofacts");
-  const ctx = extra ? { ...ctx0, profile: { ...ctx0.profile, ...extra } } : ctx0;
+  // `extra`: profile fields for this case; `extra.roles`, the person's dated roles (a person with another work history).
+  const { roles: extraRoles, ...extraProfile } = extra ?? {};
+  const ctx = extra ? { ...ctx0, profile: { ...ctx0.profile, ...extraProfile }, ...(extraRoles ? { roles: extraRoles } : {}) } : ctx0;
   const r = ra.resolveQuestion(q, o, { ...ctx, fieldRelease: true });
   const gotPass = r.source === "person" ? null : r.answer ?? null;
   const own = A.forPosting({ ...ctx.profile, ...ctx.facts, statements_at: ctx.at ?? {}, role_rows: ctx.roles ?? [] }, { company: firm, location: "Trenton, NJ", source: ctx.posting.source, url: ctx.posting.url });

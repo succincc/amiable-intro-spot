@@ -68,6 +68,7 @@ import { fieldAnswer, workHistoryAddressAsked, historyAddressesReady } from "./f
 import { recordAnswer } from "./recordanswer.mjs";
 import { withoutMachineTail } from "./labeltail.mjs";
 import { onceAsked } from "./labelagain.mjs";
+import { mustRead, notThere, RecordReadError, readFailedLine } from "./recordread.mjs";
 import { layerOfAsk } from "./asklayer.mjs";
 import { addressFor, rolesFrom, loadStored } from "./employerhistory.mjs";
 import { refusedIntoPass, REFUSED_KEY } from "./refusedback.mjs";
@@ -950,11 +951,13 @@ export function consolidate(plans) {
  * jobs, answers, waiting, wordings, roles, search, at, selfid }.
  */
 export async function readRecord(db, { submitColumn = true, reofferColumn = true } = {}) {
-  const [profileRow0] = (await db("profile?id=eq.1&select=*").catch(() => [])) ?? [];
+  // asr/rec2 (recordread.mjs): a read that FAILS is never an empty record. Only a table or column this database does
+  // not have yet reads as nothing; anything else stops the pass (RecordReadError) before a question is called the
+  // person's, a posting is released, or the last pass on record is written over.
+  const need = async (what, read) => { const r = await mustRead(read); if (r.failed) throw new RecordReadError(what, r.why); return r.rows ?? []; };
+  const [profileRow0] = await need("profile", () => db("profile?id=eq.1&select=*"));
   if (!profileRow0) return null;
-  const marks = (await allRows(db, "review_marks?select=item,state,value,at&order=item.asc", 5000).catch(() => [])) ?? [];
-  // A work fact confirmed in the review whose column is empty is read from the person's own mark (factgate.mjs confirmedBlankFacts).
-  const profileRow = { ...profileRow0, ...confirmedBlankFacts(profileRow0, marks) };
+  const marks = await need("review_marks", () => allRows(db, "review_marks?select=item,state,value,at&order=item.asc", 5000).catch((e) => { if (notThere(e)) return allRows(db, "review_marks?select=item,state,value&order=item.asc", 5000); throw e; }));
   // Columns a database may not have yet (each migration feature-detected): asked only where they answer.
   const has = async (c) => db(`jobs?select=${c}&limit=1`).then(() => true, () => false);
   const cols = ["id", "company", "title", "location", "status", "help_reason", "last_error", "applied_at", "confirm_state", "url", "apply_url", "source"];
@@ -964,19 +967,24 @@ export async function readRecord(db, { submitColumn = true, reofferColumn = true
     opt[c] = await has(c);
     if (opt[c]) cols.push(c);
   }
-  const parked = (await allRows(db, `jobs?status=eq.needs_help&help_reason=eq.incomplete&applied_at=is.null&select=${cols.join(",")}&order=score.desc.nullslast`, 20000).catch(() => [])) ?? [];
+  const parked = await need("jobs", () => allRows(db, `jobs?status=eq.needs_help&help_reason=eq.incomplete&applied_at=is.null&select=${cols.join(",")}&order=score.desc.nullslast`, 20000));
   // cl/ans: postings the form refused over its own required questions, filed "error": read into the pass with their
   // questions as the note the pass reads (refusedback.mjs); any other "error" posting stays where it is.
-  const refusedRows = (await allRows(db, `jobs?status=eq.needs_help&help_reason=eq.error&applied_at=is.null&confirm_state=is.null&select=${cols.join(",")}&order=score.desc.nullslast`, 2000).catch(() => [])) ?? [];
+  const refusedRows = await need("jobs", () => allRows(db, `jobs?status=eq.needs_help&help_reason=eq.error&applied_at=is.null&confirm_state=is.null&select=${cols.join(",")}&order=score.desc.nullslast`, 2000));
   const jobs = [...parked, ...refusedRows.map(refusedIntoPass).filter(Boolean)];
-  const every = (await allRows(db, "answers?select=q_key,question,answer,confirmed,options,generated,provenance", 20000).catch(() => allRows(db, "answers?select=q_key,question,answer,confirmed,options,generated", 20000).catch(() => []))) ?? [];
-  const roles = (await db("experience?select=company,title,start_date,end_date,details,location&limit=60").catch(() => db("experience?select=company,title,start_date,end_date,details&limit=60").catch(() => db("experience?select=company,title,start_date,end_date&limit=60").catch(() => [])))) ?? [];
+  const orOlder = (e, older) => { if (notThere(e)) return older(); throw e; };
+  const every = await need("answers", () => allRows(db, "answers?select=q_key,question,answer,confirmed,options,generated,provenance", 20000).catch((e) => orOlder(e, () => allRows(db, "answers?select=q_key,question,answer,confirmed,options,generated", 20000))));
+  const roles = await need("experience", () => db("experience?select=company,title,start_date,end_date,details,location&limit=60").catch((e) => orOlder(e, () => db("experience?select=company,title,start_date,end_date,details&limit=60").catch((e2) => orOlder(e2, () => db("experience?select=company,title,start_date,end_date&limit=60"))))));
+  // A work fact confirmed in the review whose column is empty is read from the person's own mark, or their own answer to the fact's own question (factgate.mjs confirmedBlankFacts).
+  const profileRow = { ...profileRow0, ...confirmedBlankFacts(profileRow0, marks, every) };
   // The person's previous employers' addresses (employerhistory.mjs; null where the table is not there).
   const employerAddresses = await loadStored(db).catch(() => null);
   const [search] = (await db("search_config?select=*&limit=1").catch(() => [])) ?? [];
   const held = heldFacts(profileRow, marks);
   // Sensitive facts only where the person said them (M's provenance.mjs).
+  // (A fact read from the person's own mark or answer where the column is empty is theirs as read: never dropped again as a former default.)
   const facts = sensitiveFacts(profileRow, marks, every);
+  Object.assign(facts, confirmedBlankFacts(profileRow0, marks, every));
   const provenance = provenanceOf(profileRow, marks, every.filter((a) => a?.provenance === "person"), factOfQuestion);
   const { said: said0, at } = statementsWithTimes(marks);
   const said = { ...said0, ...statementsFrom(marks) };
@@ -1255,7 +1263,14 @@ export async function capacity(db0 = null) {
 async function pass() {
   const db = await signedIn();
   const rules = await ruleHeldOf(db);
-  const r = await resolvePass({ db, ruleHeld: rules?.fixed ?? null, keep: true, source: process.env.RESOLVE_SOURCE === "button" ? "button" : "round" });
+  let r;
+  try {
+    r = await resolvePass({ db, ruleHeld: rules?.fixed ?? null, keep: true, source: process.env.RESOLVE_SOURCE === "button" ? "button" : "round" });
+  } catch (e) {
+    // A failed read: nothing released, nothing called the person's, and the last pass on record left as it is.
+    if (e instanceof RecordReadError) { console.log(readFailedLine(e.what, "nothing is released and the last pass on record is kept")); return; }
+    throw e;
+  }
   console.log(`resolve all: postings read ${r.postings}; questions ${r.items}, settled ${r.resolved}; released ${r.released} of ${r.releasable} releasable; items left for the person ${r.remaining.length}`);
 }
 
