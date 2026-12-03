@@ -542,11 +542,15 @@ const PUBLIC_SOURCES = [
  * titles (who would match everything), or the owner's very titles, adds
  * nothing. FEEDS_EVERYONE=false turns it off.
  */
-export async function forOthers({ ids, owner, configOf, sources }) {
-  const out = { people: ids.length, titled: 0, bySource: {}, errors: [], hits: [] };
+export async function forOthers({ ids, owner, configOf, sources, held = new Set() }) {
+  const out = { people: ids.length, titled: 0, held: 0, bySource: {}, errors: [], hits: [] };
   const seen = new Set([JSON.stringify([owner.titles, owner.excludes])]);
   for (const id of ids) {
+    // A test account's round is held to the test sites (forusers.mjs TEST_IDS), and a
+    // person whose autopilot is off is not searched for: neither steers this.
+    if (held.has(id)) { out.held++; continue; }
     const c = await configOf(id).catch(() => null);
+    if (c?.autopilot !== true) { out.held++; continue; }
     const titles = (c?.titles ?? []).filter(Boolean);
     const excludes = (c?.exclude_titles ?? []).filter(Boolean);
     const key = JSON.stringify([titles, excludes]);
@@ -561,7 +565,7 @@ export async function forOthers({ ids, owner, configOf, sources }) {
       const got = (await run(titles, excludes, tally).catch(() => { tally.errors.push(label); return []; })) ?? [];
       if (tally.errors.length > before) out.errors.push(`${label}: ${tally.errors.length - before} error(s)`);
       out.bySource[label] = (out.bySource[label] ?? 0) + got.length;
-      out.hits.push(...got);
+      out.hits.push(...got.map((h) => ({ ...h, other: true })));
     }
   }
   return out;
@@ -612,14 +616,20 @@ if (process.env.FEEDS_IMPORT_ONLY !== "1") {
   // asr/disc: every approved person's own titles too (forOthers, above).
   if (process.env.FEEDS_EVERYONE !== "false") {
     process.env.FORUSERS_IMPORT_ONLY = "1";
-    const ids = await import("./forusers.mjs").then((m) => m.others()).catch(() => []);
+    const fu = await import("./forusers.mjs").catch(() => null);
+    const ids = fu ? await fu.others().catch(() => []) : [];
     const theirs = await forOthers({
-      ids, owner: { titles, excludes },
-      configOf: async (id) => ((await db("search_config?id=eq.1&select=titles,exclude_titles", { headers: { "x-act-as": id } }).catch(() => null)) ?? [])[0],
+      ids, owner: { titles, excludes }, held: fu?.TEST_IDS ?? new Set(),
+      configOf: async (id) => {
+        const as = { headers: { "x-act-as": id } };
+        const [cfg] = (await db("search_config?id=eq.1&select=titles,exclude_titles", as).catch(() => null)) ?? [];
+        const [me] = (await db("profile?select=autopilot&limit=1", as).catch(() => null)) ?? [];
+        return cfg ? { ...cfg, autopilot: me?.autopilot === true } : null;
+      },
       sources: PUBLIC_SOURCES,
     });
     hits.push(...theirs.hits);
-    console.log(`other people: ${theirs.people}, with titles of their own ${theirs.titled}; matching their titles and fresh: ${JSON.stringify(theirs.bySource)}`);
+    console.log(`other people: ${theirs.people} (held back: test account or autopilot off ${theirs.held}), with titles of their own ${theirs.titled}; matching their titles and fresh: ${JSON.stringify(theirs.bySource)}; the owner's own employers stay first`);
     if (theirs.errors.length) console.log(`their errors: ${JSON.stringify(theirs.errors.slice(0, 8))}`);
   }
 
@@ -628,15 +638,17 @@ if (process.env.FEEDS_IMPORT_ONLY !== "1") {
   for (const h of hits) {
     const k = flat(h.name);
     if (!k || NOT_AN_EMPLOYER.test(h.name)) continue;
-    const c = count.get(k) ?? { name: h.name.trim(), n: 0, link: null, near: false };
+    const c = count.get(k) ?? { name: h.name.trim(), n: 0, link: null, near: false, mine: false };
     c.n++;
+    // asr/disc: an employer the owner's own titles found keeps its place ahead of those only others' found.
+    if (!h.other) c.mine = true;
     // A feed asked about the person's own town says the employer is hiring
     // there; a feed of remote jobs says nothing about where it is.
     if (["adzuna", "jooble", "ziprecruiter"].includes(h.source)) c.near = true;
     c.link ??= h.link ?? null;
     count.set(k, c);
   }
-  const ranked = [...count.values()].sort((a, b) => b.n - a.n);
+  const ranked = [...count.values()].sort((a, b) => Number(b.mine) - Number(a.mine) || b.n - a.n);
 
   const known = await allRows(db, "company_candidates?select=name,careers_url");
   const firms = await allRows(db, "companies?select=name");

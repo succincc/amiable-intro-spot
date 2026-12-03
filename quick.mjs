@@ -368,7 +368,7 @@ const tallyOf = () => ({ employers: 0, requests: 0, conditional: 0, not_modified
  *              the number saved, or { saved, retry: [ids not saved] }
  *   budget     requests this run may spend; parallel: employers at once
  */
-export async function sweepDue({ employers, state, client, now = Date.now(), relevant = () => true, onFresh = async () => {}, budget = 1500, parallel = 6, deadline = Infinity, night, k, backBudget = Infinity }) {
+export async function sweepDue({ employers, state, client, now = Date.now(), relevant = () => true, onFresh = async () => {}, onFull = null, budget = 1500, parallel = 6, deadline = Infinity, night, k, backBudget = Infinity }) {
   const byKey = new Map(employers.map((c) => [c.key, c]));
   const planned = plan([...byKey.keys()], state, now, { budget, night, k, backBudget });
   const by = {};
@@ -385,6 +385,8 @@ export async function sweepDue({ employers, state, client, now = Date.now(), rel
       if (!e || !Number.isFinite(e.last)) t.cold++;
       const result = await read[c.ats](c, e, view, now).catch(() => ({ status: 0, requests: 1 }));
       const after = afterRead(e, result, now, (p) => relevant(c, p), c.ats);
+      // asr/disc: a whole list just read (Greenhouse, Lever, Ashby): what it no longer shows is closed (delisted.mjs).
+      if (onFull && result.status === 200 && result.full) await onFull(c, result.postings ?? []).catch(() => null);
       state.e[c.key] = after.e;
       t.employers++;
       t.new += after.fresh.length;
@@ -518,7 +520,7 @@ async function main() {
     people.push({
       db, label, tag, state: me?.home_state || me?.state || "", boards: new Set(boards),
       titles: (cfg?.titles ?? []).filter(Boolean), excludes: (cfg?.exclude_titles ?? []).filter(Boolean),
-      held: null, heldFor: new Map(), saved: 0, kept: 0, backSaved: 0,
+      held: null, heldFor: new Map(), saved: 0, kept: 0, backSaved: 0, delisted: 0,
     });
   }
   // A person out of the line for three days (gone, or their autopilot off)
@@ -642,8 +644,29 @@ async function main() {
     return { saved, retry: [...retry] };
   };
 
+  // asr/disc: a posting still waiting in someone's queue that its own board's
+  // whole list no longer shows is closed now, not when an application finds
+  // out (delisted.mjs: board-and-number addresses only, the board just read,
+  // at most 25 a board a run; the database moves only a row still new,
+  // queued or for review). QUICK_DELISTED=false turns it off; report runs
+  // count what they would close.
+  const { goneFrom, DELISTED_REASON } = await import("./delisted.mjs");
+  const onFull = process.env.QUICK_DELISTED === "false" ? null : async (c, postings) => {
+    for (const person of people) {
+      if (!person.boards.has(c.key)) continue;
+      // Rows taken from this system's own lists (source), whatever name the employer was saved under; the
+      // board's own name in the address is checked exactly by goneFrom. A posting met elsewhere (an
+      // employer's page, a feed) may be one its board never listed, and is left alone.
+      const rows = (await person.db(`jobs?source=eq.${encodeURIComponent(c.ats)}&status=in.(new,queued,review)&url=ilike.*${encodeURIComponent(String(c.token).replace(/[*%_]/g, ""))}*&select=id,url,apply_url&order=id.asc&limit=500`).catch(() => null)) ?? [];
+      const gone = goneFrom({ ats: c.ats, token: c.token }, postings, rows);
+      if (!gone.length) continue;
+      if (!APPLY) { person.delisted += gone.length; continue; }
+      const done = await person.db(`jobs?id=in.(${gone.join(",")})&status=in.(new,queued,review)&select=id`, { method: "PATCH", headers: { Prefer: "return=representation" }, body: JSON.stringify({ status: "skipped", skip_reason: DELISTED_REASON }) }).catch(() => null);
+      person.delisted += done?.length ?? 0;
+    }
+  };
   const run = await sweepDue({
-    employers, state, client, now: started, relevant, onFresh,
+    employers, state, client, now: started, relevant, onFresh, onFull,
     budget: Number(process.env.QUICK_REQUESTS || 1500), parallel: 6, deadline: started + BUDGET_MS,
     backBudget: Math.round(Number(process.env.QUICK_REQUESTS || 1500) * BACKFILL_SHARE),
     // Hours at one relevant posting a week (cadence.mjs intervalFor): 2 as
@@ -664,7 +687,7 @@ async function main() {
   // asr/disc: what the slow-down answers said, and how long a system that asked was waited for as a whole.
   console.log(`quick, slow-down answers: ${JSON.stringify(client.counts.limitedBy)}; a system waited for as a whole ${groupCoolMs ? `(up to ${groupCoolMs} ms a time)` : "(off)"}`);
   console.log(`quick, employers by interval: ${JSON.stringify(run.tiers)}`);
-  for (const p of people) console.log(`  ${p.label}: kept ${p.kept}, saved ${p.saved}${p.backSaved ? ` (${p.backSaved} from boards new to the catalogue)` : ""}`);
+  for (const p of people) console.log(`  ${p.label}: kept ${p.kept}, saved ${p.saved}${p.backSaved ? ` (${p.backSaved} from boards new to the catalogue)` : ""}; no longer on their board, closed ${APPLY ? "" : "(would close) "}${p.delisted}`);
   // asr/disc: titles let in only under another spelling of a wanted title (titlesyn.mjs); place, age and the rest still judged them.
   console.log(`quick: titles wanted only under another spelling (abbreviation, acronym, synonym): ${(await import("./titlesyn.mjs")).SYNONYM_TALLY.kept}; set aside only by an exclusion's other spelling: ${(await import("./titlesyn.mjs")).SYNONYM_TALLY.excluded}`);
   return finish(state, dbFor(null), started, { ...summary, by: run.by, tiers: run.tiers, samples: run.samples });
