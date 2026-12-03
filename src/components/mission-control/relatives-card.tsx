@@ -3,24 +3,42 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { relativeAnswer, relativeDraft } from "./review-answer-state";
 
-export function RelativesCard({ value, ready, onSave }: { value: string | null; ready: boolean; onSave: (text: string) => Promise<void> }) {
+import type { ItemSaveStatus } from "./review-answer-state";
+
+export function RelativesCard({
+  value,
+  ready,
+  onSave,
+  hideId = false,
+  initialEditing = false,
+}: {
+  value: string | null;
+  ready: boolean;
+  onSave: (text: string) => Promise<void>;
+  hideId?: boolean;
+  initialEditing?: boolean;
+}) {
   const id = useId();
-  const [editing, setEditing] = useState(false);
-  const [employers, setEmployers] = useState("");
-  const [choice, setChoice] = useState<"none" | "unsure" | null>(null);
+  const initial = initialEditing && value ? relativeDraft(value) : { choice: null, employers: "" };
+  const [editing, setEditing] = useState(initialEditing);
+  const [employers, setEmployers] = useState(initial.employers);
+  const [choice, setChoice] = useState<"none" | "unsure" | null>(initial.choice);
   const [busy, setBusy] = useState(false);
+  const [saveStatus, setSaveStatus] = useState<ItemSaveStatus>("idle");
   const [error, setError] = useState<string | null>(null);
   async function save() {
+    if (busy) return;
     const result = relativeAnswer(employers, choice);
     if (!result.text) { setError(result.error ?? "Could not save answer."); return; }
     setBusy(true);
+    setSaveStatus("saving");
     setError(null);
-    try { await onSave(result.text); setEditing(false); }
-    catch (e) { setError(e instanceof Error ? e.message : "Could not save answer."); }
+    try { await onSave(result.text); setSaveStatus("saved"); setEditing(false); }
+    catch (e) { setSaveStatus("failed"); setError(e instanceof Error ? e.message : "Could not save answer."); }
     finally { setBusy(false); }
   }
   return (
-    <div id="standing-q-relative_employers" className="min-w-0 space-y-3 border border-border bg-background p-3">
+    <div id={hideId ? undefined : "standing-q-relative_employers"} className="min-w-0 space-y-3 border border-border bg-background p-3">
       <h3 className="text-sm font-medium">Relatives and household members at employers</h3>
       {value && !editing ? (
         <div className="space-y-2">
@@ -39,7 +57,16 @@ export function RelativesCard({ value, ready, onSave }: { value: string | null; 
               </label>
             ))}
           </div>
-          <Button variant="outline" disabled={busy || !ready || choice === null} onClick={() => void save()}>{busy ? "Saving…" : "Save answer"}</Button>
+          <div className="flex flex-wrap items-center gap-3">
+            <Button variant="outline" disabled={busy || !ready || choice === null} onClick={() => void save()}>{busy ? "Saving…" : "Save answer"}</Button>
+            {saveStatus === "saving" ? <span role="status" className="text-xs text-muted-foreground">Saving…</span> : null}
+            {saveStatus === "saved" ? <span role="status" className="text-xs text-success">Saved ✓</span> : null}
+            {saveStatus === "failed" ? (
+              <button type="button" onClick={() => void save()} className="text-xs text-destructive underline">
+                Couldn't save — Retry
+              </button>
+            ) : null}
+          </div>
         </div>
       )}
       {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
