@@ -57,17 +57,31 @@ export function overturePlaces(want, { run = spawnSync, seconds = 200 } = {}) {
 }
 
 /** What this research writes after the date of an asked row: the second method (employerfind.mjs discovery). */
-export const RESEARCH_MARK = "(2)";
+// The method's version, written after the date of a row it asked ("researched 2026-12-03 (3): ..."). Raised whenever
+// the method finds what an earlier one could not: every row an earlier version asked is then looked at once more.
+//   (none) 1  the catalogue's site and Overture only
+//          2  discovery (employerfind.mjs), as first released (asr/exe, 84f5376)
+//          3  the reason codes and the fixes of rehearsal 47040530190 (asr/exe4: address pages, a 403 home's locator,
+//             one place in its spellings)
+export const RESEARCH_VERSION = 3;
+export const RESEARCH_MARK = `(${RESEARCH_VERSION})`;
+
+/** The method version a row was asked by: 1 for a row with no mark (or no research), its mark otherwise. */
+export function researchVersion(row) {
+  const m = String(row?.reason ?? "").match(/^researched \d{4}-\d{2}-\d{2} \((\d{1,3})\)/);
+  return m ? Number(m[1]) : 1;
+}
 
 /**
- * A stored row the research may look at again: asked, and not by this research within the last 30 days. Never one the
- * person confirmed or declined, nor one resolved. A row asked by the first method (no discovery: no record's website,
- * no store locator, no address pages) is looked at again at once.
+ * A stored row the research may look at again: asked, and either asked by an older version of this method (once:
+ * the newer version marks it with its own), or by this version more than 30 days ago. Never one the person confirmed
+ * or declined, nor one resolved.
  */
 export function mayRevisit(row, now = new Date()) {
   if (!row || row.status !== "asked") return false;
-  const m = String(row.reason ?? "").match(/^researched (\d{4}-\d{2}-\d{2})( \(2\))?/);
-  return !m || !m[2] || now.getTime() - Date.parse(m[1]) > 30 * 86400_000;
+  if (researchVersion(row) < RESEARCH_VERSION) return true;
+  const m = String(row.reason ?? "").match(/^researched (\d{4}-\d{2}-\d{2})/);
+  return !m || now.getTime() - Date.parse(m[1]) > 30 * 86400_000;
 }
 
 /**

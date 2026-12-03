@@ -323,3 +323,12 @@ Benchmark: `node employerbench.mjs` 9 of 9 as expected, wrong addresses 0; resol
 Rehearsal 47040530190 (main 84f5376) read: the step finished (no timeout), discovery reached the live pages
 (osmFound 2, locatorRead 1, discovered 1, cacheAdded 1) and both roles stayed asked; which code applies is what
 the next rehearsal's `why` counts will say.
+
+## Run 5 (asr/exe5, from main 1205590): the method's version on each asked row
+
+Rehearsal 47050247231 (main 1205590): Python 3.12.16, then "public records nothing to research", todo 0: the
+rehearsal before had asked both employers with the "(2)" mark, and a row this method asked was left for 30 days.
+`employerprep.mjs`: `RESEARCH_VERSION` 3, written as "(3)"; `researchVersion(row)` (no mark: 1); `mayRevisit`: an
+asked row of an older version is looked at once (the newer version writes its own mark), this version's after 30
+days; confirmed, declined and resolved rows never. Unit: a "(2)" asked row researched once and marked "(3)"; the
+second pass "nothing to research"; the declined and confirmed rows unchanged.

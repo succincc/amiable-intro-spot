@@ -13276,7 +13276,7 @@ if (process.features?.typescript) {
   const cached = writes.filter((w) => w[1] === "employer_places").flatMap((w) => w[3]).map((r) => [r.employer_key, r.verified, r.sources.join("+"), r.site_host, r.licence]);
   check("employer research, the step: every role with no row is researched and saved as it is settled; an asked row is updated only while still asked; a confirmed or declined row and a remote role are never touched; the shared cache keeps a verified place with its page's host and the record's licence", [
     wanted, out.counts.resolved, out.counts.asked, out.counts.remote, out.counts.revisited, mine,
-    cached.filter((r) => r[1]), cached.some((r) => r[0] === "twin mart" || r[0] === "old mill"), EP.mayRevisit(stored[0], now), EP.mayRevisit({ status: "asked", reason: "researched 2026-12-01 (2): no published address found" }, now), EP.mayRevisit(stored[1], now), EP.mayRevisit(stored[2], now),
+    cached.filter((r) => r[1]), cached.some((r) => r[0] === "twin mart" || r[0] === "old mill"), EP.mayRevisit(stored[0], now), EP.mayRevisit({ status: "asked", reason: `researched 2026-12-01 ${EP.RESEARCH_MARK}: no published address found` }, now), EP.mayRevisit(stored[1], now), EP.mayRevisit(stored[2], now),
   ], [
     [["st example school", "NJ", true], ["gearhouse", "NJ", false], ["corner drug", "NJ", false]], 3, 0, 1, 1,
     [["POST", false, "st example school", "resolved", "employer_site"], ["POST", false, "gearhouse", "resolved", "employer_site"], ["PATCH", true, "corner drug", "resolved", "business_record"]],
@@ -13889,7 +13889,7 @@ if (process.features?.typescript) {
     // the review's cases: a word that only begins like a street word; each locator address its own element; "Union City"
     // is not "Union"; a shared host is nobody's domain; a footer's address without the employer's name beside it
     [F.writtenAddresses("<p>25 Stelton Road Lakeview, NJ 07999</p>").map((a) => a.street), F.microdataAddresses((await import("node:fs")).readFileSync(new URL("./loadtest/heldout/employer-addresses/chain-locator-two.html", import.meta.url), "utf8")).map((a) => a.zip), F.sameTown("Union City", "Union"), F.registrable("lakeview.k12.nj.us"), F.registrable("x.wixsite.com"), F.writtenAddresses("<footer>Website by Acme Design, 5 Main St, Lakeview, NJ 07999</footer>", "St. Fixture School").length, F.namesEmployer('<title>Unrelated Holdings</title><script type="application/ld+json">{"@type":"Product","name":"Bluefin Diner"}</script>', "Bluefin Diner")],
-    [P.mayRevisit({ status: "asked", reason: "no published address found" }, day), P.mayRevisit({ status: "asked", reason: "researched 2026-12-02: no published address found" }, day), P.mayRevisit({ status: "asked", reason: "researched 2026-12-02 (2): no published address found" }, day), P.mayRevisit({ status: "asked", reason: "researched 2026-10-01 (2): x" }, day), P.mayRevisit({ status: "declined", reason: "x" }, day), P.mayRevisit({ status: "confirmed" }, day)],
+    [P.mayRevisit({ status: "asked", reason: "no published address found" }, day), P.mayRevisit({ status: "asked", reason: "researched 2026-12-02: no published address found" }, day), P.mayRevisit({ status: "asked", reason: `researched 2026-12-02 ${P.RESEARCH_MARK}: no published address found` }, day), P.mayRevisit({ status: "asked", reason: `researched 2026-10-01 ${P.RESEARCH_MARK}: x` }, day), P.mayRevisit({ status: "declined", reason: "x" }, day), P.mayRevisit({ status: "confirmed" }, day)],
   ], [
     [["St. Fixture Interparochial School", "", "Lakeview Township", "NJ", "07999", "https://www.stfixtureschool.test/"]],
     [2, [0, 1100], true],
@@ -14321,6 +14321,60 @@ if (process.features?.typescript) {
   ], ["answered with the list (verified)", "answered No, no line of the list fits [2 lines: yes/no]", true]);
 }
 
+
+// asr/exe5 (rehearsal 47050247231: "nothing to research"): the method's version is written with each row it asks, so
+// a row an older version asked is looked at once by the newer one; a row this version asked is not asked again each
+// round; a confirmed, declined or resolved row is never touched.
+{
+  process.env.EMPLOYERPREP_IMPORT_ONLY = "1";
+  const EP = await import("./employerprep.mjs");
+  const B = await import("./employerbench.mjs");
+  const fs = await import("node:fs");
+  const day = new Date("2026-12-03T12:00:00Z");
+  const asked = (reason) => ({ status: "asked", reason });
+  const FIX = new URL("./loadtest/heldout/employer-addresses/", import.meta.url);
+  // Two roles at made-up employers whose only address pages are not there: each round asks them; then the prep again.
+  const exp = [{ company: "Nowhere Works", title: "Clerk", location: "Lakeview, NJ", start_date: "2015", end_date: "2019" }, { company: "Gone Goods", title: "Clerk", location: "Lakeview, NJ", start_date: "2019", end_date: "2021" }, { company: "Kept Co", title: "Clerk", location: "Lakeview, NJ", start_date: "2010", end_date: "2012" }];
+  const { employerKey: key } = await import("./employerhistory.mjs");
+  const stored = [
+    { employer_key: key("Nowhere Works"), employer: "Nowhere Works", branch_key: "lakeview|NJ", status: "asked", reason: "researched 2026-12-03 (2): no published address found", options: [] },
+    { employer_key: key("Gone Goods"), employer: "Gone Goods", branch_key: "lakeview|NJ", status: "declined", reason: "researched 2026-12-03 (2): no published address found", options: [] },
+    { employer_key: key("Kept Co"), employer: "Kept Co", branch_key: "lakeview|NJ", status: "confirmed", street: "1 Kept Way", city: "Lakeview", region: "NJ", reason: "x", options: [] },
+  ];
+  const writes = [];
+  const db = async (path, init = {}) => {
+    if (init.method === "PATCH") {
+      const body = JSON.parse(init.body);
+      const m = path.match(/employer_key=eq\.([^&]+)&branch_key=eq\.([^&]*)&status=eq\.asked/);
+      writes.push(["PATCH", decodeURIComponent(m?.[1] ?? "")]);
+      for (const r of stored) if (m && r.employer_key === decodeURIComponent(m[1]) && r.status === "asked") Object.assign(r, body);
+      return null;
+    }
+    if (init.method === "POST") { writes.push(["POST", path.split("?")[0]]); return null; }
+    if (path.startsWith("employer_addresses")) return stored.map((r) => ({ ...r }));
+    if (path.startsWith("experience")) return exp;
+    return [];
+  };
+  const fetchText = async (url) => (B.WEB[url] && typeof B.WEB[url] !== "number" ? { status: 200, url, text: fs.readFileSync(new URL(B.WEB[url], FIX), "utf8") } : { status: 404, text: "" });
+  const run = () => EP.prepare({ db, fetchText, overture: async () => ({ places: {}, note: "fixture" }), nominatim: async () => [], now: day, budgetMs: 150_000 });
+  const first = await run();
+  const markAfter = stored[0].reason;
+  const second = await run();
+  check("employer research: the method's version on each asked row; an older version's row looked at once by the newer, this version's not each round (30 days), a confirmed, declined or resolved row never", [
+    [EP.RESEARCH_VERSION, EP.RESEARCH_MARK, EP.researchVersion(asked("no published address found")), EP.researchVersion(asked("researched 2026-12-02: x")), EP.researchVersion(asked("researched 2026-12-02 (2): x")), EP.researchVersion(asked(`researched 2026-12-02 ${EP.RESEARCH_MARK}: x`))],
+    [EP.mayRevisit(asked("researched 2026-12-03 (2): no published address found"), day), EP.mayRevisit(asked(`researched 2026-12-03 ${EP.RESEARCH_MARK}: no published address found`), day), EP.mayRevisit(asked(`researched 2026-10-01 ${EP.RESEARCH_MARK}: x`), day),
+      EP.mayRevisit({ status: "declined", reason: "researched 2026-12-03 (2): x" }, day), EP.mayRevisit({ status: "confirmed", reason: "researched 2026-12-03 (2): x" }, day), EP.mayRevisit({ status: "resolved", reason: "researched 2026-12-03 (2): x" }, day)],
+    [first.counts.todo, first.counts.revisited, first.counts.asked, /^researched 2026-12-03 \(3\): /.test(markAfter), writes.filter((w) => w[0] === "PATCH").map((w) => w[1])],
+    [second.counts.todo, second.counts.revisited, second.note],
+    [stored[1].status, stored[1].reason, stored[2].status, stored[2].street],
+  ], [
+    [3, "(3)", 1, 1, 2, 3],
+    [true, false, true, false, false, false],
+    [1, 1, 1, true, [key("Nowhere Works")]],
+    [0, 0, "nothing to research"],
+    ["declined", "researched 2026-12-03 (2): no published address found", "confirmed", "1 Kept Way"],
+  ]);
+}
 
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);
