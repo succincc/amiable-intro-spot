@@ -95,7 +95,7 @@ export function pageUrl(website) {
 
 const STREET_WORDS = [["street", "st"], ["road", "rd"], ["avenue", "ave"], ["boulevard", "blvd"], ["drive", "dr"], ["lane", "ln"], ["court", "ct"], ["place", "pl"], ["highway", "hwy"], ["parkway", "pkwy"], ["turnpike", "tpke"], ["terrace", "ter"], ["circle", "cir"], ["square", "sq"],
   ["north", "n"], ["south", "s"], ["east", "e"], ["west", "w"], ["route", "rt"], ["rte", "rt"], ["suite", "ste"]];
-/** A street line with its words in one spelling ("236 South Delsea Drive" and "236 S Delsea Dr" alike; "State Route 35" as "Route 35"). */
+/** A street line with its words in one spelling ("236 South Example Drive" and "236 S Example Dr" alike; "State Route 99" as "Route 99"). */
 export function streetKey(street) {
   let s = ` ${flat(street)} `;
   for (const [long, short] of STREET_WORDS) s = s.replace(new RegExp(` ${long} `, "g"), ` ${short} `);
