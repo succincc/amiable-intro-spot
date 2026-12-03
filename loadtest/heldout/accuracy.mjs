@@ -29,6 +29,7 @@ const S = "Stellar Hardware";
 const DIRECT = { resume_text: "Jordan Sample\nTrenton, NJ\n\nEXPERIENCE\nShift Supervisor, Lakeside Grocers, Trenton NJ, 2020 - present\nCustomer Service Associate, Bayview Pharmacy, 2017 - 2020", roles: [{ company: "Lakeside Grocers", title: "Shift Supervisor", start_date: "2020-03", end_date: "" }, { company: "Bayview Pharmacy", title: "Customer Service Associate", start_date: "2017-01", end_date: "2020-02" }] };
 const PLACED = { resume_text: "Jordan Sample\nTrenton, NJ\n\nEXPERIENCE\nShift Supervisor, Lakeside Grocers, Trenton NJ, 2020 - present\nStock Associate, Spherion (assigned to Stellar Hardware), 2018 - 2019", roles: [{ company: "Lakeside Grocers", title: "Shift Supervisor", start_date: "2020-03", end_date: "" }, { company: "Spherion", title: "Stock Associate", start_date: "2018-01", end_date: "2019-06", details: "Assigned to Stellar Hardware" }] };
 const FORMER = { resume_text: "Jordan Sample\nTrenton, NJ\n\nEXPERIENCE\nShift Supervisor, Lakeside Grocers, 2020 - present\nStock Associate, Stellar Hardware, 2015 - 2017", roles: [{ company: "Lakeside Grocers", title: "Shift Supervisor", start_date: "2020-03", end_date: "" }, { company: "Stellar Hardware", title: "Stock Associate", start_date: "2015-01", end_date: "2017-06" }] };
+const RECENT = { resume_text: "Jordan Sample\nTrenton, NJ\n\nEXPERIENCE\nSales Associate, Stellar Hardware, 2022 - present\nShift Supervisor, Lakeside Grocers, 2019 - 2022", roles: [{ company: "Stellar Hardware", title: "Sales Associate", start_date: "2022-03", end_date: "" }, { company: "Lakeside Grocers", title: "Shift Supervisor", start_date: "2019-01", end_date: "2022-02" }] };
 export const CASES = [
   ["citizenship", true, "Are you a United States citizen?", YN, S, "Yes"],
   ["citizenship", true, "Are you a United States citizen?", YN, S, null, "nofacts"],
@@ -141,6 +142,16 @@ export const CASES = [
   ["prior capacity", true, "Have you ever worked for Stellar Hardware as a seasonal employee?", YN, S, "No", undefined, DIRECT],
   ["prior capacity", true, "Have you ever been employed by Stellar Hardware?", YN, S, "Yes", undefined, FORMER],
   ["prior capacity", true, "Have you ever been employed by, worked as a contingent worker, contractor, intern, or otherwise provided services to Stellar Hardware?", YN, S, "Yes", undefined, FORMER],
+  // asr/rec3: prior employment within a time window, by the work history's own dates (accuracy.mjs runs on today's
+  // date: RECENT's job at the employer goes on, so it is inside every window; FORMER's ended in 2017).
+  ["prior window", true, "Have you worked for Stellar Hardware in the last 12 months?", YN, S, "No", undefined, DIRECT],
+  ["prior window", true, "Have you worked for Stellar Hardware in the last 12 months?", YN, S, "No", undefined, FORMER],
+  ["prior window", true, "Have you been employed by Stellar Hardware within the past 5 years?", YN, S, "No", undefined, FORMER],
+  ["prior window", true, "Have you worked for Stellar Hardware in the last 12 months?", YN, S, "Yes", undefined, RECENT],
+  ["prior window", true, "Have you worked for Stellar Hardware in the last 12 months? If yes, please answer the questions below.", YN, S, null, undefined, RECENT],
+  ["prior window", true, "Have you worked for Stellar Hardware in the last 12 months?", YN, S, null, "nofacts", FORMER],
+  ["prior window", true, "Have you worked for Stellar Hardware as a seasonal employee in the last 12 months?", YN, S, null, undefined, RECENT],
+  ["prior window", true, "Have you worked for Stellar Hardware since 2019?", YN, S, null, undefined, FORMER],
   // asr/rec3 (owner's P0, 3 Dec 2026): relatives by the question's own scope. The fixture person said "No" to the
   // older statement; LISTED keeps a list ("none that I know of" beside one employer that is not this one).
   ["relatives", true, "Do you have any relatives currently employed by Stellar Hardware?", YN, S, "No"],

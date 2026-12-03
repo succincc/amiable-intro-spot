@@ -13606,5 +13606,33 @@ if (process.features?.typescript) {
     RA.usableAnswers(rows, []).map((a) => a.q_key), ["a", "c", "e"]);
 }
 
+{
+  // asr/rec3: prior employment within a time window ("in the last 12 months"): No only when the history is confirmed
+  // complete and its own dates put every job there before the window (or there was none); Yes only from a job there
+  // that ends inside it or goes on, asked of any capacity with nothing after; a date not read or too close is theirs.
+  const W = await import("./priorwindow.mjs");
+  const AP = await import("./answerpath.mjs");
+  const now = new Date("2026-12-03T12:00:00Z");
+  const C = "Acme Parts";
+  const p = (resume, said = "Yes") => ({ posting_company: C, resume_text: resume, statements: said ? { resume_complete: said } : {} });
+  const at = "2026-12-01T00:00:00Z";
+  const ans = (q, resume, roles = [], said) => AP.deducePriorWindow(q, p(resume, said), roles, said === null ? null : at, now)?.answer ?? null;
+  const Q = "Have you worked for Acme Parts in the last 12 months?";
+  check("prior window: read off the question; dates read as ranges; inside, outside or too close", [
+    W.windowOf(Q), W.windowOf("Have you been employed by Acme Parts within the past two years?")?.months, W.windowOf("Have you worked for Acme Parts in the past year?")?.months,
+    W.windowOf("Have you worked for Acme Parts since 2019?"), W.windowOf("Have you worked for Acme Parts in the last 12 months or in the last 5 years?"),
+    W.windowSays(["2017"], 12, now), W.windowSays(["present"], 12, now), W.windowSays(["2025-11"], 12, now), W.windowSays(["2025-12"], 12, now), W.windowSays(["Mar 2024", "2017"], 12, now), W.windowSays(["soon"], 12, now),
+  ], [{ months: 12, rest: "Have you worked for Acme Parts?" }, 24, 12, null, null, "outside", "inside", null, "inside", "outside", null]);
+  check("prior window: the answers", [
+    ans(Q, "Clerk, Lakeside Grocers, 2019 - present"), ans(Q, "Clerk, Lakeside Grocers, 2019 - present", [], null),
+    ans(Q, "Clerk, Acme Parts, 2015 - 2017\nClerk, Lakeside Grocers, 2019 - present"), ans(Q, "Clerk, Acme Parts, 2015 - 2017\nClerk, Lakeside Grocers, 2019 - present", [], null),
+    ans(Q, "Clerk, Acme Parts, 2022 - present"), ans(Q, "Clerk, Acme Parts, 2025 - 2025"), ans(Q, "Clerk, Acme Parts, Nov 2025 - Nov 2025"),
+    ans("Have you worked for Acme Parts in the last 12 months? If yes, please answer the questions below.", "Clerk, Acme Parts, 2022 - present"),
+    ans("Have you worked for Acme Parts in the last 12 months? If yes, please answer the questions below.", "Clerk, Acme Parts, 2015 - 2017"),
+    ans("Are you currently employed by Acme Parts in the last 12 months?", "Clerk, Lakeside Grocers, 2019 - present"),
+    ans(Q, "Picker, Adecco (assigned to Acme Parts), 2025 - present"),
+  ], ["No", null, "No", null, "Yes", null, null, null, "No", null, null]);
+}
+
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);
