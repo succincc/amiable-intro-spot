@@ -214,6 +214,16 @@ export const REFIXED = [
     at: ASSURANCE,
   },
   {
+    // asr/exe (formrecover.mjs): a screen refused, or a box the form marks refused, over the format of a value on file
+    // whose error shows the shape it wants (a phone "as (555) 555-5555", a ZIP+4, a date "MM/DD/YYYY"). Before: set out
+    // for the person, who had nothing to answer (selftest "form recovery": 2 of 3 failed with these notes).
+    key: "format-refusal",
+    why: "a value refused for its format where the form's own error shows the shape it wants (a phone, a ZIP code, a date) is typed again in that shape, the same digits, and the screen pressed again once, or the form read back again before Submit; never a final Submit pressed twice (formrecover.mjs; selftest: form recovery)",
+    note: /(?:refused to move past this screen over|the form refuses what it holds)[^\n]{0,300}?(?:\(\d{3}\) ?\d{3}-\d{4}|\b\d{3}[-.]\d{3}[-.]\d{4}\b|\b[x#]{3}[-.][x#]{3}[-.][x#]{4}\b|\b\d{5}-\d{4}\b|\bmm\/dd\/yyyy\b|\byyyy-mm-dd\b)/i,
+    ats: /./,
+    at: ASSURANCE,
+  },
+  {
     key: "profile-field-controls",
     why: "a profile field the record holds, left empty: a state, a country or a degree drawn as a list, a school that is no university or college, and an education block's date boxes answered from the education on the resume, never a job's (edublock.mjs; selftest: profile controls, realistic form)",
     // An item that is a field's own name (no question mark in it): "select input-7 state", "degree", "end date month ...".
@@ -386,6 +396,10 @@ export const FIXTURE_BACKLOG = {
   "profile controls": { n: 1, refixed: ["profile-field-controls"] },
   "workday late": { n: 2, refixed: ["workday-empty-screen", "workday-bare-step", "workday-header-only"] },
   "workday door": { n: 2, refixed: ["workday-blank-door"] },
+  // asr/exe (historyaddress.mjs): Workday's work-experience Location was typed with the person's home town and sent;
+  // now the role's own town, or held for research. It withholds a wrong answer: no posting was parked on it.
+  "form recovery": { n: 3, refixed: ["format-refusal"] },
+  "work history address": { n: 2, none: "a previous employer's address control is typed from the record or held for the program's research: it withholds a wrong answer (the home town in a past role's Location, sent before) and parks nothing a retry would change; the held postings go when the address is on file" },
   "long question": { n: 2, none: "a question read whole, and never answered from a word it holds: what it leaves open is a question, released by the person's answer or the answer pass, never by a retry" },
   "table form": { n: 1, none: CAPABILITY },
   "successfactors": { n: 1, refixed: ["sf-registration", "sf-walled"] },
@@ -431,6 +445,8 @@ export const MODULE_BACKLOG = {
   // Rehearsal 47014667255: the list was chosen and judged "did not take"; no stop names it. What it changes for a
   // parked posting is the same stop greenhouse-phone-legend offers (the choice is now noted for the read-back).
   "picktaken.mjs": { refixed: ["greenhouse-phone-legend"] },
+  "formrecover.mjs": { refixed: ["format-refusal"] },
+  "historyaddress.mjs": { none: "a previous employer's address control named and held as the program's research, never a question; typed only from the person's record: it releases nothing a retry would, and withholds the home town from a past role's Location" },
   "prosequestion.mjs": { none: "a question in words is no longer answered from a word it holds: it only withholds a wrong answer; what it leaves open is a question, released by the person's answer (answerback.mjs), never by a retry" },
   "unknowncap.mjs": { none: "how many of a screen's unknown questions are handed to the person: the postings it helps are stopped on a question and released by the person's answer (answerback.mjs), never by a retry" },
   "priorapply.mjs": { none: "prior-employment answers: released by the answer path (answerback.mjs) under the person's confirmed statement" },
