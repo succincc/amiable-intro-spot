@@ -25,6 +25,7 @@ export type StandingKey =
   | "how_heard"
   | "relative_employers"
   | "relative_former_employers"
+  | "unlisted_employers"
   | "contact_employers";
 
 export type StandingEntry = { value: string; at: string };
@@ -101,6 +102,13 @@ export const STANDING: Record<StandingKey, { label: string; kind: StandingKind; 
   relative_former_employers: {
     label:
       'Where did a relative or a member of your household WORK IN THE PAST, as far as you know? List the employers, or say "none" (none that you know of) or "unsure".',
+    kind: "text",
+    max: 400,
+  },
+  // Question Zero 2.0 (history.mjs): the complete employment history confirmed once, with its exceptions.
+  unlisted_employers: {
+    label:
+      'Your resume plus the employers you list here are every employer you have ever worked for (as an employee, contractor, consultant, temporary or contingent worker, or intern), including the larger company any of them belonged to. List each employer that is NOT on your resume, or say "none" (your resume lists them all), or "unsure".',
     kind: "text",
     max: 400,
   },

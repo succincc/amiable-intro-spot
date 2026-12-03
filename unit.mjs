@@ -14777,8 +14777,8 @@ if (process.features?.typescript) {
   check("foundation: each one-time item with its postings, what it alone releases, and what an answer tried without asking would release; the context unchanged; kept short for the panel", [
     list.map((f) => [f.ask, f.postings, f.alone, f.hypothesis?.value, f.hypothesis?.releasable]), ctx.profile.statements, ctx.profile.standing_answers ?? null,
     kept.map((k) => Object.keys(k).join(",")), F.hypothesisFor("profile:citizenship"), F.hypothesisFor("standing:how_heard"),
-  ], [[["statement:resume_complete", 2, 1, "Yes", 1], ["standing:drug_screen", 2, 1, "Yes", 1]], {}, null,
-    ["ask,label,postings,alone,in_order,value,releasable,settled,partial", "ask,label,postings,alone,in_order,value,releasable,settled,partial"], null, null]);
+  ], [[["standing:unlisted_employers", 2, 1, "none", 1], ["statement:resume_complete", 2, 1, "Yes", 1], ["standing:drug_screen", 2, 1, "Yes", 1]], {}, null,
+    ["ask,label,postings,alone,in_order,value,releasable,settled,partial", "ask,label,postings,alone,in_order,value,releasable,settled,partial", "ask,label,postings,alone,in_order,value,releasable,settled,partial"], null, null]);
 }
 
 
@@ -15293,6 +15293,34 @@ if (process.features?.typescript) {
     CT.scopedRelationNeeds("Have any of your relatives ever been employed by Acme?", "Acme", pr({ relative_employers: "none" })),
   ], ["No", null, "Yes", null, "No", null, "No", "n/a", "n/a", "n/a", "n/a", null, "relative_former_employers"]);
   check("foundation: the people-at-employers lists tried as none; the date of birth labelled as never typed", [FD.hypothesisFor("standing:contact_employers")?.value, FD.hypothesisFor("standing:relative_former_employers")?.value, /never typed/.test(FD.foundationLabel("profile:date_of_birth"))], ["none", "none", true]);
+}
+
+{
+  // cert/qz3 (history.mjs): the complete employment history confirmed once WITH its exceptions (standing unlisted_employers).
+  process.env.RESOLVEALL_IMPORT_ONLY = "1";
+  const ra = await import("./resolveall.mjs");
+  const H = await import("./history.mjs");
+  const roles = [{ company: "Northwind Traders", title: "Store Manager", start_date: "2021-01", end_date: "" }, { company: "Contoso Ltd", title: "Clerk", start_date: "2018-01", end_date: "2020-12" }];
+  const resume = "PAT EXAMPLE\nStore Manager | Northwind Traders | 2021 - Present\nClerk | Contoso Ltd | 2018 - 2020\n";
+  const at = "2026-12-03T12:00:00Z";
+  const ask = (val, company, q) => {
+    const p = { full_name: "Pat Example", resume_text: resume, statements: { resume_complete: "No" }, standing_answers: val ? { unlisted_employers: { value: val, at } } : {}, posting_company: company };
+    const r = ra.resolveQuestion(q, ["Yes", "No"], { profile: p, facts: {}, roles, answers: [], at: {}, selfid: {}, posting: { company } });
+    const a = ra.applierPick(q, ["Yes", "No"], p, null, roles, {});
+    return `${r.source === "person" ? "person" : r.answer}/${a ?? "person"}`;
+  };
+  check("history with exceptions: listed Yes; unlisted No; on the resume Yes; ended job not current; a listed one now or in a window, unsure, nothing given: the person's; pass and applier agree", [
+    ask("none other: Globex Corporation", "Globex Corporation", "Have you ever worked for Globex Corporation?"),
+    ask("none other: Globex Corporation", "Umbrella Corp", "Have you ever been employed by Umbrella Corp?"),
+    ask("none", "Umbrella Corp", "Have you ever been employed by Umbrella Corp?"),
+    ask("none", "Contoso Ltd", "Have you ever been employed by Contoso Ltd?"),
+    ask("none", "Contoso Ltd", "Are you currently employed by Contoso Ltd?"),
+    ask("none other: Globex Corporation", "Globex Corporation", "Are you currently employed by Globex Corporation?"),
+    ask("none other: Globex Corporation", "Globex Corporation", "Have you worked for Globex Corporation in the last 12 months?"),
+    ask("unsure other: Globex Corporation", "Umbrella Corp", "Have you ever been employed by Umbrella Corp?"),
+    ask(null, "Umbrella Corp", "Have you ever been employed by Umbrella Corp?"),
+    H.historyWithExceptions({ standing_answers: { unlisted_employers: { value: "unsure", at } } }), H.historyWithExceptions({ standing_answers: { unlisted_employers: { value: "none other: A Co; B Co", at } } })?.employers,
+  ], ["Yes/Yes", "No/No", "No/No", "Yes/Yes", "No/No", "person/person", "person/person", "person/person", "person/person", null, ["A Co", "B Co"]]);
 }
 
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);

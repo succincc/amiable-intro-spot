@@ -57,7 +57,7 @@ export function hypothesisFor(ask) {
     const k = STANDING[id].kind;
     // Question Zero 2.0: the lists of employers where people the person knows work (affiliations.mjs, contacts.mjs):
     // tried as "none" (none that they know of), counted only.
-    const LISTS = new Set(["relative_employers", "relative_former_employers", "contact_employers"]);
+    const LISTS = new Set(["relative_employers", "relative_former_employers", "contact_employers", "unlisted_employers"]);
     const value = k === "yesno" || k === "ack" ? "Yes" : k === "number" ? "50" : LISTS.has(id) ? "none" : null;
     if (!value) return null;
     return { value, patch: (ctx) => ({ ...ctx, profile: { ...(ctx.profile ?? {}), standing_answers: { ...(ctx.profile?.standing_answers ?? {}), [id]: { value, at: now } } } }) };
@@ -76,6 +76,15 @@ export function foundation(remaining = [], order = [], o = {}) {
   const budget = o.budgetMs ?? 120_000;
   const out = [];
   const one = (remaining ?? []).filter((e) => ONE_TIME.test(String(e.ask ?? "")));
+  // Question Zero 2.0 (history.mjs): the prior-employment questions (asked as statement:resume_complete) are settled by
+  // the complete history WITH its exceptions too: offered, and tried as "none", where that statement is not a Yes and
+  // the history is not yet confirmed that way.
+  {
+    const rc = one.find((e) => e.ask === "statement:resume_complete");
+    const own = o.ctx?.profile?.standing_answers?.unlisted_employers;
+    if (rc && o.ctx?.profile?.statements?.resume_complete !== "Yes" && !String(own?.value ?? "").trim() && !one.some((e) => e.ask === "standing:unlisted_employers"))
+      one.unshift({ ...rc, ask: "standing:unlisted_employers" });
+  }
   let tryLeft = one.filter((e) => hypothesisFor(e.ask) && !answeredAlready(e.ask, o.ctx)).length;
   for (const e of one) {
     const said = answeredAlready(e.ask, o.ctx);
@@ -98,7 +107,9 @@ export function foundation(remaining = [], order = [], o = {}) {
     out.push(f);
   }
   const rank = (f) => (f.answered ? -1 : f.hypothesis?.releasable ?? f.alone);
-  return out.sort((a, b) => rank(b) - rank(a) || b.postings - a.postings);
+  // The complete history with its exceptions first (the owner's request): it settles the largest family of questions.
+  const first = (f) => (f.ask === "standing:unlisted_employers" && !f.answered ? 1 : 0);
+  return out.sort((a, b) => first(b) - first(a) || rank(b) - rank(a) || b.postings - a.postings);
 }
 
 /** The log's lines for one person (counts and the engine's own labels of one-time items only). */

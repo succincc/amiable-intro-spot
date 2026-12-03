@@ -250,3 +250,24 @@ Lovable prompt (Confirm these once and onboarding):
 > `relative_former_employers` / `contact_employers`). For `profile:date_of_birth` show a date input on the profile's
 > date of birth with the text "Kept private. Never typed into an employer's form: used only to answer age questions
 > yes or no, or by age range." and save it through the existing profile save; optional. Change nothing else.
+
+# cert/qz3: the complete employment history confirmed once, WITH EXCEPTIONS (from main 708d0eb3)
+
+Production resolve 47170691245 (main cc96c48a): 1,518 question instances, 245 settled; 356 distinct facts, 331 open
+(47 for every employer, 284 about one); employment 663 instances, 0 settled, 231 open facts; statement:resume_complete
+on 323 postings is "ANSWERED already" without settling them (answered other than Yes).
+
+| # | Item | Status | Evidence |
+|---|---|---|---|
+| H1 | Standing answer `unlisted_employers` (no migration: standing_answers): "Your resume plus the employers you list here are every employer you have ever worked for ... List each employer NOT on your resume, or none, or unsure" | done (isolated) | standing.mjs + panel twin standing.ts; `history.mjs` |
+| H2 | Confirmed ("none" or "none other: A; B"): read as resume_complete from the time given, with the listed employers in the work history; the engine's own rules decide | done (isolated) | `answerpath.mjs deduce` (one hook): listed Yes; on the resume Yes; unlisted No; a listed subsidiary answers "X or its subsidiaries" Yes (families data); X alone with its subsidiary listed, a predecessor, a listed one asked about now or a window: the person's; "unsure": everything the person's |
+| H3 | Foundation: measured (tried as "none", counted only) and first in "Confirm these once" and onboarding | done (isolated) | foundation.mjs offers it where resume_complete is not a Yes, ranked first; foundation.server.ts UNIVERSAL_FOUNDATION first and sorted first; onboarding foundation step reads the same list |
+
+Local: unit 1578/1578; accuracy 189 cases (12 new: listed, unlisted, a listed subsidiary, a parent with a subsidiary
+listed, a predecessor, unsure, nothing given, ever vs currently, a window), 0 wrong, pass and applier agree on 189;
+parity 48/48; held-out 200/200; defects 0/25; benchmark 44/145, 0 wrong; e2e answerpersist 10/10; vitest 189/189
+(foundation, onboardflow, standing, resolveall, journey-server, questionnaire).
+
+Lovable prompt: in "Confirm these once" and the onboarding foundation step, show `standing:unlisted_employers` (now
+first) with the generic StandingItemEditor as a list input (employers not on the resume, or "none", or "unsure"; saved
+with `setStanding`, key `unlisted_employers`), with its label as the confirmation text. Change nothing else.

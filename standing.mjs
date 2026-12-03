@@ -147,6 +147,13 @@ export const STANDING = {
     max: 400,
     asks: () => false,
   },
+  // Question Zero 2.0 (history.mjs): the complete employment history confirmed once, with its exceptions.
+  unlisted_employers: {
+    label: "Your resume plus the employers you list here are every employer you have ever worked for (as an employee, contractor, consultant, temporary or contingent worker, or intern), including the larger company any of them belonged to. List each employer that is NOT on your resume, or say \"none\" (your resume lists them all), or \"unsure\".",
+    kind: "text",
+    max: 400,
+    asks: () => false,
+  },
   contact_employers: {
     label: "Where do your friends or personal or professional contacts work now, as far as you know? List the employers, or say \"none\" (none that you know of) or \"unsure\".",
     kind: "text",
