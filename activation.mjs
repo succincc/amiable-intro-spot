@@ -2,9 +2,10 @@
  * Employer Activation, Failure Recovery & Application Conversion Intelligence
  * for Operation Vanguard Checkpoint 4.
  *
- * Pure, zero-dependency helpers that feed directly into ApplyNow's existing
+ * Pure helpers that feed directly into ApplyNow's existing
  * `companies`, `company_candidates`, and `jobs` pipeline (no parallel engine).
  */
+import { sentBy } from "./reporting.mjs";
 
 /**
  * Honest per-ATS capability matrix separating catalog presence, discovery,
@@ -132,8 +133,9 @@ export function toJobQueueRow(item) {
  * Verifies confirmed submission against `evidenceJobIds` (from `public.application_evidence`)
  * rather than inferring confirmed submission solely from `jobs.status`.
  */
-export function computeConversionFunnel(jobs = [], { evidenceJobIds = null } = {}) {
+export function computeConversionFunnel(jobs = [], { evidenceJobIds = null, emails = [] } = {}) {
   const evSet = evidenceJobIds ? new Set(evidenceJobIds) : null;
+  const receiptIds = new Set(emails.filter((m) => m.job_id && m.kind === "acknowledgement").map((m) => m.job_id));
   const funnel = {
     discovered: jobs.length,
     qualified: 0,
@@ -142,6 +144,8 @@ export function computeConversionFunnel(jobs = [], { evidenceJobIds = null } = {
     needs_help: 0,
     submission_attempted: 0,
     status_applied: 0,
+    by_you: 0,
+    found_applied: 0,
     evidence_verified: 0,
     submission_verified: 0,
     skipped: 0,
@@ -165,9 +169,12 @@ export function computeConversionFunnel(jobs = [], { evidenceJobIds = null } = {
       funnel.lossesByReason[k] = (funnel.lossesByReason[k] ?? 0) + 1;
       if (hr === "unconfirmed" || hr === "interrupted") funnel.submission_attempted++;
     } else if (st === "applied" || st === "interview" || st === "offer" || st === "rejected") {
+      const sender = sentBy(j);
+      if (sender === "person") { funnel.by_you++; continue; }
+      if (sender === "found") { funnel.found_applied++; continue; }
       funnel.submission_attempted++;
       funnel.status_applied++;
-      const hasEvidence = evSet ? Boolean(j?.id && evSet.has(j.id)) : Boolean(j?.evidence_id || j?.confirmation_evidence);
+      const hasEvidence = Boolean((evSet && j?.id && evSet.has(j.id)) || j?.evidence_id || j?.confirmation_evidence || j?.confirm_state === "confirmed" || j?.confirmed_at || receiptIds.has(j?.id));
       if (hasEvidence) {
         funnel.evidence_verified++;
         funnel.submission_verified++;
@@ -188,7 +195,7 @@ export function planActionableBacklog(jobs = [], { maxAgeDays = 7, maxBatch = 60
   let heldOrSubmitted = 0;
   for (const j of jobs) {
     if (!j || j.status !== "queued") continue;
-    if (j.submitted_at || j.send_hold) { heldOrSubmitted++; continue; }
+    if (j.submitted_at || j.send_hold || j.applied_at || j.confirm_state || j.confirmed_at || ["unconfirmed", "interrupted"].includes(j.help_reason)) { heldOrSubmitted++; continue; }
     const ts = j.found_at ? Date.parse(j.found_at) : now;
     const ageMs = Number.isFinite(ts) ? Math.max(0, now - ts) : 0;
     if (ageMs > maxAgeMs) { stale++; continue; }
@@ -211,9 +218,9 @@ export function planActionableBacklog(jobs = [], { maxAgeDays = 7, maxBatch = 60
  * Classify `needs_help` jobs for safe autonomous recovery.
  * Never resumes a job with `submitted_at` or `send_hold`, or human-only blockers (captcha, login, private_detail).
  */
-export function classifyApplicationRecovery(job) {
+export function classifyApplicationRecovery(job, resolution = null) {
   if (!job) return { recoverable: false, action: "ignore", reason: "missing_job" };
-  if (job.submitted_at || job.send_hold) {
+  if (job.submitted_at || job.send_hold || job.applied_at || job.confirm_state || job.confirmed_at) {
     return { recoverable: false, action: "hold_never_resend", reason: "already_submitted_or_held" };
   }
   const hr = String(job.help_reason ?? "").toLowerCase();
@@ -224,7 +231,7 @@ export function classifyApplicationRecovery(job) {
     return { recoverable: false, action: "hold_uncertain", reason: hr };
   }
   if (hr === "incomplete") {
-    return { recoverable: true, action: "qzero_resolve_and_resume", reason: "incomplete_questions" };
+    return { recoverable: resolution?.answerable === true, action: "qzero_resolve_and_resume", reason: "incomplete_questions" };
   }
   if (hr === "error" || hr === "no_form") {
     return { recoverable: true, action: "retry_or_reroute", reason: hr };

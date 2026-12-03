@@ -456,7 +456,7 @@ const COMPETENCY_RULES = [
  */
 export function inferCompetencies(roles = [], resumeText = "") {
   const corpus = [
-    ...(roles ?? []).map((r) => [r?.title, r?.company, r?.description, r?.summary, Array.isArray(r?.bullets) ? r.bullets.join(" ") : r?.bullets].filter(Boolean).join(" ")),
+    ...(roles ?? []).map((r) => [r?.title, r?.details, r?.description, r?.summary, Array.isArray(r?.responsibilities) ? r.responsibilities.join(" ") : r?.responsibilities, Array.isArray(r?.bullets) ? r.bullets.join(" ") : r?.bullets].filter(Boolean).join(" ")),
     String(resumeText ?? ""),
   ].join("\n");
   const found = {};
@@ -475,17 +475,27 @@ function competencyAnswer(kb, question, lines) {
   // Only answer genuine Yes/No competency questions — never open-ended prose prompts or numeric thresholds.
   if (!/^(?:do you have|have you|are you)\b/i.test(q.trim())) return null;
   if (/\b(describe|explain|tell us|provide|elaborate|share|detail|how many|years of|how long|number of|\d+|at least|or more|more than)\b/i.test(q)) return null;
+  if (/\b(not|never|without|lack|no experience)\b/i.test(q)) return null;
   if (lines && lines.length > 0 && !lines.some((l) => /^yes\b/i.test(String(l).trim()))) return null;
   const comps = kb?.competencies ?? {};
+  const hits = [];
+  let remainder = q;
   for (const rule of COMPETENCY_RULES) {
     if (!rule.asks.test(q)) continue;
     const hit = comps[rule.key];
-    if (!hit?.supported) continue;
-    const yesLine = (lines ?? []).find((l) => /^yes\b/i.test(String(l).trim()));
-    const val = yesLine ?? "Yes";
-    return out(val, "derived", [`${hit.label} ("${hit.matched}")`], "evidence-backed professional competency inference");
+    if (!hit?.supported) return null;
+    hits.push(hit);
+    // Specific tools and qualifiers are not erased with the broad competency.
+    const generic = rule.key === "analytics" ? /\b(analytical|data analysis|reporting|business intelligence|bi\s+tools?|kpi\s+reporting|dashboards?)\b/gi : new RegExp(rule.asks.source, "gi");
+    remainder = remainder.replace(generic, " ");
   }
-  return null;
+  if (!hits.length) return null;
+  remainder = remainder.replace(/\b(do|you|have|has|are|with|in|and|or|experience|experienced|professional|of|a|an|the|any|working|using)\b/gi, " ").replace(/[^a-z0-9+#]+/gi, " ").trim();
+  // Every remaining technology/industry must be explicit in the person's own record.
+  const corpus = [kb.resume, ...kb.employment.flatMap((r) => r.lines)].join("\n");
+  if (remainder && !remainder.split(/\s+(?:and|or)\s+/i).every((term) => new RegExp(`(?<![a-z])${term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s+")}(?![a-z])`, "i").test(corpus))) return null;
+  const val = (lines ?? []).find((l) => /^yes\b/i.test(String(l).trim())) ?? "Yes";
+  return out(val, "derived", hits.map((hit) => `${hit.label} ("${hit.matched}")`), "evidence-backed professional competency inference");
 }
 
 /** The highest finished level of education: { level, class, evidence } or null. */

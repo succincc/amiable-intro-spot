@@ -40,6 +40,7 @@ import { signInWithRetry, retrying, SUSPENDED_EXIT } from "./signinretry.mjs";
 import { exitFlushed } from "./flushexit.mjs"; // asr/thru
 import { sightingsInWindow } from "./sightings.mjs"; // asr/thru
 import { requeueRecoverable } from "./blockclass.mjs"; // asr/thru
+import { planActionableBacklog } from "./activation.mjs";
 import { claimGate } from "./budget.mjs"; // fc-resilience: backpressure and the breaker at each claim
 import { secondPassAfterSignIn, secondPassOutcome, SECOND_PASS_WALL } from "./signinagain.mjs";
 import { discoveryOf, howHeardWant, sourcePrefsFor, cleanLabel, notApplicationField, termsAuthorized } from "./formintel.mjs";
@@ -18029,7 +18030,9 @@ const main = async () => {
                   `&attempts=lt.3&order=${stableOrder(win.order)}${pageWindow(page, pageSize)}&select=*`,
               ).then((r) => { QUEUE_READ.ok++; QUEUE_READ.last = "ok"; return r; }, () => { QUEUE_READ.failed++; QUEUE_READ.last = "failed"; return null; })) ?? [];
             got = rows.length;
-            for (const row of rows) {
+            // Preserve the existing lane and atomic claim; rank its page without discarding older backlog.
+            const backlog = planActionableBacklog(rows, { maxAgeDays: Infinity, maxBatch: rows.length });
+            for (const row of backlog.batch) {
               // One application per employer at a time.
               //
               // Two Block jobs ran side by side and each was emailed a code

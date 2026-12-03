@@ -1,3 +1,9 @@
+# Vanguard Checkpoint 5 final closure
+- [x] Correct production experience-bank inference and employer-question recognition.
+- [x] Wire helpers into existing portal-lane claims and resolver release guards; ordinary database claim unchanged.
+- [ ] Full closure remains incomplete: private 584-record replay measured 23 resolved/22 potentially resumable before and after; full context, final replay, cohesive browser pipeline and production Gmail reconciliation need further verification. Stopped after credit cap exceeded; browser dependency mismatch blocked the local scenario.
+- [x] 79 targeted/regression tests, 1,585 engine checks and wiring passed; automatic build OK. Saved draft-only corrections and detailed closure report; no publication or live applications.
+
 # Review relatives and question ownership
 - [x] Add relatives card and exclude duplicate relatives questions from plain lists.
 - [x] Group remaining questions by layer with person-only release counts.

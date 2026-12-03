@@ -157,16 +157,14 @@ export function ownedBy(names) {
   return out;
 }
 
-/** Whether two writings of an employer are one: the same words, one the other's start, or one family. */
+/** One employer identity: exact normalized name or a recorded alias, never a substring or a parent company. */
 export function sameFirm(a, b) {
   const wa = firmWords(a);
   const wb = firmWords(b);
   if (!wa.length || !wb.length) return false;
   if (joined(wa) === joined(wb)) return true;
-  const [s, l] = wa.length <= wb.length ? [wa, wb] : [wb, wa];
-  if (s.every((w, i) => l[i] === w) && joined(s).length >= 2) return true;
-  const fa = namesOf([a]).map(joined);
-  return namesOf([b]).some((n) => fa.includes(joined(n)));
+  const fa = aliasesOf([a]).map(joined);
+  return aliasesOf([b]).some((n) => fa.includes(joined(n)));
 }
 
 useSameFirm(sameFirm);
@@ -349,6 +347,8 @@ export function priorEmploymentStrict(question, company = "") {
   if (phrased) return priorEmploymentStrict(phrased, company);
   const core = coreQuestion(question, company);
   const k = employmentKey(core.text, company);
+  const former = k.match(/^are you (?:a |an )?(?:former|previous|past) employee (?:of|at|with) (.+)$/);
+  if (former) return priorEmploymentStrict(`Have you previously been employed by ${former[1]}?`, company);
   if (!k || !/^(have|had|were|are|did|do|has|is) you\b/.test(k)) return null;
   if (FOLLOW_UP.test(k) || NOT_EMPLOYMENT.test(k.replace(/\bpart time\b/g, "parttime").replace(/\bfamily of (?:companies|brands|businesses)\b/g, "companies"))) return null;
   if (!/\b(employed|worked|work|working|interned|employee|contract work|contractor|consultant|contingent worker|temporary worker|provided (any )?services|performed (any )?services|done (any )?work|been engaged)\b/.test(k)) return null;
@@ -386,7 +386,7 @@ export function priorEmploymentStrict(question, company = "") {
   // each a name, never a time or a condition.
   const parts = residue ? residue.split(/\s+(?:and or|or)\s+/).map((x) => x.trim()).filter(Boolean) : [];
   if (parts.length > 4 || parts.some((x) => x.split(" ").length > 5 || x.split(" ").some((w) => NOT_A_NAME.has(w)))) return null;
-  if (!isThis && !(company && parts.length === 1 && sameFirm(parts[0], company))) return null;
+  if (!isThis && !(company && parts.length === 1 && (sameFirm(parts[0], company) || employerNames(company).some((name) => joined(name) === joined(firmWords(parts[0])))))) return null;
   const names = [company, ...parts].filter((n) => firmWords(n).length);
   if (!names.length) return null;
   const all = `${head} ${tail}`.replace(/\s+/g, " ").trim();
@@ -459,7 +459,7 @@ const RELATIVE_GROUP = /\b(subsidiar\w*|affiliat\w*|parent|sister compan\w*|fami
 /** Whether a question asks if a relative or household member works for this employer (one yes or no). */
 export function asksRelatives(question, company = "") {
   // asr/rec3: "works here" is this employer; "is anyone in your family ..." asks the same as "is any member ...".
-  const k = employmentKey(question, company).replace(/\b(works?|working|employed|employees?) here\b/g, "$1 at this employer");
+  const k = employmentKey(question, company).replace(/\b(works?|working|employed|employees?) here\b/g, "$1 at this employer").replace(/\b(family member|member of your family|members of your family)\b/g, "relative");
   if (!/^(do|does|are|is|have|has) (you|any|anyone|anybody|someone)\b/.test(k)) return false;
   if (/\b(explain|describe|details?|name|names|relationship|list|provide|if so|if yes|please (state|indicate|specify)|conflict|financial|interest|referred|government|official|competitor|client|customer|vendor|supplier)\b/.test(k)) return false;
   // asr/rec3 (owner's P0, 3 Dec 2026): the person's standing answer says who works there NOW, of their relatives and

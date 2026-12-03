@@ -52,6 +52,7 @@ import { asksAvailability, workAvailability } from "./availprofile.mjs";
 import { topicOf, fitAnswer, rangeOf, readOption, statusList, authorizedLine } from "./options.mjs";
 import { isCompound, conditionsOf } from "./screening.mjs";
 import { stretch } from "./knowledge.mjs";
+import { classifyApplicationRecovery } from "./activation.mjs";
 import { intelOn } from "./intel.mjs";
 import { questionKey } from "./normalize.mjs";
 import { knowledgeAnswer, resumeSkills, resumeEducation } from "./knowledge.mjs";
@@ -239,7 +240,7 @@ export function proseSupported(question, resume = "") {
 const MGMT_ASKS = /\b(management|managerial|supervisory|people management|managing (people|staff|a team|teams|employees|others)|supervising (people|staff|a team|teams|employees|others)|as an? (manager|supervisor))\b/;
 const MGMT_TITLE = /\b(manager|supervisor|director|head of|superintendent|foreman|forewoman|chief|vice president|vp|president|general manager|business owner|owner|co-?founder|founder|proprietor|managing partner)\b/i;
 const MGMT_MAYBE = /\b(assistant|associate|deputy|lead|team lead|coordinator|shift lead|crew lead)\b/i;
-const MGMT_DUTIES = /\b(supervis(?:ed|ing|ion)|managed\s+(?:a\s+)?(?:team|staff|employees|associates|store|shift|crew|department)|led\s+(?:a\s+)?(?:team|staff|employees|associates)|direct reports|hiring|scheduling|payroll|performance reviews?|coaching\s+(?:staff|employees|team|associates))\b/i;
+const MGMT_DUTIES = /\b(supervis(?:ed|ing|ion)\s+(?:a\s+)?(?:team|staff|employees|associates|crew|\d+)|managed\s+(?:a\s+)?(?:team|staff|employees|associates|crew)|led\s+(?:a\s+)?(?:team|staff|employees|associates)|direct reports|performance reviews?\s+(?:for|of)\s+(?:staff|employees|associates))\b/i;
 const NOT_A_TITLE = /\b(experience|role|position|capacity|field|industry|setting|environment|similar|related|relevant|equivalent)\b/;
 /** What kind of role a question asks years of: { kind: "management" } | { kind: "title", words } | null. On a questionKey. */
 export function roleYearsAsked(k) {
@@ -261,12 +262,12 @@ export function roleYears(asked, roles = [], p = {}, now = new Date()) {
   const hasUndated = rows.some((x) => !x.st);
   if (!dated.length) return null;
   const title = (r) => questionKey(r.title ?? "");
-  const dutiesOf = (r) => [r.description, r.summary, Array.isArray(r.bullets) ? r.bullets.join(" ") : r.bullets, Array.isArray(r.responsibilities) ? r.responsibilities.join(" ") : r.responsibilities].filter(Boolean).join(" ");
+  const dutiesOf = (r) => [r.details, r.description, r.summary, Array.isArray(r.bullets) ? r.bullets.join(" ") : r.bullets, Array.isArray(r.responsibilities) ? r.responsibilities.join(" ") : r.responsibilities].filter(Boolean).join(" ");
   const hasSupervisoryDuties = (r) => MGMT_DUTIES.test(dutiesOf(r));
   const sure = (r) => {
     if (asked.kind === "management") {
       if (MGMT_TITLE.test(r.title) && !MGMT_MAYBE.test(r.title)) return true;
-      if ((MGMT_TITLE.test(r.title) || MGMT_MAYBE.test(r.title)) && hasSupervisoryDuties(r)) return true;
+      if (hasSupervisoryDuties(r)) return true;
       return false;
     }
     return asked.words.every((w) => title(r).split(" ").includes(w));
@@ -956,6 +957,8 @@ export function resolvePosting(job, ctx = {}) {
  * holding it (ctx.ruleHeld). As answerpath.mjs answerableNow's guards.
  */
 export function mayRelease(job, ctx = {}) {
+  const recovery = classifyApplicationRecovery(job);
+  if (["hold_never_resend", "hold_uncertain", "human_required"].includes(recovery.action)) return false;
   // cl/ans: refused by the form over its own required questions and filed "error" (refusedback.mjs): read into the
   // pass, released once only, and only where the re-offer can be written on it.
   const refused = job?.refusedForm === true && job?.help_reason === "error";

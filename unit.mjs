@@ -11078,7 +11078,7 @@ if (process.features?.typescript) {
   check("apply: the lane's claim reads page after page in a stable order until a posting is won or the queue ends; the verdict says what the rules passed over",
     [/for \(let page = 0, got = pageSize; !job && page < CLAIM_PAGES && got >= pageSize; page\+\+\) \{/.test(src),
       /&attempts=lt\.3&order=\$\{stableOrder\(win\.order\)\}\$\{pageWindow\(page, pageSize\)\}&select=\*`/.test(src),
-      /got = rows\.length;\n\s+for \(const row of rows\) \{/.test(src),
+      /got = rows\.length;[\s\S]*?planActionableBacklog\(rows, \{ maxAgeDays: Infinity, maxBatch: rows\.length \}\);\n\s+for \(const row of backlog\.batch\) \{/.test(src),
       /\(tried === 0 \? nothingTriedTail\(\{ \.\.\.PASSED\.counts\(\), "own site or system held by name": HELD_OWN\.size \}\) : /.test(src),
       // Every rule still passes over what it held before (the resting employer, the resting board).
       /!row\.reoffered_for && PASSED\.pass\("employer resting after three human checks seen in three days", row\.id\)\) continue;/.test(src),
@@ -12768,7 +12768,7 @@ if (process.features?.typescript) {
     read("Are you currently, or have you previously worked within an Acme Parts agency?"), read("Have you ever worked for Acme Parts directly or through an agency?"), read("Have you ever worked for Beta Foods or an affiliated organization?"), read("Have you worked for or its affiliated practices?"),
     read("Have you ever been employed by, worked as a contingent worker, contractor, intern, extern, or otherwise provided services to Acme Parts or any of its affiliates or subsidiaries, including Acme Tools/Hardware, Boltwell, Cogsworth Care, and Oak Lane Supply?"),
   ], [[false, "capacity", true, []], [false, "any", true, []], [true, "capacity", true, []], [false, "any", true, []],
-    [true, "any", true, ["bolts 33", "gearhouse", "sprocket supply"]], [true, "any", true, ["bj gears", "gearhouse", "sprocket"]], [true, "any", false, []], [false, "any", false, []], [false, "any", true, []], [false, "any", false, []], [true, "any", false, []], [false, "any", false, []], "named by a name the posting does not carry", "the employer is not named",
+    [true, "any", true, ["bolts 33", "gearhouse", "sprocket supply"]], [true, "any", true, ["bj gears", "gearhouse", "sprocket"]], [true, "any", false, []], [false, "any", false, []], [false, "any", true, []], "named by a name the posting does not carry", [true, "any", false, []], [false, "any", false, []], "named by a name the posting does not carry", "the employer is not named",
     [true, "any", false, ["acme tools", "acme hardware", "boltwell", "cogsworth care", "oak lane supply"]]]);
   check("prior employment, what stays the person's: acquisitions, predecessors, legacy companies, an agency, a government, relatives, applications, interviews, details asked here, a termination, another organisation, a tool, a job title, a label in title case", [
     "Have you ever worked for Acme Parts or any company it has acquired (e.g. Gearhouse)?", "Have you ever worked for Acme Parts or any of its predecessor companies?", "Have you ever been employed by Acme Parts or any of its legacy companies?",
@@ -13321,7 +13321,7 @@ if (process.features?.typescript) {
     AP.relativeSaid(person("none", "Acme Parts").profile, "Acme Parts")?.answer ?? null,
     AP.askOf(Q("Acme Parts"), "Acme Parts", person(null, "Acme Parts").profile), AP.askOf(Q("Acme Parts"), "Acme Parts", person("unsure", "Acme Parts").profile),
     (() => { const r = ra.resolveQuestion("Do you have any relatives employed by Acme Parts? If yes, please give their name and relationship.", ["Yes", "No"], person("none other: Acme Parts", "Acme Parts")); return r.source === "person" ? null : r.answer; })(),
-  ], ["No", null, "No", "Yes", "Yes", null, "Yes", null, null, "No", null, "No", "statement:relatives", "q:do you have any relatives currently employed by this employer @acme parts", null]);
+  ], ["No", null, "No", "Yes", "No", null, "Yes", null, null, "No", null, "No", "statement:relatives", "q:do you have any relatives currently employed by this employer @acme parts", null]);
 }
 
 {

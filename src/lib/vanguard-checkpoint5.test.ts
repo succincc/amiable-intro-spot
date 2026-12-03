@@ -131,21 +131,21 @@ describe("Checkpoint 5: Existing Engine End-to-End Compatibility (Question Zero 
         company: "Metro Retail",
         start_date: "2021-01",
         end_date: "2023-12",
-        description: "Supervised staff of 14 associates, ran daily store operations, employee training, and Power BI weekly reporting.",
+        details: "Supervised staff of 14 associates, ran daily store operations, employee training, and Power BI weekly reporting.",
       },
       {
         title: "Business Owner",
         company: "Summit Consulting",
         start_date: "2024-01",
         end_date: "Present",
-        description: "Led client acquisition, customer acquisition, and B2B sales growth.",
+        details: "Led client acquisition, customer acquisition, and B2B sales growth.",
       },
       {
         title: "Volunteer Advisor",
         company: "Local Chamber",
         start_date: null,
         end_date: null,
-        description: "Community mentorship.",
+        details: "Community mentorship.",
       },
     ];
     const ctx = {
@@ -192,7 +192,8 @@ describe("Checkpoint 5: Existing Engine End-to-End Compatibility (Question Zero 
     expect(plan.heldOrSubmitted).toBe(1);
     expect(plan.batch[0].id).toBe("q1");
 
-    expect(act.classifyApplicationRecovery({ help_reason: "incomplete", submitted_at: null, send_hold: null }).recoverable).toBe(true);
+    expect(act.classifyApplicationRecovery({ help_reason: "incomplete", submitted_at: null, send_hold: null }).recoverable).toBe(false);
+    expect(act.classifyApplicationRecovery({ help_reason: "incomplete" }, { answerable: true }).recoverable).toBe(true);
     expect(act.classifyApplicationRecovery({ help_reason: "captcha", submitted_at: null, send_hold: null }).recoverable).toBe(false);
     expect(act.classifyApplicationRecovery({ help_reason: "incomplete", submitted_at: "2026-12-03T09:00:00Z" }).action).toBe("hold_never_resend");
 
