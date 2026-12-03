@@ -848,6 +848,13 @@
       "when": 1796252769658,
       "tag": "0120_20261210100000_person_day",
       "breakpoints": true
+    },
+    {
+      "idx": 121,
+      "version": "7",
+      "when": 1796258723361,
+      "tag": "0121_20261211110000_scan_closure",
+      "breakpoints": true
     }
   ]
 }
