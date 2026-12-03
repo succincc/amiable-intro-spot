@@ -63,8 +63,10 @@ async function quality(page, label, width, member = true) {
   const size = String(width);
   const q = await page.evaluate(({ width, jargon }) => {
     // Collapsed panels (hidden="until-found") keep a layout box but are not shown: never counted.
+    // So is the body of a closed <details> (settings sections fold this way).
+    const folded = (el) => Boolean(el.closest("[hidden]")) || (Boolean(el.closest("details:not([open])")) && !el.closest("summary"));
     const vis = (el) => {
-      if (el.closest("[hidden]")) return false;
+      if (folded(el)) return false;
       const r = el.getBoundingClientRect();
       const s = getComputedStyle(el);
       return r.width > 0 && r.height > 0 && s.visibility !== "hidden" && s.display !== "none";
@@ -163,7 +165,8 @@ async function quality(page, label, width, member = true) {
       for (const el of main.querySelectorAll("*")) {
         const r = el.getBoundingClientRect();
         const s = getComputedStyle(el);
-        if (r.height === 0 || r.width === 0 || s.position === "fixed" || s.visibility === "hidden" || el.closest("[hidden]")) continue;
+        // Visually hidden text (sr-only: 1px, clipped) is not content a person can lose behind the bar.
+        if (r.height <= 2 || r.width <= 2 || s.position === "fixed" || s.visibility === "hidden" || el.closest("[hidden]") || (el.closest("details:not([open])") && !el.closest("summary"))) continue;
         // Scrolled to the bottom, anything still below the viewport is clipped by an inner container.
         if (r.bottom > window.innerHeight + 1) continue;
         if (!el.children.length || el.matches("button,a,p,h1,h2,h3,input,li")) {
