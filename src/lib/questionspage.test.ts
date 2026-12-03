@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
 
-import { handlingOf, pageOf, reconcile, trimOptions, PAGE_MAX } from "./questionspage";
+import {
+  groupAttention,
+  handlingOf,
+  pageOf,
+  reconcile,
+  trimOptions,
+  PAGE_MAX,
+  type PageItem,
+} from "./questionspage";
 
 describe("the Questions page in three sections (questionspage.ts)", () => {
   it("puts software work in C and only the person's questions in A", () => {
@@ -67,5 +75,51 @@ describe("the Questions page in three sections (questionspage.ts)", () => {
         a.waitingOnOther +
         a.answeredStillWaiting,
     ).toBe(a.waiting);
+  });
+
+  it("two wordings of one question are one group; different questions stay apart", () => {
+    const item = (key: string, question: string, employer: string | null = null): PageItem => ({
+      key,
+      question,
+      kind: "yesno",
+      options: ["Yes", "No"],
+      moreOptions: 0,
+      value: null,
+      version: "v",
+      explicit: null,
+      skippable: false,
+      blocks: 1,
+      frees: 1,
+      employer,
+      group: key,
+    });
+    const a = [
+      item("q:1", "Are you legally authorized to work in the United States?"),
+      item("q:2", "Are you authorized to work in the US?"),
+      item("q:3", "How many years of Python experience do you have?"),
+    ];
+    groupAttention(
+      a,
+      new Map([
+        ["q:1", ["j1"]],
+        ["q:2", ["j2"]],
+        ["q:3", ["j1"]],
+      ]),
+    );
+    expect(a[0]?.group).toBe(a[1]?.group);
+    expect(a[2]?.group).not.toBe(a[0]?.group);
+    const c = reconcile({
+      attention: a.map((x) => ({ group: x.group, source: "question", blocks: 1, frees: 1 })),
+      handling: [],
+      waitingApplications: 2,
+      unlockedByShown: 2,
+      partlyResolvedByShown: 0,
+      waitingOnCut: 0,
+      otherBlockers: 0,
+      answeredStillWaiting: 0,
+      confirmed: 0,
+    });
+    expect(c.uniqueQuestions).toBe(2);
+    expect(c.items).toBe(3);
   });
 });

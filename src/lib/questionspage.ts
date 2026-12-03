@@ -10,7 +10,7 @@
 //                               answers (research: how they heard of it).
 //                               Shown, never as the person's question, never hidden.
 //
-// Grouping seam: REC's pure module src/lib/questiongroups.ts (not on any
+// Grouping: REC's pure module src/lib/questiongroups.ts (wired in questionspage.server.ts; groupOf below is
 // branch when this was written) will say which items are one question asked
 // in several ways. Until it lands, `groupOf` is the identity (each item its
 // own group), which can only over-count questions, never hide one. To wire it:
@@ -18,6 +18,7 @@
 // ============================================================================
 
 import { versionOf } from "@/lib/oneclick";
+import { groupQuestions } from "@/lib/questiongroups";
 
 /** How a waiting item is handled: by the person (A) or by ApplyNow (C), and why. */
 export type Handling =
@@ -151,4 +152,23 @@ export function reconcile(x: {
     handling: new Set(x.handling.map((h) => h.group)).size,
     confirmed: x.confirmed,
   };
+}
+
+/**
+ * Section A's items put together where they are one question asked in several ways (questiongroups.ts: by fact,
+ * employer, jurisdiction and scope). Sets each item's `group`; every item stays listed. Pure.
+ */
+export function groupAttention(attention: PageItem[], jobsOf: Map<string, string[]>): void {
+  const { groups } = groupQuestions(
+    attention.map((a, i) => ({
+      id: a.key,
+      label: a.question,
+      company: a.employer,
+      jobIds: jobsOf.get(a.key) ?? [],
+      order: i,
+    })),
+  );
+  const byKey = new Map<string, string>();
+  for (const g of groups) for (const m of g.members) byKey.set(m.id, g.key);
+  for (const a of attention) a.group = byKey.get(a.key) ?? groupOf(a);
 }

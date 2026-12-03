@@ -225,6 +225,11 @@ export async function answeredAt(db: Db): Promise<Map<string, number>> {
 
 /** The engine's resolve pass is asked for at most this often by saves (the button is never throttled). */
 export const SAVE_PASS_EVERY_MS = 5 * 60 * 1000;
+/** At most one pass a minute per person from one server instance (asr/life3). */
+export const PASS_MIN_GAP_MS = 60 * 1000;
+const DISPATCHED = new Map<string, number>();
+/** For tests only: forget the instance's record of who started a pass when. */
+export const forgetDispatches = () => DISPATCHED.clear();
 
 /**
  * Start the engine's resolve pass (answers.yml, event `resolve`), as the
@@ -241,8 +246,18 @@ export async function requestPass(
   const token = process.env["GITHUB_TOKEN"];
   const repo = process.env["GITHUB_REPO"];
   if (!token || !repo || testClaims(claims)) return false;
-  if (opts.fromSave) {
-    const now = (opts.now ?? new Date()).getTime();
+  // asr/life3 (security assessment, 3 Dec): the dispatch uses the owner's repository token, so only an active
+  // person (the owner or an approved member, asked of the database as that person) may start one; a held or
+  // revoked login starts nothing. And one person starts at most one pass a minute from this server instance,
+  // and none while their last one is still on its way: a script pressing Resolve All cannot spend the token's
+  // API allowance (the workflow's concurrency group already holds the runners to one running, one waiting).
+  const { isActivePerson } = await import("@/lib/activeperson.server");
+  if (!(await isActivePerson(db))) return false;
+  const now = (opts.now ?? new Date()).getTime();
+  const who = String((claims as { sub?: unknown } | null)?.sub ?? "");
+  const lastHere = who ? DISPATCHED.get(who) : undefined;
+  if (lastHere !== undefined && now - lastHere < PASS_MIN_GAP_MS) return true;
+  {
     const { data } = await db
       .from("resolve_passes")
       .select("at,requested_at")
@@ -269,7 +284,11 @@ export async function requestPass(
     });
     const started = res.status === 204;
     // Marked only once the pass is on its way, so the page never waits on one that never started.
-    if (started) await markRequested(db);
+    if (started) {
+      if (who) DISPATCHED.set(who, now);
+      if (DISPATCHED.size > 5000) DISPATCHED.clear();
+      await markRequested(db);
+    }
     return started;
   } catch {
     return false;

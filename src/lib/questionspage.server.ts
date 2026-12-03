@@ -15,6 +15,7 @@ import { kindOf, PROFILE_FIELDS, STATEMENT_LABELS } from "@/lib/questionnaire";
 import {
   answerVersion,
   factVersion,
+  groupAttention,
   groupOf,
   handlingOf,
   pageOf,
@@ -215,6 +216,9 @@ export async function questionsPage(
       : Boolean(STATEMENT_LABELS[m.item.slice("statement:".length)]),
   ).length;
   const confirmedAnswers = answersR.count ?? 0;
+  // One question asked in several ways is one question (REC's questiongroups.ts, landed on main 3 Dec):
+  // by fact, employer, jurisdiction and scope. Only the counts and the `group` label change; every item stays listed.
+  groupAttention(attention, new Map(review.entries.map((e) => [e.key, e.group?.jobIds ?? []])));
   const counts = reconcile({
     attention: attention.map((a, i) => ({
       group: a.group,
