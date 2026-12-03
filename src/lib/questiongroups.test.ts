@@ -42,6 +42,11 @@ describe("plainLabel: the form's machinery taken off", () => {
   });
   it("keeps a number the question asks about", () => {
     expect(plainLabel("Are you at least 18")).toBe("Are you at least 18");
+    expect(plainLabel("Years of experience with Java 8")).toBe("Years of experience with Java 8");
+    expect(plainLabel("Are you vaccinated against COVID-19?")).toBe(
+      "Are you vaccinated against COVID-19?",
+    );
+    expect(plainLabel("years_of_experience_3")).not.toMatch(/3$/);
     expect(plainLabel("Have you lived abroad in the last 12")).toBe(
       "Have you lived abroad in the last 12",
     );

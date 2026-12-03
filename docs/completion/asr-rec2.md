@@ -101,6 +101,9 @@ main or proven in production.
 - Pass (`resolve_passes.remaining`): items `{ id: ask, label, jobIds: job_ids, cut }` with the posting's company,
   the same call; `order` from the note's order on each posting makes the conditional rule work.
 - Nothing is answered by the module; it only decides what is shown once.
+- Ids stay stable: the module never changes an item's id (a pass ask such as `fact:x`, `standing:k`, `statement:s`,
+  or a questionnaire key). `QGroup.key` is a display grouping only; anything keyed by ask (readResolve's
+  `answeredSincePass`, saves) keeps using the members' own ids (`QGroup.members[].id`).
 
 ## Production benchmark (loadtest/heldout/production.mjs)
 

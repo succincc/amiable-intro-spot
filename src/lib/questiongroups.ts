@@ -86,12 +86,17 @@ export type QSkip = { item: QItem; why: string };
 // --------------------------------------------------------------------------
 const FIELD_MESSAGE = /\s*\bthe field\b.*$/i;
 const PLACEHOLDER = /\s*\*?\s*(?:select|choose|please select)\s*(?:\.{2,}|…|one)?\s*$/i;
-const NUMERIC_SUFFIX = /(?:\s*[(#[]\s*\d{1,3}\s*[)\]]?|\s+#?\d{1,3}|[_-]\d{1,3})\s*$/;
+// Only after the question's own end ("...? 2", "...? (2)") or joined by a machine's separator ("..._3", "...#2"):
+// "Java 8" and "Java 11" stay two questions.
+const NUMERIC_SUFFIX = /(?:(?<=[?:*])\s*[(#[]?\s*\d{1,3}\s*[)\]]?|[_#]\d{1,3})\s*$/;
 
 /** A label as a person reads it: machine names, a numeric suffix, the field's validation message and a placeholder taken off; a label said twice said once. */
 export function plainLabel(raw: unknown): string {
+  // A machine's own suffix on an identifier ("years_of_experience_3") goes before the identifier is read as words
+  // (an identifier only: one word, joined by "_" or "#"; "COVID-19" in a sentence stays).
   let t = cleanLabel(
     String(raw ?? "")
+      .replace(/^(\S*[A-Za-z])[_#]\d{1,3}\s*$/, "$1")
       .replace(/\s+/g, " ")
       .trim(),
   );
