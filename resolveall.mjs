@@ -69,6 +69,10 @@ import { historyAddressHeld } from "./historyaddress.mjs"; // asr/exe4: a previo
 import { recordAnswer } from "./recordanswer.mjs";
 import { withoutMachineTail } from "./labeltail.mjs";
 import { onceAsked } from "./labelagain.mjs";
+import { fillBlankFirm, blankFirmOn } from "./blankfirm.mjs";
+import { i9Ability, i9AbilityOn } from "./i9ability.mjs";
+import { jobCountryUS, jobCountryElsewhere } from "./jobcountry.mjs";
+import { foundationKept } from "./foundation.mjs";
 import { mustRead, notThere, RecordReadError, readFailedLine } from "./recordread.mjs";
 import { usableAnswers } from "./recordanswers.mjs";
 import { workFactAsk } from "./workask.mjs";
@@ -625,6 +629,10 @@ function resolveLayers(question0, options = [], ctx0 = {}) {
   // accessible name with the emphasised words left out): never weighed as a second question.
   ctx0 = { ...ctx0, answers: answersAsAsked(question0, ctx0) };
   question0 = asAsked(question0);
+  // asr/qz (blankfirm.mjs): a prior-employment label the form printed without its employer's name reads as the
+  // posting's employer's; the engine's own prior-employment rules then decide, every guard kept.
+  // Built, OFF until the owner decides (the benchmark's hand labels call these the person's): QZ_BLANK_FIRM=1 turns it on.
+  if (blankFirmOn()) question0 = fillBlankFirm(question0, String(ctx0.profile?.posting_company ?? ctx0.posting?.company ?? ""));
   // asr/rec6 (workcore.mjs; production passes 47050250840, 47054551193): a U.S. work question without the examples,
   // the purpose and the answering instructions forms put round it, which were read as second questions.
   {
@@ -689,13 +697,16 @@ function resolveLayers(question0, options = [], ctx0 = {}) {
     try { t0 = topicOf(question, company); } catch { t0 = "other"; }
     if (legalTopic(question, company) === "workauth" && !["workauth", "sponsorship", "citizenship"].includes(t0) && !(r.source === "verified" && /own answer/i.test(String(r.why ?? "")))) {
       const facts = ctx.facts ?? { work_authorized: p.work_authorized ?? null, needs_sponsorship: p.needs_sponsorship ?? null };
-      const w = workAuthFromFacts(question, facts, company);
+      // asr/qz (jobcountry.mjs): "the country where this job is based" of a posting plainly in the U.S. is the United States.
+      const w = workAuthFromFacts(jobCountryUS(question, ctx.posting ?? null), facts, company);
       // asr/rec6: a Yes line that says no more than the two U.S. facts ("... for any employer") where none is a bare Yes.
       const pick = w ? (lines.length ? fitAnswer(w.answer, lines, question) ?? (w.answer === "Yes" ? authorizedLine(lines, question, facts.needs_sponsorship) : null) : w.answer) : null;
       // asr/rec3: the fact is the item only while the person has not said it; said and still open (another country,
       // documents to show, a condition), the item is the question's own, never a fact already answered.
       const said = /^(yes|no)$/i.test(String(facts.work_authorized ?? "").trim());
-      r = pick ? { source: "verified", answer: pick, ask: null, modelCalls: 0, why: `${w.why} (the person's profile fact)` } : { path: `resolve:workauth/${workAuthSub(question, company, said)}`, source: "person", answer: null, ask: said ? askFor(question, company, p, `q:${questionKey(question, company)}`) : "fact:work_authorized", modelCalls: 0, why: workAuthWhy(question, company, said) };
+      // asr/qz (i9ability.mjs): "can you provide verification of identity and right to work" (U.S.), both facts confirmed: Yes.
+      if (!pick && i9AbilityOn()) { const i9 = i9Ability(question, facts, company, ctx.posting ?? null); const l9 = i9 ? (lines.length ? fitAnswer("Yes", lines, question) : "Yes") : null; if (l9) { r = { source: "verified", answer: l9, ask: null, modelCalls: 0, why: i9.why }; base = null; } }
+      if (r.source === "verified" && /Form I-9/.test(String(r.why ?? ""))) { /* settled above */ } else r = pick ? { source: "verified", answer: pick, ask: null, modelCalls: 0, why: `${w.why} (the person's profile fact)` } : { path: `resolve:workauth/${workAuthSub(question, company, said)}`, source: "person", answer: null, ask: said ? askFor(question, company, p, `q:${questionKey(question, company)}`) : "fact:work_authorized", modelCalls: 0, why: workAuthWhy(question, company, said) };
       base = r.ask ?? base;
     }
   }
@@ -822,6 +833,13 @@ function resolveLayers(question0, options = [], ctx0 = {}) {
     } catch { /* the person, below */ }
   }
   if (open(r)) return done({ path: r.path ?? "resolve:open", source: "person", answer: null, ask: askFor(question, company, p, base), modelCalls: 0, why: r.why ?? null, verified: false });
+  // asr/qz (jobcountry.mjs): the person's U.S. work facts never answer for "the country where this job is based" when the
+  // posting is plainly in another country.
+  {
+    let lt = null;
+    try { lt = legalTopic(question, company); } catch { lt = null; }
+    if ((lt === "workauth" || lt === "sponsorship") && jobCountryElsewhere(question, ctx.posting ?? null)) return done({ path: "resolve:workauth/job-country-elsewhere", source: "person", answer: null, ask: askFor(question, company, p, base), modelCalls: 0, why: "work authorization asked of the posting's country, which is not the United States", verified: false });
+  }
   // 5: checked again.
   const v = verifyAnswer(question, lines, r, { ...ctx, profile: p });
   if (!v.ok) return done({ path: "resolve:verify-refused", source: "person", answer: null, ask: askFor(question, company, p, base), modelCalls: 0, why: `verification refused: ${v.why}`, verified: false, refused: true });
@@ -1109,6 +1127,15 @@ export async function resolvePass(o) {
   }
   const { items: remaining, order } = consolidate(plans.filter(({ job }) => !ready.some((r) => r.job.id === job.id)));
   const out = { resolved: resolvedItems, released, releasable: ready.length, remaining, order, postings: plans.length, items, byCategory, byClass, releasedIds: ready.map(({ job }) => job.id), workLeft, workHeld };
+  // asr/qz (foundation.mjs): the one-time items this person's pass waits on, each tried without asking (counted only,
+  // never written), for the log and the panel's "confirm these once" list. Only where asked for (the pass's own run).
+  if (o.foundation) {
+    try {
+      const { foundation } = await import("./foundation.mjs");
+      const readyIds = new Set(ready.map(({ job }) => job.id));
+      out.foundation = foundation(remaining, order, { plans: plans.filter(({ job }) => !readyIds.has(job.id)), ctx, resolvePosting, mayRelease, budgetMs: o.foundationBudgetMs ?? 60_000 });
+    } catch { out.foundation = null; }
+  }
   // asr/qz (qzero.mjs): the plans and the context, for the diagnostic only; not enumerable, so never kept or serialized.
   Object.defineProperty(out, "plans", { value: plans, enumerable: false });
   Object.defineProperty(out, "ctx", { value: ctx, enumerable: false });
@@ -1130,11 +1157,16 @@ export function orderedRemaining(remaining = [], order = []) {
 
 /** The pass's own record for the panel (migration 20261203130000): counts and the consolidated items; feature-detected. */
 export async function keepPass(db, r, source = "round") {
+  // asr/qz: the foundational list rides in detail; a row the database refuses with it is kept without it, never lost.
+  if (Array.isArray(r?.foundation)) { const ok = await keepPass0(db, r, source); return ok ? ok : keepPass0(db, { ...r, foundation: null }, source); }
+  return keepPass0(db, r, source);
+}
+async function keepPass0(db, r, source = "round") {
   const remaining = orderedRemaining(r.remaining, r.order).slice(0, 60).map((e) => ({ ask: e.ask, kind: e.kind, layer: e.layer ?? "yours", label: String(e.label ?? "").slice(0, 300), options: (e.options ?? []).slice(0, 30), postings: e.postings, frees_alone: e.freesAlone, frees_in_order: e.freesInOrder, freed_so_far: e.freedSoFar, cut: Boolean(e.cut), job_ids: e.jobIds.slice(0, 200) }));
   return db("resolve_passes?on_conflict=user_id,source", {
     method: "POST",
     headers: { Prefer: "resolution=merge-duplicates,return=minimal" },
-    body: JSON.stringify([{ source, at: new Date().toISOString(), resolved: r.resolved, released: r.released, remaining_count: r.remaining.length, remaining, detail: { byLayer: (r.remaining ?? []).reduce((t, e) => { const k = e.layer ?? "yours"; t[k] = (t[k] ?? 0) + 1; return t; }, {}), postings: r.postings, items: r.items, releasable: r.releasable, byCategory: r.byCategory, byClass: r.byClass } }]),
+    body: JSON.stringify([{ source, at: new Date().toISOString(), resolved: r.resolved, released: r.released, remaining_count: r.remaining.length, remaining, detail: { byLayer: (r.remaining ?? []).reduce((t, e) => { const k = e.layer ?? "yours"; t[k] = (t[k] ?? 0) + 1; return t; }, {}), postings: r.postings, items: r.items, releasable: r.releasable, byCategory: r.byCategory, byClass: r.byClass, ...(Array.isArray(r.foundation) ? { foundation: foundationKept(r.foundation), foundationAt: new Date().toISOString() } : {}) } }]),
   }).then(() => true, () => false);
 }
 
@@ -1319,7 +1351,7 @@ async function pass() {
   const rules = await ruleHeldOf(db);
   let r;
   try {
-    r = await resolvePass({ db, ruleHeld: rules?.fixed ?? null, keep: true, source: process.env.RESOLVE_SOURCE === "button" ? "button" : "round" });
+    r = await resolvePass({ db, ruleHeld: rules?.fixed ?? null, keep: true, foundation: true, source: process.env.RESOLVE_SOURCE === "button" ? "button" : "round" });
   } catch (e) {
     // A failed read: nothing released, nothing called the person's, and the last pass on record left as it is.
     if (e instanceof RecordReadError) { console.log(readFailedLine(e.what, "nothing is released and the last pass on record is kept")); return; }
@@ -1334,6 +1366,11 @@ async function pass() {
     const plans = r.plans ?? [];
     const d = diagnose(plans, r.ctx ?? {}, { hasResume: Boolean(String(r.ctx?.profile?.resume_text ?? "").trim()) });
     for (const l of diagnosticLines(d, [...new Set(plans.map(({ job }) => String(job?.company ?? "")).filter(Boolean))])) console.log(l);
+    // The one-time items (foundation.mjs, computed in the pass and kept for the panel): each person's list, counts only.
+    const said = r.ctx?.profile?.statements?.resume_complete ?? null;
+    console.log(`question zero: employment history confirmed complete (statement:resume_complete) ${said ? `answered ${said}` : "not answered"}${r.ctx?.at?.resume_complete ? ` at ${String(r.ctx.at.resume_complete).slice(0, 10)}` : ""}; statements answered ${Object.keys(r.ctx?.profile?.statements ?? {}).sort().join(", ") || "none"}`);
+    const { foundationLines } = await import("./foundation.mjs");
+    for (const l of foundationLines(r.foundation ?? [])) console.log(l);
   } catch (e) { console.log(`question zero: not measured (${String(e?.name ?? "error")})`); }
 }
 

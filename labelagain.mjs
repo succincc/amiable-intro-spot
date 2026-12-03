@@ -35,7 +35,7 @@ function leftOut(part, whole, cutShort = false) {
   return dropped;
 }
 
-export function onceAsked(label) {
+function onceAskedAtMark(label) {
   const raw = String(label ?? "").replace(/\s+/g, " ").trim();
   const at = raw.indexOf("?");
   if (at < 0 || at === raw.length - 1) return raw;
@@ -89,4 +89,41 @@ export function onceAsked(label) {
     if (ck[0] !== fk[0] && !field) return raw;
   }
   return first;
+}
+
+/**
+ * asr/qz (production resolve run 47087550507): the same doubled label where no question mark divides the copies ("will
+ * you ... require sponsorship for employment visa status (e.g., h-1b visa status, etc) will you ... require for visa
+ * status (e.g., ...)"), or where the first copy's own examples follow its mark ("...united states? (e.g. f-1, opt-ead)
+ * do you now ... require to work in the united states? (e.g. ...)"). The second copy starts with the first copy's first
+ * four words; every word of it is a word of the first, in order (the last may be cut short); it leaves out at most
+ * three of the first's words (the emphasised ones), never a "not", "no" or "never"; and it is at least a third of the
+ * first. Then the first copy, as written; otherwise the label unchanged. Pure.
+ */
+function copiedByWords(raw) {
+  const fw = wordsOf(raw);
+  if (fw.length < 10) return raw;
+  const head = fw.slice(0, 4).map((w) => w.split("").map((ch) => ch.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("['\u2019]?"));
+  const re = new RegExp(`(^|[^a-z0-9+])${head.join("[^a-z0-9+]+")}(?![a-z0-9+])`, "gi");
+  const bare = (x) => wordsOf(x.replace(/\([^)]*\)/g, " "));
+  for (const m of raw.matchAll(re)) {
+    const at = m.index + m[1].length;
+    if (at === 0) continue;
+    const first = raw.slice(0, at).trim();
+    const second = raw.slice(at).trim();
+    const fk = wordsOf(first);
+    const sk = wordsOf(second);
+    if (sk.length < 3 || sk.length * 3 < Math.min(fk.length, 30) || sk[0] !== fk[0]) continue;
+    const cut = !/[?.)]$/.test(second);
+    const dropped = leftOut(sk, fk, cut) ?? leftOut(bare(second), bare(first), cut);
+    if (!dropped || dropped.length > 3 || dropped.some((w) => NEGATION.has(w))) continue;
+    return first;
+  }
+  return raw;
+}
+
+export function onceAsked(label) {
+  const raw = String(label ?? "").replace(/\s+/g, " ").trim();
+  const once = onceAskedAtMark(label);
+  return once !== raw ? once : copiedByWords(raw);
 }

@@ -74,9 +74,15 @@ jobs:
         run: |
           set -uo pipefail
           rounds=$(gh api "repos/$REPO/actions/workflows/apply.yml/runs?per_page=20" --jq '[.workflow_runs[] | select(.status != "completed")] | length' 2>/dev/null || echo 1)
-          if [ "${rounds:-1}" != "0" ]; then
+          # asr/qz: never starved. A pass that has not run for a whole period (6 h) goes on beside the round, as the
+          # "resolve" event always has (its release is a guarded update of parked rows only: never a row a round holds).
+          lastpass=$(gh api "repos/$REPO/actions/workflows/answers.yml/runs?branch=main&status=completed&per_page=1" --jq '.workflow_runs[0].created_at // empty' 2>/dev/null || true)
+          age=$(( $(date -u +%s) - $(date -u -d "${lastpass:-now}" +%s 2>/dev/null || date -u +%s) ))
+          if [ "${rounds:-1}" != "0" ] && [ "$age" -lt 21600 ]; then
             echo "an application round is queued or running, or could not be counted; the pass waits for the clock's next look"
             echo "skip=true" >> "$GITHUB_OUTPUT"
+          elif [ "${rounds:-1}" != "0" ]; then
+            echo "an application round is running, and the pass has not run for $(( age / 3600 )) h: it goes on beside it"
           else
             echo "no application round is running; the pass goes on"
           fi

@@ -285,6 +285,10 @@ export function coreQuestion(question, company = "") {
   // The same question again, once or more (a label read twice).
   while (fk && rest.startsWith(fk)) rest = rest.slice(fk.length).trim();
   if (!rest) return { text: first, followUp: false };
+  // asr/qz: what follows is only the form telling its current employees to apply internally ("current employees:
+  // please apply via your internal account instead", "if you currently work for X please close this application and
+  // apply via the internal career site"): it asks nothing, and the question is the first.
+  if (INTERNAL_APPLY.test(rest) && !/\b(if (yes|so)|please (provide|list|enter|explain|describe|state|give)|when|where|dates?)\b/.test(rest)) return { text: first, followUp: false };
   // The same again after a word or two (a name, "required"), perhaps cut short.
   {
     const rw = rest.split(" ");
@@ -295,6 +299,8 @@ export function coreQuestion(question, company = "") {
   }
   return INSTRUCTION.test(rest) && OTHER_FIELDS.test(rest) && !THIS_FIELD.test(rest) ? { text: first, followUp: true } : twice(raw, company);
 }
+
+const INTERNAL_APPLY = /\bapply (via|through|on|using) (your |the |our )?internal\b|\binternal (career|careers|job|jobs|website|site|portal|account)\b/;
 
 // A label read twice with a word or two between the copies (a name, "required"):
 // the question as far as both copies say it, where what lies between holds

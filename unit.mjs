@@ -14587,5 +14587,119 @@ if (process.features?.typescript) {
   ], [false, false, true, false, false, false, true, false]);
 }
 
+{
+  // asr/qz: an empty employer slot (blankfirm.mjs, built OFF until the owner decides) and an internal-application notice after a prior-employment question.
+  const B = await import("./blankfirm.mjs");
+  const AP = await import("./answerpath.mjs");
+  check("blankfirm: the posting's employer put into an empty slot only; a named employer, another question or no employer unchanged; off by default", [
+    B.fillBlankFirm("do you now or have you previously worked for inc. or any of its subsidiaries?", "Globex"),
+    B.fillBlankFirm("have you previously been employed by", "Globex"),
+    B.fillBlankFirm("have you worked for Initech?", "Globex"),
+    B.fillBlankFirm("do you have experience with or without supervision?", "Globex"),
+    B.fillBlankFirm("have you previously been employed by", ""),
+    B.blankFirmOn({}), B.blankFirmOn({ QZ_BLANK_FIRM: "1" }),
+  ], ["do you now or have you previously worked for Globex or any of its subsidiaries?", "have you previously been employed by Globex?", "have you worked for Initech?", "do you have experience with or without supervision?", "have you previously been employed by", false, true]);
+  check("coreQuestion: an internal-application notice after the question asks nothing; a follow-up asking details still does", [
+    AP.coreQuestion("have you been employed by Globex? **current employees: please apply via your internal workday account instead.**", "Globex").text,
+    AP.coreQuestion("have you worked for Globex? if you currently work for Globex please close this application and apply via the internal career site.", "Globex").text,
+    AP.coreQuestion("have you worked for Globex? if yes, please provide your dates and apply via the internal career site.", "Globex").text === "have you worked for Globex?",
+  ], ["have you been employed by Globex?", "have you worked for Globex?", false]);
+}
+{
+  // asr/qz (i9ability.mjs, built OFF until the owner decides): ability to provide I-9 verification, U.S., both facts confirmed.
+  const I = await import("./i9ability.mjs");
+  const both = { work_authorized: "Yes", needs_sponsorship: "No" };
+  check("i9ability: Yes only for the ability to provide U.S. verification with both facts confirmed; never which documents, another country, one fact, or a posting outside the U.S.; off by default", [
+    I.i9Ability("Can you provide verification of both your identity and authorization to work in the United States, to the extent required by law?", both)?.answer ?? null,
+    I.i9Ability("Upon hire, can you provide verification of your identity and legal right to work in the country where this job is located?", both, "", { location: "Trenton, NJ" })?.answer ?? null,
+    I.i9Ability("Upon hire, can you provide verification of your identity and legal right to work in the country where this job is located?", both, "", { location: "Toronto, Canada" }),
+    I.i9Ability("Which documents can you provide to verify your identity and right to work in the United States?", both),
+    I.i9Ability("Can you provide verification of your right to work in Canada?", both),
+    I.i9Ability("Can you provide verification of your identity and authorization to work in the United States?", { work_authorized: "Yes", needs_sponsorship: null }),
+    I.i9Ability("Can you provide verification of your identity and authorization to work in the United States?", { work_authorized: "No", needs_sponsorship: "No" }),
+    I.i9AbilityOn({}), I.i9AbilityOn({ QZ_I9_ABILITY: "1" }),
+  ], ["Yes", "Yes", null, null, null, null, null, false, true]);
+}
+
+{
+  // asr/qz: what the employment-history statement alone would settle (qzero.mjs whatIf: counted only), and the person's own address parts.
+  process.env.RESOLVEALL_IMPORT_ONLY = "1";
+  const ra = await import("./resolveall.mjs");
+  const Q = await import("./qzero.mjs");
+  const F = await import("./fieldanswer.mjs");
+  const roles = [{ company: "Northwind Traders", title: "Store Manager", start_date: "2021-01", end_date: "" }];
+  const ctx = { profile: { full_name: "Pat Example", country: "United States", city: "Trenton", state: "NJ", resume_text: "PAT EXAMPLE\nStore Manager | Northwind Traders | 2021 - Present\n", statements: {} }, roles, at: {}, facts: {}, answers: [], selfid: {} };
+  const job = { id: 7, company: "Globex", status: "needs_help", help_reason: "incomplete", last_error: "Filled 9 fields, but 1 required items are still empty. Stopped before clicking: Have you previously worked for Globex?" };
+  const plans = [{ job, plan: ra.resolvePosting(job, ctx) }];
+  const w = Q.whatIf(plans, ctx, Q.historyComplete, ra.resolvePosting, ra.mayRelease);
+  check("qzero whatIf: the history statement settles a prior-employment stop (counted, never written); without it the posting waits", [plans[0].plan.answerable, w.postings, w.settled, w.releasable, w.items, Q.whatIf(plans, ctx, Q.historyComplete, ra.resolvePosting, ra.mayRelease, -1).read], [false, 1, 1, 1, 1, 0]);
+  const p = { country: "United States", city: "Trenton", state: "NJ" };
+  check("fieldanswer: the person's own address parts; never a bare or a work history's address", [
+    F.fieldAnswer("Legal Address - Country", [], p)?.answer ?? null, F.fieldAnswer("Home Address - City", [], p)?.answer ?? null,
+    F.fieldAnswer("Address - Country", [], p), F.fieldAnswer("Work History Address - Country", [], p), F.fieldAnswer("What is your current location?", [], p)?.answer ?? null,
+    F.fieldAnswer("GitHub profile URL", [], { github_url: "https://github.com/x" })?.answer ?? null, F.fieldAnswer("GitHub profile URL", [], {}), F.fieldAnswer("GitHub stars", [], { github_url: "https://github.com/x" }),
+  ], ["United States", "Trenton", null, null, "Trenton, NJ", "https://github.com/x", null, null]);
+}
+
+{
+  // asr/qz: a label said twice with no question mark between its copies (production resolve run 47087550507), read once; never two questions joined.
+  const { onceAsked } = await import("./labelagain.mjs");
+  const F = "will you now or in the future require the company to file, transfer, and/or sponsor an immigration case for employment visa status (e.g., h-1b visa status) will you now or in the future require the company to file, transfer, and/or an immigration case for visa status (e.g., h-1b visa status)";
+  check("onceAsked: copies without a mark between them are one question; a different second question, a dropped not, or many dropped words are not", [
+    onceAsked(F),
+    onceAsked("do you now, or will you in the future, require sponsorship to work in the united states? (e.g. f-1, opt-ead, h-1b, etc.) do you now, or will you in the future, require to work in the united stat"),
+    onceAsked("do you require sponsorship to work in canada do you require sponsorship to work in the united states"),
+    onceAsked("are you able to work weekends and holidays and nights are you able to work weekends"),
+    onceAsked("are you able to work weekends and holidays are you able to work nights"),
+    onceAsked("are you not able to perform the essential functions are you able to perform the essential functions"),
+  ], ["will you now or in the future require the company to file, transfer, and/or sponsor an immigration case for employment visa status (e.g., h-1b visa status)",
+    "do you now, or will you in the future, require sponsorship to work in the united states? (e.g. f-1, opt-ead, h-1b, etc.)",
+    "do you require sponsorship to work in canada do you require sponsorship to work in the united states",
+    "are you able to work weekends and holidays and nights",
+    "are you able to work weekends and holidays are you able to work nights",
+    "are you not able to perform the essential functions are you able to perform the essential functions"]);
+}
+
+{
+  // asr/qz (jobcountry.mjs): "the country where this job is based" is the United States only for a posting plainly there; elsewhere the U.S. facts never answer.
+  process.env.RESOLVEALL_IMPORT_ONLY = "1";
+  const ra = await import("./resolveall.mjs");
+  const J = await import("./jobcountry.mjs");
+  const facts = { work_authorized: "Yes", needs_sponsorship: "No" };
+  const ctx = (location, f = facts) => ({ profile: { country: "United States", ...f, statements: {} }, facts: f, roles: [], answers: [], at: {}, selfid: {}, posting: { company: "Globex", location } });
+  const ans = (q, c) => { const r = ra.resolveQuestion(q, ["Yes", "No"], c); return r.source === "person" ? null : r.answer; };
+  const Q1 = "Are you legally eligible for employment in the country where this job is based?";
+  const Q2 = "Are you legally authorized to work in the country where this job is located without sponsorship?";
+  check("job country: a U.S. posting reads as the United States; a posting elsewhere, none, or no facts stays the person's", [
+    ans(Q1, ctx("Trenton, NJ")), ans(Q2, ctx("Trenton, NJ")), ans(Q1, ctx("Toronto, ON, Canada")), ans(Q2, ctx("Toronto, ON, Canada")), ans(Q1, ctx("")), ans(Q1, ctx("Trenton, NJ", { work_authorized: null, needs_sponsorship: null })),
+    J.jobCountryUS("Do you like the country where this job is based?", { location: "London, United Kingdom" }),
+  ], ["Yes", "Yes", null, null, null, null, "Do you like the country where this job is based?"]);
+}
+
+{
+  // asr/qz (foundation.mjs): the one-time items a pass waits on, each tried without asking (counted only, never written).
+  process.env.RESOLVEALL_IMPORT_ONLY = "1";
+  const ra = await import("./resolveall.mjs");
+  const F = await import("./foundation.mjs");
+  const roles = [{ company: "Northwind Traders", title: "Store Manager", start_date: "2021-01", end_date: "" }];
+  const ctx = { profile: { full_name: "Pat Example", country: "United States", resume_text: "PAT EXAMPLE\nStore Manager | Northwind Traders | 2021 - Present\n", statements: {} }, roles, at: {}, facts: {}, answers: [], selfid: {} };
+  const note = (q) => `Filled 9 fields, but 1 required items are still empty. Stopped before clicking: ${q}`;
+  const jobs = [
+    { id: 1, company: "Globex", status: "needs_help", help_reason: "incomplete", last_error: note("Have you previously worked for Globex?") },
+    { id: 2, company: "Initech", status: "needs_help", help_reason: "incomplete", last_error: note("Have you ever been employed by Initech?; Are you willing to take a pre-employment drug screen?") },
+    { id: 3, company: "Umbrella", status: "needs_help", help_reason: "incomplete", last_error: note("Are you willing to take a pre-employment drug screen?") },
+  ];
+  const plans = jobs.map((job) => ({ job, plan: ra.resolvePosting(job, ctx) }));
+  const { items, order } = ra.consolidate(plans);
+  const list = F.foundation(items, order, { plans, ctx, resolvePosting: ra.resolvePosting, mayRelease: ra.mayRelease });
+  const kept = F.foundationKept(list);
+  check("foundation: each one-time item with its postings, what it alone releases, and what an answer tried without asking would release; the context unchanged; kept short for the panel", [
+    list.map((f) => [f.ask, f.postings, f.alone, f.hypothesis?.value, f.hypothesis?.releasable]), ctx.profile.statements, ctx.profile.standing_answers ?? null,
+    kept.map((k) => Object.keys(k).join(",")), F.hypothesisFor("profile:citizenship"), F.hypothesisFor("standing:how_heard"),
+  ], [[["statement:resume_complete", 2, 1, "Yes", 1], ["standing:drug_screen", 2, 1, "Yes", 1]], {}, null,
+    ["ask,label,postings,alone,in_order,value,releasable,settled", "ask,label,postings,alone,in_order,value,releasable,settled"], null, null]);
+}
+
+
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);
