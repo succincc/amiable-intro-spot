@@ -83,6 +83,15 @@ async function openFoundation(db: Db | null): Promise<string[]> {
       // "verified" (the person's own) and "derived" (implied by what they said) are settled.
       if (v === "unverified" || v === "missing") out.push(k);
     }
+    // Question Zero 2.0: the same one-time facts as "Confirm these once" (the pass's, and the universal ones a new
+    // member confirms before any pass), by their ask, most applications released first.
+    try {
+      const { readFoundation } = await import("@/lib/foundation.server");
+      const f = await readFoundation(db);
+      for (const i of f.items) if (!i.answeredSincePass && !out.includes(i.ask)) out.push(i.ask);
+    } catch {
+      /* the review's facts alone, as before */
+    }
     return out.slice(0, 40);
   } catch {
     return [];

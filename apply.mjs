@@ -119,6 +119,7 @@ import { frameGoneOutcome } from "./framegone.mjs";
 import { unseenCheckRefusal } from "./stoprecovery.mjs";
 import { isBlocked, BLOCKED_REASON } from "./blocked.mjs";
 import { sameAnswer, optionMeaning, placeOption, ageOption, answerIndex, groupWaiting, withRemembered, questionKey } from "./normalize.mjs";
+import { DOB_FIELD } from "./factkeys.mjs"; // cert/qz2 (QZERO): the never-typed date-of-birth rule
 import { confirmedQualifications, qualificationLines } from "./candidate.mjs";
 import { GONE_RE, portalDown, PORTAL_DOWN_NOTE } from "./gone.mjs";
 import { refixedStop, markedOfferable, unprovenOffer, setOutAfterOffer, SET_OUT_MARK, RETRYABLE_PARKED, MARK as REFIX_MARK, staleShares, STALE_A_ROUND } from "./refixed.mjs";
@@ -11919,6 +11920,8 @@ async function applyToJobOnce(context, job, profile, answers) {
   const lookupSaved = (label) => {
     const l = String(label ?? "").trim();
     if (!l) return null;
+    // cert/qz2 (QZERO's hunk): a saved answer is never typed into a date-of-birth field or one of its parts.
+    if (DOB_FIELD.test(questionKey(l))) return null;
     // "Have you ever worked for this company?" answered once is that
     // employer's answer, not the next one's.
     if (aboutEmployer(l, job?.company ?? "")) {
@@ -13173,6 +13176,8 @@ async function applyToJobOnce(context, job, profile, answers) {
             continue;
           }
           if (existing && existing.trim()) { skips.prefilled++; continue; }
+          // cert/qz2 (QZERO's hunk; owner's standing rule): a date of birth, or its day, month or year, is never typed.
+          if (DOB_FIELD.test(questionKey(label))) { skips.no_answer++; continue; }
           // fc-thru3: a date box of one work-experience block (workblock.mjs) is
           // answered only from the role that block is, never from the latest
           // role: none on the record, or a current role's end, and it is left.
@@ -16664,7 +16669,7 @@ async function refreshAnswers(profile) {
     }
     return;
   }
-  const NEVER = /social security|\bssn\b|date of birth|birth ?date|birthday|\bdob\b|^pass(code|word)\b|^(prefix|suffix|title|salutation)\b/i;
+  const NEVER = /social security|\bssn\b|date of birth|birth ?date|birthday|\bdob\b|birth (day|month|year)|(day|month|year) of birth|^pass(code|word)\b|^(prefix|suffix|title|salutation)\b/i;
   // What is already answered, by the question however it is written: a
   // question waiting here that is one of those in another writing has its
   // answer already (normalize.mjs), and does not wait for the person again.

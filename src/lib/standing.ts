@@ -23,7 +23,9 @@ export type StandingKey =
   | "ai_screening"
   | "future_roles"
   | "how_heard"
-  | "relative_employers";
+  | "relative_employers"
+  | "relative_former_employers"
+  | "contact_employers";
 
 export type StandingEntry = { value: string; at: string };
 export type StandingAnswers = Partial<Record<StandingKey, StandingEntry>>;
@@ -92,6 +94,19 @@ export const STANDING: Record<StandingKey, { label: string; kind: StandingKind; 
   relative_employers: {
     label:
       'Where does a relative or a member of your household work, as far as you know? List the employers, or say "none" (none that you know of) or "unsure".',
+    kind: "text",
+    max: 400,
+  },
+  // Question Zero 2.0 (contacts.mjs): the past, and friends and contacts, in the same form.
+  relative_former_employers: {
+    label:
+      'Where did a relative or a member of your household WORK IN THE PAST, as far as you know? List the employers, or say "none" (none that you know of) or "unsure".',
+    kind: "text",
+    max: 400,
+  },
+  contact_employers: {
+    label:
+      'Where do your friends or personal or professional contacts work now, as far as you know? List the employers, or say "none" (none that you know of) or "unsure".',
     kind: "text",
     max: 400,
   },

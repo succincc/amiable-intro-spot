@@ -139,6 +139,20 @@ export const STANDING = {
     max: 400,
     asks: () => false,
   },
+  // Question Zero 2.0 (contacts.mjs): the past, and friends and contacts, said once in the same form; never answered
+  // as standing questions themselves: scoped relations questions are matched against them.
+  relative_former_employers: {
+    label: "Where did a relative or a member of your household WORK IN THE PAST, as far as you know? List the employers, or say \"none\" (none that you know of) or \"unsure\".",
+    kind: "text",
+    max: 400,
+    asks: () => false,
+  },
+  contact_employers: {
+    label: "Where do your friends or personal or professional contacts work now, as far as you know? List the employers, or say \"none\" (none that you know of) or \"unsure\".",
+    kind: "text",
+    max: 400,
+    asks: () => false,
+  },
 };
 
 export const STANDING_KEYS = Object.keys(STANDING);

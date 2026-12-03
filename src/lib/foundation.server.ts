@@ -27,6 +27,8 @@ export type FoundationItem = {
   /** The pass read only part of its postings within its time budget: `releases` is a floor ("at least"). */
   atLeast: boolean;
   answeredSincePass: boolean;
+  /** Question Zero 2.0: one of the universal facts every member confirms once, listed before any pass asks it. */
+  universal?: boolean;
 };
 
 export type FoundationState = { ready: boolean; at: string | null; items: FoundationItem[] };
@@ -73,6 +75,61 @@ export function foundationItems(
     .sort((a, b) => b.releases - a.releases || b.postings - a.postings);
 }
 
+/**
+ * Question Zero 2.0: the facts every member confirms once (each settles a family of questions on every employer's
+ * form): listed for a new member before any pass, and for everyone until given. Labels are the person's.
+ */
+export const UNIVERSAL_FOUNDATION: { ask: string; label: string }[] = [
+  {
+    ask: "statement:resume_complete",
+    label:
+      "Does your work history list every employer you have ever worked for (as an employee, contractor, consultant, temporary or contingent worker, or intern), up to today?",
+  },
+  {
+    ask: "standing:relative_employers",
+    label:
+      "Where does a relative or a member of your household work now, as far as you know? (a list, or none, or unsure)",
+  },
+  {
+    ask: "standing:relative_former_employers",
+    label:
+      "Where did a relative or a member of your household work in the past, as far as you know? (a list, or none, or unsure)",
+  },
+  {
+    ask: "standing:contact_employers",
+    label:
+      "Where do your friends or personal or professional contacts work now, as far as you know? (a list, or none, or unsure)",
+  },
+  {
+    ask: "profile:date_of_birth",
+    label:
+      "Your date of birth (optional; kept private; never typed into a form: used only to answer age questions yes or no, or by age range)",
+  },
+];
+
+/** Pure: the universal facts not on the pass's list and not yet given, after the pass's own (releases unknown: 0, at least). */
+export function withUniversal(
+  items: FoundationItem[],
+  answered: Map<string, number>,
+  dobOnFile: boolean,
+): FoundationItem[] {
+  const have = new Set(items.map((i) => i.ask));
+  const more = UNIVERSAL_FOUNDATION.filter(
+    (u) =>
+      !have.has(u.ask) && !answered.has(u.ask) && !(u.ask === "profile:date_of_birth" && dobOnFile),
+  ).map((u) => ({
+    ask: u.ask,
+    label: u.label,
+    postings: 0,
+    releases: 0,
+    measured: false,
+    atLeast: true,
+    answeredSincePass: false,
+    universal: true,
+  }));
+  return [...items, ...more];
+}
+
 export async function readFoundation(db: Db): Promise<FoundationState> {
   const { data, error } = await db.from("resolve_passes").select("source, at, detail").limit(2);
   if (error) return { ready: false, at: null, items: [] };
@@ -80,11 +137,24 @@ export async function readFoundation(db: Db): Promise<FoundationState> {
     .filter((r) => r?.detail && Array.isArray(r.detail.foundation) && r.at)
     .sort((a, b) => String(b.at).localeCompare(String(a.at)));
   const newest = rows[0];
-  if (!newest) return { ready: true, at: null, items: [] };
   const answered = await answeredAt(db).catch(() => new Map<string, number>());
+  let dobOnFile = false;
+  try {
+    const { data: prof } = await db.from("profile").select("date_of_birth").limit(1).maybeSingle();
+    dobOnFile = Boolean(
+      String((prof as { date_of_birth?: unknown } | null)?.date_of_birth ?? "").trim(),
+    );
+  } catch {
+    dobOnFile = false;
+  }
+  if (!newest) return { ready: true, at: null, items: withUniversal([], answered, dobOnFile) };
   return {
     ready: true,
     at: String(newest.at),
-    items: foundationItems(newest.detail?.foundation, answered, String(newest.at)),
+    items: withUniversal(
+      foundationItems(newest.detail?.foundation, answered, String(newest.at)),
+      answered,
+      dobOnFile,
+    ),
   };
 }

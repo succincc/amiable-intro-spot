@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { foundationItems, readFoundation } from "./foundation.server";
+import {
+  UNIVERSAL_FOUNDATION,
+  foundationItems,
+  readFoundation,
+  withUniversal,
+} from "./foundation.server";
 
 describe("foundation (Confirm these once)", () => {
   const kept = [
@@ -72,8 +77,22 @@ describe("foundation (Confirm these once)", () => {
       { source: "button", at: "2026-12-03T10:00:00Z", detail: { foundation: kept } },
     ];
     const s = await readFoundation(db(two));
-    expect([s.ready, s.at, s.items.length]).toEqual([true, "2026-12-03T10:00:00Z", 3]);
-    expect((await readFoundation(db([]))).items).toEqual([]);
+    // The pass's three, then the universal facts it did not list (resume_complete is on its list).
+    expect([s.ready, s.at, s.items.length]).toEqual([true, "2026-12-03T10:00:00Z", 7]);
+    expect(s.items.slice(3).every((i) => i.universal && i.releases === 0 && i.atLeast)).toBe(true);
+    // No pass yet (a new member): the universal facts, each once.
+    expect((await readFoundation(db([]))).items.map((i) => i.ask)).toEqual(
+      UNIVERSAL_FOUNDATION.map((u) => u.ask),
+    );
     expect((await readFoundation(db(null, { message: "x" }))).ready).toBe(false);
+  });
+
+  it("lists a universal fact only until it is given (the date of birth by the profile)", () => {
+    const answered = new Map([["standing:relative_employers", 1]]);
+    expect(withUniversal([], answered, true).map((i) => i.ask)).toEqual([
+      "statement:resume_complete",
+      "standing:relative_former_employers",
+      "standing:contact_employers",
+    ]);
   });
 });
