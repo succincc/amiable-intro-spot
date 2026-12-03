@@ -14179,5 +14179,37 @@ if (process.features?.typescript) {
 
 
 
+{
+  // asr/disc: Phenom sites where openings were met are read every run (not only on their turn); a site on a system
+  // with a reader of its own stays with knownLists; one read this run already is not read twice; at most `max`.
+  process.env.DISCOVER_IMPORT_ONLY = "1";
+  const D = await import("./discover.mjs");
+  const state = { s: {
+    ph1: { phenom: "https://careers.example-big.test/us/en/search-results", site: { name: "Example Big", url: "https://careers.example-big.test/us/en", domain: "example-big.test" } },
+    ph2: { phenom: "https://jobs.example-two.test/search-results", site: { name: "Example Two", url: "https://jobs.example-two.test/", domain: "example-two.test" } },
+    ph3: { phenom: "https://jobs.example-three.test/search-results", site: { name: "Example Three", url: "https://jobs.example-three.test/", domain: "example-three.test" } },
+    sys: { phenom: "x", sys: { name: "breezy", where: { list: "https://x.breezy.hr/json" } }, site: { name: "S", url: "https://s.test/", domain: "s.test" } },
+    plain: { site: { name: "Plain", url: "https://plain.test/careers", domain: "plain.test" } },
+  } };
+  const got = D.phenomSites(state, [{ key: "ph2" }], 20);
+  check("discover: Phenom sites with openings met before are read every run, once, within their share", [
+    got.map((x) => x.key), got.every((x) => x.phenom && !x.listOnly), D.phenomSites(state, [], 1).length, D.phenomSites(state, [], 0).length,
+  ], [["ph1", "ph3"], true, 1, 0]);
+}
+{
+  // asr/disc: natcat's unsupported-platform loss, by system, each with how it is handled (counts only).
+  const cv = await import("./convert.mjs");
+  const sr = await import("./sysread.mjs");
+  const row = (state, system, extra = {}) => ({ state, signal: 0.6, domain: "on-record", verdict: system ? "S" : null, system, postings: 0, ...extra });
+  const rows = [row("NJ", "taleo"), row("NJ", "taleo"), row("NJ", "dayforce"), row("NJ", "phenom"), row("NJ", null, { verdict: "C", fail: "no-system" }), row("NJ", null, { verdict: "C", fail: "no-system" }),
+    row("NJ", "workday"), row("NY", "neogov"), row("NJ", "rippling")];
+  const lines = cv.unsupportedLines(cv.unsupportedBy(rows), { notRead: sr.NOT_READ, sysReaders: sr.READERS });
+  check("convert: the unsupported-platform loss by system, with how each is handled; supported systems not in it", lines, [
+    'conversion nj unsupported, by system: {"taleo (sysread: business edition only; enterprise not read: session)":2,"own page, no system recognised":2,"dayforce (not read: token)":1,"phenom (own site)":1}',
+    'conversion ny_pa unsupported, by system: {"neogov (not read: terms)":1}',
+  ]);
+}
+
+
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

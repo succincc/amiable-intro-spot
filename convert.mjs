@@ -187,6 +187,56 @@ export function rowsFromRecords({ candidates = [], companies = [], jobs = [], ba
   return rows;
 }
 
+/**
+ * asr/disc: the unsupported-platform loss by what it is, per region: the
+ * hiring system's name where one was recognised and nothing here reads it,
+ * else what the record says ("no system recognised" on the employer's own
+ * page, "queued for its adapter", ...). Counts only; a system's name is a
+ * product's, never an employer's.
+ */
+export function unsupportedBy(rows = []) {
+  const out = {};
+  for (const r of rows) {
+    if (stageOf(r).loss !== "unsupported_platform") continue;
+    const sys = String(r.system ?? "").toLowerCase();
+    const why = sys && !READERS.has(sys) ? sys
+      : r.fail === "no-system" ? "own page, no system recognised"
+        : r.fail === "adapter-pending" ? `${sys || "a system"}: queued for its adapter`
+          : r.fail === "unsupported-system" ? `${sys || "a system"}: no adapter`
+            : r.verdict === "C" ? "own careers page, no system recognised" : r.fail ? `other: ${r.fail}` : "other";
+    const g = regionOf(r.state);
+    (out[g] ??= {})[why] = (out[g][why] ?? 0) + 1;
+  }
+  return out;
+}
+
+/**
+ * How each system named in the loss is handled elsewhere, in a word:
+ * "own site" (read as the employer's own site by discover.mjs: its map, its
+ * JobPosting data, a Phenom page's own openings), "sysread" (a published
+ * list read by sysread.mjs in discover's turn), or why it is not read
+ * (sysread.mjs NOT_READ, shortened). `notRead` and `sysReaders` are handed
+ * in so this module stays pure.
+ */
+export function handledAs(system, { notRead = {}, sysReaders = {} } = {}) {
+  const s = String(system ?? "").toLowerCase();
+  if (sysReaders[s] && notRead[`${s} (enterprise)`]) return "sysread: business edition only; enterprise not read: session";
+  if (sysReaders[s]) return "sysread";
+  const why = notRead[s] ?? notRead[`${s} (enterprise)`];
+  if (!why) return null;
+  if (/own site/.test(why)) return "own site";
+  if (/terms/.test(why)) return "not read: terms";
+  if (/session|posted back/.test(why)) return "not read: session";
+  if (/token/.test(why)) return "not read: token";
+  if (/no date/.test(why)) return "not read: no dates";
+  return "not read";
+}
+
+/** Counts-only log lines for unsupportedBy: the largest twenty a region, each system with how it is handled. */
+export function unsupportedLines(u, how = {}) {
+  return Object.entries(u).map(([g, by]) => `conversion ${g} unsupported, by system: ${JSON.stringify(Object.fromEntries(Object.entries(by).sort((a, b) => b[1] - a[1]).slice(0, 20).map(([k, n]) => { const h = handledAs(k, how); return [h ? `${k} (${h})` : k, n]; })))}`);
+}
+
 /** Counts-only log lines for a funnel (no name, domain or place). */
 export function funnelLines(f) {
   const lines = [];

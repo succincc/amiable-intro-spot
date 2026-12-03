@@ -157,3 +157,67 @@ relevant to targets" against the 11,302 and 13,131 above.
   pages, local employers): not started; natcat's NJ conversion shows
   "unsupported platform" 596 of 976 as the largest loss, its systems not
   broken down in the log.
+
+## Increment 3: natcat's "unsupported platform" (asked 3 Dec, 05:23)
+
+### Production readings (counts only)
+
+- feeds.yml 47042180890 (slot 1, main, apply=false): owner matching 123
+  (remotive 50, jobicy 14, himalayas 34, weworkremotely 22, workingnomads 3;
+  remoteok timed out), 64 employers, 30 would be added (baseline
+  47008182854: 85, 34). Other people: 1, held back (test account or
+  autopilot off) 1, so the member pass added nothing in production today.
+  The two runs read different feed answers: too few to tell what the
+  synonyms did here.
+- verify.yml 47042183958 (slot 4, baseline): refused by its own rule, "an
+  audit never runs beside a production round" (exit 75). No baseline was
+  taken; the slot must be asked again when no round is running.
+- resolve.yml 47015164867, census of the shared list (8,675): "site read, no
+  system recognised" 2,112; on a system with no reader in the resolver's
+  terms: adp 208, ukg 105, paylocity 72 (all three read by adp.mjs, ukg.mjs
+  and boards.mjs from the "runs on X" note: not a loss), taleo 40, dayforce
+  39, applitrack 38, phenom 33, paycom 32, radancy 28, jibe 26 (sysread),
+  cornerstone 24, jobvite 17 (boards.mjs), paradox 16, avature 15, neogov
+  15, brassring 13, then 8 or fewer each.
+- jobposting.yml 47038154793 (the own-site JobPosting reader, catalogue
+  employers that failed): 104 sites a run, JobPosting found on 2, 0 fresh,
+  0 saved; 45 of 104 needed a browser. The framework already reads
+  schema.org JobPosting on own sites (jobposting.mjs; discover.mjs
+  employer_site); own sites rarely publish it.
+
+### Per system: reader, rules, applier
+
+| System (count) | Reader | Why / applier case |
+|---|---|---|
+| taleo (40) | business edition: sysread RSS; enterprise: none | enterprise lists answer only inside the page's session (sysread NOT_READ, earlier investigation, not repeated); applier: no adapter, account walls -> held ("none") |
+| dayforce (39), paycom (32), cornerstone (24) | none | list behind a token minted for the visit; applier: "none" |
+| applitrack (38) | none | pages written by script, no published data; applier: "none" (account) |
+| phenom (33) | discover employer_site (`phenomJobs`), now every run once openings were met (below) | the application address is taken only where it is the employer's own or a known system's; the applier names the system from it (apply.mjs `systemOf`): Workday, SuccessFactors and the like go to their adapters, the rest to the general filler ("other") |
+| radancy (28), symphony talent, clinch | discover employer_site (maps, JobPosting) | applier: from the application address, as phenom |
+| jibe (26) | sysread | applier: iCIMS behind it (adapter) |
+| paradox (16), avature (15), brassring (13) | none | paradox: chat flow; avature: feed cut to 20, no text; brassring: session |
+| neogov (15) | never | its terms forbid programs (terms.mjs) |
+
+No new reader was built: the systems at the top of the loss either have a
+reader already (read elsewhere, counted as unsupported by convert.mjs's
+own list) or publish no list a program may read within the rules, as
+earlier investigations found. Guessing a shape that cannot be seen from
+here (the build machine reaches no employer site) would only add a reader
+that reads nothing.
+
+| # | Item | Acceptance | Status | Evidence |
+|---|---|---|---|---|
+| 9 | Unsupported-platform loss by system | natcat prints it per region, counts only, each system with how it is handled | tested (isolated) | `convert.mjs` `unsupportedBy`, `handledAs`, `unsupportedLines`; `natcat.mjs` one line per region "conversion <region> unsupported, by system: {...}"; unit (6 kinds incl. taleo's two editions, neogov terms, own page with no system) |
+| 10 | Phenom sites every run | a Phenom site where openings were met is read every run, not only on its turn; at most 20 (DISCOVER_PHENOM_SITES, 0 off); never twice in a run | tested (isolated) | `discover.mjs` `phenomSites`; unit. Its effect needs production: Phenom pages have not been seen read in production yet (docs/DISCOVERY.md) |
+| 11 | schema.org JobPosting on own sites | | already present | jobposting.mjs + discover.mjs; production yield 2 of 104 sites |
+
+### Slot requests for increment 3 (ref main, after merge)
+
+5. `natcat.yml`, inputs `apply=false`, `cold_in=true` (the conversion
+   funnel's own documented report-only form, convert.mjs plan step 8).
+   About 6 min, about 12,000 rows read, 0 written. Read: "conversion nj
+   unsupported, by system: {...}" against "conversion nj losses:
+   unsupported_platform 596" (47008210261).
+6. `discover.yml`, `mode=report`: "lists" in the `discover:` line counts
+   the Phenom sites now read every run (before: 1 and 2 in 47022107678).
+7. `verify.yml` again (slot 4), only when no production round is running.
