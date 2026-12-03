@@ -49,7 +49,7 @@ import { planAnswer, planPosting, writtenQuestion, writtenSound, askOf, leftKind
 import { standingAnswer, standingAsked, standingOf, STANDING } from "./standing.mjs";
 import { selfIdCategory, selfIdPrefs, SELFID, maskSelfId } from "./selfid.mjs";
 import { asksAvailability, workAvailability } from "./availprofile.mjs";
-import { topicOf, fitAnswer, rangeOf, readOption, statusList } from "./options.mjs";
+import { topicOf, fitAnswer, rangeOf, readOption, statusList, authorizedLine } from "./options.mjs";
 import { isCompound, conditionsOf } from "./screening.mjs";
 import { stretch } from "./knowledge.mjs";
 import { intelOn } from "./intel.mjs";
@@ -72,6 +72,7 @@ import { onceAsked } from "./labelagain.mjs";
 import { mustRead, notThere, RecordReadError, readFailedLine } from "./recordread.mjs";
 import { usableAnswers } from "./recordanswers.mjs";
 import { workFactAsk } from "./workask.mjs";
+import { workCore } from "./workcore.mjs";
 import { layerOfAsk } from "./asklayer.mjs";
 import { addressFor, rolesFrom, loadStored } from "./employerhistory.mjs";
 import { refusedIntoPass, REFUSED_KEY } from "./refusedback.mjs";
@@ -477,7 +478,7 @@ export function ackLine(lines = [], question = "") {
  * fitAnswer), the list's own decline line for a category's words of declining, the one acknowledging line for a Yes.
  * Null where no line takes it: the control leaves the box, and the posting waits. No list: the answer as it is. Pure.
  */
-export function fillFor(answer, lines = [], question = "") {
+export function fillFor(answer, lines = [], question = "", facts = null) {
   const a = String(answer ?? "").trim();
   if (!a) return null;
   const list = (lines ?? []).map((o) => String(o ?? "").trim()).filter(Boolean);
@@ -488,6 +489,8 @@ export function fillFor(answer, lines = [], question = "") {
   let fit = null;
   try { fit = fitAnswer(a, list, question) ?? null; } catch { fit = null; }
   if (fit) return fit;
+  // asr/rec6: authorization Yes on a list whose Yes lines add what the sponsorship fact says (where it is given).
+  if (/^yes$/i.test(a) && facts) { const line = authorizedLine(list, question, facts.needs_sponsorship); if (line) return line; }
   if (/^yes$/i.test(a)) return ackLine(list, question);
   return null;
 }
@@ -619,6 +622,19 @@ function resolveLayers(question0, options = [], ctx0 = {}) {
   // accessible name with the emphasised words left out): never weighed as a second question.
   ctx0 = { ...ctx0, answers: answersAsAsked(question0, ctx0) };
   question0 = asAsked(question0);
+  // asr/rec6 (workcore.mjs; production passes 47050250840, 47054551193): a U.S. work question without the examples,
+  // the purpose and the answering instructions forms put round it, which were read as second questions.
+  {
+    const co = String(ctx0.profile?.posting_company ?? ctx0.posting?.company ?? "");
+    let lt = null;
+    try { lt = legalTopic(question0, co); } catch { lt = null; }
+    if (lt === "sponsorship" || lt === "workauth") {
+      const core = workCore(question0);
+      let lt2 = null;
+      try { lt2 = core ? legalTopic(core, co) : null; } catch { lt2 = null; }
+      if (core && lt2 === lt) question0 = core;
+    }
+  }
   const question = priorPhraseQuestion(cleanLabel(question0) || question0) ?? (cleanLabel(question0) || String(question0 ?? ""));
   const ctx = { ...ctx0, intel: ctx0.intel ?? intelOn(), profile: { ...(ctx0.profile ?? {}), selfid: ctx0.profile?.selfid ?? ctx0.selfid ?? {} } };
   const p = ctx.profile;
@@ -638,14 +654,14 @@ function resolveLayers(question0, options = [], ctx0 = {}) {
       const c = classOfPlan(r0);
       return { ...r0, answer: pick, why: `asked the other way round: ${r0.why ?? ""}`.trim(), cls: c.cls, category: c.category, ms: Date.now() - t0, verified: true };
     }
-    return { source: "person", answer: null, ask: askFor(question, company, p, null), modelCalls: 0, why: "asked the other way round, and the question as meant is not settled", verified: false, cls: "unknown", category: "needs the person", ms: Date.now() - t0 };
+    return { path: "resolve:negated", source: "person", answer: null, ask: askFor(question, company, p, null), modelCalls: 0, why: "asked the other way round, and the question as meant is not settled", verified: false, cls: "unknown", category: "needs the person", ms: Date.now() - t0 };
   }
   let r = planAnswer(question, lines, { ...ctx, model: false });
   let base = r.ask ?? null;
   // Whether the person holds a permit or a visa is never read off the sponsorship fact (legaltopic.mjs permitHeldAsked):
   // their own answer to these words stands; otherwise it is theirs to say.
   if (permitHeldAsked(question, company) && r.source !== "person" && !/own answer|already answered/i.test(String(r.why ?? ""))) {
-    return { source: "person", answer: null, ask: `q:${questionKey(question, company)}`, modelCalls: 0, why: "whether the person holds a permit or a visa: theirs to say, never read off the sponsorship fact", verified: false, cls: "unknown", category: "needs the person", ms: Date.now() - t0 };
+    return { path: "resolve:permit-held", source: "person", answer: null, ask: `q:${questionKey(question, company)}`, modelCalls: 0, why: "whether the person holds a permit or a visa: theirs to say, never read off the sponsorship fact", verified: false, cls: "unknown", category: "needs the person", ms: Date.now() - t0 };
   }
   // A profile fact answers only the question it is about: joined to a second condition the splitter does not read as
   // one ("Do you live in New Jersey and are you at least 18?", "over 18 with reliable transportation"), the fact alone
@@ -653,14 +669,14 @@ function resolveLayers(question0, options = [], ctx0 = {}) {
   if (r.source === "verified" && /profile fact/i.test(String(r.why ?? "")) && !isCompound(question)
     // (Two names of the one fact are one condition: "a background check and drug screen".)
     && (secondCondition(questionKey(question, company)) ?? []).some((x) => { const f = factOfQuestion(question); return !f || (factOfQuestion(x) !== f && factOfQuestion(`are you willing to ${x}`) !== f); })) {
-    r = { source: "person", answer: null, ask: workFactAsk(question, company, p) ?? `q:${questionKey(question, company)}`, modelCalls: 0, why: "a fact on file, joined to a second condition it does not speak to" };
+    r = { path: "resolve:fact-joined-condition", source: "person", answer: null, ask: workFactAsk(question, company, p) ?? `q:${questionKey(question, company)}`, modelCalls: 0, why: "a fact on file, joined to a second condition it does not speak to" };
     base = r.ask;
   }
   // fc-int2: what the record and the posting settle that the answer path did not (formintel.mjs; owner decisions of 1 Dec).
   const fi = formIntelAnswer(question, lines, { profile: p, posting: ctx.posting ?? null, company });
   if (fi && (fi.override || r.source === "person" || (r.source === "generated" && !r.answer))) {
     if (fi.answer) r = { source: fi.source, answer: fi.answer, ask: null, modelCalls: 0, why: fi.why };
-    else { r = { source: "person", answer: null, ask: fi.ask ?? base, modelCalls: 0, why: fi.why }; base = fi.ask ?? base; }
+    else { r = { path: "resolve:formintel", source: "person", answer: null, ask: fi.ask ?? base, modelCalls: 0, why: fi.why }; base = fi.ask ?? base; }
   }
   // Operation Zero Blockers (held-out, agent ENG): work authorization in any wording ("lawfully accept employment ...
   // without restriction", "legally entitled", "right to work") goes to the person's confirmed facts, with its polarity;
@@ -671,11 +687,12 @@ function resolveLayers(question0, options = [], ctx0 = {}) {
     if (legalTopic(question, company) === "workauth" && !["workauth", "sponsorship", "citizenship"].includes(t0) && !(r.source === "verified" && /own answer/i.test(String(r.why ?? "")))) {
       const facts = ctx.facts ?? { work_authorized: p.work_authorized ?? null, needs_sponsorship: p.needs_sponsorship ?? null };
       const w = workAuthFromFacts(question, facts, company);
-      const pick = w ? (lines.length ? fitAnswer(w.answer, lines, question) : w.answer) : null;
+      // asr/rec6: a Yes line that says no more than the two U.S. facts ("... for any employer") where none is a bare Yes.
+      const pick = w ? (lines.length ? fitAnswer(w.answer, lines, question) ?? (w.answer === "Yes" ? authorizedLine(lines, question, facts.needs_sponsorship) : null) : w.answer) : null;
       // asr/rec3: the fact is the item only while the person has not said it; said and still open (another country,
       // documents to show, a condition), the item is the question's own, never a fact already answered.
       const said = /^(yes|no)$/i.test(String(facts.work_authorized ?? "").trim());
-      r = pick ? { source: "verified", answer: pick, ask: null, modelCalls: 0, why: `${w.why} (the person's profile fact)` } : { source: "person", answer: null, ask: said ? askFor(question, company, p, `q:${questionKey(question, company)}`) : "fact:work_authorized", modelCalls: 0, why: workAuthWhy(question, company, said) };
+      r = pick ? { source: "verified", answer: pick, ask: null, modelCalls: 0, why: `${w.why} (the person's profile fact)` } : { path: "resolve:workauth", source: "person", answer: null, ask: said ? askFor(question, company, p, `q:${questionKey(question, company)}`) : "fact:work_authorized", modelCalls: 0, why: workAuthWhy(question, company, said) };
       base = r.ask ?? base;
     }
   }
@@ -726,12 +743,12 @@ function resolveLayers(question0, options = [], ctx0 = {}) {
     const own = standingOf(p);
     if (keys.length && keys.every((k) => own[k])) {
       const s = standingAnswer(question, lines, p, company);
-      r = s ? { source: "preference", answer: s.pick ?? s.answer, ask: null, modelCalls: 0, why: s.rule } : { source: "person", answer: null, ask: `standing:${keys[0]}`, modelCalls: 0, why: "the person's standing answer is not a line of this list" };
+      r = s ? { source: "preference", answer: s.pick ?? s.answer, ask: null, modelCalls: 0, why: s.rule } : { path: "resolve:standing-no-line", source: "person", answer: null, ask: `standing:${keys[0]}`, modelCalls: 0, why: "the person's standing answer is not a line of this list" };
     }
   }
   // Open-ended prose is the in-house writer's (A2, prose.mjs) where it is
   // here: it answers, or it says the record cannot, and the person is asked.
-  if (r.source === "generated" && PROSE.write && !lines.length) r = { source: "person", answer: null, ask: base, modelCalls: 0, why: null };
+  if (r.source === "generated" && PROSE.write && !lines.length) r = { path: "resolve:written-blank", source: "person", answer: null, ask: base, modelCalls: 0, why: null };
   const done = (x) => {
     const c = classOfPlan(x);
     return { ...x, cls: c.cls, category: c.category, ms: Date.now() - t0 };
@@ -801,10 +818,10 @@ function resolveLayers(question0, options = [], ctx0 = {}) {
       if (w && typeof w === "object" && !(w instanceof Promise) && String(w.text ?? "").trim()) r = { source: "generated", answer: String(w.text).trim(), ask: null, modelCalls: Number(w.modelCalls) || 0, why: "written in-house from the record and the posting (prose.mjs)", sources: w.sources ?? [] };
     } catch { /* the person, below */ }
   }
-  if (open(r)) return done({ source: "person", answer: null, ask: askFor(question, company, p, base), modelCalls: 0, why: r.why ?? null, verified: false });
+  if (open(r)) return done({ path: r.path ?? "resolve:open", source: "person", answer: null, ask: askFor(question, company, p, base), modelCalls: 0, why: r.why ?? null, verified: false });
   // 5: checked again.
   const v = verifyAnswer(question, lines, r, { ...ctx, profile: p });
-  if (!v.ok) return done({ source: "person", answer: null, ask: askFor(question, company, p, base), modelCalls: 0, why: `verification refused: ${v.why}`, verified: false, refused: true });
+  if (!v.ok) return done({ path: "resolve:verify-refused", source: "person", answer: null, ask: askFor(question, company, p, base), modelCalls: 0, why: `verification refused: ${v.why}`, verified: false, refused: true });
   return done({ ...r, verified: true });
 }
 
@@ -855,12 +872,12 @@ export function resolvePosting(job, ctx = {}) {
     // The release rule: only an answer the applier's own call reproduces releases a posting; otherwise the answer is
     // kept for the report and the posting waits (layer: release), never offered to a form the applier would leave empty.
     const rep = ctx.releaseRule === false ? { ok: true } : applierReproduces(i.question, i.options ?? [], r0, { ...ctx, profile: p, posting: job });
-    const r = rep.ok ? r0 : { ...r0, source: "person", answer: null, ask: `q:${questionKey(i.question, job?.company ?? "")}`, cls: "unknown", category: "needs the person", why: `release withheld: the pass settled it (${r0.category ?? r0.source}), the applier's own call does not reproduce it`, withheld: "release" };
-    return { ...i, withheld: r.withheld ?? null, source: r.source, ask: r.ask, cls: r.cls, category: r.category, answer: r.answer, why: r.why, refused: Boolean(r.refused), modelCalls: r.modelCalls ?? 0, ms: r.ms, kind: r.source === "person" ? leftKind(i.question, job?.company ?? "", false) : null };
+    const r = rep.ok ? r0 : { ...r0, path: "pass:release-withheld", source: "person", answer: null, ask: `q:${questionKey(i.question, job?.company ?? "")}`, cls: "unknown", category: "needs the person", why: `release withheld: the pass settled it (${r0.category ?? r0.source}), the applier's own call does not reproduce it`, withheld: "release" };
+    return { ...i, withheld: r.withheld ?? null, source: r.source, ask: r.ask, cls: r.cls, category: r.category, answer: r.answer, why: r.why, path: r.path ?? null, refused: Boolean(r.refused), modelCalls: r.modelCalls ?? 0, ms: r.ms, kind: r.source === "person" ? leftKind(i.question, job?.company ?? "", false) : null };
   });
   for (const fu of followUpsOf(job?.last_error)) {
     if (followUpSettled(fu, items)) continue;
-    items.push({ question: fu.item, options: [], source: "person", ask: `q:${questionKey(fu.item, job?.company ?? "")}`, cls: "unknown", category: "needs the person", answer: null, why: "a follow-up the form required, and its parent may be a yes on this posting", refused: false, modelCalls: 0, kind: "follow-up" });
+    items.push({ question: fu.item, options: [], path: "pass:follow-up", source: "person", ask: `q:${questionKey(fu.item, job?.company ?? "")}`, cls: "unknown", category: "needs the person", answer: null, why: "a follow-up the form required, and its parent may be a yes on this posting", refused: false, modelCalls: 0, kind: "follow-up" });
   }
   const asks = [...new Set(items.filter((i) => i.source === "person").map((i) => i.ask))];
   return { answerable: items.length > 0 && asks.length === 0, items, asks, modelCalls: items.reduce((t, i) => t + (i.modelCalls || 0), 0) };
@@ -1049,7 +1066,7 @@ export async function resolvePass(o) {
     }
     for (const i of plan.items) {
       // asr/rec5: why a U.S. work question was left to the person (the engine's own words, counts only).
-      if (i.source === "person") { let lt = null; try { lt = legalTopic(i.question ?? "", job?.company ?? ""); } catch { lt = null; } if (lt === "workauth" || lt === "sponsorship") { const w = `${lt}: ${String(i.why ?? "no reason").replace(/[^a-z ,;:()'-]/gi, " ").replace(/\s+/g, " ").trim().slice(0, 70)}${(i.options ?? []).length ? ` [${(i.options ?? []).length} lines]` : ""}`; workLeft[w] = (workLeft[w] ?? 0) + 1; } }
+      if (i.source === "person") { let lt = null; try { lt = legalTopic(i.question ?? "", job?.company ?? ""); } catch { lt = null; } if (lt === "workauth" || lt === "sponsorship") { const w = `${lt} ${i.cut ? "cut" : i.path ?? (i.why ? "reasoned-unpathed" : "unpathed")}${(i.options ?? []).length ? ` [${(i.options ?? []).length} lines]` : ""}`; workLeft[w] = (workLeft[w] ?? 0) + 1; } }
       items++;
       byCategory[i.category] = (byCategory[i.category] ?? 0) + 1;
       byClass[i.cls] = (byClass[i.cls] ?? 0) + 1;
@@ -1355,16 +1372,17 @@ export function whyLeft(label, options = [], p = {}, prefs = null, roles = [], m
   try {
     const ctx = applierContext(p, prefs, roles, more);
     const plain = resolveQuestion(label, [], ctx);
-    if (plain.source === "person") return `the person's: ${String(plain.why ?? "no reason given").replace(/[^a-z ,;:()'-]/gi, " ").replace(/\s+/g, " ").trim().slice(0, 70)}`;
+    if (plain.source === "person") return `person ${plain.path ?? "unpathed"}`;
     const lines = (options ?? []).map((o) => String(o ?? "").trim()).filter(Boolean);
     if (!lines.length) return `answered ${/^(yes|no)$/i.test(String(plain.answer)) ? plain.answer : "plainly"} with no list`;
     const r = resolveQuestion(label, lines, ctx);
     if (r.source !== "person") return `answered with the list (${r.source})`;
+    const via = r.path ?? "unpathed";
     // Each line's shape, privacy-safe: its leading yes or no (or other), its number of words, and how many of them the
     // question did not ask (a claim of the line's own).
     const shapes = lines.map((o) => { const r0 = readOption(o, label); return `${r0.polarity ?? "other"} ${String(o).split(/\s+/).filter(Boolean).length}w${r0.extra.length ? ` +${r0.extra.length}` : ""}`; }).join("/");
     if (statusList(lines)) return `a list of immigration statuses [${lines.length} lines]: the person's to choose`;
-    return `answered ${/^(yes|no)$/i.test(String(plain.answer)) ? plain.answer : "plainly"}, no line of the list fits [${lines.length} lines: ${shapes}]`;
+    return `answered ${/^(yes|no)$/i.test(String(plain.answer)) ? plain.answer : "plainly"}, list left by ${via} [${lines.length} lines: ${shapes}]`;
   } catch (e) {
     return `the engine failed: ${String(e?.message ?? e).replace(/[^a-z ]/gi, " ").slice(0, 40)}`;
   }
@@ -1379,6 +1397,16 @@ export function workAuthWhy(question, company = "", said = false) {
   return "work authorization asked with a condition the fact does not settle";
 }
 const OTHER_COUNTRY_KEY = /\b(canada|canadian|united kingdom|uk|britain|european union|eu|eea|australia|india|mexico|germany|france|ireland|singapore|another country|other countr(y|ies)|outside (of )?(the )?us)\b/;
+
+/** asr/rec6: the one engine's line of a form's own list for the applier's context (the Answers page's rows): a line of `options`, or null. Pure. */
+export function applierPick(label, options = [], p = {}, prefs = null, roles = [], more = {}) {
+  const lines = (options ?? []).map((o) => String(o ?? "").trim()).filter(Boolean);
+  if (lines.length < 2) return null;
+  try {
+    const r = resolveQuestion(label, lines, applierContext(p, prefs, roles, more));
+    return r.source !== "person" && r.source !== "generated" && !r.typedByApplier && lines.includes(String(r.answer ?? "")) ? r.answer : null;
+  } catch { return null; }
+}
 
 export function applierAnswer(label, p = {}, prefs = null, roles = [], more = {}) {
   try {

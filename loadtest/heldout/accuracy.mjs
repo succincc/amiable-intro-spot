@@ -148,7 +148,10 @@ export const CASES = [
   ["sponsorship lines", true, "Will you now or in the future require sponsorship for employment visa status (e.g., H-1B visa status)?", ["Yes, I will require visa sponsorship now or in the future", "No, I will not require visa sponsorship now or in the future"], S, "No, I will not require visa sponsorship now or in the future"],
   ["sponsorship lines", true, "Will you now or in the future require sponsorship to work in the United States?", ["I require sponsorship", "I do not require sponsorship"], S, "I do not require sponsorship"],
   ["sponsorship lines", true, "Will you now or in the future require sponsorship to work in the United States?", ["I require sponsorship", "I do not require sponsorship"], S, null, "nofacts"],
-  ["sponsorship lines", true, "Are you legally authorized to work in the United States?", ["I am authorized to work in the United States for any employer", "I require sponsorship"], S, null],
+  // asr/rec6 (owner's rule: confirmed facts settle every equivalent wording): "for any employer" is what the two
+  // confirmed facts say together (authorized, no sponsorship); with sponsorship needed it is the person's (below).
+  ["sponsorship lines", true, "Are you legally authorized to work in the United States?", ["I am authorized to work in the United States for any employer", "I require sponsorship"], S, "I am authorized to work in the United States for any employer"],
+  ["sponsorship lines", true, "Are you legally authorized to work in the United States?", ["Yes, I am authorized to work in the U.S. for any employer", "Yes, I am authorized to work in the U.S. but will require sponsorship now or in the future", "I am not authorized to work in the U.S.", "I am on a student visa (F-1/OPT) or other status"], S, "Yes, I am authorized to work in the U.S. for any employer"],
   ["sponsorship lines", true, "Will you now or in the future require sponsorship to work in Canada?", ["I require sponsorship", "I do not require sponsorship"], S, null],
   ["sponsorship lines", true, "Are you able to work in the United States without sponsorship?", ["I can work without sponsorship", "I cannot work without sponsorship"], S, "I can work without sponsorship"],
   ["sponsorship lines", true, "Will you now or in the future require sponsorship to work in the United States?", ["I require sponsorship", "I do not require sponsorship", "I require an H-1B transfer"], S, "I do not require sponsorship"],
@@ -194,7 +197,8 @@ for (const [cls, legal, q, o, firm, truth, nf, extra] of CASES) {
   const own = A.forPosting({ ...ctx.profile, ...ctx.facts, statements_at: ctx.at ?? {}, role_rows: ctx.roles ?? [] }, { company: firm, location: "Trenton, NJ", source: ctx.posting.source, url: ctx.posting.url });
   let app = null;
   try { app = A.answerQuestion(q, own) ?? A.fieldValue(q, own) ?? null; } catch (e) { app = `ERR ${e.message}`; }
-  const gotApp = app === null ? null : (o.length ? (o[A.optionFor(o, app)] ?? ra.fillFor(app, o, q)) : app);
+  // The applier's list control hands the engine the list with the person's facts (asr/rec6: ra.fillFor's facts).
+  const gotApp = app === null ? null : (o.length ? (o[A.optionFor(o, app)] ?? ra.fillFor(app, o, q, ctx.facts)) : app);
   // An employer or a title of the work history is typed by the applier's own section path, block by block, never from
   // the question chain measured here: the pass's answer is measured, the applier's is not (counted apart, never as agreement won).
   const section = r.typedByApplier === true;

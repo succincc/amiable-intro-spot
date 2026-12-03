@@ -173,6 +173,29 @@ export function statusList(options) {
   return hits * 2 >= lines.length;
 }
 
+/**
+ * asr/rec6 (production pass 47054551193: a four-line list, "answered Yes, no line of the list fits [yes 11w +2 /
+ * yes 13w +4 / other / other]"): the line of a work-authorization list that says Yes with nothing more than the
+ * person's own two U.S. facts say. Where the person confirmed authorization Yes and sponsorship No, a Yes line may
+ * add "for any employer", "without sponsorship", "without restriction" (all of which those facts say); never a line
+ * that adds a status, a visa, a sponsorship needed, a "but", or another country. Exactly one such line, or null. Pure.
+ */
+const FREE_WORDS = new Set(["any", "employer", "employers", "without", "sponsorship", "sponsor", "restriction", "restrictions", "unrestricted", "now", "future", "or", "and", "in", "the", "basis", "full", "time", "permanently", "permanent", "us", "united", "states", "legally", "lawfully", "work", "working", "to", "for", "authorized", "eligible", "permitted", "entitled", "i", "am", "im", "currently", "will", "not", "need", "require", "a", "an", "of", "this", "country", "position", "role", "job", "located", "at", "time"]);
+export function authorizedLine(options, question, needsSponsorship) {
+  if (!/^no$/i.test(String(needsSponsorship ?? "").trim())) return null;
+  const lines = real(options);
+  if (lines.length < 2 || OTHER_COUNTRY.test(key(question))) return null;
+  const hits = lines.filter((o) => {
+    const k = key(o);
+    if (!/^(yes|y)\b|^i am (legally |currently )?(authori[sz]ed|eligible|permitted)\b/.test(k)) return false;
+    if (OTHER_COUNTRY.test(k) || /\bbut\b|\b(visa|h ?1b|opt|cpt|ead|green card|citizen|resident|status|transfer|sponsor(ship)? (is )?required)\b/.test(k)) return false;
+    // "require/need sponsorship" only turned round ("will not require", "without").
+    if (/\b(require|need)s?\b/.test(k) && !/\b(not|never|without|no longer)\b/.test(k)) return false;
+    return k.replace(/^(yes|y)\b/, "").split(" ").filter(Boolean).every((w) => FREE_WORDS.has(w));
+  });
+  return hits.length === 1 ? hits[0] : null;
+}
+
 /** A claim about who the person is, which a line may add and the record may not say (citizenship, residence, a visa held). */
 const STATUS_CLAIM = /\b(citizens?|citizenship|nationals?|permanent|residents?|residency|green card|asylee|refugee|holder|hold|held|have|has|currently on|opt|cpt|ead|stem)\b/;
 

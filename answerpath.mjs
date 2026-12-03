@@ -53,7 +53,7 @@ import { questionKey } from "./normalize.mjs";
 import { resumeRoles, knowledgeAnswer, askableOf } from "./knowledge.mjs";
 import { windowOf, windowSays } from "./priorwindow.mjs";
 import { statementFor, statementAnswer, factOfQuestion, FACT_ITEM } from "./factgate.mjs";
-import { fitAnswer, topicOf, sponsorshipNowOrLater, chooseByMeaning, statusList } from "./options.mjs";
+import { fitAnswer, topicOf, sponsorshipNowOrLater, chooseByMeaning, statusList, authorizedLine } from "./options.mjs";
 import { isCompound, aboutUS, postingCountry, askedPart } from "./screening.mjs";
 import { selfIdCategory } from "./selfid.mjs";
 import { composeAnswer, requirementTerms } from "./ats.mjs";
@@ -818,7 +818,7 @@ export function planAnswer(question, options = [], ctx = {}) {
   const fact = FACT_KEYS.get(questionKey(question));
   if (fact) {
     const v = String(p[fact] ?? "").trim();
-    return v ? { source: "verified", answer: v, ask: null, modelCalls: 0, why: "the person's confirmed profile fact" } : { source: "person", answer: null, ask: `fact:${fact}`, modelCalls: 0, why: "the fact is not on the record" };
+    return v ? { source: "verified", answer: v, ask: null, modelCalls: 0, why: "the person's confirmed profile fact" } : { path: "planAnswer:fact-item-held", source: "person", answer: null, ask: `fact:${fact}`, modelCalls: 0, why: "the fact is not on the record" };
   }
   // Another wording of one of those facts, about the United States and
   // asking nothing else: the applier's rules answer it from the fact on
@@ -826,7 +826,7 @@ export function planAnswer(question, options = [], ctx = {}) {
   const said = factOfQuestion(question);
   if (said && !isCompound(question) && aboutUS(question, p)) {
     const v = String(p[said] ?? "").trim();
-    if (!v) return { source: "person", answer: null, ask: `fact:${said}`, modelCalls: 0, why: "the fact is not on the record" };
+    if (!v) return { path: "planAnswer:fact-not-on-record", source: "person", answer: null, ask: `fact:${said}`, modelCalls: 0, why: "the fact is not on the record" };
     const fk = questionKey(question);
     let fv = v;
     // fc/answers: the fact turned round where the question is ("are you under
@@ -843,11 +843,19 @@ export function planAnswer(question, options = [], ctx = {}) {
       // sponsorship" is not settled by a Yes that may mean only in the future; held-out option corpus wd-sponsor-now-h1b.
       try { fv = sponsorshipNowOrLater(question, p); } catch { fv = null; }
     }
+    // asr/rec6: authorized "for any employer", "without restriction" or "without sponsorship" is the authorization fact
+    // and the sponsorship fact together: a Yes only where the person also said they need no sponsorship.
+    if (said === "work_authorized" && /\b(any employer|without (any )?(sponsorship|restrictions?)|unrestricted|no restrictions?)\b/.test(fk) && !/^no$/i.test(String(p.needs_sponsorship ?? "").trim())) fv = null;
     // apx/ans: "do you meet the minimum qualifications (18 or older, ...)" asks about every qualification, not one
     // fact (held-out option corpus in-cx-qualifications-listed-in-the-question): the person's, as the applier routes it.
     if (/\b(minimum|basic|required) (qualifications|requirements)\b/.test(fk)) fv = null;
-    if (!fv) return { source: "person", answer: null, ask: `q:${questionKey(question, company)}`, modelCalls: 0, why: "the facts on file do not settle this wording" };
-    if (lines.length && !fits(fv)) return { source: "person", answer: null, ask: `q:${questionKey(question, company)}`, modelCalls: 0, why: statusList(lines) ? "a list of immigration statuses: the person's to choose" : "the fact on file, but no line of this list says it" };
+    if (!fv) return { path: "planAnswer:fact-does-not-settle", source: "person", answer: null, ask: `q:${questionKey(question, company)}`, modelCalls: 0, why: "the facts on file do not settle this wording" };
+    // asr/rec6: authorization Yes on a list whose Yes lines add what the sponsorship fact says ("for any employer").
+    if (lines.length && !fits(fv) && said === "work_authorized" && /^yes$/i.test(String(fv))) {
+      const line = authorizedLine(lines, question, p.needs_sponsorship);
+      if (line) return { source: "verified", answer: line, ask: null, modelCalls: 0, why: "the person's profile facts (authorized, no sponsorship)" };
+    }
+    if (lines.length && !fits(fv)) return { path: "planAnswer:fact-no-line", source: "person", answer: null, ask: `q:${questionKey(question, company)}`, modelCalls: 0, why: statusList(lines) ? "a list of immigration statuses: the person's to choose" : "the fact on file, but no line of this list says it" };
     if (said !== "veteran_status" && said !== "country") return { source: "verified", answer: lines.length ? fits(fv) : fv, ask: null, modelCalls: 0, why: "the person's profile fact" };
   }
   // Sponsorship and work rights for the United States, asking nothing else:
@@ -865,7 +873,7 @@ export function planAnswer(question, options = [], ctx = {}) {
     }
     if ((t === "sponsorship" || t === "workauth") && aboutUS(question, p) && !isCompound(question)) {
       const f = t === "sponsorship" || SPONSOR_WORDS.test(questionKey(question)) ? "needs_sponsorship" : "work_authorized";
-      if (!String(p[f] ?? "").trim()) return { source: "person", answer: null, ask: `fact:${f}`, modelCalls: 0, why: "the fact is not on the record" };
+      if (!String(p[f] ?? "").trim()) return { path: "planAnswer:work-fact-not-on-record", source: "person", answer: null, ask: `fact:${f}`, modelCalls: 0, why: "the fact is not on the record" };
       const v = t === "sponsorship" ? sponsorshipNowOrLater(question, p) : SPONSOR_WORDS.test(questionKey(question)) ? null : String(p.work_authorized);
       if (v && (!lines.length || fits(v))) return { source: "verified", answer: lines.length ? fits(v) : v, ask: null, modelCalls: 0, why: "the person's profile fact" };
       workWhy = v ? (statusList(lines) ? "a list of immigration statuses: the person's to choose" : "the fact on file, but no line of this list says it") : t === "sponsorship" ? (askedPart(question) === null ? "an instruction beside the question about needing sponsorship" : "asked of now only, and the fact allows a need later") : "work authorization asked together with sponsorship";
@@ -879,7 +887,7 @@ export function planAnswer(question, options = [], ctx = {}) {
     const v = fits(d.answer);
     // 5: a list with no line for it is no answer to this list.
     if (v) return { source: "deduced", answer: v, ask: null, modelCalls: 0, why: d.why };
-    return { source: "person", answer: null, ask: `q:${questionKey(question, company)}`, modelCalls: 0, why: "the record answers it, but no line of this list says so" };
+    return { path: "planAnswer:deduced-no-line", source: "person", answer: null, ask: `q:${questionKey(question, company)}`, modelCalls: 0, why: "the record answers it, but no line of this list says so" };
   }
   // The applier's option rules over the form's own list (options.mjs
   // chooseByMeaning, as knowledge.mjs chooseKnown hands it every list): only
@@ -898,7 +906,7 @@ export function planAnswer(question, options = [], ctx = {}) {
     if (text || ctx.model) return { source: "generated", answer: text ?? null, ask: null, modelCalls: ctx.model ? 1 : 0, why: text ? "written from the resume and the posting" : "written by a free model" };
   }
   // 7: one item for the person.
-  return { source: "person", answer: null, ask, modelCalls: 0, why: workWhy };
+  return { path: "planAnswer:catchall", source: "person", answer: null, ask, modelCalls: 0, why: workWhy };
 }
 
 // The questions a parked posting's note names: as src/lib/questionnaire.ts

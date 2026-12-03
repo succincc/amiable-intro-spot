@@ -14317,8 +14317,8 @@ if (process.features?.typescript) {
   const ra = await import("./resolveall.mjs");
   const p = { work_authorized: "Yes", needs_sponsorship: "No", statements: {} };
   check("whyLeft: the engine's reason for a work-status row, counts-only words", [
-    ra.whyLeft(A, ["Yes", "No"], p), ra.whyLeft(A, ["Yes, I currently hold an H-1B", "No, I do not currently hold an H-1B"], p), /^the person's/.test(ra.whyLeft(A, ["Yes", "No"], {})),
-  ], ["answered with the list (verified)", "answered No, no line of the list fits [2 lines: yes 6w +3/no 8w +3]", true]);
+    ra.whyLeft(A, ["Yes", "No"], p), ra.whyLeft(A, ["Yes, I currently hold an H-1B", "No, I do not currently hold an H-1B"], p), /^person [a-zA-Z]+:[a-z0-9-]+$/.test(ra.whyLeft(A, ["Yes", "No"], {})),
+  ], ["answered with the list (verified)", "answered No, list left by planAnswer:fact-no-line [2 lines: yes 6w +3/no 8w +3]", true]);
 }
 
 
@@ -14396,6 +14396,33 @@ if (process.features?.typescript) {
   ], ["No, I will not need the company to sponsor my work visa", null, null, true, false,
     "asked of another country, or of a posting outside the United States", "a list of immigration statuses: the person's to choose",
     "documents of identity and work authorization to show (an I-9 question): the person's"]);
+}
+
+{
+  // asr/rec6 (production passes 47050250840, 47054551193; the pair at 52 stops): a U.S. work question without the
+  // examples, purpose and answering instructions forms put round it (workcore.mjs) is settled by the confirmed facts;
+  // a Yes line of a work-authorization list that says only what the two facts say is taken; "for any employer" needs
+  // both facts; every person path carries a static id.
+  process.env.RESOLVEALL_IMPORT_ONLY = "1";
+  const WC = await import("./workcore.mjs");
+  const O = await import("./options.mjs");
+  const ra = await import("./resolveall.mjs");
+  const AP = await import("./answerpath.mjs");
+  const A = "will you now or in the future require the company to file, transfer, and/or sponsor an employment-based visa petition";
+  const B = "will you now or in the future require sponsorship for employment visa status";
+  const both = { work_authorized: "Yes", needs_sponsorship: "No" };
+  const ctx = { profile: { ...both, statements: {} }, facts: both, roles: [], answers: [], selfid: {}, at: {} };
+  const ans = (q, o = []) => { const r = ra.resolveQuestion(q, o, ctx); return r.source === "person" ? null : r.answer; };
+  const L4 = ["Yes, I am authorized to work in the U.S. for any employer", "Yes, I am authorized to work in the U.S. but will require sponsorship now or in the future", "I am not authorized to work in the U.S.", "I am on a student visa (F-1/OPT) or other status"];
+  check("workcore and the work lists, production shapes", [
+    WC.workCore(`${A} on your behalf? (e.g., H-1B, TN, E-3, O-1, and permanent residency)`), WC.workCore(`${B} (e.g., h-1b visa status)? answer yes if you are on opt, cpt or stem opt and will need sponsorship later.`), WC.workCore("Are you authorized to work in the US?"),
+    ans(`${A} on your behalf? (e.g., H-1B, TN, E-3, O-1, and permanent residency)`, ["Yes", "No"]), ans(`${A} on your behalf in order to work in the united states and maintain your employment?`, ["Yes", "No"]),
+    ans(`${B} (e.g., h-1b, tn, e-3, and o-1 visa status)?`, ["Yes", "No"]), ans(`${B} (e.g., h-1b visa status)? answer yes if you are on opt, cpt or stem opt and will need sponsorship later.`, ["Yes", "No"]),
+    ans(`${A} now or in the future? this includes, but is not limited to, h-1b, tn, e-3 and o-1 visas and permanent residency.`, ["Yes", "No"]),
+    ans("Are you legally authorized to work in the United States?", L4), O.authorizedLine(L4, "Are you legally authorized to work in the United States?", "Yes"),
+    AP.planAnswer("Are you legally authorized to work in the United States for any employer?", ["Yes", "No"], { profile: { work_authorized: "Yes", needs_sponsorship: "Yes" } }).path,
+    AP.planAnswer("Do you require sponsorship to work in Canada?", ["Yes", "No"], { profile: both }).path,
+  ], [`${A} on your behalf?`, `${B}?`, null, "No", "No", "No", "No", "No", L4[0], null, "planAnswer:fact-does-not-settle", "planAnswer:catchall"]);
 }
 
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
