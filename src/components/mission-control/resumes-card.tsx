@@ -4,10 +4,12 @@ import { useServerFn } from "@tanstack/react-start";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import type { ResumeMode } from "@/lib/resumemode";
+import { premiumProvider, type ResumeMode } from "@/lib/resumemode";
 import {
+  clearAnthropicKey,
   clearOpenAiKey,
   resumeModeStatus,
+  saveAnthropicKey,
   saveOpenAiKey,
   saveResumeMode,
 } from "@/lib/resumemode.functions";
@@ -26,6 +28,8 @@ export const ResumesCard = () => {
   const saveMode = useServerFn(saveResumeMode);
   const saveKey = useServerFn(saveOpenAiKey);
   const clearKey = useServerFn(clearOpenAiKey);
+  const saveAnthropic = useServerFn(saveAnthropicKey);
+  const clearAnthropic = useServerFn(clearAnthropicKey);
 
   const q = useQuery({
     queryKey: ["resume-mode"],
@@ -40,10 +44,13 @@ export const ResumesCard = () => {
   const [priceOut, setPriceOut] = useState("0");
   const [capUsd, setCapUsd] = useState("0");
   const [apiKey, setApiKey] = useState("");
+  const [anthropicKey, setAnthropicKey] = useState("");
   const [busy, setBusy] = useState(false);
   const [keyBusy, setKeyBusy] = useState(false);
+  const [anthropicBusy, setAnthropicBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [keyMsg, setKeyMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [anthropicMsg, setAnthropicMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
   const data = q.data?.ok ? q.data : null;
 
@@ -122,6 +129,45 @@ export const ResumesCard = () => {
     }
   }
 
+  async function onSaveAnthropicKey() {
+    setAnthropicBusy(true);
+    setAnthropicMsg(null);
+    try {
+      const res = await saveAnthropic({ data: { key: anthropicKey } });
+      if (!res.ok) {
+        setAnthropicMsg({ ok: false, text: res.message });
+        return;
+      }
+      setAnthropicKey("");
+      setAnthropicMsg({ ok: true, text: "Key saved." });
+      await qc.refetchQueries({ queryKey: ["resume-mode"], type: "active" });
+    } catch (e) {
+      setAnthropicMsg({ ok: false, text: e instanceof Error ? e.message : "Could not save key." });
+    } finally {
+      setAnthropicBusy(false);
+    }
+  }
+
+  async function onRemoveAnthropicKey() {
+    setAnthropicBusy(true);
+    setAnthropicMsg(null);
+    try {
+      const res = await clearAnthropic();
+      if (!res.ok) {
+        setAnthropicMsg({ ok: false, text: res.message });
+        return;
+      }
+      setAnthropicMsg({ ok: true, text: "Key removed." });
+      await qc.refetchQueries({ queryKey: ["resume-mode"], type: "active" });
+    } catch (e) {
+      setAnthropicMsg({ ok: false, text: e instanceof Error ? e.message : "Could not remove key." });
+    } finally {
+      setAnthropicBusy(false);
+    }
+  }
+
+  const activeProvider = model.trim() ? premiumProvider(model) : (data?.provider ?? "openai");
+
   return (
     <Block title="Resumes" open>
       {q.isPending ? (
@@ -185,8 +231,45 @@ export const ResumesCard = () => {
                 {keyMsg ? <p role={keyMsg.ok ? "status" : "alert"} className={`mt-1 text-xs ${keyMsg.ok ? "text-success" : "text-destructive"}`}>{keyMsg.text}</p> : null}
               </Field>
 
+              <Field label="Anthropic (Claude) API key">
+                <p className={`mb-1 text-xs ${data.anthropicKeySaved ? "text-success" : "text-muted-foreground"}`}>
+                  {data.anthropicKeySaved ? "Saved" : "Not saved"}
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  <Input
+                    type="password"
+                    autoComplete="off"
+                    placeholder={data.anthropicKeySaved ? "Paste a new key to replace" : "sk-ant-..."}
+                    value={anthropicKey}
+                    onChange={(e) => setAnthropicKey(e.target.value)}
+                    className="min-h-11 flex-1"
+                  />
+                  <Button type="button" variant="outline" className="min-h-11" disabled={anthropicBusy || !anthropicKey.trim()} onClick={() => void onSaveAnthropicKey()}>
+                    Save
+                  </Button>
+                  {data.anthropicKeySaved ? (
+                    <Button type="button" variant="outline" className="min-h-11" disabled={anthropicBusy} onClick={() => void onRemoveAnthropicKey()}>
+                      Remove
+                    </Button>
+                  ) : null}
+                </div>
+                {anthropicMsg ? <p role={anthropicMsg.ok ? "status" : "alert"} className={`mt-1 text-xs ${anthropicMsg.ok ? "text-success" : "text-destructive"}`}>{anthropicMsg.text}</p> : null}
+                <p className="mt-1 text-xs text-muted-foreground">
+                  Optional, and billed to your own Anthropic account. Create a key on the API keys page of the Claude Console (platform.claude.com). Used only when your premium model name starts with claude-, within the monthly limit above. A Claude.ai subscription cannot be used.
+                </p>
+              </Field>
+
               <Field label="Model">
                 <Input type="text" value={model} onChange={(e) => setModel(e.target.value)} placeholder="e.g. gpt-4o-mini" className="min-h-11" />
+                {activeProvider === "anthropic" && !data.anthropicKeySaved ? (
+                  <p className="mt-1 text-xs text-warning">
+                    This is a Claude model: save an Anthropic key, or the free method is used.
+                  </p>
+                ) : activeProvider === "openai" && !data.keySaved ? (
+                  <p className="mt-1 text-xs text-warning">
+                    This is an OpenAI model: save an OpenAI key, or the free method is used.
+                  </p>
+                ) : null}
               </Field>
 
               <div className="grid gap-3 sm:grid-cols-2">

@@ -6,6 +6,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { AvailabilityCard } from "@/components/mission-control/availability-card";
 import { EmployerAddressesCard } from "@/components/mission-control/employer-addresses-card";
 import { Cursor } from "@/components/mission-control/async-state";
+import { FoundationCard } from "@/components/mission-control/foundation-card";
 import { ConfirmedRow, FactItemEditor, StandingItemEditor } from "@/components/mission-control/questions-editors";
 import { RelativesCard } from "@/components/mission-control/relatives-card";
 import {
@@ -151,6 +152,7 @@ function Review() {
 
   async function invalidateAll() {
     await Promise.all([
+      qc.invalidateQueries({ queryKey: ["foundation"] }),
       qc.invalidateQueries({ queryKey: ["work-auth-state"] }),
       qc.invalidateQueries({ queryKey: ["resolve-status"] }),
       qc.invalidateQueries({ queryKey: ["standing-answers"] }),
@@ -355,6 +357,8 @@ function Review() {
 
   return (
     <div className="space-y-6">
+      <FoundationCard />
+
       {/* A. Needs your attention (always open) */}
       <section className="space-y-4 border border-border bg-card p-4" aria-labelledby="needs-attention-title">
         <div className="flex flex-wrap items-start justify-between gap-3">
