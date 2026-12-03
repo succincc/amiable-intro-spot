@@ -18,6 +18,7 @@ that file from the repository. Steps 1 and 6 are below in full.
 | 6 | The header's status never says "Stopped" when it does not know | interface |
 | 7 | "Confirm these once": foundational facts with release counts (Questions page and onboarding) | interface |
 | 8 | Publish the latest main again (after step 7) | publish |
+| 9 | OPTIONAL (owner approval): member's own Anthropic key: migration + Resumes card field | database + interface |
 
 Already done tonight:
 - migration #28 `20261212100000_employer_address_evidence` (applied; verification all true);
@@ -69,6 +70,33 @@ confirm such one-time facts once, seeing how many applications each one releases
 
 Verification: the card lists items with counts for the owner after the next resolve pass; saving one shows "Saved,
 applying on the next pass".
+
+## Step 9 (OPTIONAL, owner approval first). Member's own Anthropic key (NEXUS)
+
+> In Settings → the "Resumes" card (src/components/mission-control/resumes-card.tsx), premium
+> section, directly under the existing OpenAI key field, add an "Anthropic (Claude) API key" field
+> that works the same way:
+> - a password input with Save, which calls `saveAnthropicKey({ data: { key } })` from
+>   `@/lib/resumemode.functions` and shows its `message` on `ok: false`;
+> - a Remove button, which calls `clearAnthropicKey()`;
+> - a status line from `resumeModeStatus`: "Saved" when `anthropicKeySaved`, otherwise "Not saved".
+>   Never show or prefill a key.
+> - Help text: "Optional, and billed to your own Anthropic account. Create a key on the API keys page
+>   of the Claude Console (platform.claude.com). Used only when your premium model name starts with
+>   claude-, within the monthly limit above. A Claude.ai subscription cannot be used."
+> - When `provider` is "anthropic" and `anthropicKeySaved` is false, show under the model field: "This
+>   is a Claude model: save an Anthropic key, or the free method is used."
+> - When `provider` is "openai" and `keySaved` is false, show the same sentence with "OpenAI".
+> - Refresh the status query after Save and after Remove.
+>
+> In the free key card (src/components/mission-control/ai-key.tsx), under the Google steps, add one
+> sentence: "On a free key, Google may use what is sent to improve its products, and people at Google
+> may read it. ApplyNow replaces your name, e-mail, phone, address and links before anything is sent."
+>
+> Do not add buttons for ChatGPT plans, Claude.ai sign-in, Gemini plans or dots: none of them can be
+> connected.
+
+Before the prompt: apply migration `20261213100000_member_anthropic_key.sql` (additive; own-row RLS). Optional cost billed to the member who chooses it; off until a member saves a key.
 
 ## Not a Lovable step (noted for completeness)
 
