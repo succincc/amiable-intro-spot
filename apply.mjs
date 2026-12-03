@@ -88,7 +88,7 @@ import { ageFrom, ageThreshold, ageAnswer } from "./eligibility.mjs";
 import { aboutUS, compoundAnswer, isCompound, sponsorshipAnswer, postingCountry, PERSONAL_FACT, WORK_AUTH, GENERAL_YEARS, personOnly, machineAssumed } from "./screening.mjs";
 import { resetRecently, ukgRecovery, ukgRecoveryOffNote } from "./recovery.mjs";
 import { readShape, safeShape, isAdpHost, ADP_SIGNIN_NOTE, SECURITY_QUESTION_RE, SECURITY_QUESTIONS_NOTE } from "./pageshape.mjs";
-import { drawnOptions } from "./drawnpick.mjs";
+import { drawnOptions, listStandIn } from "./drawnpick.mjs";
 import { isPaylocityHost, homeBox, fillHomeBox, paylocityChosen, fillBox, addressKind, historyBlockOf, historyEntryShapes, fillHowHeard, isHowHeardBox } from "./paylocity.mjs";
 import { rolesFrom, loadStored, enrich, addressFor, employerTag, employerKey } from "./employerhistory.mjs";
 import { ukgStep, ukgAccountsAllowed, ukgTestRecord, THIRD_PARTY, HUMAN_CHECK, ukgStopNote } from "./ukgflow.mjs";
@@ -116,7 +116,9 @@ import { deducePrior, statementsWithTimes, writtenSound } from "./answerpath.mjs
 import { answerableBack } from "./answerback.mjs";
 import { applierAnswer, secondCondition } from "./resolveall.mjs";
 import { noteIntent, verifyForm, verifySummary } from "./formverify.mjs"; // closure REL: the form read back before every press
-import { screenShape, isEmptyShape, isChromeOnly, giveScreenTime, EMPTY_SCREEN_NOTE, HEADER_ONLY_NOTE } from "./blankscreen.mjs"; // closure REL: a screen drawn late
+import { phoneCountryAsked, phoneCountryAnswer } from "./phonecountry.mjs"; // Assurance: a phone group's country list
+import { DECLINE_WORDS, preferDecline, mayDecline } from "./bannerchoice.mjs"; // Assurance: a banner's refusal first, where asked (off by default)
+import { screenShape, isEmptyShape, isChromeOnly, giveScreenTime, giveDoorTime, EMPTY_SCREEN_NOTE, HEADER_ONLY_NOTE } from "./blankscreen.mjs"; // closure REL: a screen drawn late
 import { stepReached, lastPhase, forgetPhase, bounded, SIGNIN_MS, signInLateOn } from "./phasecap.mjs";
 import { protectedAsk, fallbackMay } from "./legalguard.mjs"; // closure REL: no default answers a legally significant question // closure REL: no phase holds the whole budget
 import { verdictOf, rpcMissing, fallbackVerdict, heldOutcome, settleAfterPress, leftInHand, finalWords, FIELD_REFUSAL, gateSummary, PRESSING, NOT_PRESSED, mayOfferAgain, mayRetryMail, sentPerhaps, foundAlreadyApplied, FOUND_APPLIED } from "./submitgate.mjs";
@@ -725,7 +727,7 @@ export function sameStopAgain(job, outcome) {
 export { sentPerhaps };
 const SENT_PERHAPS_MARK = "[Submit was pressed and the page then left the form: filed as sent and unconfirmed, never sent again]";
 // The files whose change is a reason to offer a parked posting again.
-const APPLYING_CODE = ["apply.mjs", "humancheck.mjs", "resumeread.mjs", "sealed.mjs", "answers.mjs", "normalize.mjs", "tailor.mjs", "ats.mjs", "quality.mjs", "candidate.mjs", "fromprofile.mjs", "untrusted.mjs", "geo.mjs", "gone.mjs", "samejob.mjs", "school.mjs", "coverletter.mjs", "boardroute.mjs", "pageshape.mjs", "recovery.mjs", "refixed.mjs", "submitgate.mjs", "formkit.mjs", "agent.mjs", "answerpath.mjs", "answerback.mjs", "wording.mjs", "outbound.mjs", "leftafter.mjs", "signupwall.mjs", "syshandoff.mjs", "signinstep.mjs", "prose.mjs", "formverify.mjs", "priorapply.mjs", "blankscreen.mjs", "phasecap.mjs", "legalguard.mjs", "labeltail.mjs", "edublock.mjs", "fillerrors.mjs"];
+const APPLYING_CODE = ["apply.mjs", "bannerchoice.mjs", "phonecountry.mjs", "humancheck.mjs", "resumeread.mjs", "sealed.mjs", "answers.mjs", "normalize.mjs", "tailor.mjs", "ats.mjs", "quality.mjs", "candidate.mjs", "fromprofile.mjs", "untrusted.mjs", "geo.mjs", "gone.mjs", "samejob.mjs", "school.mjs", "coverletter.mjs", "boardroute.mjs", "pageshape.mjs", "recovery.mjs", "refixed.mjs", "submitgate.mjs", "formkit.mjs", "agent.mjs", "answerpath.mjs", "answerback.mjs", "wording.mjs", "outbound.mjs", "leftafter.mjs", "signupwall.mjs", "syshandoff.mjs", "signinstep.mjs", "prose.mjs", "formverify.mjs", "priorapply.mjs", "blankscreen.mjs", "phasecap.mjs", "legalguard.mjs", "labeltail.mjs", "edublock.mjs", "fillerrors.mjs"];
 
 /**
  * What shape each location field is in — never what it says.
@@ -1607,6 +1609,9 @@ function fieldValue(label, p) {
   // phone NUMBER into a country-code box and an extension box alike. Workday
   // asks for all three next to each other, so this ordering is the difference
   // between a complete form and two wrong answers.
+  // Assurance (phonecountry.mjs; round 46983934974): a phone group's country list ("country country country phone":
+  // the list's own names, then its group's legend) is asked for the country on record, never for the number.
+  if (phoneCountryAsked(label)) return phoneCountryAnswer(p);
   if (has(label, "country phone code", "phone code", "dial code", "country code")) {
     // The option reads "United States of America (+1)", so "United States"
     // leaves two countries matching and nothing for Enter to accept. Spell it
@@ -10608,6 +10613,20 @@ async function dismissBanners(page) {
   const WORDS =
     /^(accept( all)?( cookies)?|allow all( cookies)?|i accept|agree|i agree|ok|got it|continue|consent (&|and) continue|accept (&|and) (continue|close))$/i;
   for (const frame of framesOf(page)) {
+    // Assurance (bannerchoice.mjs; off unless BANNER_PREFER_DECLINE=1): the banner's own refusal first, where it has one.
+    if (preferDecline()) {
+      for (const el of (await frame.$$("button, [role=button]").catch(() => [])).slice(0, 80)) {
+        const t = ((await el.innerText().catch(() => "")) || (await el.getAttribute("aria-label").catch(() => "")) || "").replace(/\s+/g, " ").trim();
+        if (!DECLINE_WORDS.test(t) || !(await el.isVisible().catch(() => false))) continue;
+        const facts = await el.evaluate(bannerFacts).catch(() => ({ sendsForm: true }));
+        if (!mayDecline({ ...facts, text: t })) continue;
+        if (await el.click({ timeout: 3000, force: true }).then(() => true).catch(lost("press", false))) {
+          console.log(`    dismissed a banner: "${t.slice(0, 24)}" (its own refusal, as asked)`);
+          await page.waitForTimeout(600);
+          break;
+        }
+      }
+    }
     // ADP draws its buttons as its own element, <sdf-button>; its consent
     // banner sat over the Apply button through four presses. Looked for on
     // their own and first: on a careers page they come after more links
@@ -10733,6 +10752,20 @@ async function revealForm(page) {
     .waitForSelector("input:not([type=hidden]), textarea, select", { timeout: 12000 })
     .catch(() => {});
 
+  // Assurance (blankscreen.mjs giveDoorTime; round 46983934974, 5 Workday postings): a posting's page with nothing
+  // drawn on it at all is given its time and loaded again once before its way in is looked for; a banner that then
+  // arrives is answered here, before the first press, as at the door.
+  {
+    const door = await giveDoorTime(page, () => framesOf(page));
+    if (door.blank) {
+      used(door.drawn ? "posting page drawn with nothing on it at the door: drawn after its time or a reload" : "posting page drawn with nothing on it at the door: still empty after its time and a reload");
+      console.log(`    the posting's page held nothing to press, follow or type into; ${door.drawn ? `drawn after ${door.reloaded ? "a reload" : "waiting"}` : "still empty after waiting and a reload"}`);
+      if (door.drawn) {
+        await dismissBanners(page).catch(() => {});
+        await page.waitForSelector("input:not([type=hidden]), textarea, select", { timeout: 4000 }).catch(() => {});
+      }
+    }
+  }
   let found = await richestFrame(page);
   if (found.count >= 3) {
     if (await applicationLike(found.frame)) {
@@ -14669,6 +14702,9 @@ async function applyToJobOnce(context, job, profile, answers) {
         }
 
         if (String(await el.inputValue().catch(() => "")).trim()) continue;
+        // Assurance (drawnpick.mjs listStandIn): a list's own required stand-in is the list, not a second item;
+        // the list's own box, itself required, is read on its own turn of this loop.
+        if (await el.evaluate(listStandIn).catch(() => false)) continue;
 
         // A Workday multiselect keeps its answer beside the box, not in it,
         // and says so: "1 item selected, United States of America". Reading

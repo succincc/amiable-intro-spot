@@ -395,6 +395,20 @@ document.getElementById("gp").addEventListener("submit", (e) => {
     .then(() => { document.body.innerHTML = "<h2>Thank you for applying!</h2><p>Your application has been received.</p>"; });
 });
 </script></body></html>`;
+// Assurance (round 46983934974, both Greenhouse lanes: 20 postings, 0 with the country chosen): the same form as the
+// live one draws it. The group is a fieldset whose legend is "Phone", so the country list reads "country country
+// country phone" and was answered with the phone NUMBER ("wanted a 10-letter answer -> empty"), and the list's 244
+// lines carry no roles ("a drawn list with no roles"). The react-select's own required box, drawn while nothing is
+// chosen, reads "phone" from the legend alone.
+const GH_PHONE_FORM_LIVE = GH_PHONE_FORM
+  .replace('<div class="phone-input">', '<fieldset class="phone-input"><legend class="visually-hidden">Phone</legend>')
+  .replace('aria-required="true" value=""></div>\n  </div>\n  <div class="field"><label for="resume">', 'aria-required="true" value=""></div>\n  </fieldset>\n  <div class="field"><label for="resume">')
+  .replace('<div class="select__menu" id="menu" role="listbox" style="display:none"></div></div>', '<div class="select__menu" id="menu" style="display:none"></div><input class="select__required-input" tabindex="-1" aria-hidden="true" required value="" oninput="this.value=\'\'" style="opacity:0;pointer-events:none;position:absolute;bottom:0;left:0;right:0;width:100%"></div>')
+  .replace(`'<div role="option" class="select__option">'`, `'<div class="select__option">'`)
+  .replace('for (const o of menu.querySelectorAll("[role=option]")) o.addEventListener', 'for (const o of menu.querySelectorAll(".select__option")) o.addEventListener')
+  .replace('const o = menu.querySelector("[role=option]"); if (o) pick(o.textContent);', 'const o = menu.querySelector(".select__option"); if (o) pick(o.textContent);')
+  .replace('ph.className = "select__single-value"; ph.textContent = c;', 'ph.className = "select__single-value"; ph.textContent = c; document.querySelector(".select__required-input")?.remove();');
+if (!/<fieldset class="phone-input">[\s\S]*<\/fieldset>/.test(GH_PHONE_FORM_LIVE) || /role="option"|\[role=option\]|role="listbox"/.test(GH_PHONE_FORM_LIVE) || !/select__required-input"\)\?\.remove/.test(GH_PHONE_FORM_LIVE)) throw new Error("selftest: the live phone form was not built from the phone form");
 // Renaissance (handover 9.5; stop split (b) "a profile field the record holds, left empty"): one form of the controls
 // production named in those stops, each asking for something the record holds: a state as a react-select of full
 // names and as a native list of abbreviations, a country as a native list of long names and as a drawn list, a degree
@@ -1215,6 +1229,8 @@ let qualsGot = null;
 let wdGot = null;
 let ghBoardSent = 0;
 const wdRefused = [];
+/** Which button of the Workday posting's cookie banner was pressed ("blankdoor"), in order. */
+const wdBanner = [];
 let boardGot = null;
 // A careers page whose "Apply now" opens a job board's own sign-up page, on
 // another site, in a new tab (30 Nov, lane "none": two postings, each typed into and filed as
@@ -1556,6 +1572,7 @@ const server = http.createServer((req, res) => {
   if (url.pathname === "/recaptcha/api2/anchor") return send("text/html", RECAPTCHA_ANCHOR);
   if (url.pathname === "/recaptcha/api2/bframe") return send("text/html", RECAPTCHA_BFRAME);
   if (url.pathname === "/mascsr/default/mdf/recruitment/recruitment.html") return send("text/html", ADP_SIGNIN);
+  if (url.pathname === "/wd-banner") { wdBanner.push(url.searchParams.get("pressed") ?? ""); return send("text/plain", "ok"); }
   if (url.pathname.startsWith("/en-US/External/job/")) return send("text/html", workdayPage(url.searchParams.get("mode") ?? ""));
   if (url.pathname === "/ghconf/jobs/4012345") return send("text/html", GH_BOARD_FORM);
   if (url.pathname === "/ghconf/jobs/4012345/submit") { ghBoardSent++; req.resume(); res.writeHead(303, { Location: "/ghconf/jobs/4012345/confirmation" }); return res.end(); }
@@ -1600,6 +1617,7 @@ const server = http.createServer((req, res) => {
   if (url.pathname === "/real/job") return send("text/html", realForm({ n: 7, role: "Stock Associate", company: REAL.company, action: "/real/submit", about: "Stocking and inventory." }));
   if (url.pathname === "/released/job") return send("text/html", RELEASED_FORM); // closure REL
   if (url.pathname === "/ghphone/job") return send("text/html", GH_PHONE_FORM); // closure REL
+  if (url.pathname === "/ghphonelive/job") return send("text/html", GH_PHONE_FORM_LIVE); // Assurance
   if (url.pathname === "/prompt/job") return send("text/html", PROMPT_FORM); // closure REL
   if (url.pathname === "/ghcustom/job") return send("text/html", GH_CUSTOM_FORM); // closure REL
   if (url.pathname === "/hiddensteps/job") return send("text/html", HIDDEN_STEPS_FORM);
@@ -2240,6 +2258,33 @@ const cases = [
       : null,
   },
   {
+    // Assurance: round 46983934974, "country country country phone" required and empty on 20 of 20 Greenhouse forms reached.
+    name: "readback: greenhouse phone as the live form draws it, the group a fieldset under the legend Phone and the country list's lines without roles; the country is chosen from the record, never answered with the phone number, and it is sent once with both",
+    job: { id: "selftest-readback-ghphonelive", url: `${base}/ghphonelive/job`, apply_url: `${base}/ghphonelive/job`, title: "Analyst", company: "Fixture Labs", ats: "greenhouse", location: "Princeton, NJ", description: "Requirements: analysis and reporting." },
+    before: () => { ghPhoneGot = null; },
+    expect: (o) =>
+      o.status !== "applied" ? `it ended as ${o.status}/${o.help_reason}: ${String(o.note ?? "").slice(0, 200)}`
+      : !ghPhoneGot ? "the application never reached the employer's form handler"
+      : !/^United States \+1$/.test(String(ghPhoneGot.country)) ? `the country holds ${JSON.stringify(ghPhoneGot.country)}`
+      : String(ghPhoneGot.phone ?? "").replace(/\D/g, "").slice(-10) !== "7325550100" ? `the phone holds ${JSON.stringify(ghPhoneGot.phone)}`
+      : null,
+  },
+  {
+    // Assurance: the live form's list keeps a required stand-in box of its own while nothing is chosen; round
+    // 46983934974 named it as a second item ("country country country phone; phone") and counted every unanswered
+    // list twice ("16 required items" for 8).
+    name: "readback: the same live phone form for a person whose record holds no country; the list is left empty, named once and counted once (never its own stand-in box as a second item), never answered from the number, Submit never pressed",
+    job: { id: "selftest-readback-ghphonelive-nocountry", url: `${base}/ghphonelive/job`, apply_url: `${base}/ghphonelive/job`, title: "Analyst", company: "Fixture Labs", ats: "greenhouse", location: "Princeton, NJ", description: "Requirements: analysis and reporting." },
+    profile: { country: "" },
+    before: () => { ghPhoneGot = null; },
+    expect: (o) =>
+      ghPhoneGot ? `the form was sent: ${JSON.stringify(ghPhoneGot).slice(0, 120)}`
+      : o.status !== "needs_help" ? `it ended as ${o.status}`
+      : !/\b1 required item is still empty\b/.test(String(o.note ?? "")) ? `the note counts otherwise: ${String(o.note ?? "").slice(0, 200)}`
+      : !/Stopped before clicking: country country country phone\s*$/.test(String(o.note ?? "").replace(/\s*\[[^\]]*\]\s*$/, "")) ? `the note names otherwise: ${String(o.note ?? "").slice(-160)}`
+      : null,
+  },
+  {
     name: "readback: a drawn Select One prompt that lets go of its line when the page scrolls after it is chosen is chosen again (the filler's second round, else the read-back) and read back as kept; sent once with the answer, never on Select One",
     job: { id: "selftest-readback-prompt", url: `${base}/prompt/job`, apply_url: `${base}/prompt/job`, title: "Warehouse Associate", company: "Fixture Freight", ats: null, location: "Princeton, NJ", description: "Requirements: warehouse work." },
     before: () => { promptGot = null; },
@@ -2726,6 +2771,22 @@ const cases = [
     profile: { statements: { resume_complete: "Yes" }, citizenship: "United States only", ...DECLINES_ALL },
     before: () => { wdGot = null; wdRefused.length = 0; },
     check: () => (!wdGot ? `the application never reached Submit; the portal refused ${JSON.stringify(wdRefused.slice(-2))}` : null),
+  },
+  {
+    // Assurance (round 46983934974): filed there as "No submit button found after filling 0 fields. The page offered:
+    // ... Decline | Accept Cookies | ... | Apply" (5 Workday postings).
+    name: "workday door: the posting's own page drawn with nothing on it until it is loaded again, then with a cookie banner over its Apply; given its time and a reload at the door, the banner is answered, Apply and Apply Manually pressed, and it is sent once; never filed as a form with no Submit button",
+    job: { id: "selftest-wd-blankdoor", posted_at: new Date().toISOString(), url: `${WORKDAY}/en-US/External/job/Princeton-NJ/Dock-Lead_R1?mode=blankdoor`, apply_url: `${WORKDAY}/en-US/External/job/Princeton-NJ/Dock-Lead_R1?mode=blankdoor`, title: "Dock Lead", company: "Example Freight", ats: "workday", location: "Princeton, NJ", description: "Requirements: scheduling, receiving and inventory counts." },
+    profile: { statements: { resume_complete: "Yes" }, citizenship: "United States only", ...DECLINES_ALL },
+    before: () => { wdGot = null; wdRefused.length = 0; wdBanner.length = 0; },
+    check: () => (!wdGot ? `the application never reached Submit; the portal refused ${JSON.stringify(wdRefused.slice(-2))}; banner presses ${JSON.stringify(wdBanner)}` : JSON.stringify(wdBanner) !== '["accept"]' ? `the banner's presses were ${JSON.stringify(wdBanner)}, not one acceptance (the default)` : null),
+  },
+  {
+    name: "workday door, the banner's refusal preferred (BANNER_PREFER_DECLINE=1, off by default): the same posting; Decline is pressed, never Accept Cookies, and it is sent once",
+    job: { id: "selftest-wd-blankdoor-decline", posted_at: new Date().toISOString(), url: `${WORKDAY}/en-US/External/job/Princeton-NJ/Dock-Lead_R1?mode=blankdoor`, apply_url: `${WORKDAY}/en-US/External/job/Princeton-NJ/Dock-Lead_R1?mode=blankdoor`, title: "Dock Lead", company: "Example Freight", ats: "workday", location: "Princeton, NJ", description: "Requirements: scheduling, receiving and inventory counts." },
+    profile: { statements: { resume_complete: "Yes" }, citizenship: "United States only", ...DECLINES_ALL },
+    before: () => { wdGot = null; wdRefused.length = 0; wdBanner.length = 0; process.env.BANNER_PREFER_DECLINE = "1"; },
+    check: () => { delete process.env.BANNER_PREFER_DECLINE; return !wdGot ? `the application never reached Submit; banner presses ${JSON.stringify(wdBanner)}` : JSON.stringify(wdBanner) !== '["decline"]' ? `the banner's presses were ${JSON.stringify(wdBanner)}, not its refusal alone` : null; },
   },
   {
     name: "workday: two screens in a row drawn with nothing but lists, the same heading over both, are told apart and the application goes on to Submit",

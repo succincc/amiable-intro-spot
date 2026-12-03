@@ -38,6 +38,9 @@ const CLOSURE = "2026-12-02T02:24:14Z";
 /** The end of Operation Renaissance (22:05 UTC, 2 Dec): its own fixes reach main at or after this. */
 const RENAISSANCE = "2026-12-02T22:05:00Z";
 
+/** The end of Operation Assurance (3 Dec, 02:00 UTC): its own fixes reach main at or before this. */
+const ASSURANCE = "2026-12-03T02:00:00Z";
+
 /** How many parked postings one round puts back after a change to the applying code (apply.mjs requeueStaleParked). */
 export const STALE_A_ROUND = 200;
 /**
@@ -186,6 +189,25 @@ export const REFIXED = [
     note: /^No submit button found after filling 0 fields\. The page offered: (?=[^;]*\bSettings\b)[^;]*; 0 box\(es\)\./,
     ats: /^workday$/i,
     at: RENAISSANCE,
+  },
+  {
+    // Round 46983934974 (2 Dec, 22:20 UTC): 5 Workday postings filed with the first note, 1 with the second and the
+    // posting's own Apply still on the page. The second note is every "no form" stop's, so it is offered on Workday
+    // only, once (reoffered_for), where the page it names is the posting itself.
+    key: "workday-blank-door",
+    why: "a posting's own page drawn with nothing on it when its way in was looked for (no banner answered, Apply never pressed; the later reload drew the posting, a cookie banner over its Apply) is given its time and one reload at the door, so the banner, Apply and the sign-in follow in order (blankscreen.mjs giveDoorTime; selftest: workday door)",
+    note: /^No submit button found after filling 0 fields\. The page offered: (?=[^;]*\bAccept Cookies\b)[^;]*; 0 box\(es\)\.|^Never reached an application form\b/,
+    ats: /^workday$/i,
+    at: ASSURANCE,
+  },
+  {
+    // Round 46983934974, both Greenhouse lanes: the list required and empty on 20 of 20 forms reached, after the two
+    // earlier fixes for it (greenhouse-phone-country, profile-field-controls) had each offered their postings once.
+    key: "greenhouse-phone-legend",
+    why: "Greenhouse's phone country as the live form draws it (the group a fieldset under the legend Phone, so the list read \"country country country phone\" and was answered with the phone number; its lines without roles; a required stand-in box of its own named as a second item \"phone\") is asked for the country on record, chosen, re-chosen on read-back from its drawn lines, and counted once (phonecountry.mjs, drawnpick.mjs listStandIn, formverify.mjs; selftest: readback)",
+    note: /\bcountry country country phone\b/i,
+    ats: /^greenhouse$/i,
+    at: ASSURANCE,
   },
   {
     key: "profile-field-controls",
@@ -343,7 +365,7 @@ export const FIXTURE_BACKLOG = {
   "fault": { n: 7, none: CAPABILITY },
   "ashby": { n: 7, none: "Ashby is handed over at Submit (HANDOFF_SYSTEMS): held by the owner's setting, offered by the applier once no setting names the system" },
   "former default": { n: 6, none: UNMARKED },
-  "readback": { n: 4, refixed: ["greenhouse-phone-country", "readback-required"] },
+  "readback": { n: 6, refixed: ["greenhouse-phone-country", "readback-required", "greenhouse-phone-legend"] },
   "pinpoint": { n: 4, refixed: ["pinpoint-pick-lists"] },
   "workday": { n: 3, none: CAPABILITY },
   "paylocity how heard": { n: 3, refixed: ["paylocity-how-heard"] },
@@ -359,6 +381,7 @@ export const FIXTURE_BACKLOG = {
   "realistic form": { n: 4, refixed: ["profile-field-controls"] },
   "profile controls": { n: 1, refixed: ["profile-field-controls"] },
   "workday late": { n: 2, refixed: ["workday-empty-screen", "workday-bare-step", "workday-header-only"] },
+  "workday door": { n: 2, refixed: ["workday-blank-door"] },
   "table form": { n: 1, none: CAPABILITY },
   "successfactors": { n: 1, refixed: ["sf-registration", "sf-walled"] },
   "stop": { n: 1, none: CAPABILITY },
@@ -398,9 +421,11 @@ export const MODULE_BACKLOG = {
   "syshandoff.mjs": { none: "handed over at Submit by the owner's setting (HANDOFF_SYSTEMS), offered when the setting changes" },
   "signinstep.mjs": { refixed: ["workday-account-step"] },
   "prose.mjs": { none: "written answers: released by the answer path, never by a retry" },
-  "formverify.mjs": { refixed: ["greenhouse-phone-country", "readback-required"] },
+  "formverify.mjs": { refixed: ["greenhouse-phone-country", "readback-required", "greenhouse-phone-legend"] },
+  "phonecountry.mjs": { refixed: ["greenhouse-phone-legend"] },
   "priorapply.mjs": { none: "prior-employment answers: released by the answer path (answerback.mjs) under the person's confirmed statement" },
-  "blankscreen.mjs": { refixed: ["workday-empty-screen", "workday-bare-step", "workday-header-only"] },
+  "blankscreen.mjs": { refixed: ["workday-empty-screen", "workday-bare-step", "workday-header-only", "workday-blank-door"] },
+  "bannerchoice.mjs": { none: "which button of a cookie banner is pressed; off unless BANNER_PREFER_DECLINE=1, and with it off nothing changes: no stop is named for it" },
   "phasecap.mjs": { refixed: ["signin-time-limit"] },
   "labeltail.mjs": { none: "a question read without the control's machine names after it: the postings it helps are stopped on a question and released by the answer pass (answerback.mjs), never by a retry" },
   "edublock.mjs": { refixed: ["profile-field-controls"] },

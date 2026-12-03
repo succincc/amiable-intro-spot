@@ -97,3 +97,54 @@ export async function giveScreenTime(page, where = page, { wait = 25_000, after 
   const frame = where === page ? page : page.mainFrame?.() ?? page;
   return { drawn: await waitDrawn(frame, after), reloaded: true };
 }
+
+/**
+ * Assurance (round 46983934974): the same at the DOOR. Five Workday postings were looked at for their way in while
+ * the posting's own page had drawn nothing at all: no banner was answered and Apply was never pressed; the step
+ * loop's reload above then drew the posting itself, a cookie banner over its Apply, and it was filed "No submit
+ * button found after filling 0 fields. The page offered: ... Decline | Accept Cookies | ... | Apply" (or "Never
+ * reached an application form"). A page with nothing a person could press, follow or type into is given its time
+ * and loaded again once BEFORE the way in is looked for, so the banner, Apply and the sign-in follow in their order.
+ */
+
+/** Runs in the page: how many things are shown that a person could press, follow or type into. */
+export function doorCountInPage() {
+  const shown = (e) => {
+    const r = e.getBoundingClientRect();
+    const s = getComputedStyle(e);
+    return r.width > 0 && r.height > 0 && s.visibility !== "hidden" && s.display !== "none";
+  };
+  return Array.from(document.querySelectorAll("a[href], button, [role=button], [role=link], input:not([type=hidden]), textarea, select, [role=combobox], iframe, sdf-button")).filter(shown).length;
+}
+
+/** Whether nothing at all is drawn in any of the frames: true only where every frame was read and holds nothing. */
+export async function doorBlank(frames) {
+  let read = 0;
+  for (const f of frames) {
+    let n = null;
+    try { n = await f.evaluate(doorCountInPage); } catch { n = null; }
+    if (n == null) continue;
+    read++;
+    if (n > 0) return false;
+  }
+  return read > 0;
+}
+
+/**
+ * A blank door given its time: waited on, then loaded again once and waited on. `framesOf()` returns the frames to
+ * read now. { blank: false } where something was there at once; else { blank: true, drawn, reloaded }. Never throws.
+ */
+export async function giveDoorTime(page, framesOf, { wait = 12_000, after = 20_000, step = 1000 } = {}) {
+  if (!(await doorBlank(framesOf()))) return { blank: false, drawn: true, reloaded: false };
+  const until = async (ms) => {
+    const end = Date.now() + ms;
+    for (;;) {
+      if (!(await doorBlank(framesOf()))) return true;
+      if (Date.now() >= end) return false;
+      await new Promise((r) => setTimeout(r, step));
+    }
+  };
+  if (await until(wait)) return { blank: true, drawn: true, reloaded: false };
+  await page.reload({ waitUntil: "domcontentloaded", timeout: 45_000 }).catch(() => {});
+  return { blank: true, drawn: await until(after), reloaded: true };
+}

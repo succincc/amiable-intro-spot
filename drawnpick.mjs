@@ -111,3 +111,34 @@ export async function drawnOptions(page, form, node, say = () => {}) {
   }
   return [];
 }
+
+/**
+ * Assurance (round 46983934974, both Greenhouse lanes): a pick-one's own required stand-in. While nothing is chosen
+ * the widget keeps a second box in its shell: required, no type, not for people (no tab stop, transparent, no pointer),
+ * and it throws away whatever is typed. The required scan named it as an item of its own ("country country country
+ * phone; phone"), counted every unanswered list twice ("16 required items" for 8), and read its question from the
+ * container kept to 60 characters: the audit's "a label kept to 60" items on Greenhouse. Runs in the page: true only
+ * where the box is such a stand-in AND the list's own search box beside it is itself marked required, so the list is
+ * still held to its answer by its own box and nothing required goes unread.
+ */
+export function listStandIn(n) {
+  if (!n || n.tagName !== "INPUT" || n.getAttribute("role") === "combobox") return false;
+  const type = (n.getAttribute("type") || "").toLowerCase();
+  if (type && type !== "text") return false;
+  const st = getComputedStyle(n);
+  const notForPeople = n.getAttribute("aria-hidden") === "true" || (n.tabIndex === -1 && (st.opacity === "0" || st.pointerEvents === "none"));
+  if (!notForPeople) return false;
+  let box = n.parentElement;
+  for (let d = 0; box && d < 3; d++, box = box.parentElement) {
+    if (box.tagName === "FORM") return false;
+    const combos = box.querySelectorAll("input[role=combobox]");
+    if (combos.length > 1) return false;
+    if (combos.length === 1) {
+      const c = combos[0];
+      const others = Array.from(box.querySelectorAll("input:not([type=hidden]), select, textarea")).filter((e) => e !== c && e !== n);
+      if (others.length) return false;
+      return c.getAttribute("aria-required") === "true" || c.getAttribute("required") !== null;
+    }
+  }
+  return false;
+}

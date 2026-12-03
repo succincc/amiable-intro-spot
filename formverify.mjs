@@ -31,6 +31,7 @@
  * person, never filled here. Pure helpers are exported for unit.mjs.
  */
 import { notApplicationField } from "./formintel.mjs";
+import { drawnOptions } from "./drawnpick.mjs";
 
 /** The key an intent is kept under on an element (a symbol of the page's own realm). */
 export const INTENT_KEY = "applynow.intent";
@@ -431,6 +432,14 @@ async function repairOne(frame, f) {
       for (const o of options.slice(0, 200)) {
         if (!(await o.isVisible().catch(() => false))) continue;
         seen.push({ o, t: ((await o.innerText().catch(() => "")) || "").replace(/\s+/g, " ").trim() });
+      }
+      // Assurance (round 46983934974): a list drawn with no roles at all (the live Greenhouse phone country, 244
+      // lines) is read as the filler reads it (drawnpick.mjs), cleared first so every line shows; the same rule
+      // below then takes only the line that was meant.
+      if (!seen.length) {
+        const page = typeof frame.page === "function" ? frame.page() : frame;
+        await el.fill("", { timeout: 2000 }).catch(() => {});
+        for (const d of (await drawnOptions(page, frame, el).catch(() => [])).slice(0, 400)) seen.push({ o: d.el, t: String(d.text ?? "").replace(/\s+/g, " ").trim() });
       }
       // Exactly the line that was chosen first ("United States +1", never "United States Minor Outlying Islands +1").
       const pick = seen.find((x) => normal(x.t) === normal(want)) ?? seen.find((x) => retained(want, x.t, "combo"));

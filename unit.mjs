@@ -12068,8 +12068,10 @@ if (process.features?.typescript) {
     shapes.map(offer),
     // offered already for that fix: never again; marked after the fix reached main: not this fix's
     // (a stop naming a country box is also the later control fix's, profile-field-controls: another fix, once more)
-    shapes.map((r) => offer({ ...r, reoffered_for: offer(r) })).filter((k) => k && !["workday-account-step", "profile-field-controls"].includes(k)),
-    shapes.map((r) => offer({ ...r, updated_at: "2026-12-02T03:00:00Z" })).filter((k) => k && k !== "profile-field-controls"),
+    // (and a Workday "never reached a form" stop is also the later door fix's, workday-blank-door: another fix, once more)
+    // (and Greenhouse's phone country as the live form names it is the later greenhouse-phone-legend's: once more)
+    shapes.map((r) => offer({ ...r, reoffered_for: offer(r) })).filter((k) => k && !["workday-account-step", "profile-field-controls", "workday-blank-door", "greenhouse-phone-legend"].includes(k)),
+    shapes.map((r) => offer({ ...r, updated_at: "2026-12-02T03:00:00Z" })).filter((k) => k && !["profile-field-controls", "workday-blank-door", "greenhouse-phone-legend"].includes(k)),
     // another system's same words are not this fix's
     offer(row("greenhouse", "error", `Gave up after 420s on this form.${NP}`)), offer(row("lever", "incomplete", "Stopped before clicking: country country country phone")),
     offer(row("oracle", "no_form", "Never reached an application form")),
@@ -12577,6 +12579,164 @@ if (process.features?.typescript) {
     cj.filter((j) => j.name !== G.GATE_JOB && j.steps.some((x) => x.lines.join("\n").includes(G.SHARED.unit))).map((j) => [j.name, j.steps.some((x) => /playwright@/.test(x.lines.join("\n"))), j.steps.some((x) => x.lines.join("\n").includes(G.SHARED.unit) && /UNIT_REQUIRE_PROBES: "1"/.test(x.lines.join("\n")))]),
     [["applier", true, true], ["applier-node22", true, true]]);
 }
+
+// Assurance (agent EXE): certification runs what production runs (gateenv.mjs). A step of any workflow that runs a
+// root script where nothing is installed must be an environment checks.yml's gate-env job reproduces, and no module
+// such a script loads may import a package (rounds 46976072429 and 46976973388 stopped at the gate on exactly that).
+{
+  const G = await import("./gateenv.mjs");
+  const fs = await import("node:fs");
+  const s = G.survey();
+  check("gate-env: every step that runs a root script where nothing is installed is reproduced by checks.yml's gate-env job, and none of those scripts loads a package",
+    [s.uncovered.map((u) => `${u.file ?? ""} ${u.job ?? ""}: ${u.why}`), s.offenders.map((o) => `${o.module} imports ${o.imports} (from ${o.via})`), s.steps.length > 100, s.cover.nodes, s.cover.shared],
+    [[], [], true, ["20", "22"], ["parse", "unit"]]);
+  const wf = (node, steps) => `name: x\non:\n  workflow_dispatch:\njobs:\n  one:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/setup-node@v4\n        with:\n          node-version: "${node}"\n${steps}`;
+  const cover = { nodes: ["20", "22"], shared: ["parse", "unit"], bare: true, lists: true };
+  const why = (text, c = cover) => G.uncovered(G.bareSteps("new.yml", text), c).map((u) => u.why);
+  const bare = (text) => G.bareSteps("new.yml", text).map((x) => [x.node, x.scripts.join(","), x.shared.join(",")]);
+  check("gate-env: a future workflow cannot escape it (another Node, a shared check the job does not run, a job that installs something, a job that no longer lists)", [
+    why(wf("18", "      - name: Read\n        run: node peek.mjs\n")),
+    why(wf("20", "      - name: Unit checks\n        run: node unit.mjs\n"), { ...cover, shared: ["parse"] }),
+    why(wf("20", "      - name: Read\n        run: node peek.mjs\n")),
+    // a matrix this reader cannot list is never dropped: its Node is "unknown", which the job does not reproduce
+    why(wf("${{ matrix.version }}", "      - name: Read\n        run: node peek.mjs\n")),
+    G.workflowJobs("jobs:\n  one: # the first\n    steps:\n      - run: node a.mjs\n  two:\n    steps:\n      - run: node b.mjs\n").map((j) => j.name),
+    why("", { ...cover, bare: false }).length, why("", { ...cover, lists: false }).length,
+    // a script after the install is not bare; one before it is; a script handed to another script counts; a comment does not
+    bare(wf("20", "      - name: Before\n        run: node forusers.mjs holdaudit.mjs\n      - name: Install\n        run: |\n          npm install --no-audit playwright@1.63.0\n      - name: After\n        run: node apply.mjs\n")),
+    bare(wf("22", "      # node apply.mjs would run here\n      - name: Inline\n        run: node -e \"import('./quiet.mjs')\"\n")),
+    // the real file: the gate-env job is bare, lists, and runs the gate's two checks in the gate's order
+    (() => { const c = fs.readFileSync(new URL("./.github/workflows/checks.yml", import.meta.url), "utf8"); const j = G.workflowJobs(c).find((x) => x.name === G.GATE_JOB); const b = j.steps.map((x) => x.lines.join("\n")); return [G.gateCover(c).bare, G.gateCover(c).lists, b.findIndex((x) => x.includes(G.SHARED.parse)) < b.findIndex((x) => x.includes(G.SHARED.unit)), /UNIT_REQUIRE_PROBES/.test(b.join("\n"))]; })(),
+    (() => { const a = G.workflowJobs(fs.readFileSync(new URL("./.github/workflows/apply.yml", import.meta.url), "utf8")).find((x) => x.name === "gate"); const b = a.steps.map((x) => x.lines.join("\n")); const i = b.findIndex((x) => /npm install/.test(x)); return [a.node, b.findIndex((x) => x.includes(G.SHARED.parse)) < b.findIndex((x) => x.includes(G.SHARED.unit)), b.findIndex((x) => x.includes(G.SHARED.unit)) < i]; })(),
+  ], [["Node 18 is not in gate-env"], ['gate-env does not run "node unit.mjs"'], [], ["Node unknown is not in gate-env"], ["one", "two"], 1, 1, [["20", "forusers.mjs,holdaudit.mjs", ""]], [["22", "quiet.mjs", ""]], [true, true, true, false], ["20", true, true]]);
+  const files = {
+    // (single quotes inside: an older check above reads this file's own double-quoted imports)
+    "a.mjs": "import { b } from './b.mjs';\nimport fs from 'node:fs';\n",
+    "b.mjs": "export * from './c.mjs';\nexport const b = 1;\n",
+    "c.mjs": "// import x from 'left-pad';\nimport { chromium } from 'playwright';\n",
+    "lazy.mjs": 'export async function open() {\n  const { chromium } = await import("playwright");\n  return chromium;\n}\ntry { await import("playwright"); } catch { /* not here */ }\n',
+    "top.mjs": 'const pw = await import("playwright");\n',
+    "gone.mjs": "import './nowhere.mjs';\n",
+  };
+  const off = (f) => G.offenders([f], (x) => files[x] ?? null).map((o) => `${o.module}:${o.imports}`);
+  check("gate-env: a module loaded where nothing is installed may not import a package at top level, however far down the imports; one that asks inside a function or a try may",
+    [off("a.mjs"), off("lazy.mjs"), off("top.mjs"), off("gone.mjs"), G.offenders(["apply.mjs"]).map((o) => o.imports), G.offenders(["unit.mjs", "breaker.mjs", "peek.mjs"])],
+    [["c.mjs:playwright"], [], ["top.mjs:playwright"], ["nowhere.mjs:(missing file)"], ["playwright"], []]);
+  // Where the library IS installed the two applier probes can never be skipped: every checks.yml job that installs it and runs the unit checks requires them.
+  const cj = G.workflowJobs(fs.readFileSync(new URL("./.github/workflows/checks.yml", import.meta.url), "utf8"));
+  check("gate-env: the jobs that install the browser library require the applier probes (UNIT_REQUIRE_PROBES=1)",
+    cj.filter((j) => j.name !== G.GATE_JOB && j.steps.some((x) => x.lines.join("\n").includes(G.SHARED.unit))).map((j) => [j.name, j.steps.some((x) => /playwright@/.test(x.lines.join("\n"))), j.steps.some((x) => x.lines.join("\n").includes(G.SHARED.unit) && /UNIT_REQUIRE_PROBES: "1"/.test(x.lines.join("\n")))]),
+    [["applier", true, true], ["applier-node22", true, true]]);
+}
+// Assurance (agent EXE): round 46983934974's Workday stops with the posting's own page blank at the door (5 filed "No
+// submit button found after filling 0 fields ... Decline | Accept Cookies ...", 1 "Never reached an application
+// form"): offered once for the door fix, never when pressed; and which button of a cookie banner is pressed.
+{
+  const R = await import("./refixed.mjs");
+  const g = await import("./submitgate.mjs");
+  const B = await import("./blankscreen.mjs");
+  const C = await import("./bannerchoice.mjs");
+  const fs = await import("node:fs");
+  const M = ` [${R.MARK}: not retried again]`;
+  const NP = ` ${g.NOT_PRESSED}`;
+  const seen = "No submit button found after filling 0 fields. The page offered: button//on/Read Full Privacy Message | button//on/Decline | button//on/Accept Cookies | button//on/English | button//on/Sign In | button//on/Careers.employer-1e6f8.co; 0 box(es).";
+  const row = (ats, help_reason, note, more = {}) => ({ ats, status: "needs_help", help_reason, last_error: note + M, updated_at: "2026-12-02T22:40:00Z", ...more });
+  const offer = (r) => (R.markedOfferable(r) ? R.refixedStop(r)?.key ?? null : null);
+  check("refixed: a Workday posting stopped at its own page, a cookie banner over Apply, is offered once for the door fix; never one pressed, held, offered already, marked after the fix, or another system's", [
+    offer(row("workday", "error", seen + NP)),
+    offer(row("workday", "no_form", "Never reached an application form — the page has no fields on it at all. It is most likely still the job description, with the form behind an Apply button or a sign-in.")),
+    offer(row("workday", "error", seen + NP, { reoffered_for: "workday-blank-door" })),
+    offer(row("workday", "error", seen + NP, { updated_at: "2026-12-03T02:00:01Z" })),
+    offer(row("workday", "error", seen)), // the note itself says no Submit button was found: a pre-press stop, as the registry's other "No submit button" shapes
+    offer(row("workday", "error", seen + NP, { submitted_at: "2026-12-02T22:00:00Z" })), offer(row("workday", "error", seen + NP, { send_hold: "uncertain" })), offer(row("workday", "error", seen + NP, { applied_at: "x" })),
+    offer(row("greenhouse", "error", seen + NP)), offer(row("oracle", "no_form", "Never reached an application form")),
+    // a page that offered no cookie banner is not this fix's (the header-only fix has its own shape)
+    offer(row("workday", "error", `No submit button found after filling 0 fields. The page offered: button//on/Sign In | a//on/Apply; 0 box(es).${NP}`)),
+  ], ["workday-blank-door", "workday-blank-door", null, null, "workday-blank-door", null, null, null, null, null, null]);
+
+  // The door: blank only where every frame read holds nothing; one frame unread and none read is not "blank" (never a reload on a page that could not be read).
+  const frame = (n) => ({ evaluate: async () => { if (n === "throws") throw new Error("detached"); return n; } });
+  let loads = 0;
+  const page = { reload: async () => { loads++; } };
+  const seq = (...counts) => { let i = 0; return () => [frame(counts[Math.min(i++, counts.length - 1)])]; };
+  const fast = { wait: 30, after: 30, step: 10 };
+  check("door: a posting's page with nothing to press, follow or type into is waited on, then loaded again once; a page that shows anything, or cannot be read, is left as it is", [
+    await B.doorBlank([frame(0), frame(0)]), await B.doorBlank([frame(0), frame(2)]), await B.doorBlank([frame("throws")]), await B.doorBlank([frame("throws"), frame(0)]), await B.doorBlank([]),
+    await B.giveDoorTime(page, seq(3), fast), loads,
+    await B.giveDoorTime(page, seq(0, 0, 4), fast), loads,
+    await B.giveDoorTime(page, () => [frame(loads ? 5 : 0)], fast), loads,
+    await (async () => { loads = 0; const r = await B.giveDoorTime(page, seq(0), fast); return [r, loads]; })(),
+    await B.giveDoorTime(page, () => [frame("throws")], fast),
+  ], [true, false, false, true, false,
+    { blank: false, drawn: true, reloaded: false }, 0,
+    { blank: true, drawn: true, reloaded: false }, 0,
+    { blank: true, drawn: true, reloaded: true }, 1,
+    [{ blank: true, drawn: false, reloaded: true }, 1],
+    { blank: false, drawn: true, reloaded: false }]);
+
+  const cookie = { aboutCookies: true };
+  check("banner choice: off by default; with it on, only a banner's own refusal about cookies is pressed, never a form's button, a link, a tick box, or the same word on a form", [
+    C.preferDecline({}), C.preferDecline({ BANNER_PREFER_DECLINE: "0" }), C.preferDecline({ BANNER_PREFER_DECLINE: "1" }),
+    ["Decline", "Reject All", "Reject all cookies", "Necessary only", "Use necessary cookies only", "Accept only essential cookies", "Deny", "Continue without accepting"].map((text) => C.mayDecline({ ...cookie, text })),
+    ["Accept Cookies", "Accept all", "I decline to self-identify", "Decline to answer", "No", "Submit", "Read Full Privacy Message", "Manage preferences"].map((text) => C.mayDecline({ ...cookie, text })),
+    C.mayDecline({ text: "Decline" }), C.mayDecline({ text: "Decline", overlay: true }), C.mayDecline({ text: "Reject all cookies" }),
+    C.mayDecline({ ...cookie, text: "Decline", sendsForm: true }), C.mayDecline({ ...cookie, text: "Decline", href: "https://elsewhere.example/" }), C.mayDecline({ ...cookie, text: "Decline", tick: true }),
+    // the default path's words never include a refusal: with the switch off the applier presses exactly what it pressed before
+    /decline|reject|necessary/i.test(String(fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8").match(/const WORDS =\s*\n\s*(\/\^\(accept[^\n]+)/)?.[1] ?? "x decline")),
+    /if \(preferDecline\(\)\) \{/.test(fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8")),
+  ], [false, false, true, [true, true, true, true, true, true, true, true], [false, false, false, false, false, false, false, false], false, false, true, false, false, false, false, true]);
+}
+
+// Assurance (agent EXE): Greenhouse's phone country as the live form draws it (round 46983934974: required and empty
+// on 20 of 20 forms reached; 90 parked postings carry the stop).
+{
+  const P = await import("./phonecountry.mjs");
+  const D = await import("./drawnpick.mjs");
+  const R = await import("./refixed.mjs");
+  const fs = await import("node:fs");
+  check("phone country: a label that names a country and then only its group (phone) is the phone's country list; a dial-code box, a plain country, a phone box and a question are not", [
+    ["country country country phone", "Country country country Phone", "country phone", "country country phone number", "country country country mobile"].map(P.phoneCountryAsked),
+    ["country country country", "country", "phone", "phone phone phone phone", "country phone code", "phone country code", "country code", "country of residence phone", "what country is your phone registered in?", "country country country phone extension", ""].map(P.phoneCountryAsked),
+    P.phoneCountryAnswer({ country: "United States", phone: "7325550100" }), P.phoneCountryAnswer({ country: " ", phone: "7325550100" }), P.phoneCountryAnswer({ phone: "7325550100" }), P.phoneCountryAnswer(null),
+    // asked before the general phone rule, which would answer it with the number
+    (() => { const src = fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8"); const a = src.indexOf("if (phoneCountryAsked(label)) return phoneCountryAnswer(p);"); const b = src.indexOf('if (has(label, "phone", "mobile", "telephone", "cell", "contact number")) return p.phone;'); return a > 0 && b > a; })(),
+  ], [[true, true, true, true, true], [false, false, false, false, false, false, false, false, false, false, false], "United States", null, null, null, true]);
+
+  // listStandIn runs in the page; here on stand-in objects with the page's own names.
+  const el = (o) => ({ tagName: "INPUT", tabIndex: 0, parentElement: null, _a: {}, getAttribute(k) { return this._a[k] ?? null; }, ...o });
+  const shell = (kids, tag = "DIV") => { const b = { tagName: tag, parentElement: null, querySelectorAll: (sel) => (/role=combobox/.test(sel) ? kids.filter((k) => k._a.role === "combobox") : kids.filter((k) => k._a.type !== "hidden")) }; for (const k of kids) k.parentElement = b; return b; };
+  const styles = new Map();
+  const had = globalThis.getComputedStyle;
+  globalThis.getComputedStyle = (n) => styles.get(n) ?? { opacity: "1", pointerEvents: "auto" };
+  const combo = (required = true) => el({ _a: { role: "combobox", type: "text", ...(required ? { "aria-required": "true" } : {}) } });
+  const twin = (a = { "aria-hidden": "true", required: "" }, more = {}) => el({ _a: a, tabIndex: -1, ...more });
+  const cases = [];
+  { const t = twin(); shell([combo(), t]); cases.push(D.listStandIn(t)); }                                   // the live shape
+  { const t = twin({ required: "" }); styles.set(t, { opacity: "0", pointerEvents: "none" }); shell([combo(), t]); cases.push(D.listStandIn(t)); } // not aria-hidden, transparent and no tab stop
+  { const t = twin(); shell([combo(false), t]); cases.push(D.listStandIn(t)); }                              // the list's own box is not required: the stand-in is the only word that it is
+  { const t = twin({ required: "" }, { tabIndex: 0 }); shell([combo(), t]); cases.push(D.listStandIn(t)); }  // a box a person can reach
+  { const t = twin(); shell([combo(), t, el({ _a: { type: "text" } })]); cases.push(D.listStandIn(t)); }      // another field in the same frame
+  { const t = twin(); shell([combo(), combo(), t]); cases.push(D.listStandIn(t)); }                           // two lists
+  { const t = twin(); shell([t]); cases.push(D.listStandIn(t)); }                                             // no list at all
+  { const t = twin(); shell([combo(), t], "FORM"); cases.push(D.listStandIn(t)); }                            // only the form holds them together
+  { const c = combo(); shell([c, twin()]); cases.push(D.listStandIn(c)); }                                    // the list's own box is never a stand-in
+  { const t = twin({ "aria-hidden": "true", required: "", type: "checkbox" }); shell([combo(), t]); cases.push(D.listStandIn(t)); }
+  if (had) globalThis.getComputedStyle = had; else delete globalThis.getComputedStyle;
+  check("required scan: a list's own required stand-in box is not a second item, and only where the list's own box is itself required (nothing required goes unread)",
+    cases, [true, true, false, false, false, false, false, false, false, false]);
+
+  const g = await import("./submitgate.mjs");
+  const M = ` [${R.MARK}: not retried again]`;
+  const note = "Filled 15 fields, but 16 required items are still empty — submitting would be rejected. Each item is named whole. Stopped before clicking: country country country phone; phone; will you now or in the future require sponsorship?";
+  const row = (ats, more = {}) => ({ ats, status: "needs_help", help_reason: "incomplete", last_error: note + M, updated_at: "2026-12-02T22:40:00Z", ...more });
+  const offer = (r) => (R.markedOfferable(r) ? R.refixedStop(r)?.key ?? null : null);
+  check("refixed: a Greenhouse posting stopped on the phone's country as the live form names it is offered once for this fix, after the two earlier fixes were spent; never another system's, one offered already, or one marked after it", [
+    offer(row("greenhouse")), offer(row("greenhouse", { reoffered_for: "profile-field-controls" })), offer(row("greenhouse", { reoffered_for: "greenhouse-phone-legend" })),
+    offer(row("greenhouse", { updated_at: "2026-12-03T02:00:01Z" })), offer(row("lever")), offer(row("greenhouse", { send_hold: "uncertain" })), offer(row("greenhouse", { submitted_at: "2026-12-02T22:00:00Z" })),
+    g.NOT_PRESSED.length > 0,
+  ], ["greenhouse-phone-legend", "greenhouse-phone-legend", null, null, null, null, null, true]);
+}
+
 
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);
