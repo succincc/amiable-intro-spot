@@ -55,4 +55,8 @@ for each (unit 1505/1505).
 
 | | Before (synthetic, off) | After (synthetic, on) | Production before | Production after |
 |---|---|---|---|---|
-| fixture sites yielding | 8/20 | 15/20 | discover 47086199185, jobposting 47086203249, natcat 47086194735 (main d0bcca9) | after merge: same three, same inputs |
+| fixture sites yielding | 8/20 | 15/20 | | |
+| fixture eligible / qualified unique / additional and eligible | 2 / 2 / 2 | 6 / 6 / 6 | | |
+| natcat "own page, no system recognised" (NJ; remote) | | | 387 of 671 unsupported; 1,732 of 2,117 (47086194735, `apply=false cold_in=true`, main d0bcca9) | after merge, same inputs; moves only once handed-on boards are read and the resolver's notes change |
+| discover employer_site, person 1 / person 2 | | | sites "nothing listed" 24 / 48; "its address not on the page" 1 / 0; postings read 54 / 81; eligible 2 / 10; qualified 2 / 5; additional and eligible 1 / 0; would hand on 1 / 0 (47086199185, `mode=report`) | after merge: same, plus the `employer-direct:` line |
+| jobposting | | | 108 sites, JobPosting on 2, wanted 0 and 1, saved 0, 45 needed a browser (47086203249, `apply=false`) | after merge: same, plus `employer-direct by method:` (robots forbade R, microdata, widgets) |
