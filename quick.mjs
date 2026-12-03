@@ -585,7 +585,7 @@ async function main() {
   // system's address when it names one on this machine; nothing else can.
   const mock = /^http:\/\/127\.0\.0\.1:\d+$/.test(process.env.QUICK_MOCK_EMPLOYERS ?? "") ? process.env.QUICK_MOCK_EMPLOYERS : null;
   const rewrite = mock ? (u) => { const x = new URL(u); return `${mock}/${x.host}${x.pathname}${x.search}`; } : (u) => u;
-  // asr/disc: Workday's hosts answered 70-85% of this reader's requests with
+  // asr/disc: Workday's hosts answered 60-87% of this reader's requests with
   // 429/503 on 3 Dec (8 runs, main); a slow-down from one of them now holds
   // the whole system back for the time it asked (5 s where it names none, at
   // most QUICK_GROUP_COOL_MS), instead of the next employer's name being asked
