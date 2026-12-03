@@ -65,6 +65,7 @@ import { protectedAsk } from "./legalguard.mjs";
 import { plainAnswer } from "./plainrules.mjs";
 import { intelKind } from "./knowledge.mjs";
 import { fieldAnswer, workHistoryAddressAsked, historyAddressesReady } from "./fieldanswer.mjs";
+import { historyAddressHeld } from "./historyaddress.mjs"; // asr/exe4: a previous employer's address control, any system
 import { recordAnswer } from "./recordanswer.mjs";
 import { withoutMachineTail } from "./labeltail.mjs";
 import { onceAsked } from "./labelagain.mjs";
@@ -697,8 +698,12 @@ function resolveLayers(question0, options = [], ctx0 = {}) {
   // A previous employer's address box: settled where the applier types every block from the person's stored rows.
   // asr/rec: on Paylocity the applier types every previous employer's block from the stored rows (selftest "paylocity:
   // work history", confirmed and resolved rows alike), so there the box is settled without the field-release switch;
-  // on any other system the applier does not type these blocks yet, and the box stays the person's as before.
-  const typesHistory = [ctx.posting?.url, ctx.posting?.apply_url].some((u) => { try { return /(^|\.)paylocity\.com$/i.test(new URL(String(u)).hostname); } catch { return false; } });
+  // asr/exe4: on any other system, a control the applier types by its machine id (historyaddress.mjs) likewise; any
+  // other wording of the question stays the person's as before.
+  // asr/exe4: on every system, a box named by its own machine id as a previous employer's address control, or the stop
+  // note's item for one (historyaddress.mjs): the applier types those from the same stored rows (historyControlHere).
+  const typesHistory = [ctx.posting?.url, ctx.posting?.apply_url].some((u) => { try { return /(^|\.)paylocity\.com$/i.test(new URL(String(u)).hostname); } catch { return false; } })
+    || historyAddressHeld(question0) || historyAddressHeld(question);
   // (Never on the field-release switch's DEFAULT alone: it is on by default since 3 Dec, and a block the applier does
   // not type would be released by the pass and parked again. A caller that asks for field release itself, as the
   // applier's own call does, has it as before.)

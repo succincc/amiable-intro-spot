@@ -196,7 +196,8 @@ export function wordingLines(items) {
  * could not: recognition (no reader knows the wording, or a label that is not a question was read as one), answer
  * (the wording is read, the record or the writer does not settle it), fill (an answer is on file and the form's list
  * or format did not take it), read-back (the note kept only part of the wording), release (settled, and withheld
- * from release), person (genuinely the person's: a fact, a statement or a standing answer nobody gave). Null: settled.
+ * from release), researchable (a previous employer's address: the program researches it), person (genuinely the person's: a fact, a
+ * statement or a standing answer nobody gave). Null: settled.
  */
 export function layerOf(cls, why = "") {
   const c = String(cls ?? "");
@@ -209,6 +210,8 @@ export function layerOf(cls, why = "") {
   if (c === "one-off") return "recognition";
   if (c.startsWith("personal: prior employment")) return /does not read this phrasing/.test(w) ? "recognition" : /shared rule leaves/.test(w) ? "answer" : "person";
   if (c.startsWith("personal: several conditions")) return "answer";
+  // asr/exe4: a previous employer's address is the program's to research (asklayer.mjs says the same), not the person's.
+  if (c === "personal: a previous employer's address") return "researchable";
   return "person";
 }
 
@@ -301,7 +304,7 @@ export function reportLines(plans, rec, extra = {}) {
   const layers = {};
   const layerPostings = {};
   for (const it of left) { bump(layers, it.layer ?? "person"); (layerPostings[it.layer ?? "person"] ??= new Set()).add(it.jobId); }
-  L.push(`backlog layers (items left open, by the layer at fault): ${["recognition", "answer", "fill", "read-back", "release", "person"].map((k) => `${k} ${layers[k] ?? 0} on ${layerPostings[k]?.size ?? 0} postings`).join("; ")}`);
+  L.push(`backlog layers (items left open, by the layer at fault): ${["recognition", "answer", "fill", "read-back", "release", "researchable", "person"].map((k) => `${k} ${layers[k] ?? 0} on ${layerPostings[k]?.size ?? 0} postings`).join("; ")}`);
   // asr/rec: the read-back layer by what the start of each cut wording asks (counts only), and by its length (a cut at a
   // fixed length names the cap that made it: 60 a label, 70 a group's question, 90 a refused screen's label).
   {

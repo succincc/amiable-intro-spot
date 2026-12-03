@@ -489,7 +489,7 @@ jobs:
         run: |
           # asr/exe + asr/thru: Python 3.12 (setup-python above), wheels only, two minutes at most per try
           python3 --version
-          timeout 120 python3 -m pip install -q --only-binary=:all: duckdb==1.4.4 || timeout 120 python3 -m pip install -q --only-binary=:all: duckdb==1.4.1 || echo "employer history: Overture's reader not installed; the employers' own pages only"
+          timeout 120 python3 -m pip install -q --only-binary=:all: duckdb==1.4.4 || timeout 120 python3 -m pip install -q --only-binary=:all: duckdb==1.4.3 || timeout 120 python3 -m pip install -q --only-binary=:all: duckdb==1.4.1 || echo "employer history: Overture's reader not installed; the employers' own pages only"
           node forusers.mjs employerprep.mjs
 
       - name: Apply

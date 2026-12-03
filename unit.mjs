@@ -13823,7 +13823,7 @@ if (process.features?.typescript) {
     /async function historyControlHere\(page, el, label, existing, profile, job\) \{\s*if \(await onPaylocity\(page\)\) return null;/.test(src),
     (src.match(/await historyControlHere\(page, el, label, /g) ?? []).length,
     /const split = heldNotAsked\(unknowns, jobId\);/.test(src) && /beginHeld\(job\.id\);/.test(src),
-    /if \(hctl\) missing\.push\(historyAddressItem\(hctl\)\);\s*else missing\.push\(wholeItem\(label\)\);/.test(src),
+    /if \(hctl && hctl\.part !== "country"\) missing\.push\(historyAddressItem\(hctl\)\);\s*else missing\.push\(wholeItem\(label\)\);/.test(src) && /const hctl = machineControl\(/.test(src),
     /held while the program researches it/.test(src),
     /home: \{ street: profile\?\.address, city: profile\?\.city, zip: profile\?\.postal_code \}/.test(src.slice(src.indexOf("async function fillHistoryControl"))),
     /^import\s(?![^\n]*from "\.\/quiet\.mjs")/m.test(fs.readFileSync(new URL("./historyaddress.mjs", import.meta.url), "utf8")),
@@ -13879,7 +13879,7 @@ if (process.features?.typescript) {
   check("employer addresses: the benchmark (a parish school's directions page found by its public record's website; a chain store on its own store locator) resolves both where the method before found neither; two stores in the town, a head office alone, a guessed domain naming another organisation and a public record alone are never resolved; no wrong address", [
     [b.ok, b.total, b.wrong, b.before, b.after, b.resolvable],
     b.lines.filter((l) => !l.startsWith("PASS")),
-  ], [[6, 6, 0, 0, 2, 2], []]);
+  ], [[9, 9, 0, 0, 4, 4], []]);
   check("employer addresses: the public record read for what it gives (the employer's own by name, a street only with its house number, the website without its tracking); Nominatim one request a second with an identifying agent and no personal data, each answer kept for the run; an asked row of the first method looked at again, one of this method after 30 days, never a confirmed or declined one", [
     osm.map((p) => [p.name, p.street, p.city, p.state, p.zip, p.page]),
     [asked.length, asked.map((a) => a[2]), asked.every((a) => /^ApplyNow-employer-address-lookup\/1\.0 \(\+https:\/\/applynow\.lol\)$/.test(a[1]))],
@@ -13910,7 +13910,8 @@ if (process.features?.typescript) {
   const fu = fs.readFileSync(new URL("./forusers.mjs", import.meta.url), "utf8");
   const ep = fs.readFileSync(new URL("./employerprep.mjs", import.meta.url), "utf8");
   check("employer research step: wheels only and bounded; a share a person; a start line and its own end", [
-    /timeout 120 python3 -m pip install -q --only-binary=:all: duckdb==1\.4\.4 \|\| timeout 120 python3 -m pip install -q --only-binary=:all: duckdb==1\.4\.1 \|\| echo /.test(wf) && /actions\/setup-python@v5/.test(wf),
+    // rehearsal 47040530190: neither 1.4.1 nor 1.1.3 has a wheel for the runner's Python 3.14 (1.4.2 and later do); main's setup-python 3.12 has 1.4.1 too
+    /timeout 120 python3 -m pip install -q --only-binary=:all: duckdb==1\.4\.4 \|\| timeout 120 python3 -m pip install -q --only-binary=:all: duckdb==1\.4\.3 \|\| timeout 120 python3 -m pip install -q --only-binary=:all: duckdb==1\.4\.1 \|\| echo /.test(wf) && /actions\/setup-python@v5/.test(wf),
     /if \(script === "employerprep\.mjs" && rest\.length && !process\.env\.EMPLOYERPREP_SECONDS\) env\.EMPLOYERPREP_SECONDS = String\(Math\.max\(30, Math\.min\(150, Math\.floor\(360 \/ \(rest\.length \+ 1\)\)\)\)\);/.test(fu),
     /console\.log\(`employer history: research started, /.test(ep) && /setTimeout\(\(\) => \{[^\n]*process\.exit\(0\); \}, budgetMs \+ 25_000\)\.unref\(\);/.test(ep),
   ], [true, true, true]);
@@ -14210,6 +14211,82 @@ if (process.features?.typescript) {
   ]);
 }
 
+
+// asr/exe4 (the coordinator, 3 Dec): a posting held only on a previous employer's address goes back by itself once the
+// research settles that address (the round's answer path, answerback.mjs, as answers and facts do), on every system the
+// applier types those controls on; feature-detected, idempotent, never a posting whose Submit was or may have been
+// pressed. And the backlog's layer for that class is the program's research, as asklayer.mjs says.
+{
+  const AB = await import("./answerback.mjs");
+  const BC = await import("./backlogclass.mjs");
+  const items = ["street address", "city", "state", "ZIP code"].map((w) => `work history address (form block 0): a previous employer's ${w}, held for the program's research`);
+  const note = (extra = []) => `A previous employer's street address is not on file yet; held while the program researches it (employer-abcde: no confirmed address for this employer). Filled 13 fields, but ${items.length + extra.length} required items are still empty — submitting would be rejected. Each item is named whole. Stopped before clicking: ${[...items, ...extra].join("; ")}`;
+  const job = (id, url, more = {}) => ({ id, company: "Fixture Payroll Co", title: "Dock Coordinator", status: "needs_help", help_reason: "incomplete", applied_at: null, confirm_state: null, confirmed_at: null, send_hold: null, submitted_at: null, last_error: note(), url, apply_url: url, ...more });
+  const row = (status) => ({ employer_key: "fixture goods", employer: "Fixture Goods LLC", branch_key: "toms river|NJ", role_city: "Toms River", role_state: "NJ", status, street: status === "asked" ? null : "200 Fixture Way", street2: null, city: status === "asked" ? null : "Toms River", region: status === "asked" ? null : "NJ", postal_code: status === "asked" ? null : "08753", source: "employer_site", reason: "x", options: [] });
+  const run = async ({ jobs, rows }) => {
+    const patched = [];
+    const guards = /status=eq\.needs_help&help_reason=eq\.incomplete&applied_at=is\.null&confirm_state=is\.null&confirmed_at=is\.null&send_hold=is\.null&submitted_at=is\.null/;
+    const open = (j) => j.status === "needs_help" && j.help_reason === "incomplete" && !j.applied_at && !j.confirm_state && !j.confirmed_at && !j.send_hold && !j.submitted_at;
+    const db = async (path, init = {}) => {
+      if (path.startsWith("jobs?") && init.method === "PATCH") {
+        if (!guards.test(path)) throw new Error("an update without the guards");
+        const ids = (path.match(/id=in\.\(([^)]*)\)/)?.[1] ?? "").split(",").map(Number);
+        for (const j of jobs) if (ids.includes(j.id) && open(j)) { j.status = "queued"; j.help_reason = null; patched.push(j.id); }
+        return null;
+      }
+      // The record as the round reads it (resolveall.mjs readRecord): the profile, the review's marks, the answers, the
+      // person's roles and stored addresses; a column probe of jobs (select=...&limit=1) answered as present.
+      if (/^jobs\?select=[a-z_]+&limit=1$/.test(path)) return [];
+      if (path.startsWith("jobs?")) { if (!guards.test(path)) throw new Error("a read without the guards"); return jobs.filter(open); }
+      if (path.startsWith("employer_addresses")) { if (rows === null) throw new Error('DB 404: {"code":"PGRST205"}'); return rows; }
+      if (path.startsWith("profile?")) return [{ id: 1, city: "Princeton", state: "NJ", address: "1 Main St", country: "United States" }];
+      if (path.startsWith("experience?")) return [{ company: "Fixture Goods LLC", title: "Owner", location: "Toms River, NJ", start_date: "2019", end_date: "2025", details: "" }];
+      return [];
+    };
+    const moved = await AB.answerableBack({ db, profile: { city: "Princeton", state: "NJ", address: "1 Main St" }, roles: [{ company: "Fixture Goods LLC", title: "Owner", location: "Toms River, NJ", start_date: "2019", end_date: "2025" }], answers: [], greenhouse: false, submitColumn: true });
+    return [moved, patched];
+  };
+  const P = "https://recruiting.paylocity.com/Recruiting/Jobs/Details/1";
+  const W = "https://fixture.wd1.myworkdayjobs.com/en-US/External/job/1";
+  const jobs = () => [job(1, P), job(2, W), job(3, P, { submitted_at: "2026-12-03T10:00:00Z" }), job(4, W, { send_hold: "uncertain" }), job(5, P, { last_error: note(["Do you hold a current forklift operator certification?"]) })];
+  const twice = jobs();
+  const first = await run({ jobs: twice, rows: [row("resolved")] });
+  const again = await run({ jobs: twice, rows: [row("resolved")] });
+  check("previous employer's address: held postings go back once the research settles it (Paylocity and any other system's control), only those held on nothing else; never one pressed or held as uncertain; nothing while the address is still asked, or without the table; a second pass moves nothing", [
+    first, again,
+    await run({ jobs: jobs(), rows: [row("asked")] }),
+    await run({ jobs: jobs(), rows: null }),
+  ], [[2, [1, 2]], [0, []], [0, []], [0, []]]);
+  const EF = await import("./employerfind.mjs");
+  check("employer addresses: one place in its spellings is one place (a suite, a route's names, a direction), a different road at the same number is not; a verified reading kept", [
+    [EF.samePlace("2210 Route 9", "2210 Route 9 Ste A"), EF.samePlace("2210 Route 9", "2210 State Highway 9"), EF.samePlace("12 Main St N", "12 Main Street"), EF.samePlace("100 Main St", "100 Oak Ave"), EF.samePlace("Main St", "Main St")],
+    EF.onePerPlace([{ street: "2210 Route 9 Ste A", city: "Lakeview", state: "NJ" }, { street: "2210 Route 9", city: "Lakeview Township", state: "NJ", verified: true }, { street: "88 Mill St", city: "Lakeview", state: "NJ" }]).map((p) => [p.street, !!p.verified]),
+  ], [[true, true, true, false, false], [["2210 Route 9", true], ["88 Mill St", false]]]);
+  // asr/exe4 (rehearsal 47040530190 asked both benchmark employers): each role's outcome said as a code; one road is
+  // never another ("Route 9" is not "Route 99", "Avenue N" not "Avenue S", "W Main" not "Main"); a control is held by
+  // its machine id only, never by a label's words or as a country.
+  const HA = await import("./historyaddress.mjs");
+  const role = { employer: "X", city: "Lakeview", state: "NJ" };
+  const dc = (c) => ({ counts: { pagesRead: 1, parsed: 1, inTown: 1, shown: 1, refused: {}, inTownNoZip: 0, nameNotBeside: 0, ...c } });
+  check("employer addresses: why a role stays asked, as a code; the same road only by its own words or its route's number; a control by its machine id", [
+    [EF.whyAsked(role, null, { status: "resolved" }), EF.whyAsked({ employer: "X" }, null, { status: "ask" }), EF.whyAsked(role, null, { status: "ask" }), EF.whyAsked(role, dc({ pagesRead: 0, refused: { 403: 2 } }), { status: "ask" }), EF.whyAsked(role, dc({ pagesRead: 0, refused: { 404: 2 } }), { status: "ask" }),
+      EF.whyAsked(role, dc({ parsed: 0, nameNotBeside: 1 }), { status: "ask" }), EF.whyAsked(role, dc({ parsed: 0 }), { status: "ask" }), EF.whyAsked(role, dc({ inTown: 0 }), { status: "ask" }), EF.whyAsked(role, dc({ shown: 0, inTownNoZip: 1 }), { status: "ask" }),
+      EF.whyAsked(role, dc({}), { status: "ask" }, [{ street: "1 A St", city: "Lakeview", state: "NJ" }, { street: "2 B St", city: "Lakeview Township", state: "NJ" }])],
+    [EF.samePlace("2210 Route 9", "2210 Route 99"), EF.samePlace("100 Avenue N", "100 Avenue S"), EF.samePlace("100 Main St", "100 W Main St"), EF.samePlace("12 Main St N", "12 Main St S"), EF.samePlace("12 Main St", "12 Main St Ext"), EF.samePlace("2210 NJ 9", "2210 Route 9")],
+    ["Employer 1 City", "employment[0].address.country", "employment[1].address.zip", "location workexperience-42--location", "work history address (form block 0): a previous employer's country, held"].map((t) => HA.historyAddressHeld(t)),
+    EF.writtenAddresses('<p>Our campus: 33 Elm Road, Lakeview, NJ 07999</p><footer>Website by Web Co, 9 Main Street, Lakeview, NJ 07999</footer>', "St. Fixture Academy").length,
+    EF.pageAddresses('<p>Our campus: 33 Elm Road, Lakeview, NJ 07999</p><footer>Website by Web Co, 9 Main Street, Lakeview, NJ 07999</footer>', "St. Fixture Academy", null, "https://a.test/directions").map((a) => a.street),
+  ], [
+    ["resolved", "no-town-on-history", "discovery-not-run", "pages-refused", "no-official-page-read", "name-not-beside", "no-address-parsed", "town-mismatch", "in-town-without-zip", "ambiguous-2"],
+    [false, false, false, false, false, true],
+    [false, false, true, true, false],
+    0,
+    ["33 Elm Road"],
+  ]);
+  check("backlog layers: a previous employer's address is the program's to research (researchable), as asklayer.mjs says; the person's own facts stay the person's", [
+    BC.layerOf("personal: a previous employer's address"), BC.layerOf("personal: U.S. visa sponsorship"), BC.layerOf("personal: prior employment at this employer", "the complete-history statement not confirmed"),
+  ], ["researchable", "person", "person"]);
+}
 
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

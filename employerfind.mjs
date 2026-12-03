@@ -110,10 +110,11 @@ export function addressLinks(html, base, max = 4) {
     try { u = new URL(m[1], b); } catch { continue; }
     if (!sameHost(u.hostname, b.hostname) || !/^https?:$/.test(u.protocol)) continue;
     u.hash = "";
-    if (!out.includes(u.href)) out.push(u.href);
-    if (out.length >= max) break;
+    if (!out.some((x) => x.href === u.href)) out.push({ href: u.href, rank: /direction|find[ -]us|map/.test(words) ? 0 : /location|visit|campus|address/.test(words) ? 1 : /contact/.test(words) ? 2 : 3 });
+    if (out.length >= 12) break;
   }
-  return out;
+  // The page that gives directions first, then location, contact, about.
+  return out.sort((a, b) => a.rank - b.rank).slice(0, max).map((x) => x.href);
 }
 
 /** A chain's store-locator pages for a town on its own domain (stores.<domain>, locations.<domain>; /<st>/<town>). */
@@ -163,14 +164,17 @@ const NAME_FILLER = new Set(["st", "saint", "the", "of", "and", "inc", "llc", "c
  * with the employer's own name beside it (within a few lines before or just after): never a footer's web designer, a
  * partner, or a notice someone wrote into the page.
  */
-export function writtenAddresses(html, employer = "") {
+export function writtenAddresses(html, employer = "", stats = null, { addressPage = false } = {}) {
   const out = [];
-  const words = plainKey(employer).split(" ").filter((w) => w && !NAME_FILLER.has(w));
+  // On the employer's own directions, contact or location page an address is the employer's, its name beside it or not
+  // (a school writes "St. X's", a store "our store"); the town and ZIP are still required, and only the role's town
+  // is ever proven. Anywhere else, the name is required beside it.
+  const words = addressPage ? [] : plainKey(employer).split(" ").filter((w) => w && !NAME_FILLER.has(w));
   const text = textOf(html).slice(0, 400_000);
   for (const m of text.matchAll(WRITTEN)) {
     if (words.length) {
       const near = ` ${flat(text.slice(Math.max(0, m.index - 250), m.index + m[0].length + 120))} `;
-      if (!words.every((w) => near.includes(` ${w} `) || near.includes(` ${w}s `))) continue;
+      if (!words.every((w) => near.includes(` ${w} `) || near.includes(` ${w}s `))) { if (stats) stats.nameNotBeside = (stats.nameNotBeside ?? 0) + 1; continue; }
     }
     const city = m[2].replace(/^(?:in|at|of|located in|located at)\s+/i, "").trim();
     const a = postalAddress({ streetAddress: m[1].trim(), addressLocality: city, addressRegion: m[3], postalCode: m[4] });
@@ -202,9 +206,13 @@ export function microdataAddresses(html) {
 }
 
 /** Every address a page shows, by how it shows it: structured data, microdata, its own written text (beside the employer's name). */
-export function pageAddresses(html, employer = "") {
+export function pageAddresses(html, employer = "", stats = null, url = "") {
   const json = addressesFromHtml(html).map((a) => ({ ...a, how: "the page's structured data" }));
-  return dedupe([...json, ...microdataAddresses(html), ...writtenAddresses(html, employer)]);
+  let addressPage = false;
+  try { addressPage = /direction|contact|location|visit|find-?us|getting-here|map/i.test(new URL(url).pathname); } catch { addressPage = false; }
+  // On an address page, the unnamed reading leaves the page's footer out (a web designer's or a partner's address).
+  const unnamed = addressPage ? writtenAddresses(String(html ?? "").replace(/<footer\b[\s\S]*?<\/footer>/gi, " "), employer, null, { addressPage: true }) : [];
+  return dedupe([...json, ...microdataAddresses(html), ...writtenAddresses(html, employer, stats), ...unnamed]);
 }
 
 /** Whether a page names itself as the employer (its title, its heading, or its structured data's name). */
@@ -225,7 +233,10 @@ export function namesEmployer(html, employer) {
   };
   for (const m of s.matchAll(/<script[^>]+type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi)) { try { visit(JSON.parse(m[1].trim())); } catch { /* not JSON */ } }
   for (const m of s.matchAll(/property=["']og:site_name["'][^>]*content=["']([^"']{2,120})["']/gi)) names.push(m[1]);
-  return names.some((n) => sameEmployer(employer, n.replace(/&amp;/g, "&").trim()));
+  // A store locator's own words for itself: the name, then "stores in", "locations in", "store at" a town.
+  const own = plainKey(employer);
+  const locatorName = (n) => { const k = plainKey(n); return own.length >= 4 && k.startsWith(`${own} `) && /^(stores?|locations?|in|at|near)( |$)/.test(k.slice(own.length + 1)); };
+  return names.some((n) => { const t = n.replace(/&amp;/g, "&").replace(/<[^>]+>/g, " ").trim(); return sameEmployer(employer, t) || locatorName(t); });
 }
 
 /** Where an address stands for a role: "branch" (its own town and state), "other" (another town), with the role's spelling of the town. */
@@ -241,7 +252,8 @@ export function standing(role, a) {
  * parsed JSON or null (its usage policy the caller's); `siteOf(role)` -> the catalogue's host or null. Never past `until`.
  */
 export async function discover(role, { fetchText, nominatim = async () => null, siteOf = async () => null, until = Infinity, now = new Date(), maxPages = 14 } = {}) {
-  const counts = { osm: 0, osmFound: 0, sites: 0, pagesRead: 0, locator: 0, shown: 0, guessed: 0, guessRefused: 0 };
+  // Counts only (the round's diagnostic): what was read, refused, parsed and where it stood; never a name or an address.
+  const counts = { osm: 0, osmFound: 0, sites: 0, pagesRead: 0, locator: 0, shown: 0, guessed: 0, guessRefused: 0, refused: {}, parsed: 0, inTown: 0, inTownNoZip: 0, nameNotBeside: 0 };
   const found = [];
   const offered = [];
   let pages = 0;
@@ -253,7 +265,7 @@ export async function discover(role, { fetchText, nominatim = async () => null, 
     seen.add(url);
     pages++;
     const got = await Promise.resolve(fetchText(url)).catch(() => null);
-    if (!got || got.status !== 200 || !got.text) return null;
+    if (!got || got.status !== 200 || !got.text) { const k = String(got?.status ?? 0); counts.refused[k] = (counts.refused[k] ?? 0) + 1; return null; }
     counts.pagesRead++;
     if (got.url && !publicAddress(got.url)) return null;
     return { url: got.url || url, html: String(got.text).slice(0, 1_500_000) };
@@ -261,11 +273,14 @@ export async function discover(role, { fetchText, nominatim = async () => null, 
   const keep = (page, list, hq = false) => {
     for (const a of list) {
       const s = standing(role, a);
+      counts.parsed++;
+      if (s.kind === "branch") { counts.inTown++; if (!s.zip) counts.inTownNoZip++; }
       if (s.kind === "branch" && s.zip) {
         counts.shown++;
         found.push({ ...s, source: "employer_site", sources: ["employer_site"], verified: true, page: page.url,
           evidence: { url: page.url, how: a.how ?? "the page's structured data", shows: `${s.city}, ${s.state} ${s.zip}`, at: now.toISOString().slice(0, 10), time: now.toISOString(), archived: false, agreed: false } });
-      } else offered.push({ ...s, kind: hq && s.kind !== "branch" ? "hq" : s.kind, source: "employer_site", sources: ["employer_site"], verified: false, page: page.url });
+      // Offered, never cached: the shared cache keeps what a page proved, not every address a page prints.
+      } else offered.push({ ...s, kind: hq && s.kind !== "branch" ? "hq" : s.kind, source: "employer_site", sources: ["page"], verified: false, page: page.url });
     }
   };
   if (!role?.employer || !role?.city || !role?.state) return { places: [], counts };
@@ -297,17 +312,19 @@ export async function discover(role, { fetchText, nominatim = async () => null, 
   for (const s of ordered) if (hostOfUrl(s.url) && !sites.some((x) => hostOfUrl(x.url) === hostOfUrl(s.url))) sites.push(s);
   const domains = new Set();
   // A chain's store locator on its own domain, for the role's town, and the store pages it links there.
-  const locator = async (d) => {
+  const locator = async (d, mustName = false) => {
     for (const url of locatorPages(d, role.state, role.city)) {
       if (found.length || Date.now() > until) return;
       const p = await read(url);
       if (!p) continue;
+      // A guessed domain's locator counts only where its own page names the employer.
+      if (mustName && !namesEmployer(p.html, role.employer)) { counts.guessRefused++; continue; }
       counts.locator++;
-      keep(p, pageAddresses(p.html, role.employer));
+      keep(p, pageAddresses(p.html, role.employer, counts, p.url));
       if (found.length) return;
       for (const s of storeLinks(p.html, p.url, 3)) {
         const sp = await read(s);
-        if (sp) keep(sp, pageAddresses(sp.html, role.employer));
+        if (sp) keep(sp, pageAddresses(sp.html, role.employer, counts, sp.url));
       }
     }
   };
@@ -325,22 +342,27 @@ export async function discover(role, { fetchText, nominatim = async () => null, 
     if (!d && !site.named) continue;
     // The place's own page first (a record's website is often the branch's own page), then the home page.
     const first = site.url !== `https://${base.hostname}/` ? await read(site.url) : null;
-    for (const p of [first, home].filter(Boolean)) keep(p, pageAddresses(p.html, role.employer), true);
+    for (const p of [first, home].filter(Boolean)) keep(p, pageAddresses(p.html, role.employer, counts, p.url), true);
     // 3. The domain's store locator (two pages at most where it has none), before the address pages of a big site.
     if (!found.length && d && !domains.has(d)) { domains.add(d); await locator(d); }
     // 2b. The pages it links to its address (directions, contact, location), then the usual ones: five at most.
-    const more = [...(home ? addressLinks(home.html, home.url) : []), ...sitePages(base.hostname).slice(1)].slice(0, 5);
+    const more = [...new Set([...(home ? addressLinks(home.html, home.url) : []), ...sitePages(base.hostname).slice(1)])].slice(0, 7);
     for (const url of more) {
       if (found.length) break;
       const p = await read(url);
-      if (p) keep(p, pageAddresses(p.html, role.employer), true);
+      if (p) keep(p, pageAddresses(p.html, role.employer, counts, p.url), true);
     }
   }
-  // Each street once; a verified reading wins over an offered one of the same street.
+  // The brand's own domain, where its home page could not be read or did not say so (a store site's home is often
+  // closed to programs): its store locator for the role's town, accepted only where the locator's page names the employer.
+  if (!found.length && guess && !domains.has(guess) && Date.now() <= until) { domains.add(guess); await locator(guess, true); }
+  // Each place once: one street in its spellings ("2210 Route 9" and "2210 Route 9 Ste A", the structured data's and
+  // the text's), the verified reading first and, among those, the page's structured data before its words.
+  const rank = (p) => (/structured/.test(p.evidence?.how ?? "") ? 0 : /microdata/.test(p.evidence?.how ?? "") ? 1 : 2);
   const out = [];
-  for (const p of [...found, ...offered]) {
-    if (out.some((q) => streetKey(q.street) === streetKey(p.street) && townKey(q.city) === townKey(p.city) && q.state === p.state)) continue;
-    if (p.street) out.push(p);
+  for (const p of [...[...found].sort((a, b) => rank(a) - rank(b)), ...offered]) {
+    if (!p.street || out.some((q) => q.state === p.state && (sameTown(q.city, p.city) || townKey(q.city) === townKey(p.city)) && (samePlace(q.street, p.street) || streetKey(q.street) === streetKey(p.street)))) continue;
+    out.push(p);
   }
   return { places: out, counts };
 }
@@ -367,10 +389,49 @@ export function politeNominatim(fetchJson, { gapMs = 1100, clock = () => Date.no
  */
 export function withoutEchoes(places = []) {
   const proven = places.filter((p) => p.verified);
-  const num = (s) => String(s ?? "").match(/^\d+[A-Za-z]?/)?.[0] ?? "";
-  // The street after its number, in one spelling; a route by its number ("rt 9", "nj 9", "state route 9" alike).
-  const rest = (s) => streetKey(s).replace(/^\S+\s*/, "");
-  const route = (s) => rest(s).match(/(?:^| )(?:rt|hwy|nj|us|state rt|sr|cr)\s*(\d+)$/)?.[1] ?? "";
-  const sameRoad = (a, b) => rest(a) === rest(b) || (!!route(a) && route(a) === route(b)) || (rest(a).length > 3 && rest(b).length > 3 && (rest(a).includes(rest(b)) || rest(b).includes(rest(a))));
-  return places.filter((p) => p.verified || !proven.some((v) => v.state === p.state && sameTown(v.city, p.city) && num(v.street) && num(v.street) === num(p.street) && sameRoad(v.street, p.street)));
+  return places.filter((p) => p.verified || !proven.some((v) => v.state === p.state && sameTown(v.city, p.city) && samePlace(v.street, p.street)));
+}
+
+const num = (s) => String(s ?? "").match(/^\d+[A-Za-z]?/)?.[0] ?? "";
+// The street after its number, in one spelling, a suite or unit taken off.
+const rest = (s) => streetKey(s).replace(/^\S+\s*/, "").replace(/\s+(ste|unit|apt|#)\s*\S+$/, "");
+// A trailing direction after a street word ("main st n"), never a lettered street's own letter ("ave n" stays whole).
+const bare = (s) => rest(s).replace(/ (st|rd|dr|ln|ct|pl|blvd|pkwy|way|ter|cir|hwy|rt \d+|tpke) [nsew]$/, " $1");
+const dirOf = (s) => (rest(s) !== bare(s) ? rest(s).slice(-1) : "");
+// A route by its number and its names ("rt 9", "nj 9", "state rt 9"), exactly: "rt 9" is never "rt 99".
+const route = (s) => bare(s).match(/^(?:rt|hwy|nj|us|state rt|sr|cr) (\d+)$/)?.[1] ?? "";
+// The same road: the same words, or the same route number; a direction only where one side gives none.
+const sameRoad = (a, b) => (dirOf(a) === dirOf(b) || !dirOf(a) || !dirOf(b)) && (bare(a) === bare(b) || (!!route(a) && route(a) === route(b)));
+/** Each place once (one street in its spellings, one town): the verified reading kept where there is one. */
+export function onePerPlace(places = []) {
+  const out = [];
+  for (const p of [...places.filter((x) => x.verified), ...places.filter((x) => !x.verified)]) {
+    const kept = out.find((q) => q.state === p.state && (sameTown(q.city, p.city) || townKey(q.city) === townKey(p.city)) && (samePlace(q.street, p.street) || streetKey(q.street) === streetKey(p.street)));
+    if (!kept) { out.push({ ...p }); continue; }
+    // The same place read twice: what the second reading adds is kept (its source, a ZIP the first lacked).
+    kept.sources = [...new Set([...(kept.sources ?? []), ...(p.sources ?? [])])];
+    if (!kept.zip && p.zip) kept.zip = p.zip;
+  }
+  return out;
+}
+
+/** One street line in two spellings: the same house number on the same road. */
+export const samePlace = (a, b) => !!num(a) && num(a) === num(b) && sameRoad(a, b);
+
+/**
+ * Why a role stays asked, as one code (counts only in the round's log; never a name, a town or an address): from the
+ * discovery's own counts `d` (null where it did not run) and the resolution.
+ */
+export function whyAsked(role, d, res, places = []) {
+  if (res?.status === "resolved") return "resolved";
+  if (!role?.city || !role?.state) return "no-town-on-history";
+  if (!d) return "discovery-not-run";
+  const c = d.counts ?? {};
+  if (!c.pagesRead) return Object.keys(c.refused ?? {}).some((k) => /^(401|403|429|503)$/.test(k)) ? "pages-refused" : c.guessRefused && !c.sites ? "guessed-site-refused" : "no-official-page-read";
+  if (!c.parsed) return c.nameNotBeside ? "name-not-beside" : "no-address-parsed";
+  if (!c.inTown) return "town-mismatch";
+  if (!c.shown) return c.inTownNoZip ? "in-town-without-zip" : "in-town-unproven";
+  const here = (places ?? []).filter((p) => p.state === role.state && sameTown(p.city, role.city));
+  const streets = onePerPlace(here).length;
+  return streets > 1 ? `ambiguous-${Math.min(streets, 9)}` : `unresolved-${String(res?.reason ?? "").replace(/[^a-z]+/gi, "-").slice(0, 30)}`;
 }

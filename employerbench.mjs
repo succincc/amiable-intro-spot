@@ -17,6 +17,7 @@ import { resolveResearched } from "./employerresearch.mjs";
 import { findPublished, crossReference } from "./employerhistory.mjs";
 import { parseRobots, allowed as robotsAllow } from "./robots.mjs";
 import { guardLogs } from "./quiet.mjs";
+import { fetchPublic, publicAddress } from "./publichost.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const FIX = join(HERE, "loadtest/heldout/employer-addresses");
@@ -32,6 +33,12 @@ export const WEB = {
   "https://stores.paperclipdepot.test/nj/lakeview/2210-route-9": "chain-locator-store.html",
   "https://stores.paperclipdepot.test/nj/rivermouth": "chain-locator-two.html",
   "https://www.bluefindiner.com/": "other-org.html",
+  // asr/exe4: the shapes production may meet that the first fixtures did not (rehearsal 47040530190 asked both)
+  "https://www.stfixtureacademy.test/": "academy-home.html",
+  "https://www.stfixtureacademy.test/directions": "academy-directions.html",
+  "https://www.paperclipdepot.com/": 403,
+  "https://stores.paperclipdepot.com/nj/bayside": "chain-locator-spellings.html",
+  "https://stores.paperclipdepot.test/nj/seaside": "chain-locator-routes.html",
 };
 
 /** The benchmark's cases: a role, the catalogue's host, the public record's answer, and what must come of it. */
@@ -42,11 +49,14 @@ export const CASES = [
   { name: "chain: only the head office is published for a town with no store page: never typed as the branch", role: { employer: "Paperclip Depot", city: "Quietvale", state: "NJ", end: "2020" }, site: "www.paperclipdepot.test", want: { ask: 0 } },
   { name: "a guessed domain that names another organisation: never read as the employer's", role: { employer: "Bluefin Diner", city: "Lakeview", state: "NJ", end: "2018" }, want: { ask: 0 } },
   { name: "the public record alone (no official page): offered, never resolved", role: { employer: "St. Fixture Church", city: "Hillcrest", state: "NJ", end: "2017" }, osm: "school-nominatim.json", want: { ask: 1 } },
+  { name: "school: its directions page writes the address without its name, a web designer's address in the footer in the same town: the school's, never the designer's", role: { employer: "St. Fixture Academy", city: "Lakeview Township", state: "NJ", end: "2019" }, osm: "academy-nominatim.json", want: { street: "33 Elm Road", zip: "07999", method: "place_page" } },
+  { name: "chain store: no catalogue host, the brand's home closed to programs (403): its own store locator, which names it; one store written in two spellings", role: { employer: "Paperclip Depot", city: "Bayside", state: "NJ", end: "2021" }, want: { street: "2210 Route 9", zip: "07990", method: "place_page" } },
+  { name: "chain: two stores on two routes at the same number (Route 9 and Route 99) in the role's town: the person chooses", role: { employer: "Paperclip Depot", city: "Seaside", state: "NJ", end: "2021" }, site: "careers.paperclipdepot.test", want: { ask: 2 } },
 ];
 
 /** One case run against the fixture web. { ok, verdict, wrong }. */
 export async function runCase(c, now = new Date("2026-12-03T12:00:00Z")) {
-  const fetchText = async (url) => (WEB[url] ? { status: 200, url, text: read(WEB[url]) } : { status: 404, text: "" });
+  const fetchText = async (url) => (typeof WEB[url] === "number" ? { status: WEB[url], text: "" } : WEB[url] ? { status: 200, url, text: read(WEB[url]) } : { status: 404, text: "" });
   const nominatim = async () => (c.osm ? JSON.parse(read(c.osm)) : []);
   const role = { ...c.role, key: c.role.employer.toLowerCase(), text: "" };
   const d = await discover(role, { fetchText, nominatim, siteOf: async () => c.site ?? null, now });
@@ -61,7 +71,7 @@ export async function runCase(c, now = new Date("2026-12-03T12:00:00Z")) {
 
 /** The same case by the method before this one (the catalogue's site: its JSON-LD on five pages; no record, no locator). */
 export async function runBefore(c, now = new Date("2026-12-03T12:00:00Z")) {
-  const fetchText = async (url) => (WEB[url] ? { status: 200, url, text: read(WEB[url]) } : { status: 404, text: "" });
+  const fetchText = async (url) => (typeof WEB[url] === "number" ? { status: WEB[url], text: "" } : WEB[url] ? { status: 200, url, text: read(WEB[url]) } : { status: 404, text: "" });
   const role = { ...c.role, key: c.role.employer.toLowerCase(), text: "" };
   const got = c.site ? await findPublished(c.site, fetchText) : { read: 0, addresses: [] };
   const res = resolveResearched(role, crossReference(got.addresses, [], { siteCurrent: got.read > 0 }), { now });
@@ -95,16 +105,17 @@ if (startedHere) {
     const fetchText = async (url) => {
       const host = new URL(url).hostname;
       if (!robots.has(host)) {
-        const r = await fetch(`https://${host}/robots.txt`, { signal: AbortSignal.timeout(5000) }).catch(() => null);
+        const r = await fetchPublic(`https://${host}/robots.txt`, { signal: AbortSignal.timeout(5000) }).catch(() => null);
         robots.set(host, r && r.ok ? parseRobots(await r.text().catch(() => "")) : null);
       }
       if (robots.get(host) && !robotsAllow(robots.get(host), url)) return { status: 403, text: "" };
-      const res = await fetch(url, { headers: { "User-Agent": "Mozilla/5.0 (compatible; ApplyNow employer-address lookup)", Accept: "text/html" }, redirect: "follow", signal: AbortSignal.timeout(8000) }).catch((e) => ({ status: 0, error: String(e?.cause?.code ?? e?.message ?? e) }));
+      if (!publicAddress(url)) return { status: 0, text: "" };
+      const res = (await fetchPublic(url, { headers: { "User-Agent": "Mozilla/5.0 (compatible; ApplyNow employer-address lookup)", Accept: "text/html" }, signal: AbortSignal.timeout(8000) }).catch((e) => ({ status: 0, error: String(e?.cause?.code ?? e?.message ?? e) }))) ?? { status: 0, error: "refused: not a public address" };
       if (!res.ok) { console.log(`  ${url}: ${res.status ?? 0}${res.error ? ` ${res.error}` : ""}`); return { status: res.status ?? 0, text: "" }; }
       console.log(`  ${url}: 200`);
-      return { status: 200, url: res.url, text: (await res.text()).slice(0, 1_500_000) };
+      return { status: 200, url: res.finalUrl ?? res.url, text: (await res.text()).slice(0, 1_500_000) };
     };
-    const nominatim = politeNominatim(async (url, headers) => { const r = await fetch(url, { headers, signal: AbortSignal.timeout(8000) }).catch(() => null); console.log(`  nominatim: ${r?.status ?? "no answer"}`); return r?.ok ? r.json().catch(() => null) : null; });
+    const nominatim = politeNominatim(async (url, headers) => { const r = await fetchPublic(url, { headers, signal: AbortSignal.timeout(8000) }).catch(() => null); console.log(`  nominatim: ${r?.status ?? "no answer"}`); return r?.ok ? r.json().catch(() => null) : null; });
     const role = { employer, city, state, key: employer.toLowerCase(), text: "", end: "2020" };
     const d = await discover(role, { fetchText, nominatim, siteOf: async () => site ?? null });
     const res = resolveResearched(role, withoutEchoes(d.places));
@@ -114,6 +125,6 @@ if (startedHere) {
   guardLogs(); // the benchmark's own made-up names only; the nets stay on as for every script
   const b = await bench();
   for (const l of b.lines) console.log(l);
-  console.log(`employer address benchmark: ${b.ok} of ${b.total} as expected; wrong addresses ${b.wrong}; the two resolvable employers found before ${b.before} of ${b.resolvable}, now ${b.after} of ${b.resolvable}`);
+  console.log(`employer address benchmark: ${b.ok} of ${b.total} as expected; wrong addresses ${b.wrong}; the resolvable employers found before ${b.before} of ${b.resolvable}, now ${b.after} of ${b.resolvable}`);
   process.exit(b.ok === b.total && b.wrong === 0 ? 0 : 1);
 }

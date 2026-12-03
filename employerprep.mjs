@@ -26,7 +26,7 @@ import { aliasKeys, recordPlaces, verifyPlaces, resolveResearched, streetKey } f
 export { placesFromCache };
 import { vendorHost } from "./outbound.mjs";
 import { parseRobots, allowed as robotsAllow } from "./robots.mjs";
-import { discover, politeNominatim, withoutEchoes } from "./employerfind.mjs";
+import { discover, politeNominatim, withoutEchoes, onePerPlace, whyAsked } from "./employerfind.mjs";
 import { fetchPublic, publicAddress } from "./publichost.mjs";
 guardLogs();
 
@@ -151,14 +151,15 @@ export async function prepare({ db, fetchText, overture, siteOf = async () => nu
     // asr/exe (employerfind.mjs): still open: the public record's own website, the employer's address pages and a
     // chain's store locator, each address proven on an official page of the role's own town.
     let looked = res.status === "resolved";
+    let d = null;
     if (res.status !== "resolved" && left() > 20_000) {
       looked = true;
-      const d = await discover(role, { fetchText, nominatim, siteOf, until: until - 8_000, now });
+      d = await discover(role, { fetchText, nominatim, siteOf, until: until - 8_000, now });
       counts.pagesRead += d.counts.pagesRead; counts.osmFound += d.counts.osmFound; counts.locatorRead += d.counts.locator;
       if (d.counts.sites) counts.sitesRead += d.counts.sites;
       const proven = d.places.filter((p) => p.verified);
       counts.discovered += proven.length;
-      places = withoutEchoes(dedupe([...proven, ...places, ...d.places.filter((p) => !p.verified)]));
+      places = onePerPlace(withoutEchoes(dedupe([...proven, ...places, ...d.places.filter((p) => !p.verified)])));
       res = resolveResearched(role, places, { now });
     }
     // The shared cache: what was read for this employer, once its pages were tried (so a place is never cached unverified before its page was asked).
@@ -180,6 +181,14 @@ export async function prepare({ db, fetchText, overture, siteOf = async () => nu
       await db(`employer_addresses?employer_key=eq.${encodeURIComponent(row.employer_key)}&branch_key=eq.${encodeURIComponent(row.branch_key ?? "")}&status=eq.asked`, { method: "PATCH", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ ...change, updated_at: now.toISOString() }) }).catch(() => {});
     }
     counts[res.status === "resolved" ? "resolved" : "asked"]++;
+    // asr/exe4 (rehearsal 47040530190: a branch proven and the role still asked): each role's outcome as a code, counts
+    // only (employerfind.mjs whyAsked), and the discovery's own reads where it ran.
+    {
+      const why = whyAsked(role, d, res, places);
+      counts.why = { ...(counts.why ?? {}), [why]: (counts.why?.[why] ?? 0) + 1 };
+      if (d) for (const [k, v] of Object.entries(d.counts.refused ?? {})) counts.refusedPages = { ...(counts.refusedPages ?? {}), [k]: (counts.refusedPages?.[k] ?? 0) + v };
+      if (d) { counts.parsed = (counts.parsed ?? 0) + d.counts.parsed; counts.inTown = (counts.inTown ?? 0) + d.counts.inTown; counts.nameNotBeside = (counts.nameNotBeside ?? 0) + d.counts.nameNotBeside; }
+    }
   }
   return { counts, note };
 }
@@ -237,7 +246,7 @@ if (process.env.EMPLOYERPREP_IMPORT_ONLY !== "1") {
   const overture = async (want, seconds) => overturePlaces(want, { seconds: Math.min(seconds, Number(process.env.OVERTURE_SECONDS || 200)) });
   // OpenStreetMap Nominatim, by its usage policy: one request a second, an identifying agent, answers kept for the run.
   const nominatim = politeNominatim(async (url, headers) => {
-    const r = await fetch(url, { headers, signal: AbortSignal.timeout(8000) }).catch(() => null);
+    const r = await fetchPublic(url, { headers, signal: AbortSignal.timeout(8000) }).catch(() => null);
     return r && r.ok ? r.json().catch(() => null) : null;
   });
   const { counts, note } = await prepare({ db, fetchText, overture, siteOf, nominatim, budgetMs });
