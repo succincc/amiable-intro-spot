@@ -20,8 +20,8 @@ generated types have no `send_review`), #29 (owner least privilege, this branch)
 ## Step 2. Migration #29: owner least privilege
 
 The owner's decision: equal functionality for every member, not equal authority; the owner administers accounts
-and does not read a member's private content. Independent of #26 and #27. **Apply only after `asr/life2` is on
-main** (the archive job then names the person it reads for; the hourly rounds do not use these functions).
+and does not read a member's private content. Independent of #26 and #27. **Apply after step 1 (archive.mjs `actingFor` is on
+main since 2d2766f)** (the archive job names the person it reads for; the hourly rounds do not use these functions).
 
 Prompt:
 
