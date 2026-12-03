@@ -15154,6 +15154,42 @@ if (process.features?.typescript) {
 }
 
 {
+  // Genesis GEN-ROLES: Eligible Roles reach the engine's own title list. In
+  // Eligible or Both mode the approved roles are what search_config.titles
+  // holds (eligible.ts effectiveTitles, written by eligible.server.ts), so the
+  // discovery filters (wdfresh.mjs wantedTitle, quick.mjs judgeFor, the rule
+  // boards, feeds and the other readers share) keep a posting under an approved
+  // role; in Targeted mode the list is the person's own, unchanged. Fictional
+  // people only (loadtest/roles/fixtures.mjs); the benchmark's gates hold.
+  if (process.features?.typescript) {
+    const el = await import("./src/lib/eligible.ts");
+    const { FIXTURES } = await import("./loadtest/roles/fixtures.mjs");
+    process.env.WDFRESH_IMPORT_ONLY = "1";
+    process.env.QUICK_IMPORT_ONLY = "1";
+    const { wantedTitle } = await import("./wdfresh.mjs");
+    const qk = await import("./quick.mjs");
+    const now = new Date("2026-12-01T00:00:00Z");
+    const owner = FIXTURES.find((f) => f.key === "cashier-manager-owner-70k");
+    const roles = el.setStatus(el.buildCatalog(owner, now).roles, "Business Analyst", "approved");
+    const mine = ["Store Manager"];
+    const listed = (mode) => el.effectiveTitles(mode, mine, roles);
+    const posting = { url: "https://example.test/job/1", title: "Business Analyst II", where: "Remote" };
+    check("eligible roles: Targeted keeps the person's own titles exactly; Eligible searches the approved roles; Both the two", [listed("targeted"), listed(undefined), listed("eligible"), listed("both")],
+      [["Store Manager"], ["Store Manager"], ["Business Analyst"], ["Store Manager", "Business Analyst"]]);
+    check("eligible roles: an approved role reaches discovery's filters (wantedTitle, quick judgeFor) in Eligible and Both mode, and not in Targeted mode", [
+      wantedTitle(posting.title, listed("targeted"), []), wantedTitle(posting.title, listed("eligible"), []), wantedTitle(posting.title, listed("both"), []),
+      qk.judgeFor({ titles: listed("targeted"), excludes: [], state: "OH" }, posting) !== null, qk.judgeFor({ titles: listed("eligible"), excludes: [], state: "OH" }, posting) !== null,
+    ], [false, true, true, false, true]);
+    const gates = FIXTURES.map((f) => {
+      const c = el.buildCatalog(f, now);
+      const titles = c.roles.map((r) => r.title);
+      return [f.mustInclude.every((t) => titles.includes(t)), f.mustExclude.some((t) => titles.includes(t)), c.roles.every((r) => r.meets && r.evidence.length > 0), c.minPay === null || c.roles.every((r) => !r.pay || r.pay.hi >= c.minPay)];
+    });
+    check("eligible roles: on every fictional person, what fits is offered, nothing behind a missing credential or below the floor, each with its resume evidence", gates, FIXTURES.map(() => [true, false, true, true]));
+  }
+}
+
+{
   // gen/assess (credgate.mjs): a posting that requires a license or certification the record does not show is
   // not qualified; a record that shows it keeps it; soft wording ("preferred", "will train") and non-clinical
   // titles that only mention the word are never gated; an empty record gates nothing.

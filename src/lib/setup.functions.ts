@@ -51,6 +51,15 @@ export const afterResume = createServerFn({ method: "POST" })
         if (!error) out.roles = roles.length;
       }
     }
+    // Genesis GEN-ROLES: a new resume remakes the person's Eligible Roles
+    // (their approvals and exclusions kept); a database without migration
+    // 20261213140000 answers "not set up" and nothing changes.
+    try {
+      const { getEligible } = await import("@/lib/eligible.server");
+      await getEligible(sb);
+    } catch {
+      // The catalog is remade the next time it is opened.
+    }
     return out;
   });
 

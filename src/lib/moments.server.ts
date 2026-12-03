@@ -180,7 +180,17 @@ export async function tellOwner(supabase: any, now = new Date()): Promise<{ told
       try {
         const { callGemini } = await import("@/lib/gemini.server");
         const { fenced, FENCE_RULE } = await import("@/lib/untrusted");
-        const raw = await callGemini({
+        // GENESIS (GEN-PANEL, airouter.ts): a guarded question (work
+        // authorization, sponsorship, prior employment, self-identification,
+        // ...) is never put to a model; it is listed for the person to answer.
+        const { guardOf } = await import("@/lib/airouter");
+        const company = String(job?.company ?? "");
+        const keep: string[] = moment.questions.filter((q: string) => !guardOf(q, company));
+        const theirs: string[] = moment.questions.filter((q: string) => guardOf(q, company));
+        const raw = !keep.length ? "[]" : await callGemini({
+          workload: "answer",
+          questions: keep,
+          ...(company ? { company } : {}),
           apiKey: draftKey,
           temperature: 0.3,
           maxTokens: 1400,
@@ -195,7 +205,7 @@ export async function tellOwner(supabase: any, now = new Date()): Promise<{ told
             `${FENCE_RULE}\n\n` +
             `Answer as JSON: [{"question": "...", "answer": "..."}].\n\n` +
             `ROLE: ${job?.title ?? "not known"} at ${job?.company ?? "the employer"}\n\n` +
-            `QUESTIONS:\n${fenced("QUESTIONS", moment.questions.map((q, i) => `${i + 1}. ${q}`).join("\n"), 4000)}\n\n` +
+            `QUESTIONS:\n${fenced("QUESTIONS", keep.map((q, i) => `${i + 1}. ${q}`).join("\n"), 4000)}\n\n` +
             `RESUME:\n${String(profile.resume_text ?? "").slice(0, 6000)}`,
         });
         const parsed = JSON.parse(raw.replace(/^[^\[]*/, "").replace(/[^\]]*$/, ""));
@@ -204,6 +214,12 @@ export async function tellOwner(supabase: any, now = new Date()): Promise<{ told
             .filter((d: any) => typeof d?.question === "string" && typeof d?.answer === "string")
             .slice(0, 5)
             .map((d: any) => ({ question: d.question.slice(0, 300), answer: d.answer.slice(0, 1200) }));
+        }
+        if (theirs.length) {
+          drafts = [
+            ...(drafts ?? []),
+            ...theirs.slice(0, 5).map((q) => ({ question: q.slice(0, 300), answer: "[yours to answer: this question is about a protected matter, and no model drafts it]" })),
+          ];
         }
       } catch {
         drafts = null;
