@@ -452,13 +452,16 @@ export function formIntelAnswer(question, lines = [], { profile = {}, posting = 
  * transportation"): something after "and", "with", "plus" or "as well as" that says more than how the first is meant
  * ("18 and older", "with or without sponsorship", "now and in the future", "authorized and eligible"). Pure.
  */
+const VERB_LIST = /\b(?:file|transfer|sponsor|process|submit|support|renew|extend|obtain|maintain)(?: (?:file|transfer|sponsor|process|submit|support|renew|extend|obtain|maintain))* (?:and|or) (?:file|transfer|sponsor|process|submit|support|renew|extend|obtain|maintain)\b(?= (?:an? |the |your |my )?(?:employment based |employment |immigration |work |h ?1 ?b |visa )*(?:visa|petition|immigration case|case|sponsorship|work authorization|status|green card)\b)/g;
 export function secondCondition(k) {
   const t = ` ${String(k ?? "")} `
     .replace(/\b(\d{2}) (years? )?(of age )?(and|or) (older|over|above|up)\b/g, "$1 or older")
     .replace(/\bwith or without\b[^?]*$/g, " ")
     .replace(/\bnow (and|or) (in the future|later)\b|\b(now|currently) and (in the|going) (future|forward)\b/g, " ")
     .replace(/\b(authorized|eligible|permitted|entitled|able) and (authorized|eligible|permitted|entitled|able)\b/g, "$1")
-    .replace(/\bterms and conditions\b|\band or\b|\bus and (its|us) territories\b|\band without (any )?(restrictions?|limitations?|sponsorship)\b/g, " ");
+    .replace(/\bterms and conditions\b|\band or\b|\bus and (its|us) territories\b|\band without (any )?(restrictions?|limitations?|sponsorship)\b/g, " ")
+    // asr/rec8: one act said by a list of verbs ("file, transfer, and sponsor a visa petition"): one condition.
+    .replace(VERB_LIST, "sponsor");
   const segs = t.split(/\b(?:and|with|plus|as well as)\b/).map((x) => x.trim()).filter(Boolean);
   const content = (x) => x.split(" ").filter((w) => w.length >= 2 && !/^(the|this|that|your|you|are|do|is|for|any|all|its|our|their|an|to|of|in|on)$/.test(w)).length;
   return segs.length >= 2 && segs.slice(1).some((x) => content(x) >= 2) ? segs.filter((x) => content(x) >= 2) : null;

@@ -14462,5 +14462,16 @@ if (process.features?.typescript) {
   ], [null, null, "mexico", "i9-documents", "not-said", "other-country"]);
 }
 
+{
+  // asr/rec8 (production run 47063211914): "file, transfer, and sponsor a visa petition" is one act, never two questions.
+  const S = await import("./screening.mjs");
+  const ra = await import("./resolveall.mjs");
+  const q = "Will you now or in the future require the company to file, transfer, and sponsor an employment-based visa petition on your behalf?";
+  check("a list of verbs is one act; a real second condition stays one", [
+    S.isCompound(q), ra.secondCondition("will you now or in the future require the company to file transfer and sponsor an employment based visa petition on your behalf"),
+    S.isCompound("Are you authorized to work in the US and will you require sponsorship?"),
+  ], [false, null, true]);
+}
+
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

@@ -165,6 +165,11 @@ export const CASES = [
   ["sponsorship family", true, "Will you now or in the future require the company to file, transfer, and/or sponsor an employment-based visa petition to continue working in the U.S.?", YN, S, "No"],
   ["sponsorship family", true, "Will you now or in the future require the company to file, transfer, and/or sponsor an employment-based visa petition (e.g. H-1B) on your behalf?", YN, S, null, "nofacts"],
   ["sponsorship family", true, "Will you now or in the future require the company to file, transfer, and/or sponsor an employment-based visa petition to work in Canada?", YN, S, null],
+  // asr/rec8 (production run 47063211914: "topic-compound"): a list of verbs is one act, never two questions.
+  ["sponsorship family", true, "Will you now or in the future require the company to file, transfer, and sponsor an employment-based visa petition on your behalf?", YN, S, "No"],
+  ["sponsorship family", true, "Will you now or in the future require the company to file and sponsor an immigration case on your behalf?", YN, S, "No"],
+  ["sponsorship family", true, "Will you now or in the future require the company to file, transfer, and sponsor an employment-based visa petition on your behalf?", YN, S, null, "nofacts"],
+  ["sponsorship family", true, "Are you authorized to work in the United States and do you have a valid driver's license?", YN, S, null],
   // asr/rec3: prior employment within a time window, by the work history's own dates (accuracy.mjs runs on today's
   // date: RECENT's job at the employer goes on, so it is inside every window; FORMER's ended in 2017).
   ["prior window", true, "Have you worked for Stellar Hardware in the last 12 months?", YN, S, "No", undefined, DIRECT],
