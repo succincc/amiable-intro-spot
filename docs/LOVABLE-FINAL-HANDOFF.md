@@ -18,7 +18,8 @@ that file from the repository. Steps 1 and 6 are below in full.
 | 6 | The header's status never says "Stopped" when it does not know | interface |
 | 7 | "Confirm these once": foundational facts with release counts (Questions page and onboarding) | interface |
 | 8 | Publish the latest main again (after step 7) | publish |
-| 9 | OPTIONAL (owner approval): member's own Anthropic key: migration + Resumes card field | database + interface |
+| 9 | Member's own Anthropic key: migration + Resumes card field (DONE, 884a882a) | database + interface |
+| 10 | Per-workload consent for the member's own key + shared intelligence: migration 20261213120000 + Resumes card checkboxes | database + interface |
 
 Already done tonight:
 - migration #28 `20261212100000_employer_address_evidence` (applied; verification all true);
@@ -97,6 +98,21 @@ applying on the next pass".
 > connected.
 
 Before the prompt: apply migration `20261213100000_member_anthropic_key.sql` (additive; own-row RLS). Optional cost billed to the member who chooses it; off until a member saves a key.
+
+## Step 10. Per-workload consent and shared intelligence (NEXUS 3, owner-approved scope)
+
+First apply migration `20261213120000_ai_consent_shared_intel.sql` (additive, idempotent; service-role-only table; definer
+functions revoked from anon). Then:
+
+> In Settings → the "Resumes" card (src/components/mission-control/resumes-card.tsx), premium section, below the keys, add
+> "Also let my own key write, only when the free models cannot", shown only when resumeModeStatus returns
+> aiWorkloadsAvailable: true. Three checkboxes, unchecked unless aiWorkloads contains them: "Answers to open questions on
+> applications" (answers), "Cover letters" (letters), "Recruiter e-mail drafts" (mail). Saving calls
+> saveAiWorkloads({ data: { workloads } }) from @/lib/resumemode.functions, shows its message on ok: false, and refreshes
+> the status. Help text: "Uses the key, model, prices and monthly limit above, and only when the free models have failed
+> or are used up. Nothing is spent without all four. Questions about citizenship, work authorization, sponsorship,
+> clearance, disability, veteran status, criminal history, past employment with the employer, termination, conflicts or
+> non-competes never go to any model." Do not show the section when aiWorkloadsAvailable is false. Then publish.
 
 ## Not a Lovable step (noted for completeness)
 
