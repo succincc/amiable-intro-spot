@@ -1,35 +1,70 @@
-import { useState, type ReactNode } from "react";
+import { type ReactNode } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { Home, CircleHelp, Inbox, MoreHorizontal, Settings, SlidersHorizontal, Shield, LogOut } from "lucide-react";
+import {
+  BriefcaseBusiness,
+  CalendarClock,
+  Home,
+  Inbox,
+  LogOut,
+  Settings,
+  UserRound,
+} from "lucide-react";
 
 import { supabase } from "@/integrations/supabase/client";
 import { useEmailStats, useStats } from "@/hooks/use-mission-control";
 import { getActivity, getJourney } from "@/lib/journey.functions";
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { cn } from "@/lib/utils";
+import { BetaPill, PoweredBy, Wordmark } from "./brand";
 
-const DESKTOP_PAGES = [
+// Primary navigation, the same six places on every screen size: a bottom bar
+// on phones, a side rail on desktop. Questions is reached from Home ("Needs
+// your attention") and Profile ("Answers on file"); owner-only administration
+// lives in Settings → Administration, shown only when the owner check passes.
+export const PRIMARY_NAV = [
   { to: "/dashboard", label: "Home", icon: Home },
-  { to: "/review", label: "Questions", icon: CircleHelp },
+  { to: "/applications", label: "Applications", icon: BriefcaseBusiness },
   { to: "/inbox", label: "Inbox", icon: Inbox },
+  { to: "/interviews", label: "Interviews", icon: CalendarClock },
+  { to: "/profile", label: "Profile", icon: UserRound },
   { to: "/settings", label: "Settings", icon: Settings },
-  { to: "/advanced", label: "Advanced", icon: SlidersHorizontal },
 ] as const;
 
-const MOBILE_PAGES = [
-  { to: "/dashboard", label: "Home", icon: Home },
-  { to: "/review", label: "Questions", icon: CircleHelp },
-  { to: "/inbox", label: "Inbox", icon: Inbox },
-] as const;
+function StatusDot({ tone }: { tone: "on" | "off" }) {
+  return (
+    <span
+      aria-hidden="true"
+      className={cn(
+        "inline-block size-2 rounded-full",
+        tone === "on" ? "bg-success" : "bg-muted-foreground",
+      )}
+    />
+  );
+}
 
-export function AppShell({ children, isOwner = false }: { children: ReactNode; isOwner?: boolean }) {
+export function AppShell({
+  children,
+  isOwner = false,
+}: {
+  children: ReactNode;
+  isOwner?: boolean;
+}) {
   const navigate = useNavigate();
-  const [moreOpen, setMoreOpen] = useState(false);
   const loadJourney = useServerFn(getJourney);
   const loadActivity = useServerFn(getActivity);
-  const journey = useQuery({ queryKey: ["journey"], queryFn: () => loadJourney(), refetchInterval: 60_000, refetchOnWindowFocus: true });
-  const activity = useQuery({ queryKey: ["activity"], queryFn: () => loadActivity({ data: { days: 14, limit: 100 } }), refetchInterval: 60_000, refetchOnWindowFocus: true });
+  const journey = useQuery({
+    queryKey: ["journey"],
+    queryFn: () => loadJourney(),
+    refetchInterval: 60_000,
+    refetchOnWindowFocus: true,
+  });
+  const activity = useQuery({
+    queryKey: ["activity"],
+    queryFn: () => loadActivity({ data: { days: 14, limit: 100 } }),
+    refetchInterval: 60_000,
+    refetchOnWindowFocus: true,
+  });
   const { data: emailStats } = useEmailStats();
   const { data: stats } = useStats();
   const questionCount = activity.data?.counts.question ?? 0;
@@ -40,130 +75,153 @@ export function AppShell({ children, isOwner = false }: { children: ReactNode; i
     (activity.data?.counts.sent ?? 0) > 0 ||
     (activity.data?.byYou.sent ?? 0) > 0 ||
     (stats ? stats.applied + stats.interviews + stats.offers + stats.rejected > 0 : false);
+  // Only loaded data: "…" while loading, "Status unknown — Retry" on error.
   const statusNode = journey.isPending ? (
-    <span className="text-xs text-muted-foreground">…</span>
+    <span className="text-sm text-muted-foreground" aria-label="Loading status">
+      …
+    </span>
   ) : journey.isError || !loadedJourney ? (
     <button
       type="button"
       onClick={() => void journey.refetch()}
-      className="text-left text-xs text-warning underline"
+      className="min-h-11 text-left text-sm text-warning underline underline-offset-4"
     >
       Status unknown — Retry
     </button>
   ) : (
-    <span className={`text-xs ${running ? "text-success" : "text-muted-foreground"}`}>
-      {running ? "● Running" : hasSent ? "Stopped" : "○ Not started"}
+    <span
+      className={cn(
+        "inline-flex items-center gap-2 text-sm",
+        running ? "text-success" : "text-muted-foreground",
+      )}
+    >
+      <StatusDot tone={running ? "on" : "off"} />
+      {running ? "Running" : hasSent ? "Stopped" : "Not started"}
     </span>
   );
 
   async function signOut() {
-    setMoreOpen(false);
     await supabase.auth.signOut({ scope: "local" });
     void navigate({ to: "/", replace: true });
   }
 
-  // The owner has one page more than anyone else.
-  const NAV = isOwner ? [...DESKTOP_PAGES, { to: "/admin", label: "Admin", icon: Shield } as const] : DESKTOP_PAGES;
-  const badgeFor = (to: string) => (to === "/review" ? questionCount : to === "/inbox" ? unread : 0);
+  const badgeFor = (to: string) =>
+    to === "/dashboard" ? questionCount : to === "/inbox" ? unread : 0;
+  const badgeLabel = (to: string, n: number) =>
+    to === "/inbox" ? `${n} unread` : `${n} need${n === 1 ? "s" : ""} your attention`;
 
   return (
-    <div className="min-h-screen bg-background text-foreground">
-      <aside className="fixed inset-y-0 left-0 hidden w-[200px] flex-col border-r border-border bg-card md:flex">
-        <div className="space-y-1 border-b border-border px-4 py-4">
-          <div className="text-sm font-medium">ApplyNow</div>
+    <div className="min-h-dvh text-foreground" data-owner={isOwner ? "yes" : undefined}>
+      <a
+        href="#main"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-xl focus:bg-primary focus:px-4 focus:py-2 focus:text-primary-foreground"
+      >
+        Skip to content
+      </a>
+
+      {/* Desktop side rail */}
+      <aside className="glass fixed inset-y-3 left-3 z-20 hidden w-[232px] flex-col rounded-3xl md:flex">
+        <div className="space-y-3 px-5 pb-4 pt-5">
+          <div className="flex items-center gap-2">
+            <Link to="/dashboard" aria-label="ApplyNow home" className="rounded-xl">
+              <Wordmark />
+            </Link>
+            <BetaPill />
+          </div>
           <div>{statusNode}</div>
         </div>
-        <nav aria-label="Main navigation" className="flex-1 py-2">
-          {NAV.map((n) => {
+        <nav aria-label="Main navigation" className="flex-1 space-y-1 px-3">
+          {PRIMARY_NAV.map((n) => {
             const Icon = n.icon;
             const badge = badgeFor(n.to);
             return (
               <Link
                 key={n.to}
                 to={n.to}
-                className="flex min-h-11 items-center gap-2.5 px-4 py-2 text-sm text-muted-foreground hover:text-foreground"
-                activeProps={{ className: "flex min-h-11 items-center gap-2.5 px-4 py-2 text-sm font-medium text-primary" }}
+                className="flex min-h-11 items-center gap-3 rounded-xl px-3 py-2 text-sm text-muted-foreground transition-colors duration-200 hover:bg-muted hover:text-foreground"
+                activeProps={{ className: "bg-accent font-medium !text-foreground" }}
               >
-                <Icon className="size-4 shrink-0" aria-hidden="true" />
+                <Icon className="size-5 shrink-0" aria-hidden="true" />
                 <span className="flex-1">{n.label}</span>
-                {badge > 0 ? <span className="text-xs font-medium text-warning">{badge}</span> : null}
+                {badge > 0 ? (
+                  <span
+                    className="rounded-full bg-warning px-2 py-0.5 text-xs font-semibold text-warning-foreground"
+                    aria-label={badgeLabel(n.to, badge)}
+                  >
+                    {badge}
+                  </span>
+                ) : null}
               </Link>
             );
           })}
         </nav>
-        <div className="space-y-2 border-t border-border px-4 py-3 text-xs">
-          <Link to="/privacy" className="block py-1 text-muted-foreground hover:text-foreground">Privacy</Link>
-          <button type="button" onClick={() => void signOut()} className="flex min-h-11 w-full items-center gap-2 text-left text-muted-foreground hover:text-foreground">
-            <LogOut className="size-4" aria-hidden="true" />
+        <div className="space-y-1 border-t border-border px-3 py-3 text-sm">
+          <Link
+            to="/privacy"
+            className="flex min-h-11 items-center rounded-xl px-3 text-muted-foreground hover:bg-muted hover:text-foreground"
+          >
+            Privacy
+          </Link>
+          <button
+            type="button"
+            onClick={() => void signOut()}
+            className="flex min-h-11 w-full items-center gap-3 rounded-xl px-3 text-left text-muted-foreground hover:bg-muted hover:text-foreground"
+          >
+            <LogOut className="size-5" aria-hidden="true" />
             <span>Sign out</span>
           </button>
         </div>
       </aside>
 
-      <header className="sticky top-0 z-20 flex items-center justify-between border-b border-border bg-card px-3 py-2 text-xs md:hidden">
-        <span className="font-medium">ApplyNow</span>
+      {/* Mobile header */}
+      <header className="glass-strong sticky top-0 z-20 flex min-h-14 items-center justify-between gap-3 rounded-none border-x-0 border-t-0 px-4 pt-[env(safe-area-inset-top)] md:hidden">
+        <div className="flex items-center gap-2">
+          <Link to="/dashboard" aria-label="ApplyNow home">
+            <Wordmark />
+          </Link>
+          <BetaPill />
+        </div>
         {statusNode}
       </header>
 
-      <main className="px-4 pb-24 pt-4 md:ml-[200px] md:px-6 md:pb-8">
+      <main id="main" className="px-4 pb-28 pt-6 md:ml-[256px] md:px-8 md:pb-10 md:pt-8">
         <div className="mx-auto max-w-5xl">{children}</div>
+        <footer className="mx-auto mt-12 max-w-5xl border-t border-border pt-4">
+          <PoweredBy withAbout />
+        </footer>
       </main>
 
-      <nav aria-label="Mobile navigation" className="fixed inset-x-0 bottom-0 z-20 flex border-t border-border bg-card pb-[env(safe-area-inset-bottom)] md:hidden">
-        {MOBILE_PAGES.map((n) => {
+      {/* Mobile bottom bar */}
+      <nav
+        aria-label="Main navigation"
+        className="glass-strong fixed inset-x-0 bottom-0 z-20 grid grid-cols-6 rounded-none border-x-0 border-b-0 pb-[env(safe-area-inset-bottom)] md:hidden"
+      >
+        {PRIMARY_NAV.map((n) => {
           const Icon = n.icon;
           const badge = badgeFor(n.to);
           return (
             <Link
               key={n.to}
               to={n.to}
-              className="flex min-h-14 flex-1 flex-col items-center justify-center gap-1 px-1 py-2 text-xs text-muted-foreground"
-              activeProps={{ className: "flex min-h-14 flex-1 flex-col items-center justify-center gap-1 px-1 py-2 text-xs font-medium text-primary" }}
+              className="flex min-h-16 flex-col items-center justify-center gap-1 px-0 py-2 text-[10px] leading-none tracking-tight text-muted-foreground min-[400px]:text-[11px]"
+              activeProps={{ className: "font-semibold !text-primary" }}
             >
               <span className="relative">
-                <Icon className="size-5" aria-hidden="true" />
-                {badge > 0 ? <span className="absolute -right-3 -top-1 text-xs font-medium text-warning">{badge}</span> : null}
+                <Icon className="size-6" aria-hidden="true" />
+                {badge > 0 ? (
+                  <span
+                    className="absolute -right-3 -top-1.5 min-w-5 rounded-full bg-warning px-1 text-center text-[11px] font-semibold leading-5 text-warning-foreground"
+                    aria-label={badgeLabel(n.to, badge)}
+                  >
+                    {badge > 99 ? "99+" : badge}
+                  </span>
+                ) : null}
               </span>
-              <span>{n.label}</span>
+              <span className="whitespace-nowrap">{n.label}</span>
             </Link>
           );
         })}
-        <button
-          type="button"
-          onClick={() => setMoreOpen(true)}
-          aria-expanded={moreOpen}
-          className="flex min-h-14 flex-1 flex-col items-center justify-center gap-1 px-1 py-2 text-xs text-muted-foreground"
-        >
-          <MoreHorizontal className="size-5" aria-hidden="true" />
-          <span>More</span>
-        </button>
       </nav>
-
-      <Dialog open={moreOpen} onOpenChange={setMoreOpen}>
-        <DialogContent className="max-h-[90dvh] overflow-y-auto">
-          <DialogTitle>More</DialogTitle>
-          <DialogDescription className="sr-only">Settings, Advanced, Privacy, and Sign out</DialogDescription>
-          <div className="divide-y divide-border">
-            <Link to="/settings" onClick={() => setMoreOpen(false)} className="flex min-h-11 items-center gap-3 py-3 text-sm">
-              <Settings className="size-4" aria-hidden="true" />Settings
-            </Link>
-            <Link to="/advanced" onClick={() => setMoreOpen(false)} className="flex min-h-11 items-center gap-3 py-3 text-sm">
-              <SlidersHorizontal className="size-4" aria-hidden="true" />Advanced
-            </Link>
-            {isOwner ? (
-              <Link to="/admin" onClick={() => setMoreOpen(false)} className="flex min-h-11 items-center gap-3 py-3 text-sm">
-                <Shield className="size-4" aria-hidden="true" />Admin
-              </Link>
-            ) : null}
-            <Link to="/privacy" onClick={() => setMoreOpen(false)} className="flex min-h-11 items-center gap-3 py-3 text-sm text-muted-foreground">
-              Privacy
-            </Link>
-            <button type="button" onClick={() => void signOut()} className="flex min-h-11 w-full items-center gap-3 py-3 text-left text-sm text-destructive">
-              <LogOut className="size-4" aria-hidden="true" />Sign out
-            </button>
-          </div>
-        </DialogContent>
-      </Dialog>
     </div>
   );
 }

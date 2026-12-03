@@ -68,9 +68,8 @@ function patchSettingsProfile(qc: ReturnType<typeof useQueryClient>, patch: Part
   );
 }
 
-export function SettingsControls({ advanced = false, isOwner = false, gmailBanner = null }: { advanced?: boolean; isOwner?: boolean; gmailBanner?: { ok: boolean; text: string } | null }) {
-  const navigate = useNavigate();
-  const q = useQuery({
+function useSettingsData() {
+  return useQuery({
     queryKey: ["settings"],
     staleTime: 60_000,
     refetchOnWindowFocus: false,
@@ -84,6 +83,67 @@ export function SettingsControls({ advanced = false, isOwner = false, gmailBanne
       return { profile: p.data as unknown as Profile, search: s.data };
     },
   });
+}
+
+export type SettingsSectionName = "account" | "search" | "notifications" | "calling" | "contact" | "work" | "resume" | "interview-availability";
+
+/**
+ * One section of the settings, for the Genesis Settings and Profile pages: the
+ * same blocks the single long page had, grouped by what a person is looking
+ * for. Every control the old page and the old Advanced page offered a member
+ * is in exactly one section (docs/UI-OVERHAUL.md, Genesis).
+ */
+export function SettingsSection({ name, isOwner = false }: { name: SettingsSectionName; isOwner?: boolean }) {
+  const navigate = useNavigate();
+  const q = useSettingsData();
+  if (q.isPending) return <Cursor />;
+  if (q.error || !q.data) return <ErrorLine error={q.error} onRetry={() => void q.refetch()} />;
+  const { profile, search } = q.data;
+  switch (name) {
+    case "account":
+      return <div className="space-y-3">
+        <Block title="Email connection" open><GmailSettings /></Block>
+        <EmailBlock initial={profile} open={false} />
+        <ApplyingBlock initial={profile} />
+        <AgentBlock />
+        <YourDataBlock />
+        <Block title="My archive"><ArchiveCard /></Block>
+        <div className="pt-2">
+          <Btn className="min-h-11" variant="danger" onClick={async () => { await supabase.auth.signOut({ scope: "local" }); void navigate({ to: "/", replace: true }); }}>Sign out</Btn>
+        </div>
+      </div>;
+    case "search":
+      return <div className="space-y-3">
+        <SearchEssentials key={`titles-${search.titles?.length ?? 0}`} initial={search} profile={profile} open />
+        <CompaniesBlock isOwner={isOwner} />
+        <SearchEssentials technical initial={search} profile={profile} />
+        <VisibilityCard />
+      </div>;
+    case "notifications":
+      return <div className="space-y-3">
+        <EmailMeBlock initial={profile} />
+        <NoticesCard />
+        <CommunicationCard />
+      </div>;
+    case "calling":
+      return <Block title="Calling (optional, paid by the person)" open><CallingExtra initial={profile as unknown as Record<string, unknown>} /></Block>;
+    case "contact":
+      return <ProfileBlock initial={profile} />;
+    case "work":
+      return <ExperienceBlock />;
+    case "resume":
+      return <ResumeUpload initial={profile} open />;
+    case "interview-availability":
+      return <div className="space-y-3">
+        <InterviewAvailabilityBlock initial={profile} />
+        <SchedulingCard />
+      </div>;
+  }
+}
+
+export function SettingsControls({ advanced = false, isOwner = false, gmailBanner = null }: { advanced?: boolean; isOwner?: boolean; gmailBanner?: { ok: boolean; text: string } | null }) {
+  const navigate = useNavigate();
+  const q = useSettingsData();
   if (q.isPending) return <Cursor />;
   if (q.error || !q.data) return <ErrorLine error={q.error} onRetry={() => void q.refetch()} />;
   return <div className="space-y-3">
