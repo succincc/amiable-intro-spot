@@ -1,4 +1,4 @@
-# asr/life2 tracker (Operation Assurance, 3 Dec 2026)
+# asr/life2 tracker (Operation Assurance, 3 Dec 2026; continued by LIFE3, DB prefix life3_, ports 3430-3439)
 
 Agent LIFE, second branch, from main `271a12a`. The owner's decisions of 3 Dec. Status words: built / tested
 (isolated) / on main / published / proven in production. **Nothing here is on main.** No production workflow was
@@ -9,6 +9,7 @@ started.
 | 1 | Review band for every member (owner: yes) | the applier's hunk for EXE; Lovable prompt for #26 and its interface, with verification | handed back (increment 1) | `docs/LOVABLE-DEPLOY-ASSURANCE.md` steps 5 and "The held band's switch"; hunk in `docs/completion/asr-life.md` |
 | 2a | Audit: every policy and SECURITY DEFINER function that names the owner | each classed "administers" or "reads content" | done | below |
 | 2b | The owner's panel session reads 0 rows of a member's private tables, and still approves and revokes | adversarial test, failing before and passing after | tested (isolated) | `loadtest/owner-least-privilege.test.sql`: before, 5 holes; after, 0 rows in 43 tables, 11 of 11 content tries empty or refused, 3 of 3 file writes refused, 9 of 9 administrative steps kept |
+| 2b' | The same over the real database API (PostgREST 12.2.3, signed tokens, as the panel's browser client) | fails without the migration, passes with it | tested (isolated) | `loadtest/owner-least-privilege.rest.mjs`, wired into `e2e.yml`: without #28, 2 failures (archive_rows and archive_rows2 hand the owner's token the member's rows); with it: the owner's token reads 0 rows of another person in 42 tables served (1 refused outright), 0 of 4 credential columns (portal password, mail token, AI key, call key), 0 of 4 content columns, changes nothing; the member reads their own and 0 of anybody else, 7 of 7 admin functions refused; the owner approves, revokes, reads the overview and the engine's list |
 | 2c | A member reaches no admin function | adversarial test | tested (isolated) | 23 of 23 refused, each for the right reason ("owner only", row level security, or no row) |
 | 2d | Every `*.functions.ts` with the server client; the admin routes | audited, with a test that keeps it | tested (isolated) | `src/lib/owner-boundary.test.ts` (5), `src/lib/activeperson.test.ts` |
 | 2e | One additive migration | applied twice; the engine works with and without it | tested (isolated) | `supabase/migrations/20261212110000_owner_least_privilege.sql`; `archive.mjs actingFor` (unit 2 checks) |
