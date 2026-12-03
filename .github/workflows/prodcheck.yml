@@ -2,7 +2,7 @@ name: prodcheck
 
 # Read-only certification of the PUBLISHED site (prodcheck.mjs): the live release marker against main's, the live
 # schema as the owner's own session (status codes only), and every major route in a real browser at phone and desktop
-# sizes (errors, sideways scroll, rendered). Nothing is clicked except sign-in. Signed-in screenshots are encrypted to
+# sizes (errors, sideways scroll, rendered). Nothing is clicked except sign-in, unless saves=1 (re-saves of the owner's existing answers, same value). Signed-in screenshots are encrypted to
 # the public key given as input; only public pages are uploaded in the clear. By hand only.
 on:
   workflow_dispatch:
@@ -11,6 +11,10 @@ on:
         description: "PEM public key (RSA) to encrypt signed-in screenshots to; empty: they are not kept"
         required: false
         default: ""
+      saves:
+        description: "1: also re-save already-given answers on Questions (same value) and check the consumer features"
+        required: false
+        default: "0"
 
 permissions:
   contents: read
@@ -50,6 +54,7 @@ jobs:
           ENGINE_EMAIL: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_EMAIL || '' }}
           ENGINE_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_PASSWORD || '' }}
           PRODCHECK_PUBKEY: ${{ github.event.inputs.pubkey }}
+          PRODCHECK_SAVES: ${{ github.event.inputs.saves }}
         run: node prodcheck.mjs
       - name: Public screenshots and the encrypted signed-in ones
         if: ${{ !cancelled() }}

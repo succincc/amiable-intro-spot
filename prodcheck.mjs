@@ -48,6 +48,7 @@ if (token) {
     ["member_setup table answers (migration 20261213140000)", "member_setup?select=user_id&limit=0"],
     ["support_reports table answers (migration 20261213140500)", "support_reports?select=id&limit=0"],
     ["profile.ai_workloads column answers (migration 20261213120000)", "profile?select=ai_workloads&limit=0"],
+    ["profile.assess_never_show column answers (migration 20261213141500)", "profile?select=assess_never_show&limit=0"],
     ["user_keys.anthropic_key column exists (migration 20261213100000; value never read)", "user_keys?select=user_id&anthropic_key=is.null&limit=0"],
   ]) { const s = await rest(path); check(label, s === 200, `status ${s}`); }
   const si = await rest("shared_intel?select=kind&limit=1");
@@ -91,9 +92,73 @@ for (const [s, w, h] of sizes) {
       check(`signed in ${route} @${w}: rendered, 0 errors, no sideways scroll`, rendered && v.errs.length === 0 && v.over <= 1, `landed ${v.path === route ? "on route" : `on ${v.path}`}, errors ${v.errs.length}, overflow ${v.over}`);
     }
   }
+  if (token && process.env.PRODCHECK_SAVES === "1" && s === "d") await features(page);
   await ctx.close();
 }
 await browser.close();
+
+// 4. Saving and the consumer features on the published site (PRODCHECK_SAVES=1, desktop only). The ONLY writes are
+//    re-saves of answers the owner already gave on Questions (the already-selected option pressed again, the same value
+//    sent): nothing the owner chose changes. No toggle, switch, Start, Resolve all or Continue is pressed. Prints counts.
+async function features(page) {
+  const fn = [];
+  const onResp = (r) => { if (/_serverFn/.test(r.url()) && r.request().method() === "POST") fn.push(r.status()); };
+  page.on("response", onResp);
+  const text = async () => (await page.locator("main").innerText().catch(() => "")) || "";
+  const go = async (route) => { await page.goto(`${SITE}${route}`, { waitUntil: "networkidle", timeout: 45000 }); await page.waitForTimeout(4000); };
+
+  // Home: the badge and "Needs your attention (N)" are one number.
+  await go("/dashboard");
+  const homeN = Number(((await text()).match(/Needs your attention \((\d+)\)/) || [])[1] ?? NaN);
+  const badge = await page.locator('a[href="/review"] [aria-label], a[href="/dashboard"] [aria-label]').first().innerText().catch(() => "");
+  const badgeN = badge ? Number(badge.replace(/\D/g, "")) : 0;
+  check("Home: Needs your attention shows a count", Number.isFinite(homeN), `count ${homeN}`);
+  check("Home: navigation badge equals Needs your attention", Number.isFinite(homeN) && badgeN === homeN, `badge ${badgeN}, section ${homeN}`);
+
+  // Questions: answer editors re-save the same value; nothing may say "Couldn't save".
+  await go("/review");
+  const qText = await text();
+  check("Questions: page has its title and the Needs you section", /Needs you/.test(qText) && (await page.locator("h1").count()) > 0);
+  check("Questions: Resolve all is offered or a pass is already running", (await page.getByRole("button", { name: /^Resolve all|^Starting/ }).count()) > 0 || /Resolve|sweep|pass/i.test(qText));
+  check("Questions: Confirm these once present (employment history first-class)", /Confirm these once/i.test(qText));
+  const before = fn.length;
+  const pressed = page.locator('[role="group"] button[aria-pressed="true"], li button[aria-pressed="true"]');
+  const n = Math.min(await pressed.count(), 4);
+  let clicked = 0;
+  for (let i = 0; i < n; i++) {
+    const b = pressed.nth(i);
+    if (!(await b.isEnabled().catch(() => false))) continue;
+    const label = (await b.innerText().catch(() => "")).trim();
+    if (!label || /^(all|clear)$/i.test(label)) continue;
+    await b.click().catch(() => {});
+    clicked++;
+    await page.waitForTimeout(3000);
+  }
+  const saves = fn.slice(before);
+  const after = await text();
+  check("Questions: re-saving existing answers succeeds (no \"Couldn't save\")", clicked > 0 && !/Couldn.t save/i.test(after) && saves.every((x) => x < 400),
+    `re-saved ${clicked}, server calls ${saves.length}, failed ${saves.filter((x) => x >= 400).length}`);
+
+  // Onboarding renders for an existing member without an error (nothing pressed).
+  await go("/onboarding");
+  const oText = await text();
+  check("Onboarding: renders, no error or \"Couldn't save\"", oText.length > 40 && !/Couldn.t save|Something went wrong/i.test(oText) && (await page.getByRole("button").count()) > 0);
+
+  // Eligible Roles shows the catalog with reasons.
+  await go("/roles");
+  check("Eligible Roles: catalog renders", /role/i.test(await text()) && (await page.getByRole("button").count()) > 2);
+
+  // Settings: "Never show me assessments" switch present and labelled (state read, never changed).
+  await go("/settings");
+  const sw = page.locator("#assess-never-show");
+  const swOk = (await sw.count()) > 0;
+  const lab = swOk ? await page.locator('label[for="assess-never-show"]').innerText().catch(() => "") : "";
+  check("Settings: \"Never show me assessments\" switch present and labelled", swOk && lab.length > 5, `state ${swOk ? await sw.getAttribute("aria-checked") : "absent"}`);
+
+  const all = fn.filter((x) => x >= 400).length;
+  check("every server call during the feature pass succeeded", all === 0, `${fn.length} calls, ${all} failed`);
+  page.off("response", onResp);
+}
 
 // Encrypt the signed-in screenshots (owner's own data) to the session's public key; publish only the ciphertext.
 if (process.env.PRODCHECK_PUBKEY) {
