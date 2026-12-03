@@ -131,7 +131,11 @@ export async function runLane({ db, context, mode = "off", limit = 3, profile = 
   const c = COUNTS();
   mode = laneMode(mode);
   if (mode === "off") return { ...c, mode };
-  if ((await db.autopilot()) !== true) { c.stopped++; return { ...c, mode, why: "stop" }; }
+  // A rehearsal presses, records and sends nothing, so it runs with autopilot off too (as apply.mjs's rehearsal does);
+  // "on" honours STOP: at the start, before every item and at the press.
+  const live = (await db.autopilot()) === true;
+  if (!laneMayStart(mode, live)) { c.stopped++; return { ...c, mode, why: "stop" }; }
+  if (!live) c.autopilotOff = true;
   const facts = factsFrom(profile, marks);
   // gen/assess: delegated completion only with the member's own explicit authorization (default OFF).
   const authorized = delegationAuthorized(profile);
@@ -140,7 +144,7 @@ export async function runLane({ db, context, mode = "off", limit = 3, profile = 
   const guard = await protectContext(context, { count: (what) => log(what) });
   for (const a of open.slice(0, Math.max(0, limit))) {
     // cert/assess: STOP is read again before every item, not only once per run.
-    if ((await db.autopilot()) !== true) { c.stopped++; break; }
+    if (mode !== "rehearse" && (await db.autopilot()) !== true) { c.stopped++; break; }
     c.considered++;
     const first = beforeOpening(a, { authorized });
     if (!first.open) { c.unopened++; c.handoff++; bump(c.reasons, first.reason); bump(c.kinds, a.test_kind ?? "unknown"); continue; }
@@ -240,6 +244,16 @@ export async function runLane({ db, context, mode = "off", limit = 3, profile = 
   return { ...c, mode };
 }
 
+/**
+ * cert/assess2: whether the lane may start. A rehearsal presses, records and sends nothing, so it runs with
+ * autopilot off as well (as apply.mjs's hand-started rehearsal does); "on" needs autopilot on (STOP), and reads it
+ * again before every item and at the press. "off" never starts.
+ */
+export function laneMayStart(mode, autopilotOn) {
+  if (mode === "rehearse") return true;
+  return mode === "on" && autopilotOn === true;
+}
+
 /** The counts as the public log prints them. */
 export function laneLines(c) {
   return [
@@ -247,6 +261,7 @@ export function laneLines(c) {
     `  questionnaires answered from verified facts ${c.filled}; tests completed under both written permissions ${c.agent}; sent ${c.sent} (confirmed ${c.confirmed}, unconfirmed ${c.unconfirmed}); applications resumed ${c.resumed}`,
     `  handed to the person ${c.handoff}; stopped by STOP ${c.stopped}; gate ${JSON.stringify(c.gate)}`,
     `  why ${JSON.stringify(c.reasons)}; kinds ${JSON.stringify(c.kinds)}`,
+    ...(c.autopilotOff ? ["  autopilot is off: this is a rehearsal, forms are filled and nothing is sent"] : []),
     ...(c.mode === "rehearse" ? [`  rehearsal: forms filled from the record and stopped before submit ${c.rehearsed}; fields typed ${c.typed}`, ...(c.forms ?? [])] : []),
   ];
 }

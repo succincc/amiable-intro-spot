@@ -15342,5 +15342,14 @@ if (process.features?.typescript) {
 }
 
 
+if (process.features?.typescript) {
+  // cert/assess2: a hand-started rehearsal runs with autopilot off (it can never press, record or send); "on" and the
+  // scheduled lane honour STOP exactly as before; "off" never starts.
+  const { laneMayStart } = await import("./assessrun.mjs");
+  check("assessment lane: rehearse runs with autopilot off; on honours STOP", [
+    laneMayStart("rehearse", false), laneMayStart("rehearse", true), laneMayStart("on", false), laneMayStart("on", true), laneMayStart("off", true),
+  ], [true, true, false, true, false]);
+}
+
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

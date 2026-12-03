@@ -179,6 +179,16 @@ try {
     check(POSTS.length === 0 && db.gateCalls.length === 0 && same(db.A, assessments) && same(db.J, jobs), "rehearsal records, claims and presses nothing");
     await context.close();
   }
+  // cert/assess2: a rehearsal with autopilot OFF still opens, fills and reports, and records, claims and presses nothing.
+  {
+    const db = fakeDb({ autopilot: false, assessments, jobs });
+    const context = await browser.newContext();
+    const c = await runLane({ db, context, mode: "rehearse", limit: 20, profile: PROFILE, resume: RESUME, answer: model });
+    const same = (m, list) => list.every((x) => JSON.stringify(m.get(x.id)) === JSON.stringify(x)) && m.size === list.length;
+    check(c.stopped === 0 && c.rehearsed >= 5 && c.autopilotOff === true && laneLines(c).some((l) => /autopilot is off: this is a rehearsal/.test(l)), `rehearsal runs with autopilot off (${c.rehearsed} forms)`);
+    check(POSTS.length === 0 && db.gateCalls.length === 0 && same(db.A, assessments) && same(db.J, jobs), "rehearsal with autopilot off records, claims and presses nothing");
+    await context.close();
+  }
   // cert/assess: STOP is read again at the press: switched off mid-run, nothing is sent.
   {
     const db = fakeDb({ assessments, jobs });
