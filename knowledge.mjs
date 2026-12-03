@@ -472,8 +472,10 @@ export function inferCompetencies(roles = [], resumeText = "") {
 
 function competencyAnswer(kb, question, lines) {
   const q = String(question ?? "");
-  if (!/\b(do you have|have you|experience|background|familiar|proficient|comfortable)\b/i.test(q)) return null;
-  if (/\b(how many years|years of|how long|number of years)\b/i.test(q)) return null;
+  // Only answer genuine Yes/No competency questions — never open-ended prose prompts or numeric thresholds.
+  if (!/^(?:do you have|have you|are you)\b/i.test(q.trim())) return null;
+  if (/\b(describe|explain|tell us|provide|elaborate|share|detail|how many|years of|how long|number of|\d+|at least|or more|more than)\b/i.test(q)) return null;
+  if (lines && lines.length > 0 && !lines.some((l) => /^yes\b/i.test(String(l).trim()))) return null;
   const comps = kb?.competencies ?? {};
   for (const rule of COMPETENCY_RULES) {
     if (!rule.asks.test(q)) continue;
