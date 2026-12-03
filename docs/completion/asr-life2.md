@@ -72,7 +72,7 @@ secret (no key: not written). `catalogue-cold` / `catalogue-coldtier` (natcat, n
 catalogue (public directory records: names, domains, states), no person's data; they are employer names in a
 public artifact: an owner decision whether to keep publishing them (no change made).
 
-## Defense: integrated security assessment against main 070e15f (LIFE3, 3 Dec, 03:30 to 04:30 UTC)
+## Defense: integrated security assessment of the combined release (main 070e15f, then 49c47d7; LIFE3, 3 Dec)
 
 Read: every `*.functions.ts` (createServerFn with and without the auth middleware), every route under
 `src/routes/api`, every use of the service client, the new pieces on main (Lovable's three-section Questions page
@@ -91,6 +91,9 @@ Read: every `*.functions.ts` (createServerFn with and without the auth middlewar
 | Untrusted posting and mail content in the panel | React 19.2.8 blocks `javascript:` URLs in `href`; posting links go through `httpOnly` in journey.ts; mail bodies rendered as text; no `dangerouslySetInnerHTML` outside the chart library's static CSS | none found | kept |
 | Public logs | "worked for employer-xxxxx Financial Group": the rest of a name after its alias (run 47015143821) | medium (public) | **fixed** (quiet.mjs + unit check); the published log stays until it expires (30 days) or the owner deletes that run's logs |
 | Owner least privilege | the owner's ordinary session read members' archived rows and could change their uploaded files | high | **fixed** by #29 (tested: SQL and real PostgREST, fails without it) |
+| Employer address discovery (EXE, main 49c47d7): outbound reads of OpenStreetMap and employer sites | addresses come from untrusted text (an OSM record's website tag anyone can edit, page links, redirects) and were fetched as given with redirects followed: a record or page could send the runner to 169.254.169.254, 127.0.0.1 or an internal name (SSRF; the answer is parsed for an address and its URL kept as evidence) | medium | **fixed** (3cb7990, publichost.mjs): public sites by name only, every redirect checked by hand; unit 2 checks, employerbench 6/6 unchanged |
+| Employer page text as instructions | employerfind/employerprep/employerresearch use no model; addresses are taken from JSON-LD, og tags and address patterns; the Nominatim host is fixed | none found | kept |
+| DISC title synonyms (titlesyn) and feeds for every member | titlesyn is pure; feeds reads each member's titles with x-act-as naming them (the engine's path) and adds only employer names to the shared catalogue; member titles are not printed | none found | kept |
 
 ## Autonomy audit (read only; 3 Dec)
 
