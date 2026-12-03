@@ -14539,6 +14539,8 @@ if (process.features?.typescript) {
     r("s8", "error", "Something odd happened with Acme's form"),
   ];
   check("blockclass: whose each block is (i external, ii own setting, iii incomplete integration, iv conservative)", [rows.map((x) => B.ownerClass(x).cls), B.ownerAudit(rows).by], [["ii", "i", "i", "iii", "iv", "person", "pressed", "iii"], { i: 2, ii: 1, iii: 2, iv: 1, person: 1, pressed: 1 }]);
+  const { ADP_SIGNIN_NOTE } = await import("./pageshape.mjs");
+  check("blockclass: ADP's own sign-in, not built yet, is an incomplete integration (iii), not an external restriction", [B.blockClass(r("adp", "login", ADP_SIGNIN_NOTE, { ats: "adp" })).cls, B.ownerClass(r("adp", "login", ADP_SIGNIN_NOTE, { ats: "adp" })).cls], ["a", "iii"]);
   check("blockclass: an unclassified note is counted by a fixed family, never by its words", [B.otherFamily({ last_error: "No submit button found" }), B.otherFamily({ last_error: "Something odd happened with Acme's form" }), B.otherFamily({})], ["no submit button", "unrecognised wording", "no note"]);
   check("blockclass: a hosted board's slug names the employer", [B.boardSlug("https://jobs.ashbyhq.com/acme-robotics/123"), B.boardSlug("https://acmerobotics.bamboohr.com/careers/9"), B.boardSlug("https://www.acme.com/jobs/1"), B.boardSlug("not a url")], ["acme robotics", "acmerobotics", null, null]);
   const blocked = [

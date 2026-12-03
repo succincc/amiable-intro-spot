@@ -136,6 +136,9 @@ export function recoverableOffers(rows, { now = Date.now(), sentPerhaps = () => 
 export function ownerClass(row) {
   const c = blockClass(row);
   if (c.cls === "person" || c.cls === "pressed") return { cls: c.cls, why: c.why };
+  // ADP's own sign-in or registration, which this program does not do yet: the person's own account on the
+  // employer's ADP site, an integration to build (pageshape.mjs ADP_SIGNIN_NOTE), not a restriction rendered against it.
+  if (c.cls === "a" && /this program does not sign in to ADP for you/.test(String(row?.last_error ?? ""))) return { cls: "iii", why: "ADP's own sign-in or registration, not built yet (the person's own account)" };
   if (c.cls === "a") return /owner's setting|HANDOFF_SYSTEMS/.test(c.why) ? { cls: "ii", why: c.why } : { cls: "i", why: c.why };
   if (c.cls === "b") return { cls: "iv", why: c.why };
   return { cls: "iii", why: c.why };
