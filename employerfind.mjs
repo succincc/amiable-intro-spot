@@ -30,7 +30,7 @@
 import { publicAddress } from "./publichost.mjs";
 import { stateCode } from "./near.mjs";
 import { addressesFromHtml, postalAddress, dedupe } from "./employerhistory.mjs";
-import { sameEmployer, pageUrl, regionCode, streetKey, plainKey } from "./employerresearch.mjs";
+import { sameEmployer, pageUrl, regionCode, streetKey, plainKey, researchReason } from "./employerresearch.mjs";
 
 const flat = (s) => String(s ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 /**
@@ -394,7 +394,8 @@ export function withoutEchoes(places = []) {
 
 const num = (s) => String(s ?? "").match(/^\d+[A-Za-z]?/)?.[0] ?? "";
 // The street after its number, in one spelling, a suite or unit taken off.
-const rest = (s) => streetKey(s).replace(/^\S+\s*/, "").replace(/\s+(ste|unit|apt|#)\s*\S+$/, "");
+// An apostrophe is no word break ("Ryder's" and "Ryders" are one street).
+const rest = (s) => streetKey(String(s ?? "").replace(/['’`]/g, "")).replace(/^\S+\s*/, "").replace(/\s+(ste|unit|apt|#)\s*\S+$/, "");
 // A trailing direction after a street word ("main st n"), never a lettered street's own letter ("ave n" stays whole).
 const bare = (s) => rest(s).replace(/ (st|rd|dr|ln|ct|pl|blvd|pkwy|way|ter|cir|hwy|rt \d+|tpke) [nsew]$/, " $1");
 const dirOf = (s) => (rest(s) !== bare(s) ? rest(s).slice(-1) : "");
@@ -422,6 +423,29 @@ export const samePlace = (a, b) => !!num(a) && num(a) === num(b) && sameRoad(a, 
  * Why a role stays asked, as one code (counts only in the round's log; never a name, a town or an address): from the
  * discovery's own counts `d` (null where it did not run) and the resolution.
  */
+/**
+ * The candidates in the role's own town, by shape (counts only, for the round's diagnostic): how many readings, how
+ * many distinct addresses (one street in its spellings is one), house numbers and roads, and how many proven.
+ */
+export function ambiguityShape(role, places = []) {
+  const here = (places ?? []).filter((p) => p.state === role?.state && sameTown(p.city, role?.city) && p.street);
+  const roads = new Set(here.map((p) => bare(p.street)));
+  return { candidates: here.length, addresses: onePerPlace(here).length, numbers: new Set(here.map((p) => num(p.street))).size, roads: roads.size, proven: here.filter((p) => p.verified).length };
+}
+
+/**
+ * Where every candidate in the role's own town is one address (the same house number on the same road, as a school,
+ * its church and its parish office often share one), that address is the workplace: resolved with the proven reading's
+ * evidence. Null otherwise: two addresses are never chosen between, and an address no page proved is never resolved.
+ */
+export function oneAddressInTown(role, places = []) {
+  const here = (places ?? []).filter((p) => p.state === role?.state && sameTown(p.city, role?.city) && p.street);
+  if (here.length < 2) return null;
+  const one = onePerPlace(here);
+  if (one.length !== 1 || !one[0].verified || !one[0].evidence) return null;
+  return { status: "resolved", rule: "town", address: { ...one[0], city: role.city }, evidence: one[0].evidence, how: researchReason(one[0].evidence) };
+}
+
 export function whyAsked(role, d, res, places = []) {
   if (res?.status === "resolved") return "resolved";
   if (!role?.city || !role?.state) return "no-town-on-history";

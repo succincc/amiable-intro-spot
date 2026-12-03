@@ -12,7 +12,7 @@
 import fs from "node:fs";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { dirname, join, resolve } from "node:path";
-import { discover, politeNominatim, withoutEchoes } from "./employerfind.mjs";
+import { discover, politeNominatim, withoutEchoes, onePerPlace, oneAddressInTown } from "./employerfind.mjs";
 import { resolveResearched } from "./employerresearch.mjs";
 import { findPublished, crossReference } from "./employerhistory.mjs";
 import { parseRobots, allowed as robotsAllow } from "./robots.mjs";
@@ -39,6 +39,9 @@ export const WEB = {
   "https://www.paperclipdepot.com/": 403,
   "https://stores.paperclipdepot.com/nj/bayside": "chain-locator-spellings.html",
   "https://stores.paperclipdepot.test/nj/seaside": "chain-locator-routes.html",
+  // asr/exe6 (rehearsal 47054285958 "ambiguous-3"): a school, its church and its parish office at one address
+  "https://www.stfixtureparish.test/": "parish-home.html",
+  "https://www.stfixtureparish.test/visit/directions": "parish-directions.html",
 };
 
 /** The benchmark's cases: a role, the catalogue's host, the public record's answer, and what must come of it. */
@@ -52,6 +55,8 @@ export const CASES = [
   { name: "school: its directions page writes the address without its name, a web designer's address in the footer in the same town: the school's, never the designer's", role: { employer: "St. Fixture Academy", city: "Lakeview Township", state: "NJ", end: "2019" }, osm: "academy-nominatim.json", want: { street: "33 Elm Road", zip: "07999", method: "place_page" } },
   { name: "chain store: no catalogue host, the brand's home closed to programs (403): its own store locator, which names it; one store written in two spellings", role: { employer: "Paperclip Depot", city: "Bayside", state: "NJ", end: "2021" }, want: { street: "2210 Route 9", zip: "07990", method: "place_page" } },
   { name: "chain: two stores on two routes at the same number (Route 9 and Route 99) in the role's town: the person chooses", role: { employer: "Paperclip Depot", city: "Seaside", state: "NJ", end: "2021" }, site: "careers.paperclipdepot.test", want: { ask: 2 } },
+  { name: "parish school: the school and its parish office in the public record at one address in other spellings (an apostrophe, Ln, the township's name): one place, resolved from the school's own directions page", role: { employer: "St. Fixture Parish School", city: "Lakeview", state: "NJ", end: "2019" }, osm: "parish-nominatim.json", want: { street: "215 Fixture's Lane", zip: "07999", method: "place_page" } },
+  { name: "parish school: the parish office at another street in the same town: two addresses, the person chooses", role: { employer: "St. Fixture Parish School", city: "Lakeview", state: "NJ", end: "2019" }, osm: "parish-nominatim-two.json", want: { ask: 2 } },
 ];
 
 /** One case run against the fixture web. { ok, verdict, wrong }. */
@@ -60,7 +65,10 @@ export async function runCase(c, now = new Date("2026-12-03T12:00:00Z")) {
   const nominatim = async () => (c.osm ? JSON.parse(read(c.osm)) : []);
   const role = { ...c.role, key: c.role.employer.toLowerCase(), text: "" };
   const d = await discover(role, { fetchText, nominatim, siteOf: async () => c.site ?? null, now });
-  const res = resolveResearched(role, withoutEchoes(d.places), { now });
+  // As the round settles it (employerprep.mjs): echoes out, each place once, then one address in the town resolved.
+  const places = onePerPlace(withoutEchoes(d.places));
+  let res = resolveResearched(role, places, { now });
+  if (res.status !== "resolved") res = oneAddressInTown(role, places) ?? res;
   const got = res.status === "resolved" ? { street: res.address.street, zip: res.address.zip } : { ask: (res.options ?? []).length };
   const w = c.want;
   const ok = w.street ? res.status === "resolved" && got.street === w.street && got.zip === w.zip : res.status !== "resolved" && got.ask === w.ask;

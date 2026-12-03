@@ -13879,7 +13879,7 @@ if (process.features?.typescript) {
   check("employer addresses: the benchmark (a parish school's directions page found by its public record's website; a chain store on its own store locator) resolves both where the method before found neither; two stores in the town, a head office alone, a guessed domain naming another organisation and a public record alone are never resolved; no wrong address", [
     [b.ok, b.total, b.wrong, b.before, b.after, b.resolvable],
     b.lines.filter((l) => !l.startsWith("PASS")),
-  ], [[9, 9, 0, 0, 4, 4], []]);
+  ], [[11, 11, 0, 0, 5, 5], []]);
   check("employer addresses: the public record read for what it gives (the employer's own by name, a street only with its house number, the website without its tracking); Nominatim one request a second with an identifying agent and no personal data, each answer kept for the run; an asked row of the first method looked at again, one of this method after 30 days, never a confirmed or declined one", [
     osm.map((p) => [p.name, p.street, p.city, p.state, p.zip, p.page]),
     [asked.length, asked.map((a) => a[2]), asked.every((a) => /^ApplyNow-employer-address-lookup\/1\.0 \(\+https:\/\/applynow\.lol\)$/.test(a[1]))],
@@ -14396,6 +14396,30 @@ if (process.features?.typescript) {
   ], ["No, I will not need the company to sponsor my work visa", null, null, true, false,
     "asked of another country, or of a posting outside the United States", "a list of immigration statuses: the person's to choose",
     "documents of identity and work authorization to show (an I-9 question): the person's"]);
+}
+
+// asr/exe6 (rehearsal 47054285958: one benchmark employer "ambiguous-3"): every candidate in the role's town at one
+// address (a school, its church and its parish office) is that address, resolved from the proven reading; two addresses
+// are never chosen between; an ambiguous role's candidates said by shape (counts only).
+{
+  const EF = await import("./employerfind.mjs");
+  const role = { employer: "St. Fixture Parish School", city: "Lakeview", state: "NJ" };
+  const ev = { url: "https://www.stfixtureparish.test/visit/directions", how: "the page's own text", shows: "Lakeview, NJ 07999", at: "2026-12-03", time: "2026-12-03T12:00:00.000Z" };
+  const proven = { street: "215 Fixture's Lane", city: "Lakeview", state: "NJ", zip: "07999", verified: true, evidence: ev, sources: ["employer_site"] };
+  const one = [proven, { street: "215 Fixtures Lane", city: "Lakeview", state: "NJ", zip: "07999", sources: ["osm"] }, { street: "215 Fixtures Ln", city: "Lakeview Township", state: "NJ", zip: "07999", sources: ["overture"] }];
+  const two = [proven, { street: "52 Church Street", city: "Lakeview", state: "NJ", zip: "07999", sources: ["overture"] }, { street: "215 Fixtures Ln", city: "Lakeview", state: "NJ", sources: ["overture"] }];
+  const r1 = EF.oneAddressInTown(role, one);
+  check("one address in the town: three readings of one address (an apostrophe, Ln, the township's name) resolved from the proven one with its evidence; another street in the town, or no proven reading, never resolved; the candidates' shape counted", [
+    [r1?.status, r1?.address?.street, r1?.address?.city, r1?.evidence?.url, /^researched 2026-12-03: /.test(r1?.how ?? "")],
+    [EF.oneAddressInTown(role, two), EF.oneAddressInTown(role, one.map((p) => ({ ...p, verified: false }))), EF.oneAddressInTown(role, [proven])],
+    [EF.ambiguityShape(role, one), EF.ambiguityShape(role, two)],
+    [EF.samePlace("215 Fixture's Lane", "215 Fixtures Ln"), EF.samePlace("215 Fixture's Lane", "52 Church Street")],
+  ], [
+    ["resolved", "215 Fixture's Lane", "Lakeview", "https://www.stfixtureparish.test/visit/directions", true],
+    [null, null, null],
+    [{ candidates: 3, addresses: 1, numbers: 1, roads: 1, proven: 1 }, { candidates: 3, addresses: 2, numbers: 2, roads: 2, proven: 1 }],
+    [true, false],
+  ]);
 }
 
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);

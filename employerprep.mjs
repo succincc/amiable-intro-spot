@@ -26,7 +26,7 @@ import { aliasKeys, recordPlaces, verifyPlaces, resolveResearched, streetKey } f
 export { placesFromCache };
 import { vendorHost } from "./outbound.mjs";
 import { parseRobots, allowed as robotsAllow } from "./robots.mjs";
-import { discover, politeNominatim, withoutEchoes, onePerPlace, whyAsked } from "./employerfind.mjs";
+import { discover, politeNominatim, withoutEchoes, onePerPlace, whyAsked, oneAddressInTown, ambiguityShape } from "./employerfind.mjs";
 import { fetchPublic, publicAddress } from "./publichost.mjs";
 guardLogs();
 
@@ -176,6 +176,12 @@ export async function prepare({ db, fetchText, overture, siteOf = async () => nu
       places = onePerPlace(withoutEchoes(dedupe([...proven, ...places, ...d.places.filter((p) => !p.verified)])));
       res = resolveResearched(role, places, { now });
     }
+    // asr/exe6 (rehearsal 47054285958: "ambiguous-3"): every candidate in the town one address (a school, its church and
+    // its parish office at one street address) is that address, proven on a page; two addresses stay the person's.
+    if (res.status !== "resolved") {
+      const one = oneAddressInTown(role, places);
+      if (one) { res = one; counts.oneAddress = (counts.oneAddress ?? 0) + 1; }
+    }
     // The shared cache: what was read for this employer, once its pages were tried (so a place is never cached unverified before its page was asked).
     const isNew = (p) => !cache.some((c) => c.employer_key === role.key && streetKey(c.street) === streetKey(p.street) && String(c.city).toLowerCase() === p.city.toLowerCase() && c.region === p.state);
     const add = places.filter((p) => isNew(p) && (p.sources ?? []).some((x) => x === "employer_site" || x === "overture")).flatMap((p) => {
@@ -200,6 +206,8 @@ export async function prepare({ db, fetchText, overture, siteOf = async () => nu
     {
       const why = whyAsked(role, d, res, places);
       counts.why = { ...(counts.why ?? {}), [why]: (counts.why?.[why] ?? 0) + 1 };
+      // An ambiguous role's candidates by shape: readings, distinct addresses, house numbers, roads, proven (counts only).
+      if (why.startsWith("ambiguous")) counts.ambiguous = [...(counts.ambiguous ?? []), ambiguityShape(role, places)];
       if (d) for (const [k, v] of Object.entries(d.counts.refused ?? {})) counts.refusedPages = { ...(counts.refusedPages ?? {}), [k]: (counts.refusedPages?.[k] ?? 0) + v };
       if (d) { counts.parsed = (counts.parsed ?? 0) + d.counts.parsed; counts.inTown = (counts.inTown ?? 0) + d.counts.inTown; counts.nameNotBeside = (counts.nameNotBeside ?? 0) + d.counts.nameNotBeside; }
     }

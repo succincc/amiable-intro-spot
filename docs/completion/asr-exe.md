@@ -332,3 +332,17 @@ rehearsal before had asked both employers with the "(2)" mark, and a row this me
 asked row of an older version is looked at once (the newer version writes its own mark), this version's after 30
 days; confirmed, declined and resolved rows never. Unit: a "(2)" asked row researched once and marked "(3)"; the
 second pass "nothing to research"; the declined and confirmed rows unchanged.
+
+## Run 6 (asr/exe6, from main ca5ef24): "ambiguous-3"
+
+Rehearsal 47054285958 (main 95a27f3): Overture read (release 2026-11-18.0), revisited 2, resolved 1, asked 1 with
+`why` "ambiguous-3": three candidates in the role's town that the method counted as three addresses. The log cannot
+say whether they are one address in three spellings or three addresses; both are now handled:
+- one address in other spellings: an apostrophe is no word break ("Fixture's" = "Fixtures"), with Ln/Lane and a
+  township's name already folded; `oneAddressInTown`: every candidate in the town one address, a page proved it ->
+  resolved from that reading with its evidence; two addresses are never chosen between;
+- the round now says an ambiguous role's candidates by shape: `ambiguous: [{candidates, addresses, numbers, roads,
+  proven}]` (counts only). If the next rehearsal shows `addresses` 2 or more, the ambiguity is real and the person
+  chooses (nothing else changes).
+Benchmark: 11 of 11, wrong 0 (new: one address in three spellings resolved; the parish office at another street asked;
+the first failed before the apostrophe fix: asked, 2 offered).
