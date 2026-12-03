@@ -29,15 +29,15 @@ export const WEB = {
   "https://careers.paperclipdepot.test/": "chain-careers.html",
   "https://www.paperclipdepot.test/": "chain-home.html",
   "https://stores.paperclipdepot.test/nj/lakeview": "chain-locator-town.html",
-  "https://stores.paperclipdepot.test/nj/lakeview/3140-route-35": "chain-locator-store.html",
+  "https://stores.paperclipdepot.test/nj/lakeview/2210-route-9": "chain-locator-store.html",
   "https://stores.paperclipdepot.test/nj/rivermouth": "chain-locator-two.html",
   "https://www.bluefindiner.com/": "other-org.html",
 };
 
 /** The benchmark's cases: a role, the catalogue's host, the public record's answer, and what must come of it. */
 export const CASES = [
-  { name: "parish school: in no catalogue; the record's website, its directions page linked from home", role: { employer: "St. Fixture Interparochial School", city: "Lakeview", state: "NJ", end: "2019" }, osm: "school-nominatim.json", want: { street: "470 Fixture Lane", zip: "07999", method: "place_page" } },
-  { name: "chain store: the catalogue knows the careers host; the store locator's town page and its store page", role: { employer: "Paperclip Depot", city: "Lakeview", state: "NJ", end: "2021" }, site: "careers.paperclipdepot.test", want: { street: "3140 Route 35", zip: "07730", method: "place_page" } },
+  { name: "parish school: in no catalogue; the record's website, its directions page linked from home", role: { employer: "St. Fixture Interparochial School", city: "Lakeview", state: "NJ", end: "2019" }, osm: "school-nominatim.json", want: { street: "215 Fixture Lane", zip: "07999", method: "place_page" } },
+  { name: "chain store: the catalogue knows the careers host; the store locator's town page and its store page", role: { employer: "Paperclip Depot", city: "Lakeview", state: "NJ", end: "2021" }, site: "careers.paperclipdepot.test", want: { street: "2210 Route 9", zip: "07995", method: "place_page" } },
   { name: "chain store: two stores in the role's town: the person chooses (both offered)", role: { employer: "Paperclip Depot", city: "Rivermouth", state: "NJ", end: "2020" }, site: "careers.paperclipdepot.test", want: { ask: 2 } },
   { name: "chain: only the head office is published for a town with no store page: never typed as the branch", role: { employer: "Paperclip Depot", city: "Quietvale", state: "NJ", end: "2020" }, site: "www.paperclipdepot.test", want: { ask: 0 } },
   { name: "a guessed domain that names another organisation: never read as the employer's", role: { employer: "Bluefin Diner", city: "Lakeview", state: "NJ", end: "2018" }, want: { ask: 0 } },

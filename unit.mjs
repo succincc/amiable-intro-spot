@@ -13707,14 +13707,18 @@ if (process.features?.typescript) {
     [asked.length, asked.map((a) => a[2]), asked.every((a) => /^ApplyNow-employer-address-lookup\/1\.0 \(\+https:\/\/applynow\.lol\)$/.test(a[1]))],
     F.nominatimUrl("St. Fixture School", "Lakeview", "NJ"),
     [F.townKey("Lakeview Township"), F.sameTown("Township of Lakeview", "lakeview"), F.brandDomain("Paperclip Depot Inc."), F.brandDomain("St. Fixture Interparochial School")],
-    F.withoutEchoes([{ street: "3140 Route 35", city: "Lakeview", state: "NJ", verified: true }, { street: "3140 NJ 35", city: "Lakeview Township", state: "NJ" }, { street: "88 Mill St", city: "Lakeview", state: "NJ" }]).map((p) => p.street),
+    F.withoutEchoes([{ street: "2210 Route 9", city: "Lakeview", state: "NJ", verified: true }, { street: "2210 NJ 9", city: "Lakeview Township", state: "NJ" }, { street: "88 Mill St", city: "Lakeview", state: "NJ" }, { street: "2210 Oak Avenue", city: "Lakeview", state: "NJ" }]).map((p) => p.street),
+    // the review's cases: a word that only begins like a street word; each locator address its own element; "Union City"
+    // is not "Union"; a shared host is nobody's domain; a footer's address without the employer's name beside it
+    [F.writtenAddresses("<p>25 Stelton Road Lakeview, NJ 07999</p>").map((a) => a.street), F.microdataAddresses((await import("node:fs")).readFileSync(new URL("./loadtest/heldout/employer-addresses/chain-locator-two.html", import.meta.url), "utf8")).map((a) => a.zip), F.sameTown("Union City", "Union"), F.registrable("lakeview.k12.nj.us"), F.registrable("x.wixsite.com"), F.writtenAddresses("<footer>Website by Acme Design, 5 Main St, Lakeview, NJ 07999</footer>", "St. Fixture School").length, F.namesEmployer('<title>Unrelated Holdings</title><script type="application/ld+json">{"@type":"Product","name":"Bluefin Diner"}</script>', "Bluefin Diner")],
     [P.mayRevisit({ status: "asked", reason: "no published address found" }, day), P.mayRevisit({ status: "asked", reason: "researched 2026-12-02: no published address found" }, day), P.mayRevisit({ status: "asked", reason: "researched 2026-12-02 (2): no published address found" }, day), P.mayRevisit({ status: "asked", reason: "researched 2026-10-01 (2): x" }, day), P.mayRevisit({ status: "declined", reason: "x" }, day), P.mayRevisit({ status: "confirmed" }, day)],
   ], [
     [["St. Fixture Interparochial School", "", "Lakeview Township", "NJ", "07999", "https://www.stfixtureschool.test/"]],
     [2, [0, 1100], true],
     "https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&extratags=1&namedetails=1&limit=10&countrycodes=us&q=St.%20Fixture%20School%2C%20Lakeview%2C%20NJ",
     ["lakeview", true, "paperclipdepot.com", ""],
-    ["3140 Route 35", "88 Mill St"],
+    ["2210 Route 9", "88 Mill St", "2210 Oak Avenue"],
+    [["25 Stelton Road"], ["07701", "07702"], false, "", "", 0, false],
     [true, true, false, true, false, false],
   ]);
 }

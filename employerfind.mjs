@@ -29,11 +29,14 @@
  */
 import { stateCode } from "./near.mjs";
 import { addressesFromHtml, postalAddress, dedupe } from "./employerhistory.mjs";
-import { sameEmployer, pageUrl, regionCode, streetKey } from "./employerresearch.mjs";
+import { sameEmployer, pageUrl, regionCode, streetKey, plainKey } from "./employerresearch.mjs";
 
 const flat = (s) => String(s ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
-/** A town as its people write it: "East Brunswick Township" and "East Brunswick", "Twp. of X" and "X", alike. */
-export const townKey = (s) => flat(s).replace(/^(township|twp|borough|boro|city|town|village) of /, "").replace(/ (township|twp|borough|boro|city|town|village)$/, "").trim();
+/**
+ * A town as its people write it: "Lakeview Township" and "Lakeview", "Township of X" and "X", alike. Never a trailing
+ * "City" or "Town": "Union City" is not "Union".
+ */
+export const townKey = (s) => flat(s).replace(/^(township|twp|borough|boro|city|village) of /, "").replace(/ (township|twp|borough|boro)$/, "").trim();
 export const sameTown = (a, b) => !!townKey(a) && townKey(a) === townKey(b);
 
 /** The usage policy's own words for an identifying agent: the application and where it lives, never a person. */
@@ -66,12 +69,17 @@ export function osmPlaces(employer, results = []) {
   return out;
 }
 
-/** The host's registrable domain (the last two labels; a store locator lives under it). */
+// Hosts shared by many sites (a public suffix, a site builder, a school-site platform): never one employer's domain.
+const SHARED_HOSTS = /(^|\.)(k12\.[a-z]{2}\.us|[a-z]{2}\.us|wixsite\.com|squarespace\.com|weebly\.com|wordpress\.com|blogspot\.com|github\.io|finalsite\.com|edlio\.com|schoolwires\.net|myschoolapp\.com|sites\.google\.com|godaddysites\.com|webflow\.io|netlify\.app|vercel\.app|azurewebsites\.net|herokuapp\.com)$/;
+
+/** The host's registrable domain (the last two labels; a store locator lives under it); "" for a host many sites share. */
 export function registrable(host) {
   const h = String(host ?? "").toLowerCase().replace(/^www\./, "").replace(/\.$/, "");
+  if (SHARED_HOSTS.test(h)) return "";
   const parts = h.split(".").filter(Boolean);
   return parts.length >= 2 ? parts.slice(-2).join(".") : "";
 }
+const sameHost = (a, b) => String(a ?? "").toLowerCase().replace(/^www\./, "") === String(b ?? "").toLowerCase().replace(/^www\./, "");
 
 /** The brand's own domain guessed from a short name ("Fixture Paper" -> fixturepaper.com), or "" for a long name. */
 export function brandDomain(employer) {
@@ -99,7 +107,7 @@ export function addressLinks(html, base, max = 4) {
     if (!/direction|contact|location|visit|find[ -]us|about|campus|our school|address/.test(words)) continue;
     let u;
     try { u = new URL(m[1], b); } catch { continue; }
-    if (registrable(u.hostname) !== registrable(b.hostname) || !/^https?:$/.test(u.protocol)) continue;
+    if (!sameHost(u.hostname, b.hostname) || !/^https?:$/.test(u.protocol)) continue;
     u.hash = "";
     if (!out.includes(u.href)) out.push(u.href);
     if (out.length >= max) break;
@@ -134,9 +142,9 @@ export function storeLinks(html, base, max = 4) {
 
 const STATE_WORDS = "AL|AK|AZ|AR|CA|CO|CT|DE|DC|FL|GA|HI|ID|IL|IN|IA|KS|KY|LA|ME|MD|MA|MI|MN|MS|MO|MT|NE|NV|NH|NJ|NM|NY|NC|ND|OH|OK|OR|PA|RI|SC|SD|TN|TX|UT|VT|VA|WA|WV|WI|WY|Alabama|Alaska|Arizona|Arkansas|California|Colorado|Connecticut|Delaware|Florida|Georgia|Hawaii|Idaho|Illinois|Indiana|Iowa|Kansas|Kentucky|Louisiana|Maine|Maryland|Massachusetts|Michigan|Minnesota|Mississippi|Missouri|Montana|Nebraska|Nevada|New Hampshire|New Jersey|New Mexico|New York|North Carolina|North Dakota|Ohio|Oklahoma|Oregon|Pennsylvania|Rhode Island|South Carolina|South Dakota|Tennessee|Texas|Utah|Vermont|Virginia|Washington|West Virginia|Wisconsin|Wyoming";
 const STREET_TYPE = "Lane|Ln|Street|St|Road|Rd|Avenue|Ave|Route|Rte|Rt|Highway|Hwy|Drive|Dr|Boulevard|Blvd|Court|Ct|Place|Pl|Way|Parkway|Pkwy|Pike|Turnpike|Tpke|Circle|Cir|Terrace|Ter|Plaza|Square|Sq|Trail|Trl";
-// "470 Fixture Lane, Lakeview, NJ 07999", "3140 Route 35 Lakeview, New Jersey 07999": a number, up to six words, a
+// "215 Fixture Lane, Lakeview, NJ 07999", "2210 Route 9 Lakeview, New Jersey 07999": a number, up to six words, a
 // street word (and a route's number), the town, the state, the ZIP. The ZIP is required: a full address, or none.
-const WRITTEN = new RegExp(`(?<![\\w-])(\\d{1,6}[A-Za-z]?(?:-\\d+)?\\s+(?:[A-Za-z0-9.'#-]+\\s+){0,6}?(?:${STREET_TYPE})\\.?(?:\\s+\\d{1,4}[A-Za-z]?)?)\\s*,?\\s*(?:(?:Suite|Ste|Unit|#)\\s*[\\w-]+\\s*,?\\s*)?([A-Za-z][A-Za-z.'-]*(?:\\s+[A-Za-z][A-Za-z.'-]*){0,3}?)\\s*,\\s*(${STATE_WORDS})\\.?\\s+(\\d{5}(?:-\\d{4})?)(?!\\d)`, "gi");
+const WRITTEN = new RegExp(`(?<![\\w-])(\\d{1,6}[A-Za-z]?(?:-\\d+)?\\s+(?:[A-Za-z0-9.'#-]+\\s+){0,6}?(?:${STREET_TYPE})\\b\\.?(?:\\s+\\d{1,4}[A-Za-z]?)?)\\s*,?\\s*(?:(?:Suite|Ste|Unit|#)\\s*[\\w-]+\\s*,?\\s*)?([A-Za-z][A-Za-z.'-]*(?:\\s+[A-Za-z][A-Za-z.'-]*){0,3}?)\\s*,\\s*(${STATE_WORDS})\\.?\\s+(\\d{5}(?:-\\d{4})?)(?!\\d)`, "gi");
 
 const textOf = (html) => String(html ?? "")
   .replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>|<!--[\s\S]*?-->/gi, " ")
@@ -146,10 +154,23 @@ const textOf = (html) => String(html ?? "")
   .replace(/\s+/g, " ")
   .replace(/\s+,/g, ",").replace(/,(\s*,)+/g, ",");
 
-/** Full addresses written in a page's text (with their ZIP), as PostalAddress readings. */
-export function writtenAddresses(html) {
+// Words of a name that say nothing on their own.
+const NAME_FILLER = new Set(["st", "saint", "the", "of", "and", "inc", "llc", "co", "corp", "company", "a"]);
+
+/**
+ * Full addresses written in a page's text (with their ZIP), as PostalAddress readings. With `employer`, only an address
+ * with the employer's own name beside it (within a few lines before or just after): never a footer's web designer, a
+ * partner, or a notice someone wrote into the page.
+ */
+export function writtenAddresses(html, employer = "") {
   const out = [];
-  for (const m of textOf(html).slice(0, 400_000).matchAll(WRITTEN)) {
+  const words = plainKey(employer).split(" ").filter((w) => w && !NAME_FILLER.has(w));
+  const text = textOf(html).slice(0, 400_000);
+  for (const m of text.matchAll(WRITTEN)) {
+    if (words.length) {
+      const near = ` ${flat(text.slice(Math.max(0, m.index - 250), m.index + m[0].length + 120))} `;
+      if (!words.every((w) => near.includes(` ${w} `) || near.includes(` ${w}s `))) continue;
+    }
     const city = m[2].replace(/^(?:in|at|of|located in|located at)\s+/i, "").trim();
     const a = postalAddress({ streetAddress: m[1].trim(), addressLocality: city, addressRegion: m[3], postalCode: m[4] });
     if (a) out.push({ ...a, how: "the page's own text" });
@@ -166,18 +187,23 @@ export function microdataAddresses(html) {
     return (m?.[1] ?? m?.[2] ?? "").replace(/\s+/g, " ").trim();
   };
   const out = [];
-  for (const m of s.matchAll(/itemprop=["']streetAddress["']/gi)) {
-    const chunk = s.slice(Math.max(0, m.index - 300), m.index + 2500);
+  const at = [...s.matchAll(/itemprop=["']streetAddress["']/gi)].map((m) => m.index);
+  for (let i = 0; i < at.length; i++) {
+    // Each address's own element: from its itemscope (never before the address before it) to the next address.
+    const scope = s.lastIndexOf("itemscope", at[i]);
+    const from = Math.max(i ? at[i - 1] + 20 : 0, scope >= 0 && at[i] - scope < 1500 ? scope : at[i] - 300);
+    const to = Math.min(i + 1 < at.length ? at[i + 1] : s.length, at[i] + 2500);
+    const chunk = s.slice(Math.max(0, from), to);
     const a = postalAddress({ streetAddress: value(chunk, "streetAddress"), addressLocality: value(chunk, "addressLocality"), addressRegion: value(chunk, "addressRegion"), postalCode: value(chunk, "postalCode") });
     if (a) out.push({ ...a, how: "the page's microdata" });
   }
   return dedupe(out);
 }
 
-/** Every address a page shows, by how it shows it: structured data, microdata, its own written text. */
-export function pageAddresses(html) {
+/** Every address a page shows, by how it shows it: structured data, microdata, its own written text (beside the employer's name). */
+export function pageAddresses(html, employer = "") {
   const json = addressesFromHtml(html).map((a) => ({ ...a, how: "the page's structured data" }));
-  return dedupe([...json, ...microdataAddresses(html), ...writtenAddresses(html)]);
+  return dedupe([...json, ...microdataAddresses(html), ...writtenAddresses(html, employer)]);
 }
 
 /** Whether a page names itself as the employer (its title, its heading, or its structured data's name). */
@@ -188,7 +214,15 @@ export function namesEmployer(html, employer) {
   if (t) names.push(...t.split(/\s[|–—-]\s|:/));
   const h = s.match(/<h1[^>]*>([\s\S]{0,200}?)<\/h1>/i)?.[1];
   if (h) names.push(h.replace(/<[^>]+>/g, " "));
-  for (const m of s.matchAll(/"name"\s*:\s*"([^"]{2,120})"/g)) names.push(m[1]);
+  // The name of the organisation the structured data describes (never any "name" in the page's data: a product's, a widget's).
+  const visit = (n, d = 0) => {
+    if (!n || d > 5) return;
+    if (Array.isArray(n)) { for (const x of n.slice(0, 50)) visit(x, d + 1); return; }
+    if (typeof n !== "object") return;
+    if (/Organization|LocalBusiness|Store|School|Corporation|Restaurant|WebSite|Church|EducationalOrganization/i.test([].concat(n["@type"] ?? []).join(" ")) && typeof n.name === "string") names.push(n.name);
+    if (n["@graph"]) visit(n["@graph"], d + 1);
+  };
+  for (const m of s.matchAll(/<script[^>]+type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi)) { try { visit(JSON.parse(m[1].trim())); } catch { /* not JSON */ } }
   for (const m of s.matchAll(/property=["']og:site_name["'][^>]*content=["']([^"']{2,120})["']/gi)) names.push(m[1]);
   return names.some((n) => sameEmployer(employer, n.replace(/&amp;/g, "&").trim()));
 }
@@ -246,9 +280,17 @@ export async function discover(role, { fetchText, nominatim = async () => null, 
   }
   // 2. The employer's own site: the catalogue's, the record's, or the brand's own domain (only if it names itself so).
   const host = await Promise.resolve(siteOf(role)).catch(() => null);
-  if (host) sites.unshift({ url: `https://${String(host).replace(/^https?:\/\//, "").split("/")[0]}/`, named: true });
   const guess = brandDomain(role.employer);
-  if (guess && !sites.some((s) => registrable(new URL(s.url).hostname) === guess)) sites.push({ url: `https://www.${guess}/`, named: false });
+  // One of each host, in turn: the catalogue's, the record's first, the brand's own (guessed), then the rest.
+  const hostOfUrl = (u) => { try { return new URL(u).hostname.replace(/^www\./, ""); } catch { return ""; } };
+  const ordered = [
+    ...(host ? [{ url: `https://${String(host).replace(/^https?:\/\//, "").split("/")[0]}/`, named: true }] : []),
+    ...sites.slice(0, 1),
+    ...(guess ? [{ url: `https://www.${guess}/`, named: false }] : []),
+    ...sites.slice(1),
+  ];
+  sites.length = 0;
+  for (const s of ordered) if (hostOfUrl(s.url) && !sites.some((x) => hostOfUrl(x.url) === hostOfUrl(s.url))) sites.push(s);
   const domains = new Set();
   // A chain's store locator on its own domain, for the role's town, and the store pages it links there.
   const locator = async (d) => {
@@ -257,11 +299,11 @@ export async function discover(role, { fetchText, nominatim = async () => null, 
       const p = await read(url);
       if (!p) continue;
       counts.locator++;
-      keep(p, pageAddresses(p.html));
+      keep(p, pageAddresses(p.html, role.employer));
       if (found.length) return;
       for (const s of storeLinks(p.html, p.url, 3)) {
         const sp = await read(s);
-        if (sp) keep(sp, pageAddresses(sp.html));
+        if (sp) keep(sp, pageAddresses(sp.html, role.employer));
       }
     }
   };
@@ -276,17 +318,18 @@ export async function discover(role, { fetchText, nominatim = async () => null, 
     }
     counts.sites++;
     const d = registrable(base.hostname);
+    if (!d && !site.named) continue;
     // The place's own page first (a record's website is often the branch's own page), then the home page.
     const first = site.url !== `https://${base.hostname}/` ? await read(site.url) : null;
-    for (const p of [first, home].filter(Boolean)) keep(p, pageAddresses(p.html), true);
+    for (const p of [first, home].filter(Boolean)) keep(p, pageAddresses(p.html, role.employer), true);
     // 3. The domain's store locator (two pages at most where it has none), before the address pages of a big site.
-    if (!found.length && !domains.has(d)) { domains.add(d); await locator(d); }
+    if (!found.length && d && !domains.has(d)) { domains.add(d); await locator(d); }
     // 2b. The pages it links to its address (directions, contact, location), then the usual ones: five at most.
     const more = [...(home ? addressLinks(home.html, home.url) : []), ...sitePages(base.hostname).slice(1)].slice(0, 5);
     for (const url of more) {
       if (found.length) break;
       const p = await read(url);
-      if (p) keep(p, pageAddresses(p.html), true);
+      if (p) keep(p, pageAddresses(p.html, role.employer), true);
     }
   }
   // Each street once; a verified reading wins over an offered one of the same street.
@@ -315,11 +358,15 @@ export function politeNominatim(fetchJson, { gapMs = 1100, clock = () => Date.no
 
 /**
  * Places with the public records' echoes of a proven branch taken out: an unproven place in the same town whose street
- * begins with the same number as a proven one there ("3140 NJ 35" beside "3140 Route 35") is that place in another
+ * begins with the same number as a proven one there ("2210 NJ 9" beside "2210 Route 9") is that place in another
  * spelling, never a second location.
  */
 export function withoutEchoes(places = []) {
   const proven = places.filter((p) => p.verified);
   const num = (s) => String(s ?? "").match(/^\d+[A-Za-z]?/)?.[0] ?? "";
-  return places.filter((p) => p.verified || !proven.some((v) => v.state === p.state && sameTown(v.city, p.city) && num(v.street) && num(v.street) === num(p.street)));
+  // The street after its number, in one spelling; a route by its number ("rt 9", "nj 9", "state route 9" alike).
+  const rest = (s) => streetKey(s).replace(/^\S+\s*/, "");
+  const route = (s) => rest(s).match(/(?:^| )(?:rt|hwy|nj|us|state rt|sr|cr)\s*(\d+)$/)?.[1] ?? "";
+  const sameRoad = (a, b) => rest(a) === rest(b) || (!!route(a) && route(a) === route(b)) || (rest(a).length > 3 && rest(b).length > 3 && (rest(a).includes(rest(b)) || rest(b).includes(rest(a))));
+  return places.filter((p) => p.verified || !proven.some((v) => v.state === p.state && sameTown(v.city, p.city) && num(v.street) && num(v.street) === num(p.street) && sameRoad(v.street, p.street)));
 }
