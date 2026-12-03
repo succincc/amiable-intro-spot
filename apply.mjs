@@ -23,6 +23,7 @@ import { sendsReviewBand, storedReviewChoice } from "./reviewband.mjs";
 import { passwordFits, makePassword } from "./passwords.mjs";
 import { employmentVerdict } from "./employment.mjs";
 import { confirmedLicences, credentialVerdict, recordText } from "./credgate.mjs"; // gen/assess: a license the record does not show
+import { SET_ASIDE, SET_ASIDE_WHY, personalKindsFor, neverShow, learnedRequirers, claimVerdict } from "./assesspolicy.mjs"; // cert/assess
 import { postedFrom } from "./postdate.mjs";
 import { systemWall, wallNote, sightingAt } from "./walls.mjs";
 import { watchLeaving, nothingLeft } from "./leftafter.mjs";
@@ -2262,6 +2263,15 @@ async function buildResumePdf(context, text, profile, jobId) {
  * one, saved in the panel as before. Never logged.
  */
 let EMPLOYMENT_WANT = { types: null, unknown: true };
+/** cert/assess: the member's "Never show me assessments" (profile.assess_never_show), and who was seen requiring one. */
+let NEVER_SHOW = false;
+let LEARNED_REQUIRERS = null;
+/** cert/assess: whether the member reopened this posting after it was set aside (read when the claim did not carry it). */
+async function reopenedByMember(job) {
+  if (job?.assess_reopened_at !== undefined) return Boolean(job.assess_reopened_at);
+  const [r] = (await db(`jobs?id=eq.${job?.id}&select=assess_reopened_at`).catch(() => null)) ?? [];
+  return Boolean(r?.assess_reopened_at);
+}
 
 function portalPassword(rules = {}) {
   // cl/sec: never the panel password, in anybody's round. The panel promises
@@ -15140,6 +15150,8 @@ async function applyToJobOnce(context, job, profile, answers) {
           .catch(() => false);
         if (assessment) {
           console.log("    the next step is an assessment the employer sets; that one is the applicant's own");
+          // cert/assess: with "Never show me assessments" on, the application is quietly set aside (never pressed), reopenable.
+          if (NEVER_SHOW && !(await reopenedByMember(job))) return { status: "skipped", skip_reason: SET_ASIDE, help_reason: "assessment", filled, note: "Set aside: this employer requires an assessment you would take personally. Reopen it from Applications, Set aside." };
           return {
             status: "needs_help",
             help_reason: "assessment",
@@ -16953,6 +16965,7 @@ const main = async () => {
   const [profileRow] = await db("profile?id=eq.1&select=*");
   // A test account's round goes to the test sites only (testfence.mjs); one-way.
   holdToFixtures(fenceFor({ profileEmail: profileRow?.email }));
+  NEVER_SHOW = neverShow(profileRow);
   {
     // The person's employment-type choices, once a run (employment.mjs): none chosen, nothing filtered.
     const [c] = (await db("search_config?select=employment_types,employment_unknown&limit=1").catch(() => null)) ?? [];
@@ -17668,6 +17681,19 @@ const main = async () => {
   if (LEADS_THE_ROUND) await keepKnowledge(p).catch(() => {});
   // Parked postings whose every question the record now answers (answerpath.mjs), back in the queue, guarded as every other offer.
   if (!DRY_RUN && LEADS_THE_ROUND) await wallSpentBack().catch(() => 0); // fc-thru2
+  // cert/assess: with "Never show me assessments" on, applications parked at a personal assessment, and emailed
+  // invitations to one, are set aside once a round (never pressed; reopenable); who was seen requiring one is learned.
+  if (NEVER_SHOW) {
+    if (!DRY_RUN && LEADS_THE_ROUND) {
+      const parked = (await db(`jobs?status=eq.needs_help&help_reason=eq.assessment&submitted_at=is.null&send_hold=is.null&assess_reopened_at=is.null&select=id`, { method: "PATCH", headers: { Prefer: "return=representation" }, body: JSON.stringify({ status: "skipped", skip_reason: SET_ASIDE, updated_at: new Date().toISOString() }) }).catch(() => null)) ?? [];
+      const kinds = personalKindsFor(profileRow).join(",");
+      const invites = (await db(`assessments?status=in.(invited,reminded)&submission=is.null&reopened_at=is.null&or=(source.eq.portal,test_kind.in.(${kinds}))&select=id`, { method: "PATCH", headers: { Prefer: "return=representation" }, body: JSON.stringify({ status: "expired", closed_reason: "not_needed", executor: "person", executor_reason: SET_ASIDE_WHY, updated_at: new Date().toISOString() }) }).catch(() => null)) ?? [];
+      console.log(`assessments, never shown: set aside ${Array.isArray(parked) ? parked.length : 0} application(s) at a personal assessment and ${Array.isArray(invites) ? invites.length : 0} invitation(s) to one`);
+    }
+    const seen = (await db(`jobs?select=company,ats,status,help_reason,skip_reason&or=(skip_reason.eq.${encodeURIComponent(`"${SET_ASIDE}"`)},and(status.eq.needs_help,help_reason.eq.assessment))&limit=1000`).catch(() => null)) ?? [];
+    LEARNED_REQUIRERS = learnedRequirers(seen);
+    console.log(`assessments, never shown: employers seen requiring a personal assessment ${LEARNED_REQUIRERS.employers.size}; by hiring system ${JSON.stringify(LEARNED_REQUIRERS.systems)}`);
+  }
   if (!DRY_RUN && LEADS_THE_ROUND) await answerableBack({ db, profile: p, roles: ROLE_ROWS, answers: everyAnswer, rawProfile: profileRow, search: cfgRow ?? null, marks: HOLD.marks, submitColumn: SUBMIT.column, reofferColumn: REOFFER_COLUMN.on, model: Boolean(process.env.GEMINI_API_KEY), sentPerhaps, mayOfferAgain, used }).catch(() => {});
   // Those are about the person, not answers to a form's question: kept out
   // of what is matched against forms, so a line of theirs is never typed
@@ -18183,6 +18209,25 @@ const main = async () => {
               taken--;
               continue;
             }
+          }
+          // cert/assess: "Never show me assessments" on: a posting that states a required personal assessment is set aside
+          // before its form opens; one from an employer seen requiring one before is counted (ranked lower: report only).
+          if (NEVER_SHOW) {
+            let v = claimVerdict(job, { on: true, learned: LEARNED_REQUIRERS });
+            if (v.setAside && job.assess_reopened_at === undefined) {
+              const [r] = (await db(`jobs?id=eq.${job.id}&select=assess_reopened_at`).catch(() => null)) ?? [];
+              job.assess_reopened_at = r?.assess_reopened_at ?? null;
+              v = claimVerdict(job, { on: true, learned: LEARNED_REQUIRERS });
+            }
+            if (v.setAside) {
+              hideJob(job);
+              console.log("    not applying: the posting states a required personal assessment (set aside, reopenable)");
+              await patchJob(job.id, { status: "skipped", skip_reason: SET_ASIDE }).catch(() => {});
+              used("set aside at the last moment: the posting states a required personal assessment");
+              taken--;
+              continue;
+            }
+            if (v.learned) used("claimed from an employer seen requiring a personal assessment (ranked lower: report only)");
           }
           if (REMOTE_ONLY === true && job.remote === undefined) {
             // The queue's own claim does not carry it (claim_next_job).

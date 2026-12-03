@@ -15295,5 +15295,52 @@ if (process.features?.typescript) {
   check("foundation: the people-at-employers lists tried as none; the date of birth labelled as never typed", [FD.hypothesisFor("standing:contact_employers")?.value, FD.hypothesisFor("standing:relative_former_employers")?.value, /never typed/.test(FD.foundationLabel("profile:date_of_birth"))], ["none", "none", true]);
 }
 
+if (process.features?.typescript) {
+  // cert/assess: the rehearsal's per-field outcomes: a verified fact fills, a sensitive or legal question is protected,
+  // a written answer or a missing fact is left for the person; the printed lines carry topics, never labels or values.
+  const X = await import("./assessexec.mjs");
+  const snap = { fields: [
+    { label: "Are you available to work weekends?", type: "radio", options: ["Yes", "No"] },
+    { label: "Have you ever been convicted of a felony?", type: "radio", options: ["Yes", "No"] },
+    { label: "Describe your customer service experience.", tag: "textarea", type: "textarea" },
+    { label: "What are your hourly pay expectations?", type: "text" },
+    { label: "Password", type: "password" },
+  ] };
+  const o = X.fieldOutcomes({ snap, facts: { availability: "Weekends, Evenings" } });
+  const lines = X.outcomeLines(1, o).join("\n");
+  check("assessment rehearsal: per-field outcomes, masked", [
+    o.map((x) => `${x.topic}:${x.outcome}`),
+    /convict|weekend|hourly|Evenings/i.test(lines),
+    X.outcomeLines(1, o)[0],
+  ], [["availability:filled", "sensitive:protected", "written:left", "desired_pay:left"], false,
+    "  form #1: 4 field(s); filled from record 1, left for the person 2, protected 1"]);
+}
+{
+  // cert/assess ("Never show me assessments"): only a posting that STATES a required personal assessment is set aside at
+  // claim time; "may", "optional" and "if selected" do not count; an employer seen requiring one is only counted; off
+  // means nothing changes; a pressed record is never touched.
+  const P = await import("./assesspolicy.mjs");
+  const said = (t) => P.statesPersonalAssessment(t);
+  const learned = P.learnedRequirers([{ company: "Northwind", ats: "workday", status: "needs_help", help_reason: "assessment" }, { company: "Contoso", skip_reason: P.SET_ASIDE, ats: "icims" }, { company: "Other", status: "queued" }]);
+  check("never show me assessments: claim-time rules", [
+    said("All candidates must complete a personality assessment before an interview."),
+    said("A cognitive ability test is required for this role."),
+    said("Candidates may be asked to complete a skills assessment."),
+    said("If selected, you will take an online assessment."),
+    said("We assess every application carefully."),
+    said("Candidates must complete a technical interview with the team."),
+    said("You are required to complete a one-way video interview."),
+    P.claimVerdict({ description: "Applicants are required to complete a pre-employment assessment." }, { on: true }).setAside,
+    P.claimVerdict({ description: "Applicants are required to complete a pre-employment assessment." }, { on: false }).setAside,
+    P.claimVerdict({ company: "Northwind", description: "Great team." }, { on: true, learned }),
+    [learned.employers.size, learned.systems],
+    P.isPersonalRecord({ status: "invited", test_kind: "personality" }), P.isPersonalRecord({ status: "invited", test_kind: "screening_questionnaire" }),
+    P.isPersonalRecord({ status: "invited", source: "portal" }), P.isPersonalRecord({ status: "invited", test_kind: "cognitive", submission: { by: "x" } }),
+    P.isPersonalRecord({ status: "invited", test_kind: "work_sample" }, { assess_delegate: true }), P.claimVerdict({ assess_reopened_at: "2026-12-03", description: "Applicants are required to complete a pre-employment assessment." }, { on: true }).setAside,
+    P.neverShow({}), P.neverShow({ assess_never_show: "true" }), P.neverShow({ assess_never_show: true }),
+  ], [true, true, false, false, false, false, true, true, false, { setAside: false, learned: true }, [2, { workday: 1, icims: 1 }], true, false, true, false, false, false, false, false, true]);
+}
+
+
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

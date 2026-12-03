@@ -56,6 +56,8 @@ export function composeSummary(d: {
   assessments?: Array<{ what: string; due?: string | null; link?: string | null }>;
   /** gen/assess: the six categories, already worded (assesscat.ts categoryLines); replaces "to take" when given. */
   assessmentGroups?: string[];
+  /** cert/assess: applications set aside in the last 30 days at a personal assessment ("Never show me assessments"). */
+  setAside30?: number;
   /** How the last thirty days of ApplyNow's own applications have been answered; `byYou` is the person's own, apart. */
   month?: { sent: number; interviews: number; offers: number; rejected: number; byYou?: number };
   /** What cannot wait and is still open (urgent_notices, once notices are live): who, what is asked, by when, the one thing to do. */
@@ -147,6 +149,10 @@ export function composeSummary(d: {
     const pct = (n: number) => `${Math.round((n / m.sent) * 1000) / 10}%`;
     say();
     say(`LAST 30 DAYS: ${m.sent} sent. ${m.interviews} asked to interview (${pct(m.interviews)}), ${m.offers} offer${m.offers === 1 ? "" : "s"}, ${m.rejected} turned down, ${m.sent - heard} no word yet.${m.byYou ? ` (${m.byYou} more applied by you, not counted here.)` : ""}`);
+  }
+  // cert/assess: the month's set-aside count, counts only, when the member asked never to see assessments.
+  if (d.setAside30 && d.setAside30 > 0) {
+    say(`LAST 30 DAYS: ${d.setAside30} application${d.setAside30 === 1 ? "" : "s"} set aside: personal assessment required.`);
   }
   say();
   say("This is sent because the daily summary is switched on in settings. Switch it off there to stop it.");

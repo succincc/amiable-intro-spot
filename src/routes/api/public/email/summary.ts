@@ -145,11 +145,23 @@ export const Route = createFileRoute("/api/public/email/summary")({
             /* the summary goes out without them */
           }
 
+          // cert/assess: with "Never show me assessments" on, the month's count of applications set aside (counts only).
+          let setAside30: number | undefined;
+          try {
+            const nv = await supabaseAdmin.from("profile").select("assess_never_show").eq("id", 1).maybeSingle();
+            if (!nv.error && nv.data?.assess_never_show === true) {
+              const { setAsideCount } = await import("@/lib/assesspolicy.server");
+              setAside30 = await setAsideCount(supabaseAdmin, new Date(Date.now() - 30 * DAY).toISOString());
+            }
+          } catch {
+            setAside30 = undefined;
+          }
           const { composeSummary } = await import("@/lib/summary");
           const made = composeSummary({
             coming,
             assessments,
             ...(assessmentGroups ? { assessmentGroups } : {}),
+            ...(setAside30 ? { setAside30 } : {}),
             waiting,
             ...(month ? { month } : {}),
             sent: sent.data ?? [],

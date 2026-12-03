@@ -33,13 +33,13 @@
 // ============================================================================
 import { signInBody } from "./enginecreds.mjs";
 import "./quiet.mjs";
-import { beforeOpening, planFor, confirmedAfter, completionPatch, factsFrom, deidentify, laneMode, evidenceFrom, mergeEvidence, delegationAuthorized } from "./assessexec.mjs";
+import { beforeOpening, planFor, confirmedAfter, completionPatch, factsFrom, deidentify, laneMode, evidenceFrom, mergeEvidence, delegationAuthorized, fieldOutcomes, outcomeLines } from "./assessexec.mjs";
 import { protectContext, beforePress, heldPress, outboundForget } from "./outbound.mjs";
 import { visibleCaptcha } from "./humancheck.mjs";
 import { verifyForm } from "./formverify.mjs"; // closure REL: read back before the press
 import { fenceRefuses, holdToFixtures, fenceFor } from "./testfence.mjs";
 
-const COUNTS = () => ({ open: 0, considered: 0, unopened: 0, opened: 0, filled: 0, agent: 0, sent: 0, confirmed: 0, unconfirmed: 0, handoff: 0, resumed: 0, stopped: 0, gate: {}, reasons: {}, kinds: {} });
+const COUNTS = () => ({ rehearsed: 0, typed: 0, forms: [], open: 0, considered: 0, unopened: 0, opened: 0, filled: 0, agent: 0, sent: 0, confirmed: 0, unconfirmed: 0, handoff: 0, resumed: 0, stopped: 0, gate: {}, reasons: {}, kinds: {} });
 const bump = (o, k) => { o[k] = (o[k] ?? 0) + 1; };
 
 /** The page's shape, read in the page: visible text, the fields with their labels and options, a password box, a camera asked for. */
@@ -139,6 +139,8 @@ export async function runLane({ db, context, mode = "off", limit = 3, profile = 
   c.open = open.length;
   const guard = await protectContext(context, { count: (what) => log(what) });
   for (const a of open.slice(0, Math.max(0, limit))) {
+    // cert/assess: STOP is read again before every item, not only once per run.
+    if ((await db.autopilot()) !== true) { c.stopped++; break; }
     c.considered++;
     const first = beforeOpening(a, { authorized });
     if (!first.open) { c.unopened++; c.handoff++; bump(c.reasons, first.reason); bump(c.kinds, a.test_kind ?? "unknown"); continue; }
@@ -163,6 +165,15 @@ export async function runLane({ db, context, mode = "off", limit = 3, profile = 
       if (!resp && !snap.text) { bump(c.reasons, "would_not_open"); c.handoff++; continue; }
       const plan = planFor({ assessment: a, snap, facts, model: Boolean(answer), authorized });
       bump(c.kinds, plan.kind ?? a.test_kind ?? "unknown");
+      // cert/assess, the rehearsal: a factual questionnaire or form is filled from the verified record and left there,
+      // unsent (nothing is pressed, nothing claimed or recorded); each field's outcome is printed masked.
+      if (mode === "rehearse" && plan.method !== "done" && plan.method !== "expired" && !plan.requirements?.walls?.length && plan.kind === "screening_questionnaire" && plan.ai !== "prohibited" && plan.delegation !== "prohibited") {
+        const outcomes = fieldOutcomes({ snap, facts });
+        // Typed only where the plan would send it (every field answered from verified facts); a form handed to the person is reported, never typed.
+        if (plan.method === "fill") c.typed += await fillAnswers(page, outcomes.filter((o) => o.outcome === "filled").map((o) => ({ field: o.field, value: o.value })));
+        c.rehearsed++;
+        c.forms.push(...outcomeLines(c.rehearsed, outcomes));
+      }
       if (plan.method === "done" || plan.method === "expired") {
         bump(c.reasons, plan.reason);
         if (mode === "on" && plan.method === "done") { await db.complete(a, { status: "completed", completed_at: now().toISOString(), completed_by: "provider_page" }); if (await db.resume(a)) c.resumed++; }
@@ -197,6 +208,8 @@ export async function runLane({ db, context, mode = "off", limit = 3, profile = 
       if (off) { heldPress(job, off); c.handoff++; bump(c.reasons, "outbound_held"); await giveBack(); task = null; await db.handOff(a, { ...plan, reason: "outbound_held" }); continue; }
       // closure REL (formverify.mjs): the page read back before the gate; a required field still empty is the person's, never pressed.
       if (!(await verifyForm(page)).ok) { c.handoff++; bump(c.reasons, "readback_held"); await giveBack(); task = null; await db.handOff(a, { ...plan, reason: "could_not_fill" }); continue; }
+      // cert/assess: STOP read again at the press itself (begin_submit reads it in the database as well).
+      if ((await db.autopilot()) !== true) { c.stopped++; await giveBack(); task = null; break; }
       const verdict = await db.beginSubmit(task.id);
       bump(c.gate, verdict);
       if (verdict !== "go") { if (verdict === "stopped") c.stopped++; await giveBack(); task = null; continue; }
@@ -234,6 +247,7 @@ export function laneLines(c) {
     `  questionnaires answered from verified facts ${c.filled}; tests completed under both written permissions ${c.agent}; sent ${c.sent} (confirmed ${c.confirmed}, unconfirmed ${c.unconfirmed}); applications resumed ${c.resumed}`,
     `  handed to the person ${c.handoff}; stopped by STOP ${c.stopped}; gate ${JSON.stringify(c.gate)}`,
     `  why ${JSON.stringify(c.reasons)}; kinds ${JSON.stringify(c.kinds)}`,
+    ...(c.mode === "rehearse" ? [`  rehearsal: forms filled from the record and stopped before submit ${c.rehearsed}; fields typed ${c.typed}`, ...(c.forms ?? [])] : []),
   ];
 }
 

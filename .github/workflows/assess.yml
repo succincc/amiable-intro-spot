@@ -1,18 +1,31 @@
 # The assessment lane (assessrun.mjs): OFF unless started by hand with a mode.
 #
+#   off       nothing opened (the reconciliation step still reads and prints)
 #   rehearse  open each assessment the rules allow opening, read what it asks
-#             for, decide; type nothing, press nothing, record nothing
+#             for, decide; a factual questionnaire or form is FILLED from the
+#             verified record and left there: no button pressed (no Next, no
+#             Submit), nothing claimed, nothing recorded. Prints each form's
+#             fields masked: a topic and "filled from record" / "left for the
+#             person" / "protected" (cert/assess)
 #   on        complete what may be completed: an employer's screening
-#             questionnaire from verified facts; a test only where the
-#             employer or provider permits BOTH AI help and someone else
-#             completing it, in writing; everything else stays the person's
+#             questionnaire or eligibility/administrative form from verified
+#             facts; a test only where the employer or provider permits BOTH
+#             AI help and someone else completing it, in writing, the kind is
+#             a work sample or written exercise, and the member authorized it;
+#             everything else stays the person's. STOP (profile.autopilot) is
+#             read at the start, before every item and again at the press;
+#             begin_submit then holds STOP, the daily cap and once-only. A
+#             completion is recorded (status completed, completed_by, the
+#             submission evidence) and the application waiting on it is put
+#             back in the queue.
 #
 # Bounded: at most `limit` assessments per person (10 at most). Counts only in the log.
 #
 # gen/assess, scheduled operation: every three hours the run first reconciles
 # every outstanding assessment in the six categories (assessrecon.mjs, reads
 # only), then runs the lane in the mode the repository variable
-# ASSESS_SCHEDULED_MODE names: unset is "off" (nothing opened, nothing typed).
+# ASSESS_SCHEDULED_MODE names: "off", "rehearse" or "on"; unset (or anything
+# else) is "off" (nothing opened, nothing typed).
 # Set to "on" (the owner's decision), the lane completes factual questionnaires
 # from the verified record, gated like an application: STOP (profile.autopilot)
 # before anything opens, then begin_submit (STOP, the daily cap, once only);
