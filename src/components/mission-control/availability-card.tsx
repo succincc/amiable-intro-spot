@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { getWorkAvailability, setWorkAvailability } from "@/lib/workavailability.functions";
 import { ErrorLine } from "./async-state";
+import type { ItemSaveStatus } from "./review-answer-state";
 
 const DAYS = [
   ["mon", "Mon"],
@@ -39,7 +40,7 @@ const TRAVEL_OPTS = [
 type BoolKey = (typeof BOOL_FIELDS)[number][0];
 type TravelVal = (typeof TRAVEL_OPTS)[number][0];
 
-export function AvailabilityCard() {
+export function AvailabilityCard({ hideId = false, onSaved }: { hideId?: boolean; onSaved?: () => void }) {
   const qc = useQueryClient();
   const load = useServerFn(getWorkAvailability);
   const save = useServerFn(setWorkAvailability);
@@ -62,6 +63,7 @@ export function AvailabilityCard() {
   });
   const [travel, setTravel] = useState<TravelVal | null>(null);
   const [busy, setBusy] = useState(false);
+  const [saveStatus, setSaveStatus] = useState<ItemSaveStatus>("idle");
   const [err, setErr] = useState<string | null>(null);
 
   useEffect(() => {
@@ -88,7 +90,9 @@ export function AvailabilityCard() {
   };
 
   async function onConfirm() {
+    if (busy) return;
     setBusy(true);
+    setSaveStatus("saving");
     setErr(null);
     try {
       const minN = hoursMin.trim() ? Number(hoursMin) : undefined;
@@ -106,11 +110,21 @@ export function AvailabilityCard() {
       const res = await save({ data: payload });
       if (!res.ok) {
         setErr(res.error ?? "Could not save availability.");
+        setSaveStatus("failed");
         return;
       }
-      await qc.refetchQueries({ queryKey: ["work-availability"], type: "active" });
+      setSaveStatus("saved");
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ["work-availability"] }),
+        qc.invalidateQueries({ queryKey: ["work-auth-state"] }),
+        qc.invalidateQueries({ queryKey: ["resolve-status"] }),
+        qc.invalidateQueries({ queryKey: ["standing-answers"] }),
+        qc.invalidateQueries({ queryKey: ["review"] }),
+      ]);
+      onSaved?.();
     } catch (e) {
       setErr(e instanceof Error ? e.message : "Could not save availability.");
+      setSaveStatus("failed");
     } finally {
       setBusy(false);
     }
@@ -118,7 +132,7 @@ export function AvailabilityCard() {
 
   if (q.isPending) {
     return (
-      <section id="work-availability-card" aria-busy="true" className="space-y-3 border border-border bg-card p-4">
+      <section id={hideId ? undefined : "work-availability-card"} aria-busy="true" className="space-y-3 border border-border bg-card p-4">
         <div className="h-5 w-48 animate-pulse bg-muted" />
         <div className="h-10 animate-pulse bg-muted" />
         <div className="h-10 animate-pulse bg-muted" />
@@ -127,7 +141,7 @@ export function AvailabilityCard() {
   }
   if (q.error || !q.data) {
     return (
-      <section id="work-availability-card" className="border border-border bg-card p-4">
+      <section id={hideId ? undefined : "work-availability-card"} className="border border-border bg-card p-4">
         <ErrorLine error={q.error} onRetry={() => void q.refetch()} />
       </section>
     );
@@ -137,7 +151,7 @@ export function AvailabilityCard() {
   const confirmedLabel = data.confirmedAt ? new Date(data.confirmedAt).toLocaleDateString() : null;
 
   return (
-    <section id="work-availability-card" className="space-y-4 border border-border bg-card p-4">
+    <section id={hideId ? undefined : "work-availability-card"} className="space-y-4 border border-border bg-card p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-sm font-medium">When can you work?</h2>
         {data.waitingPostings > 0 ? (
@@ -225,6 +239,13 @@ export function AvailabilityCard() {
         <Button type="button" className="min-h-11" disabled={!data.ready || busy} onClick={() => void onConfirm()}>
           {busy ? "Saving…" : "Confirm"}
         </Button>
+        {saveStatus === "saving" ? <span role="status" className="text-xs text-muted-foreground">Saving…</span> : null}
+        {saveStatus === "saved" ? <span role="status" className="text-xs text-success">Saved ✓</span> : null}
+        {saveStatus === "failed" ? (
+          <button type="button" onClick={() => void onConfirm()} className="text-xs text-destructive underline">
+            Couldn't save — Retry
+          </button>
+        ) : null}
         {confirmedLabel ? <span className="text-xs text-success">Confirmed {confirmedLabel}</span> : null}
       </div>
       {err ? <p role="alert" className="text-xs text-destructive">{err}</p> : null}
