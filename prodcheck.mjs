@@ -89,7 +89,7 @@ for (const [s, w, h] of sizes) {
     for (const route of ["/dashboard", "/applications", "/inbox", "/interviews", "/profile", "/settings", "/review", "/roles", "/about"]) {
       const v = await visit(page, route, `${OUT}/private`, `${s}${route.replace(/\//g, "_")}`);
       const rendered = v.path === route || (route === "/dashboard" && v.path === "/onboarding");
-      check(`signed in ${route} @${w}: rendered, 0 errors, no sideways scroll`, rendered && v.errs.length === 0 && v.over <= 1, `landed ${v.path === route ? "on route" : `on ${v.path}`}, errors ${v.errs.length}, overflow ${v.over}`);
+      check(`signed in ${route} @${w}: rendered, 0 errors, no sideways scroll`, rendered && v.errs.length === 0 && v.over <= 1, `landed ${v.path === route ? "on route" : `on ${v.path}`}, errors ${v.errs.length}, overflow ${v.over}${v.errs.length ? `; first: ${v.errs[0].replace(/[^A-Za-z :/._()-]/g, "#").slice(0, 90)}` : ""}`);
     }
   }
   if (token && process.env.PRODCHECK_SAVES === "1" && s === "d") await features(page);
