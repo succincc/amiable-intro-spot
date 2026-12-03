@@ -20,9 +20,7 @@ async function mine(context: { supabase: unknown; userId: string }): Promise<Any
 }
 
 const yesNo = (v: unknown): "Yes" | "No" | null => {
-  const t = String(v ?? "")
-    .trim()
-    .toLowerCase();
+  const t = String(v ?? "").trim().toLowerCase();
   return t === "yes" ? "Yes" : t === "no" ? "No" : null;
 };
 
@@ -45,10 +43,7 @@ export const confirmWorkAuthorization = createServerFn({ method: "POST" })
     for (const [field, value] of pairs) {
       const { error: markErr } = await sb
         .from("review_marks")
-        .upsert(
-          { item: `fact:${field}`, state: "confirmed", value, at },
-          { onConflict: "user_id,item" },
-        );
+        .upsert({ item: `fact:${field}`, state: "confirmed", value, at }, { onConflict: "user_id,item" });
       if (markErr) return { ok: false as const, message: String(markErr.message ?? markErr) };
     }
     return { ok: true as const, saved: pairs.length };
@@ -68,18 +63,10 @@ export const sensitiveProvenance = createServerFn({ method: "POST" })
     // asr/life performance: the sensitive columns only (not the whole profile with its resume text), read at once.
     const [{ data: profile }, { data: marks }, { data: answers }] = await Promise.all([
       sb.from("profile").select(Object.keys(SENSITIVE_FACTS).join(",")).eq("id", 1).maybeSingle(),
-      sb
-        .from("review_marks")
-        .select("item,state,value")
-        .or("item.like.fact:*,item.like.selfid:*")
-        .limit(500),
+      sb.from("review_marks").select("item,state,value").or("item.like.fact:*,item.like.selfid:*").limit(500),
       sb.from("answers").select("q_key,answer,provenance").eq("provenance", "person").limit(2000),
     ]);
-    return {
-      provenance: provenanceOf(profile ?? {}, marks ?? [], answers ?? [], (q) =>
-        profileFieldFor(q),
-      ),
-    };
+    return { provenance: provenanceOf(profile ?? {}, marks ?? [], answers ?? [], (q) => profileFieldFor(q)) };
   });
 
 /**
@@ -97,14 +84,9 @@ export const workAuthState = createServerFn({ method: "POST" })
     // asr/life performance: the three reads at once.
     const [{ data: profile }, { data: marks }, { data: answers }] = await Promise.all([
       sb.from("profile").select("work_authorized,needs_sponsorship").eq("id", 1).maybeSingle(),
-      sb
-        .from("review_marks")
-        .select("item,state,value")
-        .in("item", ["fact:work_authorized", "fact:needs_sponsorship"])
-        .limit(10),
+      sb.from("review_marks").select("item,state,value").in("item", ["fact:work_authorized", "fact:needs_sponsorship"]).limit(10),
       sb.from("answers").select("q_key,answer,provenance").eq("provenance", "person").limit(2000),
     ]);
-    const pick = (f: string) =>
-      yesNo(confirmedFact(f, profile ?? {}, marks ?? [], answers ?? [], (q) => profileFieldFor(q)));
+    const pick = (f: string) => yesNo(confirmedFact(f, profile ?? {}, marks ?? [], answers ?? [], (q) => profileFieldFor(q)));
     return { authorized: pick("work_authorized"), sponsorship: pick("needs_sponsorship") };
   });
