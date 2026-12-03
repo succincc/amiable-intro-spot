@@ -1,24 +1,20 @@
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { Award, Calendar, Send } from "lucide-react";
-import { Bar, CartesianGrid, ComposedChart, Line, XAxis, YAxis } from "recharts";
+import { Area, AreaChart, CartesianGrid, XAxis, YAxis } from "recharts";
 import {
   ChartContainer,
-  ChartLegend,
-  ChartLegendContent,
   ChartTooltip,
   ChartTooltipContent,
   type ChartConfig,
 } from "@/components/ui/chart";
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { getHomeStats } from "@/lib/homestats.functions";
-import type { DayPoint, HomeStats, Range, Rate } from "@/lib/homestats";
+import type { DayPoint, HomeStats, Range } from "@/lib/homestats";
 import { ErrorLine } from "./async-state";
 
-// Home's numbers and charts (GENESIS, GEN-PANEL), from getHomeStats: the
-// member's own records only. An attempt or a send that was not confirmed is
-// never called an application; "sent, awaiting confirmation" is its own line.
+// Home's numbers and its progress chart (GENESIS, GEN-PANEL), from
+// getHomeStats: the member's own records only. "Applications" are sends
+// ApplyNow made; an attempt or a send that was not seen to land is never one.
 
 export const RANGE_LABEL: Record<Range, string> = {
   today: "Today",
@@ -26,19 +22,11 @@ export const RANGE_LABEL: Record<Range, string> = {
   "30d": "Last 30 days",
   all: "All time",
 };
+const RANGES = ["today", "7d", "30d", "all"] as const;
+const SHORT_LABEL: Record<Range, string> = { today: "Today", "7d": "7 days", "30d": "30 days", all: "All" };
 
 const chartConfig = {
-  submitted: { label: "Applications sent", color: "var(--chart-1)" },
-  confirmed: { label: "Confirmed by employer", color: "var(--chart-2)" },
-  interviews: { label: "Interviews", color: "var(--chart-3)" },
-  offers: { label: "Offers", color: "var(--chart-4)" },
-} satisfies ChartConfig;
-
-const outcomeConfig = {
-  noResponse: { label: "No answer yet", color: "var(--chart-5)" },
-  rejected: { label: "Not moving forward", color: "var(--chart-4)" },
-  interview: { label: "Interview", color: "var(--chart-3)" },
-  offer: { label: "Offer", color: "var(--chart-2)" },
+  total: { label: "Applications sent", color: "var(--chart-1)" },
 } satisfies ChartConfig;
 
 /** Every day of the range, with zero where nothing happened (a chart with gaps reads as missing data). */
@@ -53,34 +41,29 @@ export function filledSeries(s: HomeStats, tzOffsetMinutes: number): DayPoint[] 
       : until;
   const out: DayPoint[] = [];
   const seen = new Set<string>();
+  const zero = (day: string): DayPoint => ({
+    day,
+    submitted: 0,
+    confirmed: 0,
+    interviews: 0,
+    offers: 0,
+    rejections: 0,
+  });
   for (let t = first; t <= until + 1; t += 86_400_000) {
     const d = dayOf(t);
     if (seen.has(d)) continue;
     seen.add(d);
-    out.push(
-      byDay.get(d) ?? {
-        day: d,
-        submitted: 0,
-        confirmed: 0,
-        interviews: 0,
-        offers: 0,
-        rejections: 0,
-      },
-    );
+    out.push(byDay.get(d) ?? zero(d));
   }
   const last = dayOf(until);
-  if (!seen.has(last))
-    out.push(
-      byDay.get(last) ?? {
-        day: last,
-        submitted: 0,
-        confirmed: 0,
-        interviews: 0,
-        offers: 0,
-        rejections: 0,
-      },
-    );
+  if (!seen.has(last)) out.push(byDay.get(last) ?? zero(last));
   return out;
+}
+
+/** The running total of applications sent across the range, a point a day. */
+export function runningTotal(days: DayPoint[]): Array<{ day: string; total: number }> {
+  let n = 0;
+  return days.map((d) => ({ day: d.day, total: (n += d.submitted) }));
 }
 
 const shortDay = (d: string) =>
@@ -89,7 +72,6 @@ const shortDay = (d: string) =>
     day: "numeric",
     timeZone: "UTC",
   });
-const pct = (r: number | null) => (r === null ? "—" : `${Math.round(r * 100)}%`);
 
 export function useHomeStats(range: Range) {
   const load = useServerFn(getHomeStats);
@@ -102,301 +84,202 @@ export function useHomeStats(range: Range) {
   });
 }
 
+function useReducedMotion(): boolean {
+  const [reduced, setReduced] = useState(true);
+  useEffect(() => {
+    const m = window.matchMedia?.("(prefers-reduced-motion: reduce)");
+    if (!m) return setReduced(false);
+    setReduced(m.matches);
+    const on = () => setReduced(m.matches);
+    m.addEventListener?.("change", on);
+    return () => m.removeEventListener?.("change", on);
+  }, []);
+  return reduced;
+}
+
+/** A subtle segmented control: Today / Last 7 days / Last 30 days / All time. */
 export function RangeFilter({ range, onChange }: { range: Range; onChange: (r: Range) => void }) {
   return (
-    <ToggleGroup
-      type="single"
-      value={range}
-      onValueChange={(v) => (v ? onChange(v as Range) : undefined)}
+    <div
+      role="radiogroup"
       aria-label="Time range"
-      className="flex flex-wrap justify-start gap-1"
+      className="grid w-full grid-cols-4 rounded-full border border-border bg-muted/40 p-0.5 sm:inline-grid sm:w-auto"
     >
-      {(["today", "7d", "30d", "all"] as const).map((r) => (
-        <ToggleGroupItem key={r} value={r} className="min-h-11 px-3 text-sm">
-          {RANGE_LABEL[r]}
-        </ToggleGroupItem>
+      {RANGES.map((r) => (
+        <button
+          key={r}
+          type="button"
+          role="radio"
+          aria-checked={range === r}
+          aria-label={RANGE_LABEL[r]}
+          onClick={() => onChange(r)}
+          className={`min-h-11 rounded-full px-3 text-xs font-medium transition-colors motion-reduce:transition-none sm:text-sm ${
+            range === r
+              ? "bg-background/80 text-foreground shadow-sm"
+              : "text-muted-foreground hover:text-foreground"
+          }`}
+        >
+          <span className="sm:hidden">{SHORT_LABEL[r]}</span>
+          <span className="hidden sm:inline">{RANGE_LABEL[r]}</span>
+        </button>
       ))}
-    </ToggleGroup>
+    </div>
   );
 }
 
 function Tile({
-  icon: Icon,
   label,
   value,
-  lines,
+  caption,
 }: {
-  icon: typeof Send;
   label: string;
-  value: number;
-  lines: string[];
+  value: number | null;
+  caption?: string | null;
 }) {
   return (
-    <div className="min-w-0 rounded-xl border bg-card p-4 text-card-foreground">
-      <div className="flex items-center gap-2 text-sm text-muted-foreground">
-        <Icon className="size-4 shrink-0" aria-hidden="true" />
-        <span>{label}</span>
-      </div>
-      <div className="mt-2 text-3xl font-semibold tabular-nums text-foreground">
-        {value.toLocaleString()}
-      </div>
-      {lines.map((l) => (
-        <p key={l} className="mt-1 text-xs text-muted-foreground">
-          {l}
-        </p>
-      ))}
-    </div>
-  );
-}
-
-/** The three summary tiles: Applications, Interviews, Offers. */
-export function HomeTiles({ stats }: { stats: HomeStats }) {
-  const a = stats.applications;
-  const awaiting = Math.max(0, stats.outcomes.submitted - stats.outcomes.confirmed);
-  const appLines = [`${a.confirmed.toLocaleString()} confirmed by the employer`];
-  if (awaiting > 0) appLines.push(`${awaiting.toLocaleString()} sent, awaiting confirmation`);
-  if (a.byYou > 0) appLines.push(`plus ${a.byYou} you applied to yourself`);
-  if (a.alreadyThere > 0) appLines.push(`plus ${a.alreadyThere} already with the employer`);
-  if (stats.trend)
-    appLines.push(
-      stats.trend.tooFewToTell || stats.trend.change === null
-        ? "Trend: too few to tell yet"
-        : `${stats.trend.change >= 0 ? "Up" : "Down"} ${Math.abs(stats.trend.change)} on the period before`,
-    );
-  return (
-    <div className="grid gap-3 sm:grid-cols-3">
-      <Tile icon={Send} label="Applications" value={a.submitted} lines={appLines} />
-      <Tile
-        icon={Calendar}
-        label="Interviews"
-        value={stats.employer.interviews}
-        lines={["requested by employers"]}
-      />
-      <Tile
-        icon={Award}
-        label="Offers"
-        value={stats.employer.offers}
-        lines={stats.employer.rejections ? [`${stats.employer.rejections} not moving forward`] : []}
-      />
-    </div>
-  );
-}
-
-function RateCard({ title, rate }: { title: string; rate: Rate }) {
-  return (
-    <div className="min-w-0 rounded-lg border bg-card p-3">
-      <p className="text-xs text-muted-foreground">{title}</p>
-      {rate.tooFewToTell ? (
-        <p className="mt-1 text-sm font-medium text-foreground">Too few to tell yet</p>
-      ) : (
-        <>
-          <p className="mt-1 text-xl font-semibold tabular-nums text-foreground">
-            {pct(rate.rate)}
-          </p>
-          {rate.interval ? (
-            <p className="text-xs text-muted-foreground">
-              likely {pct(rate.interval.low)} to {pct(rate.interval.high)}
-            </p>
-          ) : null}
-        </>
-      )}
-      <p className="text-xs text-muted-foreground">
-        of {rate.of.toLocaleString()} {rate.of === 1 ? "application" : "applications"}
+    <div className="glass-card min-w-0 rounded-2xl border border-border p-3 sm:p-5">
+      <p className="break-words text-xs text-muted-foreground sm:text-sm">{label}</p>
+      <p className="mt-1 text-3xl font-semibold tabular-nums tracking-tight text-foreground sm:text-5xl">
+        {value === null ? <span className="text-muted-foreground">…</span> : value.toLocaleString()}
       </p>
+      {caption ? <p className="mt-1 break-words text-xs text-muted-foreground">{caption}</p> : null}
     </div>
   );
 }
 
-/** The charts and the rates for the range. */
-export function HomeCharts({ stats }: { stats: HomeStats }) {
-  const tz = typeof window === "undefined" ? 0 : new Date().getTimezoneOffset();
-  const data = useMemo(() => filledSeries(stats, tz), [stats, tz]);
-  const o = stats.outcomes;
-  const outcomeRow = [
-    {
-      name: "Applications",
-      noResponse: o.noResponse,
-      rejected: o.rejected,
-      interview: o.interview,
-      offer: o.offer,
-    },
-  ];
-  const nothing =
-    o.submitted === 0 &&
-    stats.applications.confirmed === 0 &&
-    stats.employer.interviews === 0 &&
-    stats.employer.offers === 0;
-  if (nothing) {
-    return (
-      <p className="rounded-xl border bg-card p-4 text-sm text-muted-foreground">
-        Nothing sent in this period yet. The charts fill in as applications go out.
-      </p>
+/** Applications / Interviews / Offers, large. Null while loading. */
+export function HomeTiles({ stats }: { stats: HomeStats | null }) {
+  const a = stats?.applications;
+  return (
+    <div className="grid grid-cols-3 gap-2 sm:gap-4">
+      <Tile
+        label="Applications"
+        value={a ? a.submitted : null}
+        caption={a ? `${a.confirmed.toLocaleString()} confirmed` : null}
+      />
+      <Tile label="Interviews" value={stats ? stats.employer.interviews : null} />
+      <Tile label="Offers" value={stats ? stats.employer.offers : null} />
+    </div>
+  );
+}
+
+/** The few words under the chart: confirmed, awaiting, heard back; and what is never counted, apart. */
+export function progressLines(s: HomeStats): string[] {
+  const o = s.outcomes;
+  const lines: string[] = [];
+  if (o.submitted > 0) {
+    const awaiting = Math.max(0, o.submitted - o.confirmed);
+    const heard = o.interview + o.offer + o.rejected;
+    lines.push(
+      [
+        `${o.confirmed.toLocaleString()} confirmed by the employer`,
+        awaiting ? `${awaiting.toLocaleString()} sent, awaiting confirmation` : null,
+        heard ? `heard back on ${heard.toLocaleString()}` : null,
+      ]
+        .filter(Boolean)
+        .join(" · "),
     );
   }
-  return (
-    <div className="space-y-4">
-      {stats.range !== "today" ? (
-        <figure className="rounded-xl border bg-card p-4">
-          <figcaption className="mb-2 text-sm font-medium text-foreground">
-            Applications over time
-          </figcaption>
-          <ChartContainer config={chartConfig} className="aspect-auto h-64 w-full">
-            <ComposedChart data={data} margin={{ left: 0, right: 8, top: 8 }} accessibilityLayer>
-              <CartesianGrid vertical={false} />
-              <XAxis
-                dataKey="day"
-                tickLine={false}
-                axisLine={false}
-                tickMargin={8}
-                minTickGap={24}
-                tickFormatter={shortDay}
-              />
-              <YAxis allowDecimals={false} tickLine={false} axisLine={false} width={32} />
-              <ChartTooltip
-                content={<ChartTooltipContent labelFormatter={(v) => shortDay(String(v))} />}
-              />
-              <ChartLegend content={<ChartLegendContent />} />
-              <Bar
-                dataKey="submitted"
-                fill="var(--color-submitted)"
-                radius={[4, 4, 0, 0]}
-                isAnimationActive={false}
-              />
-              <Line
-                dataKey="confirmed"
-                type="monotone"
-                stroke="var(--color-confirmed)"
-                strokeWidth={2}
-                dot={false}
-                isAnimationActive={false}
-              />
-              <Line
-                dataKey="interviews"
-                type="monotone"
-                stroke="var(--color-interviews)"
-                strokeWidth={0}
-                dot={{ r: 3 }}
-                isAnimationActive={false}
-              />
-              <Line
-                dataKey="offers"
-                type="monotone"
-                stroke="var(--color-offers)"
-                strokeWidth={0}
-                dot={{ r: 3 }}
-                isAnimationActive={false}
-              />
-            </ComposedChart>
-          </ChartContainer>
-        </figure>
-      ) : null}
-      {o.submitted > 0 ? (
-        <figure className="rounded-xl border bg-card p-4">
-          <figcaption className="mb-2 flex flex-wrap justify-between gap-2 text-sm">
-            <span className="font-medium text-foreground">Where your applications stand</span>
-            <span className="text-muted-foreground">
-              {o.confirmed} of {o.submitted} confirmed by the employer
-            </span>
-          </figcaption>
-          <ChartContainer config={outcomeConfig} className="aspect-auto h-24 w-full">
-            <ComposedChart
-              data={outcomeRow}
-              layout="vertical"
-              margin={{ left: 0, right: 8 }}
-              accessibilityLayer
-            >
-              <XAxis type="number" hide allowDecimals={false} />
-              <YAxis type="category" dataKey="name" hide />
-              <ChartTooltip content={<ChartTooltipContent hideLabel />} />
-              <ChartLegend content={<ChartLegendContent />} />
-              <Bar
-                dataKey="noResponse"
-                stackId="o"
-                fill="var(--color-noResponse)"
-                isAnimationActive={false}
-              />
-              <Bar
-                dataKey="rejected"
-                stackId="o"
-                fill="var(--color-rejected)"
-                isAnimationActive={false}
-              />
-              <Bar
-                dataKey="interview"
-                stackId="o"
-                fill="var(--color-interview)"
-                isAnimationActive={false}
-              />
-              <Bar
-                dataKey="offer"
-                stackId="o"
-                fill="var(--color-offer)"
-                isAnimationActive={false}
-              />
-            </ComposedChart>
-          </ChartContainer>
-        </figure>
-      ) : null}
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <RateCard title="Confirmed by the employer" rate={stats.rates.confirmed} />
-        <RateCard title="Heard back" rate={stats.rates.response} />
-        <RateCard title="Reached interview" rate={stats.rates.interview} />
-        <RateCard title="Offers" rate={stats.rates.offer} />
-      </div>
-      {stats.notApplications.uncertainNow > 0 || (stats.notApplications.attempts ?? 0) > 0 ? (
-        <div className="rounded-lg border border-dashed bg-muted/40 p-3 text-xs text-muted-foreground">
-          <p className="font-medium text-foreground">Not counted as applications</p>
-          {stats.notApplications.attempts !== null ? (
-            <p>Attempts in this period: {stats.notApplications.attempts.toLocaleString()}</p>
-          ) : null}
-          <p>
-            May already be sent, not confirmed:{" "}
-            {stats.notApplications.uncertainNow.toLocaleString()}
-          </p>
-          <p>These are never counted as applications and are never sent twice.</p>
-        </div>
-      ) : null}
-      {stats.notes.length ? (
-        <p className="text-xs text-muted-foreground">{stats.notes.join(" · ")}</p>
-      ) : null}
-    </div>
-  );
+  if (s.notApplications.uncertainNow > 0) {
+    lines.push(
+      `Not counted as applications: ${s.notApplications.uncertainNow.toLocaleString()} may already be sent but were not confirmed; they are never sent twice.`,
+    );
+  }
+  return lines;
 }
 
-/** Tiles, filter and charts together, with loading, error and retry. */
-export function HomeStatsSection({
+/** The "Your progress" card: the running total of applications sent, for the chosen period. */
+export function ProgressCard({
+  stats,
   range,
   onRange,
+  pending,
+  error,
+  onRetry,
 }: {
+  stats: HomeStats | null;
   range: Range;
   onRange: (r: Range) => void;
+  pending: boolean;
+  error: unknown;
+  onRetry: () => void;
 }) {
-  const q = useHomeStats(range);
+  const reduced = useReducedMotion();
+  const tz = typeof window === "undefined" ? 0 : new Date().getTimezoneOffset();
+  const data = useMemo(() => (stats ? runningTotal(filledSeries(stats, tz)) : []), [stats, tz]);
+  const empty = stats !== null && stats.applications.submitted === 0;
   return (
-    <section className="space-y-4" aria-labelledby="home-progress">
+    <section
+      aria-labelledby="home-progress"
+      className="glass-card rounded-2xl border border-border p-4 sm:p-6"
+    >
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 id="home-progress" className="text-lg font-semibold text-foreground">
           Your progress
         </h2>
         <RangeFilter range={range} onChange={onRange} />
       </div>
-      {q.isPending ? (
-        <div aria-busy="true" className="space-y-3">
-          <div className="grid gap-3 sm:grid-cols-3">
-            {[0, 1, 2].map((i) => (
-              <div key={i} className="h-28 animate-pulse rounded-xl bg-muted" />
-            ))}
-          </div>
-          <div className="h-64 animate-pulse rounded-xl bg-muted" />
+      <div className="mt-4">
+        {pending ? (
+          <div
+            aria-busy="true"
+            className="h-48 animate-pulse rounded-xl bg-muted motion-reduce:animate-none"
+          />
+        ) : error || !stats ? (
+          <ErrorLine error={error} onRetry={onRetry} />
+        ) : empty ? (
+          <p className="flex h-32 items-center text-sm text-muted-foreground">
+            {range === "all"
+              ? "No applications yet: press Start and ApplyNow begins."
+              : `No applications in ${RANGE_LABEL[range].toLowerCase()} yet.`}
+          </p>
+        ) : range === "today" || data.length < 2 ? (
+          <p className="flex h-32 items-center text-base text-foreground">
+            {stats.applications.submitted.toLocaleString()}{" "}
+            {stats.applications.submitted === 1 ? "application" : "applications"} sent{" "}
+            {range === "today" ? "today" : "so far"}.
+          </p>
+        ) : (
+          <ChartContainer config={chartConfig} className="aspect-auto h-48 w-full sm:h-56">
+            <AreaChart
+              data={data}
+              margin={{ left: 4, right: 4, top: 8, bottom: 0 }}
+              accessibilityLayer
+            >
+              <defs>
+                <linearGradient id="home-progress-fill" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor="var(--color-total)" stopOpacity={0.35} />
+                  <stop offset="100%" stopColor="var(--color-total)" stopOpacity={0.02} />
+                </linearGradient>
+              </defs>
+              <CartesianGrid vertical={false} strokeOpacity={0.25} />
+              <XAxis dataKey="day" hide />
+              <YAxis hide allowDecimals={false} domain={[0, "dataMax"]} />
+              <ChartTooltip
+                cursor={false}
+                content={<ChartTooltipContent labelFormatter={(v) => shortDay(String(v))} />}
+              />
+              <Area
+                dataKey="total"
+                type="monotone"
+                stroke="var(--color-total)"
+                strokeWidth={3}
+                fill="url(#home-progress-fill)"
+                dot={false}
+                isAnimationActive={!reduced}
+                animationDuration={1200}
+              />
+            </AreaChart>
+          </ChartContainer>
+        )}
+      </div>
+      {stats && !empty ? (
+        <div className="mt-3 space-y-1 text-xs text-muted-foreground">
+          {progressLines(stats).map((l) => (
+            <p key={l}>{l}</p>
+          ))}
         </div>
-      ) : q.error || !q.data ? (
-        <ErrorLine error={q.error} onRetry={() => void q.refetch()} />
-      ) : (
-        <>
-          <HomeTiles stats={q.data} />
-          <HomeCharts stats={q.data} />
-        </>
-      )}
+      ) : null}
     </section>
   );
 }

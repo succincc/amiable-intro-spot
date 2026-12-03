@@ -7,7 +7,8 @@ import { describe, expect, it } from "vitest";
 
 import { computeHomeStats } from "./homestats";
 import { activitySentence } from "../components/mission-control/home-dashboard";
-import { filledSeries, HomeCharts, HomeTiles } from "../components/mission-control/home-stats";
+import { filledSeries, HomeTiles, progressLines, runningTotal } from "../components/mission-control/home-stats";
+import { statusWords } from "../components/mission-control/home-dashboard";
 
 const NOW = Date.parse("2026-12-03T15:00:00Z");
 const stats = computeHomeStats({
@@ -30,14 +31,21 @@ describe("Home", () => {
     expect(days.map((d) => d.day)).toEqual(["2026-11-27", "2026-11-28", "2026-11-29", "2026-11-30", "2026-12-01", "2026-12-02", "2026-12-03"]);
     expect(days.map((d) => d.submitted)).toEqual([0, 0, 0, 0, 1, 1, 0]);
   });
-  it("renders the tiles and the charts with the attempts and the unconfirmed sends apart", () => {
-    const tiles = renderToString(createElement(HomeTiles, { stats }));
+  it("renders the tiles, keeps unconfirmed sends apart, and draws a running total", () => {
+    const tiles = renderToString(createElement(HomeTiles, { stats })).replace(/<!-- -->/g, "");
     expect(tiles).toContain("Applications");
-    expect(tiles).toContain("1 sent, awaiting confirmation");
-    const charts = renderToString(createElement(HomeCharts, { stats }));
-    expect(charts).toContain("Not counted as applications");
-    expect(charts.replace(/<!-- -->/g, "")).toContain("May already be sent, not confirmed: 1");
-    expect(charts).toContain("Too few to tell yet");
+    expect(tiles).toContain("1 confirmed");
+    expect(renderToString(createElement(HomeTiles, { stats: null }))).toContain("…");
+    expect(progressLines(stats)).toEqual([
+      "1 confirmed by the employer · 1 sent, awaiting confirmation · heard back on 1",
+      "Not counted as applications: 1 may already be sent but were not confirmed; they are never sent twice.",
+    ]);
+    expect(runningTotal(filledSeries(stats, 0)).map((p) => p.total)).toEqual([0, 0, 0, 0, 1, 2, 2]);
+    expect([statusWords({ running: true, canStart: true }), statusWords({ running: false, canStart: true }), statusWords({ running: false, canStart: false })]).toEqual([
+      "Running: applying for you",
+      "Ready to start",
+      "Stopped: a few things are needed first",
+    ]);
   });
   it("says activity as sentences", () => {
     const base = { needsYou: false, at: null, jobId: "j", action: null, link: null } as const;

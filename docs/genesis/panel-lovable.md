@@ -3,7 +3,7 @@
 The owner's change of 3 Dec (~14:20 UTC): the interface is built in GitHub; Lovable only applies migrations
 and publishes. For the panel part of Genesis, Lovable has one step:
 
-1. Apply `supabase/migrations/20261213140500_support_reports.sql` exactly as written (LOVABLE-ACTIVATION #32:
+1. Apply `supabase/migrations/20261213140500_support_reports.sql` exactly as written (LOVABLE-ACTIVATION #33:
    table `support_reports` and the private storage bucket `support`). It is additive and idempotent; nothing in
    the engine reads it, and the panel answers "Problem reports are not open yet" until it is applied.
 2. Publish once the branch is merged.

@@ -20,7 +20,7 @@ export const LOOSE_TABLES = ["assessments", "job_events", "posting_seen"] as con
 export const FILE_PLACES = (id: string): Array<[string, string]> => [
   ["artifacts", `u/${id}`],
   ["archive", id],
-  // Beta "Report a Problem" screenshots (20261213140000): <id>/<uuid>.png
+  // Beta "Report a Problem" screenshots (20261213140500): <id>/<uuid>.png
   ["support", id],
 ];
 

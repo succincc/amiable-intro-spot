@@ -734,7 +734,7 @@ stays where it is, restyled. "Move" = same control and backend, new place.
 
 | `getHomeStats` | `@/lib/homestats.functions` | `{ range: "today" \| "7d" \| "30d" \| "all", tzOffsetMinutes? }` | `{ range, since, until, running, applications: { submitted, confirmed, byYou, alreadyThere }, notApplications: { attempts, uncertainNow }, employer: { interviews, offers, rejections }, outcomes, rates: { confirmed, response, interview, offer } (each { of, count, rate, interval, tooFewToTell }), series: [{ day, submitted, confirmed, interviews, offers, rejections }], trend, needsYou: { total, questions, assessments, signIns, humanChecks, uncertain }, notes }`: the Home dashboard, the member's own records only; attempts and uncertain sends are never applications (`@/lib/homestats`, docs/genesis/panel.md) |
 | `getConnectedIntelligence`, `saveConnectedIntelligence`, `revokeConnection` | `@/lib/connected.functions` | none; `{ workloads?, mode?, scope?, capUsd?, model?, priceIn?, priceOut? }`; `{ provider: "gemini" \| "groq" \| "openai" \| "anthropic" \| "all_paid" \| "all" }` | `{ ok: true, view: { providers, paidProvider, model, prices, limit, usage, workloads, workloadsAvailable, resume } }` (never a key); `{ ok, message? }`; `{ ok, removed? }`. The Settings "Connected Intelligence" section; keys are saved with `saveAiKey`, `saveBackupKey`, `saveOpenAiKey`, `saveAnthropicKey` (`@/lib/connected`, docs/genesis/panel.md) |
-| `submitReport`, `listMyReports`, `listReports`, `setReportStatus` | `@/lib/support.functions` | `{ page, appVersion, description, screenshotPath?, diag? }`; none; `{ status?, limit? }` (owner only); `{ id, status }` (owner only) | `{ ok: true, id, notified }` or `{ ok: false, message }`; `{ ok, reports }`; `{ ok, reports }` with a ten-minute `screenshotUrl` each; `{ ok, message? }`. Beta "Report a Problem" (migration 20261213140000, `@/lib/support`, docs/genesis/panel.md) |
+| `submitReport`, `listMyReports`, `listReports`, `setReportStatus` | `@/lib/support.functions` | `{ page, appVersion, description, screenshotPath?, diag? }`; none; `{ status?, limit? }` (owner only); `{ id, status }` (owner only) | `{ ok: true, id, notified }` or `{ ok: false, message }`; `{ ok, reports }`; `{ ok, reports }` with a ten-minute `screenshotUrl` each; `{ ok, message? }`. Beta "Report a Problem" (migration 20261213140500, `@/lib/support`, docs/genesis/panel.md) |
 | `getOwnerDiagnostics` | `@/lib/ownerdiag.functions` | none | `{ ok: true, diagnostics: { ready, owner, watchdog, daily, maintenance, note } }` for the owner only, `{ ok: false, message }` for anyone else: the technical diagnostics moved from Home to owner administration (docs/genesis/panel.md) |
 
 Only `removeSiteAccount` has no control today (13.4 gives it one).
@@ -931,10 +931,11 @@ whose result never lands stops being pending after 30 minutes and reads
 ## GENESIS: Home, Connected Intelligence, Report a Problem (GEN-PANEL, 3 Dec 2026)
 
 Built in GitHub (the owner's change of 3 Dec: the interface is ours; Lovable applies migrations and publishes).
-Home (`/dashboard`, `journey-home.tsx`): once started, `HomeDashboard` (`home-dashboard.tsx`): START/STOP with the
-status in words, setup readiness, Needs your attention (the top three, then the rest), `HomeStatsSection`
-(`home-stats.tsx`: `RangeFilter`, `HomeTiles`, `HomeCharts`, from `getHomeStats`), interviews booked, recent
-activity in sentences, and `HomeFooter` (the signature and a link to About ApplyNow). The queue watch moved to Admin
+Home (`/dashboard`, `journey-home.tsx`): once started, `HomeDashboard` (`home-dashboard.tsx`), after the owner's
+reference image: the hero, one card with the status in words and a large START/STOP, `HomeTiles` (Applications,
+Interviews, Offers), `ProgressCard` (the running total of applications sent as an area chart, with `RangeFilter`:
+Today / Last 7 days / Last 30 days / All time; both from `getHomeStats`, `home-stats.tsx`), Needs your attention (the
+top three, See all), recent activity in sentences. The signature is the shell's footer. The queue watch moved to Admin
 (`QueueWatchCard` with source owner, `getOwnerDiagnostics`), beside `BetaReportsCard` (`beta-reports-card.tsx`,
 `listReports`, `setReportStatus`). Settings: `ConnectedIntelligence` (`connected-intelligence.tsx`,
 `getConnectedIntelligence`, `saveConnectedIntelligence`, `revokeConnection`). The Beta sheet opens `ReportProblem`
