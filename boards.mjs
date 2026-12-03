@@ -41,6 +41,8 @@ export const SYSTEMS = {
   pinpoint: /^([a-z0-9-]+)\.pinpointhq\.com$/i,
   teamtailor: /^([a-z0-9-]+)\.teamtailor\.com$/i,
   eightfold: /^([a-z0-9-]+)\.eightfold\.ai$/i,
+  breezy: /^([a-z0-9-]+)\.breezy\.hr$/i,
+  personio: /^([a-z0-9-]+)\.jobs\.personio\.(?:de|com)$/i,
 };
 
 /**
@@ -58,7 +60,84 @@ export function pathBoardOf(url) {
   if (m && !/^(api|careers?|jobs?|search|static|assets?)$/i.test(m[1])) return { ats: "jobvite", sub: m[1].toLowerCase(), host: `jobs.jobvite.com/${m[1].toLowerCase()}` };
   m = u.match(/recruiting\.paylocity\.com\/recruiting\/jobs\/all\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i);
   if (m) return { ats: "paylocity", sub: m[1].toLowerCase(), host: `recruiting.paylocity.com/${m[1].toLowerCase()}` };
+  m = u.match(/ats\.rippling\.com\/([a-z0-9][a-z0-9_-]{1,60})\/jobs(?=[/?#]|$)/i);
+  if (m && !/^(api|v1|v2|board|static|assets)$/i.test(m[1])) return { ats: "rippling", sub: m[1].toLowerCase(), host: `ats.rippling.com/${m[1].toLowerCase()}` };
   return null;
+}
+
+/** Breezy HR: GET https://{slug}.breezy.hr/json — public JSON array of open positions. */
+export function readBreezy(json, host) {
+  const rows = Array.isArray(json) ? json : [];
+  const out = [];
+  for (const r of rows) {
+    if (!r || !r.name) continue;
+    const id = String(r.id ?? r.friendly_id ?? "").trim();
+    const loc = r.location?.name ?? [r.location?.city, r.location?.state?.name ?? r.location?.state, r.location?.country?.name].filter(Boolean).join(", ") ?? null;
+    const remote = Boolean(r.location?.is_remote || /\bremote\b/i.test(`${r.name} ${loc ?? ""}`));
+    const url = r.url && /^https?:\/\//i.test(r.url) ? r.url : id ? `https://${host}/p/${id}` : null;
+    if (!url) continue;
+    out.push({ id: id || url, url, title: String(r.name).trim(), location: loc || null, remote, posted_at: r.published_date ?? r.creation_date ?? null });
+  }
+  return out;
+}
+
+/** Personio: GET https://{slug}.jobs.personio.{de|com}/xml?language=en — public XML feed. */
+export function readPersonio(xml, host) {
+  const out = [];
+  const str = String(xml ?? "");
+  const tag = (block, name) => {
+    const m = block.match(new RegExp(`<${name}[^>]*>([\\s\\S]*?)<\\/${name}>`, "i"));
+    if (!m) return "";
+    return m[1].replace(/^<!\[CDATA\[([\s\S]*?)\]\]>$/, "$1").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+  };
+  for (const m of str.matchAll(/<position>([\s\S]*?)<\/position>/gi)) {
+    const block = m[1];
+    const id = tag(block, "id");
+    const title = tag(block, "name");
+    if (!id || !title) continue;
+    const office = tag(block, "office");
+    const posted_at = tag(block, "createdAt") || null;
+    const desc = tag(block, "jobDescriptions");
+    out.push({
+      id,
+      url: `https://${host}/job/${encodeURIComponent(id)}`,
+      title,
+      location: office || null,
+      remote: /\bremote\b/i.test(`${title} ${office}`),
+      posted_at,
+      description: desc || undefined,
+    });
+  }
+  return out;
+}
+
+/** Rippling ATS: GET https://ats.rippling.com/api/v2/board/{slug}/jobs?page=N — public JSON list. */
+export function readRippling(json, sub) {
+  const rows = Array.isArray(json?.items) ? json.items : Array.isArray(json?.jobs) ? json.jobs : Array.isArray(json) ? json : [];
+  const out = [];
+  for (const r of rows) {
+    if (!r || !r.name && !r.title) continue;
+    const id = String(r.id ?? r.uuid ?? "").trim();
+    const title = String(r.name ?? r.title).trim();
+    const loc = typeof r.workLocation?.label === "string"
+      ? r.workLocation.label
+      : Array.isArray(r.locations)
+        ? r.locations.map((l) => l?.name ?? l?.label ?? l).filter(Boolean).join("; ")
+        : typeof r.location === "string"
+          ? r.location
+          : null;
+    const url = r.url && /^https?:\/\//i.test(r.url) ? r.url : id ? `https://ats.rippling.com/${sub}/jobs/${id}` : null;
+    if (!url) continue;
+    out.push({
+      id: id || url,
+      url,
+      title,
+      location: loc || null,
+      remote: Boolean(r.workLocation?.type === "REMOTE" || /\bremote\b/i.test(`${title} ${loc ?? ""}`)),
+      posted_at: r.createdAt ?? r.publishedAt ?? null,
+    });
+  }
+  return out;
 }
 
 /** Jobvite: the list is a page of rows, a link to /{employer}/job/{id} and the place beside it. */
@@ -375,7 +454,7 @@ if (process.env.BOARDS_IMPORT_ONLY !== "1") {
 
   // Every employer the resolver has placed on one of these systems. Its note
   // carries the board's host.
-  const names = [...Object.keys(SYSTEMS), "jobvite", "paylocity"];
+  const names = [...Object.keys(SYSTEMS), "jobvite", "paylocity", "rippling"];
   const found =
     (await db(
       `company_candidates?or=(${names.map((n) => `note.ilike.*runs%20on%20${n}%20at*`).join(",")})&select=id,name,note,careers_url,resolved_url&limit=1000`,
@@ -438,6 +517,9 @@ if (process.env.BOARDS_IMPORT_ONLY !== "1") {
       else if (e.ats === "teamtailor") rows = readTeamtailor(await (await get(`https://${e.host}/jobs.rss`, "application/rss+xml, text/xml")).text());
       else if (e.ats === "jobvite") rows = readJobvite(await (await get(`https://jobs.jobvite.com/${e.sub}/jobs`, "text/html")).text(), e.sub);
       else if (e.ats === "paylocity") rows = readPaylocity(await (await get(`https://recruiting.paylocity.com/recruiting/jobs/All/${e.sub}`, "text/html")).text());
+      else if (e.ats === "breezy") rows = readBreezy(await (await get(`https://${e.host}/json`, "application/json")).json(), e.host);
+      else if (e.ats === "personio") rows = readPersonio(await (await get(`https://${e.host}/xml?language=en`, "application/xml, text/xml")).text(), e.host);
+      else if (e.ats === "rippling") rows = readRippling(await (await get(`https://ats.rippling.com/api/v2/board/${e.sub}/jobs?page=0`, "application/json")).json(), e.sub);
       else if (e.ats === "eightfold") {
         // Its list is asked for by the employer's own domain, which the
         // careers page states. Newest first, a few pages: fresh is all that
