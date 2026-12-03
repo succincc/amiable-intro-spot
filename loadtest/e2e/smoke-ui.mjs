@@ -12,7 +12,8 @@
 //   targets, names, alt, jargon, bottom navigation)
 //   12 START end to end: startcert.mjs     13 one count everywhere
 //   14 old-UI detector (square bordered, opaque near-black, ALL-CAPS buttons,
-//   lower-case labels) on every page
+//   lower-case labels) on every page   15 redirects: existing member free,
+//   new member sent to setup once per session
 //
 //   PGHOST=/var/tmp/apn-pg PGPORT=5433 PGUSER=postgres POSTGREST_BIN=... \
 //   SMOKE_BASE_PORT=57700 E2E_DB=gensmoke node loadtest/e2e/smoke-ui.mjs [out-dir]
@@ -32,6 +33,10 @@ const NEW = { id: "00000000-0000-4000-8000-0000000000a3", email: "member3@exampl
 const B = { id: "00000000-0000-4000-8000-0000000000a4", email: "member4@example.test", password: "synthetic-4", name: "memberB" };
 // A second new member, for the onboarding run at desktop size.
 const NEW2 = { id: "00000000-0000-4000-8000-0000000000a6", email: "member6@example.test", password: "synthetic-6", name: "new2" };
+// Case 15: an existing member on the "A few new things" path (as the owner was in
+// production), and a new member on the full path, each signed in fresh.
+const EXIST = { id: "00000000-0000-4000-8000-0000000000a7", email: "member7@example.test", password: "synthetic-7", name: "existing" };
+const NEW3 = { id: "00000000-0000-4000-8000-0000000000a8", email: "member8@example.test", password: "synthetic-8", name: "new3" };
 const SIZES = [{ w: 375, h: 812 }, { w: 1440, h: 900 }];
 // SMOKE_CASES=2,7 runs only those cases (seeding and stack are always made).
 const ONLY = new Set(String(process.env.SMOKE_CASES ?? "").split(",").map((x) => x.trim()).filter(Boolean));
@@ -53,7 +58,7 @@ const guard = async (kase, size, fn) => {
 };
 
 // ---------------------------------------------------------------- the stack
-const S = await startUiStack({ db: DB, base: BASE, out: OUT, people: [OWNER, A, NEW, B, NEW2], owner: OWNER, members: [A, NEW, B, NEW2] });
+const S = await startUiStack({ db: DB, base: BASE, out: OUT, people: [OWNER, A, NEW, B, NEW2, EXIST, NEW3], owner: OWNER, members: [A, NEW, B, NEW2, EXIST, NEW3] });
 const { PANEL, psql, context, signIn, visit, shot, body } = S;
 const h1 = async (page) => (await page.locator("h1").first().innerText({ timeout: 20000 }).catch(() => "")).trim();
 
@@ -311,6 +316,38 @@ try {
     const t = await body(page);
     check(2, w, "the introduction is not shown again", !/ApplyNow applies for you/.test(t) && page.url().includes("/dashboard"), page.url().replace(PANEL, ""));
     await page.context().close();
+  });
+
+  // ---- 15. Redirects: an existing member moves freely; a new member is sent to setup once per session.
+  await guard(15, 375, async () => {
+    const routes = ["/dashboard", "/applications", "/inbox", "/interviews", "/profile", "/settings", "/review", "/roles", "/about"];
+    // The existing member: workspace made, resume and titles on file, setup on "A few new things", not finished.
+    const first = await signIn(EXIST, 375, true);
+    await first.context().close();
+    psql(`update public.profile set full_name = 'Existing Member', phone = '555-0107', resume_text = ${lit(resume)} where user_id = ${lit(EXIST.id)}`);
+    psql(`update public.search_config set titles = array['Store Manager'] where user_id = ${lit(EXIST.id)}`);
+    psql(`insert into public.member_setup (user_id, onboarding_path, onboarding_step, onboarding_completed_at) values (${lit(EXIST.id)}, 'new_things', 'search_mode', null) on conflict (user_id) do update set onboarding_path = 'new_things', onboarding_step = 'search_mode', onboarding_completed_at = null`);
+    // A fresh session (no "later" flag): every route stays where it was asked.
+    const ex = await signIn(EXIST, 375);
+    const sent = [];
+    for (const r of routes) {
+      await visit(ex, r, 5000);
+      if (!ex.url().startsWith(`${PANEL}${r}`)) sent.push(`${r} -> ${ex.url().replace(PANEL, "")}`);
+    }
+    check(15, 375, "an existing member (A few new things) moves freely across every route", sent.length === 0, sent.join("; ") || `${routes.length} routes, none redirected`);
+    await shot(ex, "15-existing-member-last-route-375");
+    await ex.context().close();
+    // The new member: sent to setup at sign-in, once; then free to move in that session.
+    const nm = await signIn(NEW3, 375);
+    await nm.waitForURL(/\/onboarding/, { timeout: 30000 }).catch(() => {});
+    check(15, 375, "a new member is sent to setup at sign-in", nm.url().includes("/onboarding"), nm.url().replace(PANEL, ""));
+    const again = [];
+    for (const r of ["/dashboard", "/applications", "/settings", "/dashboard"]) {
+      await visit(nm, r, 5000);
+      if (!nm.url().startsWith(`${PANEL}${r}`)) again.push(`${r} -> ${nm.url().replace(PANEL, "")}`);
+    }
+    check(15, 375, "then moves freely: not redirected again in that session", again.length === 0, again.join("; ") || "4 visits, none redirected");
+    await nm.context().close();
   });
 
   // ---- Members A and B are made at their first sign-in, then completed with seeds.
