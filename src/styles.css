@@ -394,3 +394,26 @@
     scroll-behavior: auto !important;
   }
 }
+
+/* Genesis consistency net (coordinator, owner's review of the preview): older feature components still draw square,
+   opaque boxes ("border border-border bg-background/bg-card"). Every bordered container is rounded, and an opaque
+   container becomes glass, so no screen shows the old UI. :where() keeps this at zero specificity: any component that
+   sets its own radius or background still wins. Inputs and selects keep their solid fill. */
+@layer components {
+  :where(div, section, ul, ol, p, li, article, aside, details, pre, table).border {
+    border-radius: calc(var(--radius) + 2px);
+    border-color: var(--glass-border);
+  }
+  :where(ul, ol, table).border {
+    overflow: hidden;
+  }
+  :where(div, section, ul, ol, article, aside, details).border.bg-background,
+  :where(div, section, ul, ol, article, aside, details).border.bg-card {
+    background-color: var(--glass-fill);
+    -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(140%);
+    backdrop-filter: blur(var(--glass-blur)) saturate(140%);
+  }
+  :where(input, select, textarea).border {
+    border-radius: calc(var(--radius) - 4px);
+  }
+}

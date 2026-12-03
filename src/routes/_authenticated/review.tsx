@@ -360,7 +360,7 @@ function Review() {
       <FoundationCard />
 
       {/* A. Needs your attention (always open) */}
-      <section className="space-y-4 border border-border bg-card p-4" aria-labelledby="needs-attention-title">
+      <section className="glass-card space-y-4 p-5" aria-labelledby="needs-attention-title">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="space-y-1">
             <h1 id="needs-attention-title" className="text-base font-medium">Needs your attention</h1>
@@ -390,13 +390,11 @@ function Review() {
           {resolveQ.data?.ready ? (
             <Button
               type="button"
-              size="sm"
-              variant="outline"
-              className="min-h-10 shrink-0"
+              className="min-h-11 shrink-0"
               disabled={resolveBusy || Boolean(resolveQ.data.pending)}
               onClick={() => void onStartResolveAll()}
             >
-              {resolveBusy ? "Starting…" : "Resolve All & Resume"}
+              {resolveBusy ? "Starting…" : "Resolve all"}
             </Button>
           ) : null}
         </div>
