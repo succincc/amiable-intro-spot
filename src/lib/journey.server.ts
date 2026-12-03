@@ -63,6 +63,17 @@ async function standingOf(db: JourneyDb): Promise<Standing> {
 
 /** Everything the journey is read from, as booleans and counts. */
 export async function loadFacts(db: JourneyDb): Promise<JourneyFacts> {
+  // The review, as the onboarding review card reads it: started with the rest,
+  // not after it (P0, 3 Dec). Its failure is still this read's failure.
+  const reviewLoad = import("@/lib/review.server").then(({ loadReview }) => loadReview(db));
+  reviewLoad.catch(() => undefined);
+  // A query starts when it is awaited: Promise.resolve starts it now.
+  const marksLoad = Promise.resolve(
+    db
+      .from("review_marks")
+      .select("item,state,value")
+      .in("item", ["fact:work_authorized", "fact:needs_sponsorship"]),
+  );
   const [standing, profileRes, tokenRes, syncRes, cfgRes, keyRes] = await Promise.all([
     standingOf(db),
     db.from("profile").select("*").eq("id", 1).maybeSingle(),
@@ -95,15 +106,14 @@ export async function loadFacts(db: JourneyDb): Promise<JourneyFacts> {
 
   // What the review's record holds of the two U.S. questions (provenance.ts).
   const { confirmedFact } = await import("@/lib/provenance");
-  const marksRes = await db
-    .from("review_marks")
-    .select("item,state,value")
-    .in("item", ["fact:work_authorized", "fact:needs_sponsorship"]);
-  const factMarks = (marksRes.error ? [] : (marksRes.data ?? [])) as Array<{ item: string; state: string; value: string | null }>;
+  const marksRes = await marksLoad;
+  const factMarks = (marksRes.error ? [] : (marksRes.data ?? [])) as Array<{
+    item: string;
+    state: string;
+    value: string | null;
+  }>;
 
-  // The review, as the onboarding review card reads it.
-  const { loadReview } = await import("@/lib/review.server");
-  const { review, ready } = await loadReview(db);
+  const { review, ready } = await reviewLoad;
   // Not the standing choices for voluntary self-identification (selfid.ts):
   // nothing is assumed or sent where none is made, so none is ever a
   // precondition of anything.
@@ -130,8 +140,16 @@ export async function loadFacts(db: JourneyDb): Promise<JourneyFacts> {
       hasResumeFile: has(p?.["resume_file_path"]),
       hasPlace: placeOnFile(p as Record<string, unknown> | null),
       workAuth: {
-        authorized: confirmedFact("work_authorized", p as Record<string, unknown> | null, factMarks),
-        sponsorship: confirmedFact("needs_sponsorship", p as Record<string, unknown> | null, factMarks),
+        authorized: confirmedFact(
+          "work_authorized",
+          p as Record<string, unknown> | null,
+          factMarks,
+        ),
+        sponsorship: confirmedFact(
+          "needs_sponsorship",
+          p as Record<string, unknown> | null,
+          factMarks,
+        ),
       },
       autopilot: p?.["autopilot"] === true,
       autoReply: p?.["auto_reply"] === true,
@@ -481,9 +499,12 @@ export async function readActivity(db: JourneyDb, days = 14, limit = 50): Promis
   const known = new Set(jobs.map((j) => j.id));
   const named = [
     ...new Set(
-      [...emails.map((e) => e.job_id), ...assessments.map((a) => a.job_id), ...heldFor, ...notices.map((n) => n.job_id)].filter(
-        (id): id is string => !!id && !known.has(id),
-      ),
+      [
+        ...emails.map((e) => e.job_id),
+        ...assessments.map((a) => a.job_id),
+        ...heldFor,
+        ...notices.map((n) => n.job_id),
+      ].filter((id): id is string => !!id && !known.has(id)),
     ),
   ];
   if (named.length) {

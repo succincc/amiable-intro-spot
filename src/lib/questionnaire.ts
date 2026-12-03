@@ -98,11 +98,49 @@ export function firmOf(company: unknown): string {
     .trim();
 }
 
+// Compiled once: questionKey runs for every answer against every stop of every
+// parked posting, and building these per call was most of the dashboard's time
+// (P0, 3 Dec: getJourney 108 s on 535 postings and 1,500 answers).
+const SPELLING_RES: Array<[RegExp, string]> = SPELLINGS.map(([from, to]) => [
+  new RegExp(`\\b${from}\\b`, "g"),
+  to,
+]);
+const NUMBER_RES: Array<[RegExp, string]> = NUMBER_WORDS.map(([from, to]) => [
+  new RegExp(`\\b${from}\\b`, "g"),
+  to,
+]);
+const FIRM_RES = new Map<string, RegExp>();
+function firmRe(firm: string): RegExp {
+  let re = FIRM_RES.get(firm);
+  if (!re) {
+    if (FIRM_RES.size > 5000) FIRM_RES.clear();
+    re = new RegExp(`\\b${firm}s?\\b`, "g");
+    FIRM_RES.set(firm, re);
+  }
+  return re;
+}
+/** questionKey's results, by employer and wording: it is pure, and asked the same thing many times over. */
+const KEYS = new Map<string, string>();
+const KEYS_MAX = 50_000;
+
 export function questionKey(question: unknown, company: unknown = ""): string {
-  let t = String(question ?? "")
-    .toLowerCase()
-    .normalize("NFKD")
-    .replace(/[̀-ͯ]/g, "");
+  const q = String(question ?? "");
+  const c = String(company ?? "");
+  const memo = `${c}\u0000${q}`;
+  const hit = KEYS.get(memo);
+  if (hit !== undefined) return hit;
+  const out = computeQuestionKey(q, c);
+  if (KEYS.size >= KEYS_MAX) KEYS.clear();
+  KEYS.set(memo, out);
+  return out;
+}
+
+/** The wording as far as the employer's name: the same for every employer. */
+const STAGES = new Map<string, string>();
+function beforeFirm(question: string): string {
+  const hit = STAGES.get(question);
+  if (hit !== undefined) return hit;
+  let t = question.toLowerCase().normalize("NFKD").replace(/[̀-ͯ]/g, "");
   t = t.replace(
     /[([]\s*(required|optional|if applicable|select one|choose one|please select|please choose|yes\s*\/\s*no|y\s*\/\s*n)\s*[)\]]/g,
     " ",
@@ -112,24 +150,51 @@ export function questionKey(question: unknown, company: unknown = ""): string {
   t = t.replace(/\*+/g, " ");
   t = t.replace(/^\s*q(uestion)?\s*\d{1,2}\s*[.):-]\s*/, "").replace(/^\s*\d{1,2}\s*[.)]\s+/, "");
   t = t.replace(/&/g, " and ");
-  const firm = firmOf(company);
   t = t
     .replace(/['’]/g, "")
     .replace(/[^a-z0-9+ ]+/g, " ")
     .replace(/\s+/g, " ")
     .trim();
   t = t.replace(/^please /, "").replace(/ (yes or no|yes no|y n)$/, "");
-  if (firm.length >= 3) t = t.replace(new RegExp(`\\b${firm}s?\\b`, "g"), "this employer");
-  t = t
+  if (STAGES.size >= KEYS_MAX) STAGES.clear();
+  STAGES.set(question, t);
+  return t;
+}
+
+/** The wording from the employer's name on. */
+function afterFirm(t0: string): string {
+  let t = t0
     .replace(/\b(this|our) (company|organization|organisation|firm|business)\b/g, "this employer")
     .replace(
       /this employer( (inc|llc|ltd|corp|corporation|co|company|group|holdings))+\b/g,
       "this employer",
     );
-  for (const [from, to] of SPELLINGS) t = t.replace(new RegExp(`\\b${from}\\b`, "g"), to);
+  for (const [re, to] of SPELLING_RES) t = t.replace(re, to);
   t = t.replace(/\b(the )?(united states of america|united states|u s a|u s|usa)\b/g, "us");
-  for (const [from, to] of NUMBER_WORDS) t = t.replace(new RegExp(`\\b${from}\\b`, "g"), to);
+  for (const [re, to] of NUMBER_RES) t = t.replace(re, to);
   return t.replace(/\s+/g, " ").trim();
+}
+
+const FIRMS = new Map<string, string>();
+function firmCached(company: string): string {
+  let f = FIRMS.get(company);
+  if (f === undefined) {
+    if (FIRMS.size > 5000) FIRMS.clear();
+    f = firmOf(company);
+    FIRMS.set(company, f);
+  }
+  return f;
+}
+
+function computeQuestionKey(question: string, company: string): string {
+  const t = beforeFirm(question);
+  const firm = firmCached(company);
+  // Only a wording that names the employer reads differently for it; every
+  // other wording's key is the same for every employer, and is shared.
+  if (firm.length >= 3 && t.includes(firm))
+    return afterFirm(t.replace(firmRe(firm), "this employer"));
+  if (!company) return afterFirm(t);
+  return questionKey(question, "");
 }
 
 // --------------------------------------------------------------------------
@@ -181,7 +246,8 @@ export function itemCut(bare: string, last: boolean, whole: string): boolean {
   if (/(\.\.\.|…)$/.test(b)) return true;
   if (/\?\s*\**$/.test(b)) return false;
   const w = String(whole ?? "");
-  if (/\beach item (?:is |below )?named whole\b/i.test(w)) return Boolean(last) && [299, 300, 599, 600].includes(w.length);
+  if (/\beach item (?:is |below )?named whole\b/i.test(w))
+    return Boolean(last) && [299, 300, 599, 600].includes(w.length);
   return [59, 60, 69, 70].includes(b.length) || (Boolean(last) && w.length >= 299);
 }
 
@@ -779,13 +845,54 @@ export function buildQuestionnaire(input: {
   const held = input.held ?? [];
   const waiting = input.answers.filter((a) => blank(a.answer));
   const given = input.answers.filter((a) => !blank(a.answer) && a.confirmed === true);
-  const keysOf = (a: AnswerRow, company: string | null) =>
-    [
-      ...new Set([
-        questionKey(a.question ?? "", company ?? ""),
-        questionKey(a.q_key, company ?? ""),
-      ]),
-    ].filter(Boolean);
+  // Each answer's keys for each employer, worked out once (P0, 3 Dec: this was
+  // recomputed for every answer at every stop of every posting). An answer's
+  // keys differ by employer only where its wording names that employer.
+  const keyCache = new Map<string, WeakMap<AnswerRow, string[]>>();
+  const keysFor = (a: AnswerRow, c: string): string[] => {
+    let byAnswer = keyCache.get(c);
+    if (!byAnswer) keyCache.set(c, (byAnswer = new WeakMap()));
+    let keys = byAnswer.get(a);
+    if (!keys) {
+      keys = [...new Set([questionKey(a.question ?? "", c), questionKey(a.q_key, c)])].filter(
+        Boolean,
+      );
+      byAnswer.set(a, keys);
+    }
+    return keys;
+  };
+  const keysOf = (a: AnswerRow, company: string | null): string[] => {
+    const c = company ?? "";
+    const firm = firmCached(c);
+    const named =
+      firm.length >= 3 &&
+      (beforeFirm(String(a.question ?? "")).includes(firm) ||
+        beforeFirm(String(a.q_key ?? "")).includes(firm));
+    return keysFor(a, named ? c : "");
+  };
+  // The answers under each exact key, for each employer, in their order: a
+  // stop asked whole matches only its own key (keyMatches), so it is looked up.
+  type Index = { given: Map<string, AnswerRow[]>; waiting: Map<string, AnswerRow[]> };
+  const indexes = new Map<string, Index>();
+  const indexFor = (company: string | null): Index => {
+    const c = company ?? "";
+    let ix = indexes.get(c);
+    if (!ix) {
+      const build = (rows: AnswerRow[]) => {
+        const m = new Map<string, AnswerRow[]>();
+        for (const a of rows)
+          for (const k of keysOf(a, c)) {
+            const list = m.get(k);
+            if (list) list.push(a);
+            else m.set(k, [a]);
+          }
+        return m;
+      };
+      ix = { given: build(given), waiting: build(waiting) };
+      indexes.set(c, ix);
+    }
+    return ix;
+  };
 
   type Acc = {
     group: Omit<
@@ -821,9 +928,11 @@ export function buildQuestionnaire(input: {
       // answered (answerpath.mjs everyWholeAnswered): one answered of two
       // that start alike says nothing of which it is, and the posting would
       // be counted as answered while it waits (mx/answers, 30 Nov 2026).
-      const answeredBy = given.filter((a) =>
-        keysOf(a, company).some((k) => keyMatches(stopKey, s.cut, k) && !notTheirs(a, k, held)),
-      );
+      const answeredBy = s.cut
+        ? given.filter((a) =>
+            keysOf(a, company).some((k) => keyMatches(stopKey, true, k) && !notTheirs(a, k, held)),
+          )
+        : (indexFor(company).given.get(stopKey) ?? []).filter((a) => !notTheirs(a, stopKey, held));
       if (answeredBy.length) {
         if (!s.cut) continue;
         const answeredKeys = new Set(answeredBy.flatMap((a) => keysOf(a, company)));
@@ -836,9 +945,9 @@ export function buildQuestionnaire(input: {
         if (!unanswered.length) continue;
       }
       // The full writing, where the applier recorded the question as it met it.
-      const rows = waiting.filter((a) =>
-        keysOf(a, company).some((k) => keyMatches(stopKey, s.cut, k)),
-      );
+      const rows = s.cut
+        ? waiting.filter((a) => keysOf(a, company).some((k) => keyMatches(stopKey, true, k)))
+        : (indexFor(company).waiting.get(stopKey) ?? []);
       const fullKeys = [
         ...new Set(rows.map((a) => questionKey(a.question ?? a.q_key, company ?? ""))),
       ];

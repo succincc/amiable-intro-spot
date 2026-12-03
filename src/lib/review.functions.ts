@@ -41,7 +41,10 @@ export const listReview = createServerFn({ method: "POST" })
   .handler(async ({ context }): Promise<ReviewResult> => {
     const { loadReview } = await import("@/lib/review.server");
     const { publicItem } = await import("@/lib/review");
-    const { review, ready } = await loadReview(context.supabase as unknown as Db);
+    const { bindUser } = await import("@/lib/sessionowner");
+    const { review, ready } = await loadReview(
+      bindUser(context.supabase, (context as { userId?: unknown }).userId) as unknown as Db,
+    );
     return {
       ready,
       items: review.entries.map(publicItem),
@@ -90,7 +93,10 @@ export const confirmShownFacts = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: { items: { key: string; answer: string }[] }) => ({
     items: (Array.isArray(d?.items) ? d.items : [])
-      .map((i) => ({ key: String(i?.key ?? "").slice(0, 120), answer: String(i?.answer ?? "").slice(0, 200) }))
+      .map((i) => ({
+        key: String(i?.key ?? "").slice(0, 120),
+        answer: String(i?.answer ?? "").slice(0, 200),
+      }))
       .filter((i) => /^(fact|statement):[a-z_0-9]+$/.test(i.key) && i.answer.trim() !== "")
       .slice(0, 12),
   }))
@@ -101,8 +107,13 @@ export const confirmShownFacts = createServerFn({ method: "POST" })
     let saved = 0;
     let reconsidered = 0;
     for (const i of bulkConfirmable(data.items).confirm) {
-      const r = await saveReviewItem(context.supabase as unknown as Db, { key: i.key, answer: i.answer, skip: false });
-      if (!r.ok) return saved ? { ok: false, message: `${saved} confirmed; then: ${r.message}` } : r;
+      const r = await saveReviewItem(context.supabase as unknown as Db, {
+        key: i.key,
+        answer: i.answer,
+        skip: false,
+      });
+      if (!r.ok)
+        return saved ? { ok: false, message: `${saved} confirmed; then: ${r.message}` } : r;
       saved += r.saved;
       reconsidered += r.reconsidered;
     }

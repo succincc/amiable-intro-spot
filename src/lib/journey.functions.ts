@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { bindUser } from "@/lib/sessionowner";
 import { testClaims } from "@/lib/testfence";
 import type {
   ActivityResult,
@@ -31,7 +32,10 @@ import type {
 // taken from the caller.
 // ============================================================================
 
-const session = (context: { supabase: unknown }) => context.supabase as unknown as JourneyDb;
+// Bound to the verified person (sessionowner.ts): the journey and the
+// activity, asked together, share one load of the review.
+const session = (context: { supabase: unknown; userId?: unknown }) =>
+  bindUser(context.supabase, context.userId) as unknown as JourneyDb;
 
 /** The first full reading START asks for (watch.yml's `backfill`), as the dashboard's START did. */
 async function wakeBackfill(): Promise<boolean> {
@@ -66,7 +70,11 @@ export const setAutopilotRunning = createServerFn({ method: "POST" })
   .handler(async ({ context, data }): Promise<SwitchResult> => {
     const { setRunning } = await import("@/lib/journey.server");
     // A test account never starts a real workflow (testfence.ts): its START is recorded, nothing is woken.
-    return setRunning(session(context), data.on, testClaims((context as { claims?: unknown }).claims) ? async () => false : wakeBackfill);
+    return setRunning(
+      session(context),
+      data.on,
+      testClaims((context as { claims?: unknown }).claims) ? async () => false : wakeBackfill,
+    );
   });
 
 export const getActivity = createServerFn({ method: "POST" })

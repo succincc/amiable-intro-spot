@@ -23,6 +23,7 @@ import {
   type WaitingJob,
 } from "@/lib/questionnaire";
 import { answerFromGiven } from "@/lib/knowledge";
+import { ownerOf } from "@/lib/sessionowner";
 import { SELFID_ITEM, selfIdSave, type SelfIdCategory } from "@/lib/selfid";
 import {
   buildReview,
@@ -46,13 +47,22 @@ export async function pages<T>(
   query: (from: number) => PromiseLike<{ data: unknown; error: Err }>,
   most = 20_000,
 ): Promise<T[]> {
+  // The first page alone; past a full one, the next ones four at a time
+  // rather than one after another (P0, 3 Dec: a person with thousands of
+  // postings waited on ten round trips in a row). Same rows, same order.
   const out: T[] = [];
-  for (let from = 0; from < most; from += 1000) {
-    const { data, error } = await query(from);
-    if (error) throw new Error(error.message);
-    const rows = (data ?? []) as T[];
+  const take = (r: { data: unknown; error: Err }) => {
+    if (r.error) throw new Error(r.error.message);
+    const rows = (r.data ?? []) as T[];
     out.push(...rows);
-    if (rows.length < 1000) break;
+    return rows.length === 1000;
+  };
+  if (most <= 0 || !take(await query(0))) return out;
+  for (let from = 1000; from < most;) {
+    const batch: number[] = [];
+    for (let k = 0; k < 4 && from < most; k++, from += 1000) batch.push(from);
+    const results = await Promise.all(batch.map((f) => query(f)));
+    for (const r of results) if (!take(r)) return out;
   }
   return out;
 }
@@ -150,7 +160,26 @@ export async function loadIntel(supabase: Db): Promise<boolean> {
   return intel?.on === true;
 }
 
+/**
+ * The signed-in person a session belongs to, where the server function said
+ * (sessionowner.ts bindUser): two reads of the same person's review at the same moment (the
+ * dashboard asks for the journey and the activity together) share one load.
+ * Nothing is kept once a load is done, so nothing read is ever stale, and a
+ * load is shared only between sessions of the same verified person.
+ */
+const LOADING = new Map<string, Promise<{ review: Review; ready: boolean }>>();
+
 export async function loadReview(supabase: Db): Promise<{ review: Review; ready: boolean }> {
+  const who = ownerOf(supabase);
+  if (!who) return loadReviewNow(supabase);
+  const going = LOADING.get(who);
+  if (going) return going;
+  const p = loadReviewNow(supabase).finally(() => LOADING.delete(who));
+  LOADING.set(who, p);
+  return p;
+}
+
+async function loadReviewNow(supabase: Db): Promise<{ review: Review; ready: boolean }> {
   const [profile, jobs, answers, marks, employers, intel] = await Promise.all([
     loadProfile(supabase),
     loadParked(supabase),
