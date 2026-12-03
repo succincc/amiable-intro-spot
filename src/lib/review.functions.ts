@@ -77,7 +77,15 @@ export const saveReview = createServerFn({ method: "POST" })
   }))
   .handler(async ({ context, data }): Promise<SaveResult> => {
     const { saveReviewItem } = await import("@/lib/review.server");
-    return saveReviewItem(context.supabase as unknown as Db, data);
+    const r = await saveReviewItem(context.supabase as unknown as Db, data);
+    // A saved answer is applied without a press of Resolve All (P0, 3 Dec).
+    if (r.ok && !data.skip) {
+      const { requestPass } = await import("@/lib/resolveall.server");
+      await requestPass(context.supabase, (context as { claims?: unknown }).claims, {
+        fromSave: true,
+      });
+    }
+    return r;
   });
 
 /**

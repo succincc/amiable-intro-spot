@@ -20,7 +20,9 @@ async function mine(context: { supabase: unknown; userId: string }): Promise<Any
 }
 
 const yesNo = (v: unknown): "Yes" | "No" | null => {
-  const t = String(v ?? "").trim().toLowerCase();
+  const t = String(v ?? "")
+    .trim()
+    .toLowerCase();
   return t === "yes" ? "Yes" : t === "no" ? "No" : null;
 };
 
@@ -43,9 +45,15 @@ export const confirmWorkAuthorization = createServerFn({ method: "POST" })
     for (const [field, value] of pairs) {
       const { error: markErr } = await sb
         .from("review_marks")
-        .upsert({ item: `fact:${field}`, state: "confirmed", value, at }, { onConflict: "user_id,item" });
+        .upsert(
+          { item: `fact:${field}`, state: "confirmed", value, at },
+          { onConflict: "user_id,item" },
+        );
       if (markErr) return { ok: false as const, message: String(markErr.message ?? markErr) };
     }
+    // A saved answer is applied without a press of Resolve All (P0, 3 Dec).
+    const { requestPass } = await import("@/lib/resolveall.server");
+    await requestPass(sb, (context as { claims?: unknown }).claims, { fromSave: true });
     return { ok: true as const, saved: pairs.length };
   });
 
@@ -60,9 +68,21 @@ export const sensitiveProvenance = createServerFn({ method: "POST" })
     const { provenanceOf } = await import("@/lib/provenance");
     const { profileFieldFor } = await import("@/lib/questionnaire");
     const { data: profile } = await sb.from("profile").select("*").eq("id", 1).maybeSingle();
-    const { data: marks } = await sb.from("review_marks").select("item,state,value").or("item.like.fact:*,item.like.selfid:*").limit(500);
-    const { data: answers } = await sb.from("answers").select("q_key,answer,provenance").eq("provenance", "person").limit(2000);
-    return { provenance: provenanceOf(profile ?? {}, marks ?? [], answers ?? [], (q) => profileFieldFor(q)) };
+    const { data: marks } = await sb
+      .from("review_marks")
+      .select("item,state,value")
+      .or("item.like.fact:*,item.like.selfid:*")
+      .limit(500);
+    const { data: answers } = await sb
+      .from("answers")
+      .select("q_key,answer,provenance")
+      .eq("provenance", "person")
+      .limit(2000);
+    return {
+      provenance: provenanceOf(profile ?? {}, marks ?? [], answers ?? [], (q) =>
+        profileFieldFor(q),
+      ),
+    };
   });
 
 /**
@@ -77,9 +97,22 @@ export const workAuthState = createServerFn({ method: "POST" })
     const sb = await mine(context);
     const { confirmedFact } = await import("@/lib/provenance");
     const { profileFieldFor } = await import("@/lib/questionnaire");
-    const { data: profile } = await sb.from("profile").select("work_authorized,needs_sponsorship").eq("id", 1).maybeSingle();
-    const { data: marks } = await sb.from("review_marks").select("item,state,value").in("item", ["fact:work_authorized", "fact:needs_sponsorship"]).limit(10);
-    const { data: answers } = await sb.from("answers").select("q_key,answer,provenance").eq("provenance", "person").limit(2000);
-    const pick = (f: string) => yesNo(confirmedFact(f, profile ?? {}, marks ?? [], answers ?? [], (q) => profileFieldFor(q)));
+    const { data: profile } = await sb
+      .from("profile")
+      .select("work_authorized,needs_sponsorship")
+      .eq("id", 1)
+      .maybeSingle();
+    const { data: marks } = await sb
+      .from("review_marks")
+      .select("item,state,value")
+      .in("item", ["fact:work_authorized", "fact:needs_sponsorship"])
+      .limit(10);
+    const { data: answers } = await sb
+      .from("answers")
+      .select("q_key,answer,provenance")
+      .eq("provenance", "person")
+      .limit(2000);
+    const pick = (f: string) =>
+      yesNo(confirmedFact(f, profile ?? {}, marks ?? [], answers ?? [], (q) => profileFieldFor(q)));
     return { authorized: pick("work_authorized"), sponsorship: pick("needs_sponsorship") };
   });

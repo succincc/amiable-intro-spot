@@ -35,9 +35,22 @@ export type ResolveItem = {
   cut: boolean;
   /** asr/rec (asklayer.mjs): whose turn it is. A pass kept before this was written says "yours", as the page did. */
   layer: ResolveLayer;
+  /**
+   * The person has answered this since the pass that listed it (P0, 3 Dec):
+   * no longer theirs to answer; ApplyNow applies it on the next pass, which
+   * a save starts (requestPass). Never dropped from the list: a question the
+   * pass still asks after the answer is a different one and returns as theirs.
+   */
+  answeredSincePass?: boolean;
 };
 
-export const RESOLVE_LAYERS = ["yours", "researchable", "recognition", "form execution", "external"] as const;
+export const RESOLVE_LAYERS = [
+  "yours",
+  "researchable",
+  "recognition",
+  "form execution",
+  "external",
+] as const;
 export type ResolveLayer = (typeof RESOLVE_LAYERS)[number];
 
 export type ResolvePassView = {
@@ -118,9 +131,14 @@ function view(row: PassRow | null | undefined): ResolvePassView | null {
       postings: Number(e.postings) || 0,
       freesAlone: Number(e.frees_alone) || 0,
       freesInOrder: Number(e.frees_in_order) || 0,
-      freedSoFar: e.freed_so_far === null || e.freed_so_far === undefined ? null : Number(e.freed_so_far) || 0,
+      freedSoFar:
+        e.freed_so_far === null || e.freed_so_far === undefined
+          ? null
+          : Number(e.freed_so_far) || 0,
       cut: e.cut === true,
-      layer: (RESOLVE_LAYERS as readonly string[]).includes(String(e.layer)) ? (e.layer as ResolveLayer) : "yours",
+      layer: (RESOLVE_LAYERS as readonly string[]).includes(String(e.layer))
+        ? (e.layer as ResolveLayer)
+        : "yours",
     })),
   };
 }
@@ -159,7 +177,103 @@ export async function readResolve(db: Db, now: Date = new Date()): Promise<Resol
   const age = requestedAt ? now.getTime() - Date.parse(requestedAt) : 0;
   const stalled = waiting && Number.isFinite(age) && age >= STALE_MS;
   const pending = waiting && !stalled;
-  return { ready: true, last: view(newest), requestedAt, pending, stalled, waitingPostings };
+  const last = view(newest);
+  if (last && last.remaining.length) {
+    const answered = await answeredAt(db);
+    const passAt = Date.parse(last.at);
+    for (const item of last.remaining) {
+      const at = answered.get(item.ask);
+      if (at !== undefined && (!Number.isFinite(passAt) || at > passAt)) {
+        item.answeredSincePass = true;
+        item.layer = "recognition";
+      }
+    }
+  }
+  return { ready: true, last, requestedAt, pending, stalled, waitingPostings };
+}
+
+/**
+ * When the person last answered each thing a pass can ask of them, as the
+ * pass names it: "fact:<field>" and "statement:<id>" from their confirmed
+ * review marks, "standing:<key>" from their standing answers. A read that
+ * fails gives nothing (the list then stays as the pass left it).
+ */
+export async function answeredAt(db: Db): Promise<Map<string, number>> {
+  const out = new Map<string, number>();
+  const put = (ask: string, at: unknown) => {
+    const t = Date.parse(String(at ?? ""));
+    if (ask && Number.isFinite(t) && t > (out.get(ask) ?? -Infinity)) out.set(ask, t);
+  };
+  const [marks, standing] = await Promise.all([
+    Promise.resolve(
+      db.from("review_marks").select("item,state,value,at").eq("state", "confirmed").limit(5000),
+    ).catch(() => ({ data: null, error: true })),
+    Promise.resolve(db.from("profile").select("standing_answers").limit(1).maybeSingle()).catch(
+      () => ({ data: null, error: true }),
+    ),
+  ]);
+  if (!marks.error)
+    for (const m of (marks.data ?? []) as Array<{ item?: string; value?: unknown; at?: unknown }>)
+      if (String(m.value ?? "").trim() && /^(fact|statement):/.test(String(m.item ?? "")))
+        put(String(m.item), m.at);
+  const own = (standing.data as { standing_answers?: unknown } | null)?.standing_answers;
+  if (!standing.error && own && typeof own === "object")
+    for (const [key, v] of Object.entries(own as Record<string, { value?: unknown; at?: unknown }>))
+      if (v && String(v.value ?? "").trim()) put(`standing:${key}`, v.at);
+  return out;
+}
+
+/** The engine's resolve pass is asked for at most this often by saves (the button is never throttled). */
+export const SAVE_PASS_EVERY_MS = 5 * 60 * 1000;
+
+/**
+ * Start the engine's resolve pass (answers.yml, event `resolve`), as the
+ * Resolve All button does. With `fromSave`, a pass already asked for in the
+ * last few minutes and not yet landed is enough: the newest waiting run
+ * reads every answer saved by then. A test account never starts one.
+ */
+export async function requestPass(
+  db: Db,
+  claims: unknown,
+  opts: { fromSave?: boolean; now?: Date; fetchFn?: typeof fetch } = {},
+): Promise<boolean> {
+  const { testClaims } = await import("@/lib/testfence");
+  const token = process.env["GITHUB_TOKEN"];
+  const repo = process.env["GITHUB_REPO"];
+  if (!token || !repo || testClaims(claims)) return false;
+  if (opts.fromSave) {
+    const now = (opts.now ?? new Date()).getTime();
+    const { data } = await db
+      .from("resolve_passes")
+      .select("at,requested_at")
+      .eq("source", "button")
+      .limit(1);
+    const row = ((data ?? []) as Array<{ at?: string | null; requested_at?: string | null }>)[0];
+    const asked = Date.parse(String(row?.requested_at ?? ""));
+    const landed = Date.parse(String(row?.at ?? ""));
+    if (Number.isFinite(asked) && now - asked < SAVE_PASS_EVERY_MS && !(landed >= asked))
+      return true;
+  }
+  try {
+    const res = await (opts.fetchFn ?? fetch)(`https://api.github.com/repos/${repo}/dispatches`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        Accept: "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+        "Content-Type": "application/json",
+        "User-Agent": "ApplyNow",
+      },
+      body: JSON.stringify({ event_type: "resolve" }),
+      signal: AbortSignal.timeout(15_000),
+    });
+    const started = res.status === 204;
+    // Marked only once the pass is on its way, so the page never waits on one that never started.
+    if (started) await markRequested(db);
+    return started;
+  } catch {
+    return false;
+  }
 }
 
 /** Marks the button's request (so the page can tell when its result lands). */
