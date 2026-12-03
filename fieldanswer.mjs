@@ -88,7 +88,10 @@ export function statesListed(k) {
 }
 
 export function fieldAnswer(question, lines = [], p = {}, facts = {}) {
-  const k = labelKey(question);
+  // asr/qz (production resolve run 47087550507, "Legal Address - Country" on 9 postings): the person's own address named
+  // as such ("legal / home / current / mailing / residential / permanent address") before one of its parts is that
+  // part. Never a bare "address" (an employer's address block may be labelled so) and never a work history's.
+  const k = workHistoryAddressAsked(question) ? labelKey(question) : labelKey(question).replace(/^(?:(?:your|the) )?(?:legal|home|current|mailing|residential|permanent|primary) (?:home |residential |street )?address (?=(?:country|country region|city|town|state|state province|province|zip|zip code|postal code|zip postal code|postcode)$)/, "");
   if (!k) return null;
   const L = (lines ?? []).map(text).filter(Boolean);
   const n = nameParts(p ?? {});
@@ -107,7 +110,7 @@ export function fieldAnswer(question, lines = [], p = {}, facts = {}) {
   }
   if (/^(zip|zip code|postal code|zip postal code|postcode)$/.test(k)) return L.length ? null : free(text(p.postal_code), "the postal code on the person's profile", []);
   if (/^(country|country region|country of residence)$/.test(k)) return free(text(p.country), "the country on the person's profile", L);
-  if (/^where do you (currently )?(reside|live)$|^(current )?(city and state|location) of residence$/.test(k)) {
+  if (/^where do you (currently )?(reside|live)$|^(current )?(city and state|location) of residence$|^what is your current (location|city and state)$/.test(k)) {
     const c = text(p.city);
     const s = stateOf(p ?? {});
     return !L.length && c && s ? { answer: `${c}, ${s}`, why: "the city and state on the person's profile" } : null;

@@ -41,7 +41,7 @@ function leftOut(part: string[], whole: string[], cutShort = false): string[] | 
   return dropped;
 }
 
-export function onceAsked(label: unknown): string {
+function onceAskedAtMark(label: unknown): string {
   const raw = String(label ?? "")
     .replace(/\s+/g, " ")
     .trim();
@@ -124,4 +124,41 @@ export function onceAsked(label: unknown): string {
     if (ck[0] !== fk[0] && !field) return raw;
   }
   return first;
+}
+
+// asr/qz: the engine's copiedByWords, word for word (a doubled label with no question mark between its copies, or the
+// first copy's own examples after its mark).
+function copiedByWords(raw: string): string {
+  const fw = wordsOf(raw);
+  if (fw.length < 10) return raw;
+  const head = fw.slice(0, 4).map((w) =>
+    w
+      .split("")
+      .map((ch) => ch.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
+      .join("['\u2019]?"),
+  );
+  const re = new RegExp(`(^|[^a-z0-9+])${head.join("[^a-z0-9+]+")}(?![a-z0-9+])`, "gi");
+  const bare = (x: string) => wordsOf(x.replace(/\([^)]*\)/g, " "));
+  for (const m of raw.matchAll(re)) {
+    const at = (m.index ?? 0) + (m[1] ?? "").length;
+    if (at === 0) continue;
+    const first = raw.slice(0, at).trim();
+    const second = raw.slice(at).trim();
+    const fk = wordsOf(first);
+    const sk = wordsOf(second);
+    if (sk.length < 3 || sk.length * 3 < Math.min(fk.length, 30) || sk[0] !== fk[0]) continue;
+    const cut = !/[?.)]$/.test(second);
+    const dropped = leftOut(sk, fk, cut) ?? leftOut(bare(second), bare(first), cut);
+    if (!dropped || dropped.length > 3 || dropped.some((w) => NEGATION.has(w))) continue;
+    return first;
+  }
+  return raw;
+}
+
+export function onceAsked(label: unknown): string {
+  const raw = String(label ?? "")
+    .replace(/\s+/g, " ")
+    .trim();
+  const once = onceAskedAtMark(label);
+  return once !== raw ? once : copiedByWords(raw);
 }

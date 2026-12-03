@@ -151,3 +151,10 @@ Accuracy 146 cases 0 wrong; parity 48 of 48; unit 1503 of 1503.
 | # | Requirement | Status | Evidence |
 |---|---|---|---|
 | Q5 | I-9 ability ("can you provide verification of your identity and right to work", U.S.) answered Yes from both confirmed U.S. facts | built, OFF (`QZ_I9_ABILITY=1`): owner decision (REC's hand labels and the 3 Dec judgement call these the person's) | `i9ability.mjs`; on: production diagnostic items 1, 2, 6 and 10 (about 11 postings, the first only for a U.S. posting); benchmark +2 wordings, both against hand labels "P" (lines 129, 130); never which documents, another country, one fact only |
+| Q6 | A doubled label with no question mark between its copies, or with the first copy's examples after its mark (production items 5, 17 and the "file, transfer, and/or sponsor" shape), read once | done (isolated) | `labelagain.mjs copiedByWords` and the panel's twin `src/lib/labelagain.ts` (labelagain.test.ts holds them equal); main left "...visa status (e.g., h-1b visa status) will you now ... require the company to file, transfer, and/or an immigration case ..." unchanged (read as compound); now one question, settled "No" from the confirmed fact; accuracy +4 cases (incl. nofacts and another country: still the person's) |
+| Q7 | The person's own address parts ("Legal Address - Country", 9 postings) and "What is your current location?" | done (isolated) | `fieldanswer.mjs`; never a bare "Address - Country" or a work history's address; accuracy +2 |
+| Q8 | What the one history statement would settle | in the diagnostic | `qzero.mjs whatIf/historyComplete`: one line, "employment history confirmed complete ... if confirmed Yes now: open items settled N; waiting postings then wholly settled N, releasable N" (counted only, never written) |
+
+Local after Q6–Q8: unit 1507 of 1507; accuracy 154 cases, 0 wrong, pass and applier agree on 154; parity 48 of 48;
+held-out 200 of 200; defects 0 of 25; production benchmark 44 of 145, 0 wrong; vitest labelagain, questionnaire,
+questiongroups 172 of 172.

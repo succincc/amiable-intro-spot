@@ -14545,5 +14545,43 @@ if (process.features?.typescript) {
   ], ["Yes", "Yes", null, null, null, null, null, false, true]);
 }
 
+{
+  // asr/qz: what the employment-history statement alone would settle (qzero.mjs whatIf: counted only), and the person's own address parts.
+  process.env.RESOLVEALL_IMPORT_ONLY = "1";
+  const ra = await import("./resolveall.mjs");
+  const Q = await import("./qzero.mjs");
+  const F = await import("./fieldanswer.mjs");
+  const roles = [{ company: "Northwind Traders", title: "Store Manager", start_date: "2021-01", end_date: "" }];
+  const ctx = { profile: { full_name: "Pat Example", country: "United States", city: "Trenton", state: "NJ", resume_text: "PAT EXAMPLE\nStore Manager | Northwind Traders | 2021 - Present\n", statements: {} }, roles, at: {}, facts: {}, answers: [], selfid: {} };
+  const job = { id: 7, company: "Globex", status: "needs_help", help_reason: "incomplete", last_error: "Filled 9 fields, but 1 required items are still empty. Stopped before clicking: Have you previously worked for Globex?" };
+  const plans = [{ job, plan: ra.resolvePosting(job, ctx) }];
+  const w = Q.whatIf(plans, ctx, Q.historyComplete, ra.resolvePosting, ra.mayRelease);
+  check("qzero whatIf: the history statement settles a prior-employment stop (counted, never written); without it the posting waits", [plans[0].plan.answerable, w.postings, w.settled, w.releasable, w.items], [false, 1, 1, 1, 1]);
+  const p = { country: "United States", city: "Trenton", state: "NJ" };
+  check("fieldanswer: the person's own address parts; never a bare or a work history's address", [
+    F.fieldAnswer("Legal Address - Country", [], p)?.answer ?? null, F.fieldAnswer("Home Address - City", [], p)?.answer ?? null,
+    F.fieldAnswer("Address - Country", [], p), F.fieldAnswer("Work History Address - Country", [], p), F.fieldAnswer("What is your current location?", [], p)?.answer ?? null,
+  ], ["United States", "Trenton", null, null, "Trenton, NJ"]);
+}
+
+{
+  // asr/qz: a label said twice with no question mark between its copies (production resolve run 47087550507), read once; never two questions joined.
+  const { onceAsked } = await import("./labelagain.mjs");
+  const F = "will you now or in the future require the company to file, transfer, and/or sponsor an immigration case for employment visa status (e.g., h-1b visa status) will you now or in the future require the company to file, transfer, and/or an immigration case for visa status (e.g., h-1b visa status)";
+  check("onceAsked: copies without a mark between them are one question; a different second question, a dropped not, or many dropped words are not", [
+    onceAsked(F),
+    onceAsked("do you now, or will you in the future, require sponsorship to work in the united states? (e.g. f-1, opt-ead, h-1b, etc.) do you now, or will you in the future, require to work in the united stat"),
+    onceAsked("do you require sponsorship to work in canada do you require sponsorship to work in the united states"),
+    onceAsked("are you able to work weekends and holidays and nights are you able to work weekends"),
+    onceAsked("are you able to work weekends and holidays are you able to work nights"),
+    onceAsked("are you not able to perform the essential functions are you able to perform the essential functions"),
+  ], ["will you now or in the future require the company to file, transfer, and/or sponsor an immigration case for employment visa status (e.g., h-1b visa status)",
+    "do you now, or will you in the future, require sponsorship to work in the united states? (e.g. f-1, opt-ead, h-1b, etc.)",
+    "do you require sponsorship to work in canada do you require sponsorship to work in the united states",
+    "are you able to work weekends and holidays and nights",
+    "are you able to work weekends and holidays are you able to work nights",
+    "are you not able to perform the essential functions are you able to perform the essential functions"]);
+}
+
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

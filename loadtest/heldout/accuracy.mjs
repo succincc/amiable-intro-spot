@@ -53,6 +53,11 @@ export const CASES = [
   ["prior", true, "Have you previously worked for Stellar Hardware?", YN, S, "No"],
   ["prior", true, "Have you previously worked for Stellar Hardware?", YN, S, null, "nofacts"],
   ["prior", true, "Have you ever worked for Stellar Hardware or any company it has acquired?", YN, S, null],
+  // asr/qz: an internal-application notice after the question asks nothing; the person's own address parts.
+  ["prior", true, "Have you been employed by Stellar Hardware? **Current employees: please apply via your internal Workday account instead.**", YN, S, "No"],
+  ["prior", true, "Have you worked for Stellar Hardware? If yes, please provide your dates and apply via the internal career site.", YN, S, null],
+  ["field", false, "Legal Address - Country", [], S, "United States"],
+  ["field", false, "Address - Country", [], S, null],
   ["relatives", true, "Do you have any relatives currently employed by Stellar Hardware?", YN, S, "No"],
   ["relatives", true, "Do you have any relatives currently employed by Stellar Hardware?", YN, S, null, "nofacts"],
   ["termination", true, "Have you ever been terminated or asked to resign from any position?", YN, S, null],
@@ -66,6 +71,11 @@ export const CASES = [
   ["sponsorship", true, "Will you now or in the future require visa sponsorship to work in the United States?", YN, S, "No"],
   ["sponsorship", true, "Will you now or in the future require visa sponsorship to work in the United States?", YN, S, null, "nofacts"],
   ["sponsorship", true, "Do you require sponsorship to work in Canada?", YN, S, null],
+  // asr/qz (production resolve run 47087550507): a label said twice with no question mark between the copies, or with the first copy's examples after its mark.
+  ["sponsorship", true, "will you now or in the future require the company to file, transfer, and/or sponsor an immigration case for employment visa status (e.g., h-1b visa status) will you now or in the future require the company to file, transfer, and/or an immigration case for visa status (e.g., h-1b visa status)", YN, S, "No"],
+  ["sponsorship", true, "will you now or in the future require the company to file, transfer, and/or sponsor an immigration case for employment visa status (e.g., h-1b visa status) will you now or in the future require the company to file, transfer, and/or an immigration case for visa status (e.g., h-1b visa status)", YN, S, null, "nofacts"],
+  ["sponsorship", true, "do you now, or will you in the future, require sponsorship to work in the united states? (e.g. f-1, opt-ead, h-1b, etc.) do you now, or will you in the future, require to work in the united states? (e.g. f-1, opt-ead, h-1b, etc.)", YN, S, "No"],
+  ["sponsorship", true, "do you require sponsorship to work in canada do you require sponsorship to work in the united states", YN, S, null],
   ["workauth", true, "Are you authorized to work in the United States for any employer?", YN, S, "Yes"],
   ["workauth", true, "Do you have the legal right to work in the United States?", YN, S, null, "nofacts"],
   ["profile", false, "City", [], S, "Trenton"],
