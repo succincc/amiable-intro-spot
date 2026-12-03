@@ -73,6 +73,8 @@ Production progression:
 | 47046133730 | 54 + 54 | 0 |
 | 47059044299 | **one cleared**; 57 | 2 |
 | 47063211914 | 57 (cause named: topic-compound) | 0 new |
+| 47067146230 (verb list as one act) | 56; released 1 of 1 | — |
+| 47071560842 (doubled-label shapes) | 56; still topic-compound (10 pass + 4 Answers page) | — |
 
 What stays with the person by rule: I-9 document questions (11), immigration-status lists, and non-U.S. postings.
 
@@ -206,6 +208,16 @@ The engine is safe and certified; safeguards are intact (STOP proven, never rese
 - the owner's decision on autopilot and the hand-off setting;
 - the sponsorship fix in §16 confirmed in the next production pass.
 
-## 16. Last-minute status
+## 16. Last-minute status (09:05 UTC)
 
-(Updated at the end of the operation; see below.)
+- **main = b03597d** (plus this report). Certified locally: unit 1,497/1,497; accuracy 146 cases, 0 wrong; parity
+  48/48; production benchmark 42/145, 0 wrong.
+- **Last fully green main check:** 47063713352 (e099532). Runs on d658de8 and b03597d are in progress; each
+  increment in them was green on its own branch (47063996115, 47068203324).
+- **The one open sponsorship family:** "will you now or in the future require the company to file, transfer, and/or
+  sponsor …" (56 stops) is still classified `topic-compound` in production. Every locally built shape of it now
+  settles No (146 accuracy cases), so the stored production text differs from every shape built.
+  - Next step: `audit.yml only=answers` prints the full masked wording. A watcher is dispatching it in the first
+    production gap. Fix from that exact text (agent REC, one rule).
+  - Impact: U.S. work questions hold 34 postings; only 4 are held by nothing else.
+- **Owner autopilot:** ON in production (see §1). Nothing in tonight's work changed it.

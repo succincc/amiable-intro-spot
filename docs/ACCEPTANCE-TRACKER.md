@@ -20,7 +20,7 @@ Agents:
 - **THRU**: throughput.
 - **COORD**: coordinator.
 
-Last reconciled: 07:05 UTC. main = bd9328d. Every merge passed checks.yml including gate-env; the last full main run
+Last reconciled: 09:05 UTC. main = b03597d. Every merge passed checks.yml including gate-env; the last full main run
 was 47045706005 on 1a5f3fc, 8/8.
 
 **Production state:** the owner's autopilot is ON. Lanes print "Autopilot is on" for person 1 (the owner) at 03:00,
@@ -70,7 +70,7 @@ autopilot is off.
 
 | # | Requirement | Owner | Status | Evidence / next |
 |---|---|---|---|---|
-| C1 | Sponsorship permanently resolved | REC | WIP (not proven) | Many wordings fixed (TESTED; accuracy 129, 0 wrong). Production resolve 47054551193: the two Workday wordings are still waiting (52 stops) and 13 items are still "no reason". Path-id diagnostics in progress. They hold 34 postings, only 4 on nothing else. |
+| C1 | Sponsorship permanently resolved | REC | WIP (mostly PROVEN) | Production: the "sponsorship for employment visa" wording is cleared (47059044299); rows are answered from the profile; 1 posting released (47067146230). Remaining: the "file, transfer, and/or sponsor" family (56 stops) is still read as compound in production, though every built shape settles (accuracy 146, 0 wrong). Next: the full masked wording from audit only=answers, then one rule. |
 | C2 | Work authorization recognition | REC | TESTED / PROVEN (part) | 18 of 20 U.S. wordings answered; the I-9 document questions are named as such (11 in production). |
 | C3 | Compound questions and polarity | REC | TESTED | Authorized + no sponsorship compound; mirrored Yes/No pairs; need/require. |
 | C4 | Employer address discovery | EXE | PROVEN (1 of 2) | Benchmark 9/9, 0 wrong. Production rehearsal 47054285958: public records read; 1 of the owner's 2 benchmark employers resolved automatically from an official page; the other ambiguous-3 (asked). A same-address fix is in progress (EXE). |
