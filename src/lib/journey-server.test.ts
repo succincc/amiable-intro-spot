@@ -469,7 +469,12 @@ describe("the journey, read with the person's own session", () => {
       assessment: 1,
     });
     expect(a.items.find((i) => i.kind === "assessment")?.link).toBe("https://apply.example.test/6");
-    expect(a.items.slice(0, a.needsYou).every((i) => i.needsYou)).toBe(true);
+    // What needs the person comes first. (needsYou counts things, a question per question the page asks, since
+    // asr/rec3's badge; the feed shows the questions as one item: the items that need them lead.)
+    const leading = a.items.filter((i) => i.needsYou).length;
+    expect(leading).toBeGreaterThan(0);
+    expect(a.items.slice(0, leading).every((i) => i.needsYou)).toBe(true);
+    expect(a.needsYou).toBeGreaterThanOrEqual(leading);
     expect(a.items.find((i) => i.kind === "handoff")?.link).toBe("https://apply.example.test/3");
     expect(a.items.find((i) => i.kind === "message")?.action).toMatch(/drafted/);
     // The interview is shown once, from its posting, not again from its email.

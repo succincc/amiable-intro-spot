@@ -55,6 +55,11 @@ export function run() {
       const bad = (g) => g !== null && exp.e !== "C" && g !== want;
       if (got !== null) { total.settled++; total.settledPostings += n; h.settled++; h.settledPostings += n; c.settled++; }
       if (got2 !== null) { total.asStands++; total.asStandsPostings += n; }
+      // asr/rec3: as production stands since 3 Dec 2026 03:51 UTC: work authorization confirmed too (both U.S. facts).
+      const r3 = ra.resolveQuestion(q, options, { ...bare, profile: { ...bare.profile, needs_sponsorship: "No", work_authorized: "Yes" }, facts: { ...bare.facts, needs_sponsorship: "No", work_authorized: "Yes" }, posting: { ...bare.posting, location: "Trenton, NJ" } });
+      const got3 = r3.source === "person" ? null : r3.answer ?? null;
+      if (got3 !== null) { total.asStandsBoth = (total.asStandsBoth ?? 0) + 1; total.asStandsBothPostings = (total.asStandsBothPostings ?? 0) + n; }
+      if (bad(got3)) { total.wrong++; h.wrong++; wrongs.push(`line ${i + 1} [${exp.c}] expected ${exp.e}, answered ${got3} (both facts)`); }
       if (bad(got) || bad(got2)) { total.wrong++; h.wrong++; wrongs.push(`line ${i + 1} [${exp.c}] expected ${exp.e}, answered ${got ?? got2}`); }
       if (detail) quiet(`${String(i + 1).padStart(4)} ${k % 2 ? "dev " : "held"} ${exp.e.padEnd(6)} -> ${String(got ?? "(person)").padEnd(9)} as stands ${String(got2 ?? "(person)").padEnd(9)} on ${String(n).padStart(2)} [${exp.c}]`);
     }
@@ -67,6 +72,7 @@ export const RESULT = R;
 const pct = (a, b) => (b ? `${Math.round((1000 * a) / b) / 10}%` : "n/a");
 console.log(`production wordings: ${R.total.wordings} on ${R.total.postings} postings; share of production wordings settled ${R.total.settled} of ${R.total.wordings} (${pct(R.total.settled, R.total.wordings)}), postings ${R.total.settledPostings} of ${R.total.postings} (${pct(R.total.settledPostings, R.total.postings)}); wrong ${R.total.wrong}; expected settled ${R.total.expectedSettled}; masked beyond judging ${R.total.masked}`);
 console.log(`  as production stands (sponsorship confirmed only): settled ${R.total.asStands} wordings on ${R.total.asStandsPostings} postings`);
+console.log(`  as production stands since 3 Dec 03:51 UTC (both U.S. facts confirmed): settled ${R.total.asStandsBoth ?? 0} wordings on ${R.total.asStandsBothPostings ?? 0} postings`);
 for (const [name, h] of Object.entries(R.half)) console.log(`  ${name === "dev" ? "development (odd lines)" : "held-out (even lines)"}: settled ${h.settled} of ${h.wordings} wordings, ${h.settledPostings} of ${h.postings} postings; wrong ${h.wrong}`);
 for (const [c, e] of Object.entries(R.byClass).sort((a, b) => b[1].postings - a[1].postings)) console.log(`  class ${c}: ${e.wordings} wordings on ${e.postings} postings, settled ${e.settled}`);
 for (const w of R.wrongs) console.log(`  WRONG ${w}`);

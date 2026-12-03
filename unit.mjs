@@ -13627,6 +13627,116 @@ if (process.features?.typescript) {
   ], [true, false, false, "worked for employer-1a2b3 or any of [its companies]; next"]);
 }
 
+{
+  // asr/rec3 (owner's P0, item 3: one record): the confirmed answers the pass, the button and the round's own step
+  // use are the ones the applier's round uses (recordanswers.mjs; resolveall.mjs readRecord; answerback.mjs reads the
+  // record through readRecord): never an assumed or unsaid answer to a question only the person answers.
+  const RA = await import("./recordanswers.mjs");
+  const rows = [
+    { q_key: "a", question: "Are you comfortable lifting 50 pounds?", answer: "Yes", confirmed: true, generated: false, provenance: "rule" },
+    { q_key: "b", question: "Are you legally authorized to work in Canada?", answer: "Yes", confirmed: true, generated: true, provenance: null },
+    { q_key: "c", question: "Are you legally authorized to work in Canada?", answer: "No", confirmed: true, generated: true, provenance: "person" },
+    { q_key: "d", question: "Do you have any relatives currently employed by Acme Parts?", answer: "No", confirmed: true, generated: false, provenance: "rule" },
+    { q_key: "e", question: "Do you have any relatives currently employed by Acme Parts?", answer: "No", confirmed: true, generated: false, provenance: "person" },
+    { q_key: "f", question: "Are you comfortable lifting 50 pounds?", answer: "", confirmed: true, generated: false, provenance: "person" },
+    { q_key: "g", question: "Are you comfortable lifting 50 pounds?", answer: "Yes", confirmed: false, generated: false, provenance: "person" },
+  ];
+  check("one record: the usable confirmed answers are the applier's own (no assumed or unsaid answer to a person-only question, nothing blank or unconfirmed)",
+    RA.usableAnswers(rows, []).map((a) => a.q_key), ["a", "c", "e"]);
+}
+
+{
+  // asr/rec3: prior employment within a time window ("in the last 12 months"): No only when the history is confirmed
+  // complete and its own dates put every job there before the window (or there was none); Yes only from a job there
+  // that ends inside it or goes on, asked of any capacity with nothing after; a date not read or too close is theirs.
+  const W = await import("./priorwindow.mjs");
+  const AP = await import("./answerpath.mjs");
+  const now = new Date("2026-12-03T12:00:00Z");
+  const C = "Acme Parts";
+  const p = (resume, said = "Yes") => ({ posting_company: C, resume_text: resume, statements: said ? { resume_complete: said } : {} });
+  const at = "2026-12-01T00:00:00Z";
+  const ans = (q, resume, roles = [], said) => AP.deducePriorWindow(q, p(resume, said), roles, said === null ? null : at, now)?.answer ?? null;
+  const Q = "Have you worked for Acme Parts in the last 12 months?";
+  check("prior window: read off the question; dates read as ranges; inside, outside or too close", [
+    W.windowOf(Q), W.windowOf("Have you been employed by Acme Parts within the past two years?")?.months, W.windowOf("Have you worked for Acme Parts in the past year?")?.months,
+    W.windowOf("Have you worked for Acme Parts since 2019?"), W.windowOf("Have you worked for Acme Parts in the last 12 months or in the last 5 years?"),
+    W.windowSays(["2017"], 12, now), W.windowSays(["present"], 12, now), W.windowSays(["2025-11"], 12, now), W.windowSays(["2025-12"], 12, now), W.windowSays(["Mar 2024", "2017"], 12, now), W.windowSays(["soon"], 12, now),
+  ], [{ months: 12, rest: "Have you worked for Acme Parts?" }, 24, 12, null, null, "outside", "inside", null, "inside", "outside", null]);
+  check("prior window: the answers", [
+    ans(Q, "Clerk, Lakeside Grocers, 2019 - present"), ans(Q, "Clerk, Lakeside Grocers, 2019 - present", [], null),
+    ans(Q, "Clerk, Acme Parts, 2015 - 2017\nClerk, Lakeside Grocers, 2019 - present"), ans(Q, "Clerk, Acme Parts, 2015 - 2017\nClerk, Lakeside Grocers, 2019 - present", [], null),
+    ans(Q, "Clerk, Acme Parts, 2022 - present"), ans(Q, "Clerk, Acme Parts, 2025 - 2025"), ans(Q, "Clerk, Acme Parts, Nov 2025 - Nov 2025"),
+    ans("Have you worked for Acme Parts in the last 12 months? If yes, please answer the questions below.", "Clerk, Acme Parts, 2022 - present"),
+    ans("Have you worked for Acme Parts in the last 12 months? If yes, please answer the questions below.", "Clerk, Acme Parts, 2015 - 2017"),
+    ans("Are you currently employed by Acme Parts in the last 12 months?", "Clerk, Lakeside Grocers, 2019 - present"),
+    ans(Q, "Picker, Adecco (assigned to Acme Parts), 2025 - present"),
+  ], ["No", null, "No", null, "Yes", null, null, null, "No", null, null]);
+}
+
+{
+  // asr/rec3 (owner's P0, sponsorship; production 3 Dec: 74 stops on one wording with a two-line list): a list's lines
+  // that say Yes or No in the question's own words, in another form of a word ("sponsorship" for "sponsor"), or with
+  // no leading Yes or No at all; never a line adding a claim of its own, another country, or a list one line of which
+  // is neither way.
+  const O = await import("./options.mjs");
+  const Q = "Will you now or in the future require the company to file, transfer, and/or sponsor an employment-based visa petition on your behalf?";
+  check("options: Yes or No said in the question's own words", [
+    O.fitAnswer("No", ["Yes - I will require sponsorship", "No - I will not require sponsorship"], Q),
+    O.fitAnswer("No", ["Yes, I will require visa sponsorship now or in the future", "No, I will not require visa sponsorship now or in the future"], Q),
+    O.fitAnswer("No", ["I require sponsorship", "I do not require sponsorship"], Q),
+    O.fitAnswer("Yes", ["I require sponsorship", "I do not require sponsorship"], Q),
+    O.fitAnswer("Yes", ["I can work without sponsorship", "I cannot work without sponsorship"], "Are you able to work in the US without sponsorship?"),
+    O.fitAnswer("Yes", ["I am authorized to work in the United States for any employer", "I require sponsorship"], "Are you legally authorized to work in the United States?"),
+    O.fitAnswer("No", ["I require sponsorship", "I do not require sponsorship in Canada"], Q),
+    O.restatedLine(["Require sponsorship", "Do not require sponsorship", "Prefer not to say"], Q, "no"),
+    O.restatedLine(["Require sponsorship", "Do not require sponsorship", "Maybe later"], Q, "no"),
+  ], ["No - I will not require sponsorship", "No, I will not require visa sponsorship now or in the future", "I do not require sponsorship", "I require sponsorship", "I can work without sponsorship", null, null, "Do not require sponsorship", null]);
+}
+
+{
+  // asr/rec3 (privacy; production log of 3 Dec 2026 printed "relatives currently working for <employer>" in a public
+  // log): a wording printed by the Answers page names its employer only as employer-xxxxx, in any case, whole or by its
+  // first distinctive word; an ordinary word that is not the name stays.
+  const WM = await import("./wordmask.mjs");
+  const { aliasFor } = await import("./quiet.mjs");
+  const fs = await import("node:fs");
+  const a = aliasFor("Quillon Parts, Inc.");
+  check("wordmask: the posting's employer printed masked, in any case and form", [
+    WM.maskWording("[2] do you have relatives currently working for quillon parts?", ["Quillon Parts, Inc."]),
+    WM.maskWording("Have you worked at or for QUILLON? quillon's subsidiaries", ["Quillon Parts, Inc."]),
+    WM.maskWording("are you willing to lift 50 pounds of parts?", ["Quillon Parts, Inc."]),
+    /maskWording\(plain, await heldCompanies\(\)\)/.test(fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8")),
+  ], [`[2] do you have relatives currently working for ${a}?`, `Have you worked at or for ${a}? ${a} subsidiaries`, "are you willing to lift 50 pounds of parts?", true]);
+}
+
+{
+  // asr/rec3 (owner's P0, sponsorship): a U.S. work-authorization or sponsorship question the pass leaves open is
+  // named by its fact however it is worded, joined or said twice, so the person is asked once and the item is marked
+  // answered the moment they confirm it; never a fact already on the record, another country, a visa held, documents
+  // to show, or a written answer.
+  const WA = await import("./workask.mjs");
+  const none = {}; const both = { work_authorized: "Yes", needs_sponsorship: "No" }; const auth = { work_authorized: "Yes" };
+  check("workask: the item a work question is", [
+    WA.workFactAsk("Will you now or in the future require sponsorship for employment visa status? Will you now or in the future require for visa status?", "Acme Parts", none),
+    WA.workFactAsk("Are you authorized to work in the U.S. and will you not require sponsorship now or in the future?", "Acme Parts", none),
+    WA.workFactAsk("Are you authorized to work in the U.S. and will you not require sponsorship now or in the future?", "Acme Parts", auth),
+    WA.workFactAsk("Are you authorized to work in the U.S. and will you not require sponsorship now or in the future?", "Acme Parts", both),
+    WA.workFactAsk("Will you require sponsorship to work in Canada?", "Acme Parts", none),
+    WA.workFactAsk("Can you provide verification of your identity and authorization to work in the United States?", "Acme Parts", none),
+    WA.workFactAsk("Can you share more about your work authorization status and the type of sponsorship you need?", "Acme Parts", none),
+    WA.workFactAsk("Are you at least 18 and authorized to work in the U.S.?", "Acme Parts", none),
+  ], ["fact:needs_sponsorship", "fact:work_authorized", "fact:needs_sponsorship", null, null, null, null, null]);
+}
+
+{
+  // asr/rec3: a work history's date controls ("end date year end-date-year-0") are the applier's form to fill, never a
+  // question on the person's list (EXE owns the filling).
+  const AP = await import("./answerpath.mjs");
+  check("a work history's date controls are not the person's question", [
+    AP.stopsOf("Filled 3 fields, but 3 required items are still empty. Each item is named whole. Stopped before clicking: end date year end-date-year-0; end date month end-date-month-0; Do you have a forklift certification?").map((s) => s.item ?? s),
+  ], [["Do you have a forklift certification?"]]);
+}
+
 // asr/exe (historyaddress.mjs): a previous employer's address control, by its machine id on any system, is the
 // program's to type from the record or research and hold; never a question for the person, never the home address.
 {

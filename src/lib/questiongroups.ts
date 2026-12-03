@@ -51,6 +51,9 @@ import {
   profileFieldFor,
   pureAge,
   questionKey,
+  type Group,
+  type Member,
+  type Questionnaire,
 } from "./questionnaire.ts";
 
 export type QItem = {
@@ -121,8 +124,29 @@ export function plainLabel(raw: unknown): string {
     t = bare.trim();
   // The same question twice in one label: once.
   const halves = t.split(/(?<=\?)\s+/);
-  if (halves.length === 2 && questionKey(halves[0]) === questionKey(halves[1])) t = halves[0] ?? t;
+  // The copy may leave out a word the first said (an accessible name drops emphasised words, and a word already
+  // read is not read again): every word of the copy among the first's, in order, three at least and a third of it,
+  // never a "not" left out (labelagain.mjs onceAsked, the engine's rule).
+  if (halves.length === 2 && sameAgain(halves[0] ?? "", halves[1] ?? "")) t = halves[0] ?? t;
   return t.replace(/\s+/g, " ").trim();
+}
+
+const NEGATION = new Set(["not", "no", "never", "non", "without", "unless", "except"]);
+/** Whether `copy` says `first` again: its words among the first's, in order, leaving out no negation. */
+function sameAgain(first: string, copy: string): boolean {
+  const f = questionKey(first).split(" ").filter(Boolean);
+  const c = questionKey(copy).split(" ").filter(Boolean);
+  if (c.length < 3 || c.length * 3 < f.length) return false;
+  let j = 0;
+  for (const w of c) {
+    while (j < f.length && f[j] !== w) {
+      if (NEGATION.has(f[j] ?? "")) return false;
+      j++;
+    }
+    if (j >= f.length) return false;
+    j++;
+  }
+  return f.slice(j).every((w) => !NEGATION.has(w));
 }
 
 /** Whether a label is cut short by the store: the caller's mark, an ellipsis, or a stem with no question mark that another occurrence continues. */
@@ -333,4 +357,110 @@ export function groupQuestions(
     (a, b) => b.jobIds.length - a.jobIds.length || a.key.localeCompare(b.key),
   );
   return { groups, skipped };
+}
+
+// --------------------------------------------------------------------------
+// The panel's questionnaire, put together (the hook-in; REC3, 3 Dec 2026).
+// --------------------------------------------------------------------------
+
+/** Whether a questionnaire group may be put together with another: an answer saved per wording, nothing settled on file. */
+const mergeable = (g: Group) =>
+  g.saveTo === "answer" && !g.statement && !g.profileField && !g.onFile && !g.settledBy;
+
+/**
+ * The questionnaire with groups that ask one fact of one employer in one jurisdiction and scope put together
+ * (factOf), and a cut-short group joined to the one whole wording it begins (wholeWording). Only groups saved as
+ * answers per wording are touched (a statement, a profile fact, an age, a question on file are already one each), and
+ * only groups of the same kind of answer. The group that stays keeps its own key (the one holding most postings);
+ * the others' keys are listed in `absorbed`, and every posting's blocking keys are read through them. Saving the
+ * group saves each member's own wording, as before. Every group nothing joins is returned exactly as built. Pure.
+ */
+export function groupQuestionnaire(q: Questionnaire): Questionnaire {
+  const eligible = q.groups.filter(mergeable);
+  if (eligible.length < 2) return q;
+  const itemOf = (g: Group): QItem => ({
+    id: g.key,
+    label: g.members[0]?.question ?? g.question,
+    company: g.members[0]?.company ?? "",
+    jobIds: g.jobIds,
+    cut: g.cut,
+  });
+  const items = eligible.map(itemOf);
+  const bucket = new Map<string, Group[]>();
+  for (const [i, g] of eligible.entries()) {
+    const it = items[i];
+    if (!it) continue;
+    let label = plainLabel(it.label);
+    if (g.cut) {
+      const whole = wholeWording(it, items);
+      if (!whole) continue;
+      label = whole;
+    } else {
+      // Every member must say the same fact (a group is one normal form already; this only guards it).
+      const k0 = factOf(label, it.company ?? "").key;
+      if (g.members.some((m) => factOf(plainLabel(m.question), m.company ?? "").key !== k0))
+        continue;
+    }
+    const k = `${g.kind}|${factOf(label, it.company ?? "").key}`;
+    const list = bucket.get(k);
+    if (list) list.push(g);
+    else bucket.set(k, [g]);
+  }
+  const into = new Map<string, Group>(); // absorbed key -> the group it joins
+  const merged = new Map<string, Group>(); // the staying key -> the merged group
+  for (const list of bucket.values()) {
+    if (list.length < 2) continue;
+    const stay = [...list].sort((a, b) => b.blocks - a.blocks)[0];
+    if (!stay) continue;
+    const jobs = new Set<string>();
+    const members: Member[] = [];
+    const seen = new Set<string>();
+    for (const g of list)
+      for (const m of g.members) {
+        const id = `${m.question}\u0000${m.company ?? ""}`;
+        if (seen.has(id)) continue;
+        seen.add(id);
+        members.push(m);
+      }
+    for (const g of list) for (const j of g.jobIds) jobs.add(j);
+    const whole = list.find((g) => !g.cut);
+    const m: Group = {
+      ...stay,
+      question: stay.cut && whole ? whole.question : stay.question,
+      blocks: jobs.size,
+      options: list.reduce<string[]>((b, g) => (g.options.length > b.length ? g.options : b), []),
+      sensitive: list.some((g) => g.sensitive),
+      cut: list.every((g) => g.cut),
+      wordings: members.length,
+      members,
+      jobIds: [...jobs],
+      absorbed: list.filter((g) => g !== stay).map((g) => g.key),
+    };
+    merged.set(stay.key, m);
+    for (const g of list) if (g !== stay) into.set(g.key, m);
+  }
+  if (!into.size) return q;
+  // Each posting's blocking keys read through the joins; frees counted again where a posting's keys changed.
+  const touched = new Set<string>();
+  const blocking = q.blocking.map((b) => {
+    if (!b.keys.some((k) => into.has(k))) return b;
+    touched.add(b.jobId);
+    return { ...b, keys: [...new Set(b.keys.map((k) => into.get(k)?.key ?? k))] };
+  });
+  const keysOf = new Map(blocking.map((b) => [b.jobId, b.keys]));
+  const groups: Group[] = [];
+  for (const g of q.groups) {
+    if (into.has(g.key)) continue;
+    const out = merged.get(g.key) ?? g;
+    if (merged.has(g.key) || out.jobIds.some((j) => touched.has(j)))
+      groups.push({
+        ...out,
+        frees: out.jobIds.filter((j) => (keysOf.get(j) ?? []).every((k) => k === out.key)).length,
+      });
+    else groups.push(g);
+  }
+  groups.sort(
+    (a, b) => b.blocks - a.blocks || b.frees - a.frees || a.question.localeCompare(b.question),
+  );
+  return { ...q, groups, blocking };
 }

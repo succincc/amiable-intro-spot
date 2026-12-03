@@ -341,9 +341,37 @@ describe("a fact on file answers only the question it is about", () => {
     "Are you 18 or older and able to lift 50 lbs?",
     "Are you at least 18 and do you have a valid driver's licence?",
     "Are you authorized to work in the US and available to work weekends?",
-    "Are you legally authorized to work in the United States and will you require sponsorship?",
     "Are you at least 18 years of age and authorized to work in the U.S.?",
   ];
+  // asr/rec3 (owner's P0 of 3 Dec 2026): a question whose every condition is one of the two U.S. work facts is
+  // settled by the record once the person has confirmed both, as the engine settles it (each condition on its own);
+  // with either fact not on the record it is the person's own question, as before.
+  const workFactsTwoInOne = [
+    "Are you legally authorized to work in the United States and will you require sponsorship?",
+    "Are you authorized to work in the U.S. and will you not require sponsorship now or in the future?",
+  ];
+  it.each(workFactsTwoInOne)("%j is settled by the two confirmed U.S. facts", (asked) => {
+    const x = Q.buildQuestionnaire({
+      jobs: [job("Example Co", asked)],
+      answers: [],
+      profile: facts,
+    });
+    expect(x.groups.find((h) => h.question === asked)).toBeUndefined();
+    expect(x.answeredStillWaiting).toBe(1);
+  });
+  it.each(workFactsTwoInOne)(
+    "%j is the person's own question with a U.S. fact not on the record",
+    (asked) => {
+      const x = Q.buildQuestionnaire({
+        jobs: [job("Example Co", asked)],
+        answers: [],
+        profile: { ...facts, needs_sponsorship: null },
+      });
+      const g = x.groups.find((h) => h.question === asked);
+      expect(g?.saveTo).toBe("answer");
+      expect(g?.profileField).toBeNull();
+    },
+  );
 
   it.each([...others, ...twoInOne])(
     "%j is the person's own question, with the US facts on file",
