@@ -27,6 +27,7 @@ import { systemWall, wallNote, sightingAt } from "./walls.mjs";
 import { watchLeaving, nothingLeft } from "./leftafter.mjs";
 import { signUpWall, SIGNUP_NOTE } from "./signupwall.mjs";
 import { handoffSystems, handoffNote as systemHandoffNote, HANDED_BEFORE } from "./syshandoff.mjs";
+import { handoffMode, formMarkers, atSubmit as empAtSubmit, employerKeyOf, employerHandoffNote, loadEmpWall, formSnapshot } from "./empwall.mjs"; // asr/un
 import { visibleCaptcha, captchaSeen, checkNote, unsolvedCheckAtSubmit, blockingCaptcha } from "./humancheck.mjs";
 // What a plain request for a posting page says it is: an ordinary browser, as the resolver's does.
 const DATE_UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
@@ -242,7 +243,28 @@ const OWN_SITE_HOLD = process.env.OWN_SITE_HOLD === "1";
  * Held until the engine can tell before pressing, or hands these over.
  */
 const HOLD_SYSTEMS = new Set(String(process.env.HOLD_SYSTEMS ?? "").toLowerCase().split(",").map((x) => x.trim()).filter(Boolean));
-const heldSystem = (row) => HOLD_SYSTEMS.has(String(row?.ats ?? "").toLowerCase());
+/**
+ * asr/un (empwall.mjs): HANDOFF_MODE=employer judges a system named in HANDOFF_SYSTEMS per employer: its postings are
+ * opened and pressed only where the employer's own form carries no human check of any kind; an employer whose form
+ * carried one, or where one was met after a press, is held and handed over as before. A check met after a press at a
+ * clean-looking form since HANDOFF_EMPLOYER_SINCE trips the system back to today's whole-system hand-off.
+ */
+let HANDOFF_MODE = handoffMode(process.env);
+let HANDOFF_LIST = handoffSystems(process.env.HANDOFF_SYSTEMS);
+const EMPWALL = { loaded: false, walled: new Set(), names: new Map(), tripped: new Set() };
+/** The self-test only: judge the named systems per employer (or back to today's mode), with an empty record of walled employers. */
+export function setHandoffForTests(mode, systems = "") {
+  if (process.env.APPLY_SELFTEST !== "1") return;
+  HANDOFF_MODE = handoffMode({ HANDOFF_MODE: mode });
+  HANDOFF_LIST = handoffSystems(systems);
+  Object.assign(EMPWALL, { loaded: mode === "employer", walled: new Set(), names: new Map(), tripped: new Set(), pressed: {} });
+}
+const perEmployer = (sys) => HANDOFF_MODE === "employer" && HANDOFF_LIST.includes(sys) && EMPWALL.loaded && !EMPWALL.tripped.has(sys);
+const heldSystem = (row) => {
+  const sys = String(row?.ats ?? "").toLowerCase();
+  if (!HOLD_SYSTEMS.has(sys)) return false;
+  return perEmployer(sys) ? EMPWALL.walled.has(employerKeyOf(row)) : true;
+};
 /**
  * The final Submit (submitgate.mjs). Set up in main(): whether the switch is
  * followed (watched), whether the database has begin_submit (rpc) and
@@ -587,6 +609,35 @@ async function beforeFinalSubmit(job, where = "form") {
     console.log(`    not pressed: a human check is shown at Submit (${seen}); set out for the person`);
     return { ok: false, outcome: { status: "needs_help", help_reason: "captcha", note: `human check: ${seen}, shown at Submit and not done. Not pressed. Everything else is filled: open ${job?.apply_url || job?.url || "the posting"}, complete the check and press Submit (the answers and the resume for this posting are ready).` } };
   }
+  // asr/un (empwall.mjs): a handed-over system opened per employer is pressed only when no page of this application
+  // carries a human check of any kind, seen or unseen; otherwise handed to the person, nothing pressed or sent.
+  {
+    const sys = String(job?.ats ?? "").toLowerCase();
+    if (HANDOFF_MODE === "employer" && HANDOFF_LIST.includes(sys)) {
+      // Every page of this application: outbound.mjs's, and the page of the form the filler read back (READ_ON).
+      const pages = [...new Set([...(outboundState(job)?.pages ?? []), ...(READ_ON.frames.get(id) ?? []).map((x) => (typeof x?.frames === "function" ? x : typeof x?.page === "function" ? x.page() : null)).filter(Boolean)])];
+      const snaps = [];
+      for (const page of pages) snaps.push(await formSnapshot(page).catch(() => null));
+      const read = pages.length > 0 && snaps.every(Boolean);
+      const markers = read ? formMarkers({ frames: snaps.flatMap((x) => x.frames), scripts: snaps.flatMap((x) => x.scripts), fields: snaps.flatMap((x) => x.fields) }) : null;
+      const go = empAtSubmit({ mode: HANDOFF_MODE, system: sys, handoff: HANDOFF_LIST, markers, walled: !perEmployer(sys) || EMPWALL.walled.has(employerKeyOf(job)) });
+      console.log(`    ${sys} per employer (${employerTag(job?.company ?? "")}): ${go.press ? "pressed" : "not pressed"}: ${go.why}`);
+      if (!go.press) {
+        used(`application handed over at Submit: this employer's ${sys} form carries a human check (HANDOFF_MODE=employer)`);
+        if (markers && !markers.none) { EMPWALL.walled.add(employerKeyOf(job)); }
+        return { ok: false, outcome: { status: "needs_help", help_reason: "captcha", note: markers ? employerHandoffNote(sys, markers) : `${sys}: the form could not be read for human checks before Submit, so Submit was not pressed and nothing was sent. Open the posting and apply by hand.` } };
+      }
+      // Bounded while the evidence is young: at most HANDOFF_EMPLOYER_MAX presses per system per run (default 5).
+      const cap = Math.max(0, Number(process.env.HANDOFF_EMPLOYER_MAX ?? 5) || 0);
+      EMPWALL.pressed ??= {};
+      if ((EMPWALL.pressed[sys] ?? 0) >= cap) {
+        console.log(`    ${sys} per employer: this run's ${cap} press(es) on the system are used; back to the queue for the next round`);
+        return { ok: false, outcome: { status: "queued", help_reason: null, heldAtSubmit: "per-employer press limit", note: `Held at the Submit button, not pressed: this run's presses on ${sys} judged per employer are used (HANDOFF_EMPLOYER_MAX). Nothing was sent; the posting is back in the queue as it was.` } };
+      }
+      EMPWALL.pressed[sys] = (EMPWALL.pressed[sys] ?? 0) + 1;
+      used(`application on a handed-over system pressed: no human check on this employer's ${sys} form (HANDOFF_MODE=employer)`);
+    }
+  }
   const hold = (verdict, why = "", keep = false) => {
     if (!keep) SUBMIT.pressedAt.delete(id);
     if (verdict === "stopped") { SUBMIT.counts.stopped++; SUBMIT.stopHit = true; SUBMIT.stopSeenAt ??= Date.now(); }
@@ -764,7 +815,7 @@ export function sameStopAgain(job, outcome) {
 export { sentPerhaps };
 const SENT_PERHAPS_MARK = "[Submit was pressed and the page then left the form: filed as sent and unconfirmed, never sent again]";
 // The files whose change is a reason to offer a parked posting again.
-const APPLYING_CODE = ["apply.mjs", "picktaken.mjs", "bannerchoice.mjs", "phonecountry.mjs", "unknowncap.mjs", "prosequestion.mjs", "humancheck.mjs", "resumeread.mjs", "sealed.mjs", "answers.mjs", "normalize.mjs", "tailor.mjs", "ats.mjs", "quality.mjs", "candidate.mjs", "fromprofile.mjs", "untrusted.mjs", "geo.mjs", "gone.mjs", "samejob.mjs", "school.mjs", "coverletter.mjs", "boardroute.mjs", "pageshape.mjs", "recovery.mjs", "refixed.mjs", "submitgate.mjs", "formkit.mjs", "agent.mjs", "answerpath.mjs", "answerback.mjs", "wording.mjs", "outbound.mjs", "leftafter.mjs", "signupwall.mjs", "syshandoff.mjs", "signinstep.mjs", "prose.mjs", "formverify.mjs", "priorapply.mjs", "blankscreen.mjs", "phasecap.mjs", "legalguard.mjs", "labeltail.mjs", "edublock.mjs", "fillerrors.mjs", "historyaddress.mjs", "formrecover.mjs"];
+const APPLYING_CODE = ["apply.mjs", "picktaken.mjs", "bannerchoice.mjs", "phonecountry.mjs", "unknowncap.mjs", "prosequestion.mjs", "humancheck.mjs", "resumeread.mjs", "sealed.mjs", "answers.mjs", "normalize.mjs", "tailor.mjs", "ats.mjs", "quality.mjs", "candidate.mjs", "fromprofile.mjs", "untrusted.mjs", "geo.mjs", "gone.mjs", "samejob.mjs", "school.mjs", "coverletter.mjs", "boardroute.mjs", "pageshape.mjs", "recovery.mjs", "refixed.mjs", "submitgate.mjs", "formkit.mjs", "agent.mjs", "answerpath.mjs", "answerback.mjs", "wording.mjs", "outbound.mjs", "leftafter.mjs", "signupwall.mjs", "syshandoff.mjs", "empwall.mjs", "signinstep.mjs", "prose.mjs", "formverify.mjs", "priorapply.mjs", "blankscreen.mjs", "phasecap.mjs", "legalguard.mjs", "labeltail.mjs", "edublock.mjs", "fillerrors.mjs", "historyaddress.mjs", "formrecover.mjs"];
 
 /**
  * What shape each location field is in — never what it says.
@@ -15644,6 +15695,14 @@ async function applyToJobOnce(context, job, profile, answers) {
     }
 
     if (DRY_RUN) {
+      // asr/un: a rehearsal on a handed-over system measures, per employer, what its own form carries of human checks.
+      if (HANDOFF_LIST.includes(String(job.ats ?? "").toLowerCase())) {
+        const snap = await formSnapshot(page).catch(() => null);
+        const m = snap ? formMarkers(snap) : null;
+        const said = !m ? "unreadable" : m.visible ? `shown (${m.vendors.join("/")})` : m.invisible ? `invisible, decides at the press (${m.vendors.join("/")})` : "none";
+        console.log(`    rehearsal measure: ${String(job.ats).toLowerCase()} ${employerTag(job.company ?? "")} human checks on its own form at Submit: ${said}`);
+        used(`rehearsal: ${String(job.ats).toLowerCase()} form at Submit, human checks ${!m ? "unreadable" : m.none ? "none" : m.visible ? "shown" : "invisible"}`);
+      }
       return { status: "needs_help", help_reason: "dry_run",
                note: `Dry run: filled ${filled} fields, did not submit.` };
     }
@@ -17109,8 +17168,41 @@ const main = async () => {
   // the person unopened, nothing typed or pressed. Named in neither that
   // nor HOLD_SYSTEMS any more, the postings handed over that way are
   // offered again (none was ever opened, so none can have been sent).
+  if (HANDOFF_MODE === "employer" && HANDOFF_LIST.length) {
+    // asr/un (empwall.mjs): which employers wall, and whether a system tripped back to the whole-system hand-off.
+    const got = await loadEmpWall(db, { systems: HANDOFF_LIST, since: process.env.HANDOFF_EMPLOYER_SINCE ?? "", submitColumn: SUBMIT.column }).catch(() => null);
+    if (got) Object.assign(EMPWALL, got, { loaded: true });
+    console.log(`handed-over systems judged per employer (HANDOFF_MODE=employer): ${EMPWALL.loaded ? `employers walled ${EMPWALL.walled.size}; whole-system hand-off again for ${[...EMPWALL.tripped].join(", ") || "none"}` : "the record could not be read, so today's whole-system hand-off applies this round"}`);
+  }
   if (!DRY_RUN) {
-    const handing = handoffSystems(process.env.HANDOFF_SYSTEMS);
+    const handing = handoffSystems(process.env.HANDOFF_SYSTEMS).filter((s) => !perEmployer(s));
+    // asr/un: per employer, only the walled employers' queued postings go over unopened, and the postings handed over
+    // unopened by the whole-system rule at other employers are offered again (none was ever opened or pressed).
+    for (const sys of HANDOFF_LIST.filter((s) => perEmployer(s))) {
+      for (const name of EMPWALL.names.get(sys) ?? []) {
+        const out = await db(`jobs?status=eq.queued&ats=eq.${encodeURIComponent(sys)}&company=eq.${encodeURIComponent(name)}&applied_at=is.null${SUBMIT.column ? "&submitted_at=is.null" : ""}&select=id`, {
+          method: "PATCH",
+          headers: { Prefer: "return=representation" },
+          body: JSON.stringify({ status: "needs_help", help_reason: "captcha", last_error: employerHandoffNote(sys, { visible: false, vendors: ["seen on its form before"] }), updated_at: new Date().toISOString() }),
+        }).catch(() => null);
+        if (out?.length) used(`posting handed over unopened: its employer's ${sys} form carries a human check`, out.length);
+      }
+      try {
+        const prefix = systemHandoffNote(sys).split(".")[0];
+        const rows = await db(`jobs?status=eq.needs_help&help_reason=eq.captcha&ats=eq.${sys}&last_error=like.${encodeURIComponent(prefix)}*&applied_at=is.null&confirm_state=is.null${SUBMIT.column ? "&submitted_at=is.null" : ""}&select=id,ats,company&limit=2000`);
+        const ids = (rows ?? []).filter((r) => !EMPWALL.walled.has(employerKeyOf(r))).map((r) => r.id);
+        let n = 0;
+        for (let i = 0; i < ids.length; i += 50) {
+          const back = await db(`jobs?id=in.(${ids.slice(i, i + 50).join(",")})&status=eq.needs_help&help_reason=eq.captcha&applied_at=is.null&confirm_state=is.null${SUBMIT.column ? "&submitted_at=is.null" : ""}`, {
+            method: "PATCH",
+            headers: { Prefer: "return=representation" },
+            body: JSON.stringify({ status: "queued", help_reason: null, last_error: null, attempts: 0, updated_at: new Date().toISOString() }),
+          }).catch(() => null);
+          n += back?.length ?? 0;
+        }
+        if (n) { console.log(`handed over unopened by the whole-system rule, offered again to be judged per employer (${sys}): ${n}`); used("posting handed over unopened offered again to be judged per employer", n); }
+      } catch { /* the queue is as it was */ }
+    }
     for (const sys of handing) {
       try {
         const out = await db(`jobs?status=eq.queued&ats=eq.${encodeURIComponent(sys)}&applied_at=is.null${SUBMIT.column ? "&submitted_at=is.null" : ""}&select=id`, {
@@ -17121,7 +17213,7 @@ const main = async () => {
         if (out?.length) { console.log(`handed to the person unopened, its Submit meeting a human check for this browser (${sys}, HANDOFF_SYSTEMS): ${out.length}`); used("posting handed to the person unopened: its system's Submit meets a human check", out.length); }
       } catch { /* the queue is as it was */ }
     }
-    for (const sys of HANDED_BEFORE.filter((s) => !handing.includes(s) && !HOLD_SYSTEMS.has(s))) {
+    for (const sys of HANDED_BEFORE.filter((s) => !HANDOFF_LIST.includes(s) && !HOLD_SYSTEMS.has(s))) {
       try {
         const prefix = systemHandoffNote(sys).split(".")[0];
         const back = await db(`jobs?status=eq.needs_help&help_reason=eq.captcha&ats=eq.${sys}&last_error=like.${encodeURIComponent(prefix)}*&applied_at=is.null&confirm_state=is.null${SUBMIT.column ? "&submitted_at=is.null" : ""}&select=id,last_error,submitted_at,applied_at`, {
