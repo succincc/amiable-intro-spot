@@ -311,14 +311,6 @@ function twice(raw, company) {
   return { text: raw, followUp: false };
 }
 
-/**
- * Operation Zero Blockers (agent 1): the wordings of prior employment the strict reader below
- * does not read (priorfamily.mjs) are recognized as that question, so they group under the one
- * statement (askOf) and are counted as prior employment (leftKind, the backlog analyzer), but
- * NOT answered yet: e2e run 46764767219 showed the live applier does not fill them, so a posting
- * released on them was parked again (and one pressed with the box empty). Answering them waits
- * for the applier side (agent RUN); deducePrior reads only the strict reader.
- */
 /** One capacity named for the work asked about ("as a seasonal employee", "in a temporary capacity"); a list that begins with plain employment ("as an employee, intern or contractor") is not one. */
 export const CAPACITY_QUALIFIER = /\b(?:as|in) (?:an? |any )?(?:[a-z]+ (?:or|and|and or) )*(?:seasonal|temporary|temp|part time|parttime|full time|contract|contingent|hourly|salaried|regular|permanent|per diem|casual|union|w 2|1099|intern|interns|co op|coop|student|apprentice|trainee|freelance)\b/;
 
@@ -330,6 +322,14 @@ export function capacityOnly(head = "", tail = "") {
   return CAPACITY_QUALIFIER.exec(String(tail).trim())?.index === 0 || (CAPACITY_QUALIFIER.test(head) && !BROAD.test(head.replace(CAPACITY_QUALIFIER, " ")));
 }
 
+/**
+ * Operation Zero Blockers (agent 1): the wordings of prior employment the strict reader below
+ * does not read (priorfamily.mjs) are recognized as that question, so they group under the one
+ * statement (askOf) and are counted as prior employment (leftKind, the backlog analyzer), but
+ * NOT answered yet: e2e run 46764767219 showed the live applier does not fill them, so a posting
+ * released on them was parked again (and one pressed with the box empty). Answering them waits
+ * for the applier side (agent RUN); deducePrior reads only the strict reader.
+ */
 export function priorEmployment(question, company = "") {
   return priorEmploymentStrict(question, company) ?? priorFamily(question, company);
 }
