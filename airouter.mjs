@@ -192,16 +192,15 @@ export function makeRouter({ fetchImpl = fetch, record = async () => {}, enabled
     return c.available !== false;
   }
 
-  /** The member's connection that may take this request now, or null with why. */
-  function usable(memberId, estimate) {
+  /** The member's own connections that may be asked now (the per-call limit is checked in tryOne). */
+  function usable(memberId) {
+    const out = [];
     for (const c of (conns.get(memberId) ?? new Map()).values()) {
       if (c.memberId !== memberId) { counts.isolation++; continue; }
       if (c.revoked || c.ledgerBroken || c.available === false) continue;
-      if (!(estimate > 0)) continue;
-      if (c.spentUsd + usageOf(memberId).costUsd + estimate > c.limitUsd) continue;
-      return c;
+      out.push(c);
     }
-    return null;
+    return out;
   }
 
   /**
@@ -239,8 +238,12 @@ export function makeRouter({ fetchImpl = fetch, record = async () => {}, enabled
     }
     // Tier 3: the member's own provider, within their limit, validated.
     if (enabled && w.external && req.input) {
-      if (w.consequential && !steps.validate && req.source === undefined) { counts.refused++; }
-      else {
+      if (w.consequential && !steps.validate && req.source === undefined) {
+        counts.refused++;
+        counts[4]++;
+        return { tier: TIER.PERSON, value: null, why: "no validator for a consequential request" };
+      }
+      {
         const maxOutputTokens = Math.max(1, Math.min(8000, Number(req.maxOutputTokens) || 1500));
         const tryOne = async (c) => {
           const estimate = estimateCost({ inputChars: String(req.input).length, maxOutputTokens, priceIn: c.priceIn, priceOut: c.priceOut });
@@ -260,8 +263,8 @@ export function makeRouter({ fetchImpl = fetch, record = async () => {}, enabled
           await charge(c, got.usage, reported ? costOf(got.usage, c) : estimate, req);
           return validate(got.text);
         };
-        const c = usable(req.member, 1e-9);
-        if (c) {
+        // Each of the member's own connections in turn (one provider over its limit or failing does not stop the next).
+        for (const c of usable(req.member)) {
           const v = await tryOne(c);
           if (v !== null) { counts[3]++; return { tier: TIER.MEMBER, value: v, why: `the member's own ${c.provider}` }; }
           counts.fallback++;

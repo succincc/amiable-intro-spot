@@ -14664,6 +14664,12 @@ if (process.features?.typescript) {
     const gone = await r.route({ member: "m2", workload: "prep", input: "x", source: "fine" }, {});
     let msg = "";
     try { await R.anthropicMessage({ key: AKEY, model: "m", input: "x", fetchImpl: async () => new Response("{}", { status: 500 }) }); } catch (e) { msg = String(e.message); }
+    const rb = R.makeRouter({ fetchImpl: fa });
+    rb.connect("m4", { ...conn, limitUsd: 0.000001 });
+    rb.connect("m4", { provider: "anthropic", key: AKEY, model: "claude-test-1", limitUsd: 1, priceIn: 3, priceOut: 15 });
+    const second = await rb.route({ member: "m4", workload: "prep", input: "x", source: "fine" }, {});
+    const nov = await rb.route({ member: "m4", workload: "cover", input: "x" }, {});
+    check("airouter: one provider over its limit does not stop the member's next one; a consequential request without a validator says why", [second.tier, second.why, nov.why], [3, "the member's own anthropic", "no validator for a consequential request"]);
     check("airouter: Anthropic (member's own Console key): model detected, called with x-api-key, usage counted; a model the key is not offered is never called; errors name the status only", [seen, got.tier, got.value, r.usageFor("m1").inputTokens, fa.seen.filter((s) => s.url.endsWith("/v1/messages")).every((s) => s.auth === AKEY), missing, gone.tier, msg, msg.includes("sk-")], [true, 3, "fine", 10, true, false, 4, "anthropic 500", false]);
   }
   check("airouter: noNewFacts refuses a new figure, address, link or placeholder and keeps a grounded reply", [

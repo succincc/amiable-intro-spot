@@ -290,14 +290,14 @@ the answer path are designed, not built (section 5).
 
 ### Tests (isolated)
 
-- **`unit.mjs`:** 13 new checks, all passing. They cover:
+- **`unit.mjs`:** 14 new checks, all passing. They cover:
   - the guard classes;
   - tier order;
   - a guarded question with no model asked;
   - the public line carrying counts only;
   - isolation;
   - revocation;
-  - the hard limit;
+  - the hard limit, and falling through to the member's next provider;
   - invented figures;
   - the validator requirement;
   - excluded and unknown workloads;
@@ -308,7 +308,7 @@ the answer path are designed, not built (section 5).
   - `externalAllowed`;
   - mode D on Anthropic end to end with a mocked API (provider, check, ledger row);
   - `sharedintel` shareability and reuse.
-- **Totals:** main 1510 → 1523.
+- **Totals:** main 1510 → 1524.
 - **vitest:** `resumemode.test.ts` (2 new), `sync-scripts.test.ts`, `scope.test.ts` and
   `correspondence-rules.test.ts` pass.
 - **SQL on `nx_x`:** migration applied twice, plus the RLS test above.
