@@ -1769,6 +1769,69 @@ export type Database = {
         }
         Relationships: []
       }
+      member_setup: {
+        Row: {
+          intro_seen_at: string | null
+          onboarding_completed_at: string | null
+          onboarding_done: string[]
+          onboarding_path: string | null
+          onboarding_skipped: string[]
+          onboarding_step: string | null
+          onboarding_version: number
+          roles: NonNullable<Json>
+          roles_fingerprint: string | null
+          roles_generated_at: string | null
+          search_mode: string
+          targeted_titles: string[] | null
+          updated_at: string
+          user_id: string
+          written_titles: string[] | null
+        }
+        ComputedFields: never
+        Insert: {
+          intro_seen_at?: string | null
+          onboarding_completed_at?: string | null
+          onboarding_done?: string[]
+          onboarding_path?: string | null
+          onboarding_skipped?: string[]
+          onboarding_step?: string | null
+          onboarding_version?: number
+          roles?: NonNullable<Json>
+          roles_fingerprint?: string | null
+          roles_generated_at?: string | null
+          search_mode?: string
+          targeted_titles?: string[] | null
+          updated_at?: string
+          user_id?: string
+          written_titles?: string[] | null
+        }
+        Update: {
+          intro_seen_at?: string | null
+          onboarding_completed_at?: string | null
+          onboarding_done?: string[]
+          onboarding_path?: string | null
+          onboarding_skipped?: string[]
+          onboarding_step?: string | null
+          onboarding_version?: number
+          roles?: NonNullable<Json>
+          roles_fingerprint?: string | null
+          roles_generated_at?: string | null
+          search_mode?: string
+          targeted_titles?: string[] | null
+          updated_at?: string
+          user_id?: string
+          written_titles?: string[] | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "member_setup_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: true
+            referencedRelation: "profile"
+            referencedColumns: ["user_id"]
+          },
+        ]
+      }
       members: {
         Row: {
           created_at: string
