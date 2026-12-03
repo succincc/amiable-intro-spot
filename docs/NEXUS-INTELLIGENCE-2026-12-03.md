@@ -23,6 +23,8 @@ How sources were read:
 **Question:** does a public open-source repository with a remotely hosted, multi-user backend (GitHub
 Actions + Supabase + Lovable panel) qualify for ChatGPT plan usage?
 
+**Interest form (exact URL, retrieved by the owner on 3 Dec; the owner is applying):** https://openai.com/form/sign-in-with-chatgpt-interest/
+
 **Verdict, confirmed unchanged:** not under the self-serve open-source programme. It is possible only
 if OpenAI authorizes ApplyNow as a remotely hosted, selected client. The owner would ask through
 OpenAI's interest form.
