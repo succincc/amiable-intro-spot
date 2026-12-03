@@ -13783,19 +13783,19 @@ if (process.features?.typescript) {
   );
   const audit = B.blockAudit(rows, { now, all: [] });
   const writes = [];
-  const fakeDb = async (path, init) => { if (init?.method === "PATCH") { writes.push([path, JSON.parse(init.body)]); return null; } return rows.filter((r) => ["captcha", "login", "error", "no_form"].includes(r.help_reason)).map((r) => ({ ...r, updated_at: old })); };
+  const fakeDb = async (path, init) => { if (init?.method === "PATCH") { writes.push([path, JSON.parse(init.body)]); return writes.length === 1 ? [] : [{ id: "x" }]; } return rows.filter((r) => ["captcha", "login", "error", "no_form"].includes(r.help_reason)).map((r) => ({ ...r, updated_at: old })); };
   const quiet = () => {};
   const sentNone = await B.requeueRecoverable(fakeDb, { dryRun: true, log: quiet });
   const n = await B.requeueRecoverable(fakeDb, { log: quiet, sentPerhaps: () => false, mayOfferAgain: () => true });
   const ap = fsx.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
   check("thru: blocks classed a/b/c/d; b-d offered again bounded (attempts kept, below 3, after 12 h, never pressed); a routed to the same vacancy elsewhere", [
     cls, offers, alt.routed.map((x) => `${x.id}>${x.to}`), alt.done, alt.handoff,
-    audit.byClass, audit.recoverableNow, sentNone, n, writes.every(([p2, b]) => /status=eq\.needs_help/.test(p2) && /attempts=lt\.3/.test(p2) && /submitted_at=is\.null/.test(p2) && b.status === "queued" && !("attempts" in b)),
+    audit.byClass, audit.recoverableNow, sentNone, n, writes.length === 10 && writes.every(([p2, b]) => /status=eq\.needs_help/.test(p2) && /attempts=lt\.3/.test(p2) && /submitted_at=is\.null/.test(p2) && /confirmed_at=is\.null/.test(p2) && /send_hold=is\.null/.test(p2) && b.status === "queued" && !("attempts" in b)),
     /if \(LEADS_THE_ROUND\) await requeueRecoverable\(db, \{ dryRun: DRY_RUN, sentPerhaps, mayOfferAgain,/.test(ap),
   ], [
     ["a", "a", "b", "b", "d", "c", "a", "d", "d", "d", "person", "pressed", "pressed", "d", "d", "a", "c", "b", "d"],
     ["r3", "r4", "r5", "r6", "r8", "r10", "r18", "r19"], ["g1>o1"], ["g2"], ["g3"],
-    { a: 4, b: 3, c: 2, d: 7, person: 1, pressed: 2, other: 0 }, { b: 3, c: 1, d: 5 }, 0, 10, true, true,
+    { a: 4, b: 3, c: 2, d: 7, person: 1, pressed: 2, other: 0 }, { b: 3, c: 1, d: 5 }, 0, 9, true, true,
   ]);
 }
 

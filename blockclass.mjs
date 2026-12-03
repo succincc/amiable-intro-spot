@@ -190,17 +190,19 @@ export async function requeueRecoverable(db, { dryRun = false, sentPerhaps, mayO
       `&updated_at=lt.${encodeURIComponent(before)}` +
       `&select=id,ats,status,help_reason,last_error,attempts,updated_at,applied_at,confirm_state,confirmed_at${hold ? ",send_hold" : ""}${submitColumn ? ",submitted_at" : ""}&order=score.desc.nullslast&limit=300`,
   );
-  const rows = (await read(true).catch(() => read(false)).catch(() => null)) ?? [];
+  let hold = true;
+  const rows = (await read(true).catch(() => { hold = false; return read(false); }).catch(() => null)) ?? [];
   const offers = recoverableOffers(rows, { sentPerhaps, mayOfferAgain });
   const by = {};
   let back = 0;
   for (const o of offers) {
     const row = rows.find((r) => r.id === o.id);
-    const ok = await db(`jobs?id=eq.${o.id}&status=eq.needs_help&help_reason=eq.${encodeURIComponent(row.help_reason)}&attempts=lt.${MAX_ATTEMPTS}&applied_at=is.null&confirm_state=is.null${submitColumn ? "&submitted_at=is.null" : ""}`, {
+    // Every condition of the read, again on the write: a hold or a send recorded since is never sent back.
+    const ok = await db(`jobs?id=eq.${o.id}&status=eq.needs_help&help_reason=eq.${encodeURIComponent(row.help_reason)}&attempts=lt.${MAX_ATTEMPTS}&applied_at=is.null&confirm_state=is.null&confirmed_at=is.null${hold ? "&send_hold=is.null" : ""}${submitColumn ? "&submitted_at=is.null" : ""}`, {
       method: "PATCH",
-      headers: { Prefer: "return=minimal" },
+      headers: { Prefer: "return=representation" },
       body: JSON.stringify({ status: "queued", help_reason: null, updated_at: new Date().toISOString() }),
-    }).then(() => true).catch(() => false);
+    }).then((got) => Array.isArray(got) && got.length > 0).catch(() => false);
     if (ok) { back++; const k = `${o.cls}/${o.ats}`; by[k] = (by[k] ?? 0) + 1; }
   }
   if (back) { log(`offered again automatically, a block that was not the employer's requirement (b ordinary failure filed as a check, c session, d technical), attempts kept: ${back} ${JSON.stringify(by)}`); used("blocked posting offered again: not a genuine requirement (blockclass.mjs)", back); }
