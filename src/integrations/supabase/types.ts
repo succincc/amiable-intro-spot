@@ -473,6 +473,7 @@ export type Database = {
           queued_job_id: string | null
           ready: NonNullable<Json>
           reminded_at: string | null
+          reopened_at: string | null
           resumed_at: string | null
           source: string
           status: string
@@ -513,6 +514,7 @@ export type Database = {
           queued_job_id?: string | null
           ready?: NonNullable<Json>
           reminded_at?: string | null
+          reopened_at?: string | null
           resumed_at?: string | null
           source?: string
           status?: string
@@ -552,6 +554,7 @@ export type Database = {
           queued_job_id?: string | null
           ready?: NonNullable<Json>
           reminded_at?: string | null
+          reopened_at?: string | null
           resumed_at?: string | null
           source?: string
           status?: string
@@ -1612,6 +1615,7 @@ export type Database = {
           apply_mode: string | null
           apply_url: string | null
           archive_ref: number | null
+          assess_reopened_at: string | null
           ats: string | null
           ats_gaps: string[] | null
           ats_match: number | null
@@ -1668,6 +1672,7 @@ export type Database = {
           apply_mode?: string | null
           apply_url?: string | null
           archive_ref?: number | null
+          assess_reopened_at?: string | null
           ats?: string | null
           ats_gaps?: string[] | null
           ats_match?: number | null
@@ -1720,6 +1725,7 @@ export type Database = {
           apply_mode?: string | null
           apply_url?: string | null
           archive_ref?: number | null
+          assess_reopened_at?: string | null
           ats?: string | null
           ats_gaps?: string[] | null
           ats_match?: number | null
@@ -2120,6 +2126,7 @@ export type Database = {
           account_recovery: boolean
           address: string | null
           ai_workloads: string[]
+          assess_never_show: boolean
           auto_reply: boolean | null
           autopilot: boolean | null
           availability: string | null
@@ -2193,6 +2200,7 @@ export type Database = {
           account_recovery?: boolean
           address?: string | null
           ai_workloads?: string[]
+          assess_never_show?: boolean
           auto_reply?: boolean | null
           autopilot?: boolean | null
           availability?: string | null
@@ -2265,6 +2273,7 @@ export type Database = {
           account_recovery?: boolean
           address?: string | null
           ai_workloads?: string[]
+          assess_never_show?: boolean
           auto_reply?: boolean | null
           autopilot?: boolean | null
           availability?: string | null
