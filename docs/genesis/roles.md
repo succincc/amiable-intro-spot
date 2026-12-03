@@ -226,7 +226,7 @@ It is registered in:
 - the export list;
 - the removal test seed (removal test passed locally);
 - the loadtest partial-state checks;
-- the LOVABLE-ACTIVATION list as row 30.
+- the LOVABLE-ACTIVATION list as row 32.
 
 `loadtest/member-setup.test.sql` checks own row only, the three-mode check and that anon is refused.
 It passed locally.

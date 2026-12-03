@@ -206,8 +206,8 @@ export function OnboardingFlow() {
           >
             <ChevronLeft aria-hidden /> Back
           </Button>
-          <span className="text-sm text-muted-foreground">
-            {short ? "A few new things · " : ""}Step {at + 1} of {steps.length}
+          <span className="text-center text-sm leading-tight text-muted-foreground">
+            {at + 1} of {steps.length}
           </span>
           <Button
             variant="ghost"
@@ -223,6 +223,7 @@ export function OnboardingFlow() {
 
       <div className="flex-1 space-y-4 py-6">
         <div className="space-y-2">
+          {short ? <p className="text-sm font-medium text-primary">A few new things</p> : null}
           <h1 className="text-2xl font-semibold text-foreground">{step?.title ?? "Welcome"}</h1>
           {SUBTITLE[current] ? (
             <p className="text-base text-muted-foreground">{SUBTITLE[current]}</p>
