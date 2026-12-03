@@ -445,7 +445,8 @@ try {
       const chip = page.locator('[role="group"][aria-label="Show"] button').filter({ hasText: /^Interview/ });
       await chip.first().click();
       await page.waitForTimeout(800);
-      const after = await page.locator("main li").allInnerTexts();
+      // The application list only (not the Set aside list below it).
+      const after = await page.locator("main li").evaluateAll((els) => els.filter((el) => !el.closest('section[aria-labelledby="set-aside-title"]')).map((el) => el.innerText));
       check(5, w, "the Interview filter shows only interviews", after.length === 1 && /Operations Lead/.test(after[0]), `${after.length} rows`);
       await page.locator('[role="group"][aria-label="Show"] button').filter({ hasText: /^All/ }).first().click();
       await page.waitForTimeout(600);
