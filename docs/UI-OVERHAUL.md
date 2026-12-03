@@ -928,6 +928,47 @@ whose result never lands stops being pending after 30 minutes and reads
 (remoteonly.mjs).
 
 
+## 21. Genesis consumer interface shell (gen/ui, 3 Dec 2026)
+
+The interface is built in code now (owner decision, 3 Dec). Design brief: docs/genesis/coord-lovable.md
+sections 1, 2, 4 to 8 (on the coordinator's branch). One premium dark-blue theme in `src/styles.css`:
+the midnight to deep blue to ocean gradient, glass surfaces (the `glass`, `glass-strong` and `glass-card`
+utilities), the type scale (`type-title`, `type-section`, `type-body`, `type-caption`), 8px rhythm, and
+prefers-reduced-motion stopping all animation. The shared shadcn parts (button, card, input, select,
+textarea, dialog, sheet, tabs, switch, badge) and the shared building blocks in `async-state.tsx` and
+`settings-primitives.tsx` take the look from the tokens, so every page inherits it with no per-page edit.
+Buttons and inputs are 44px tall on phones. The owner's visual reference (3 Dec) is applied in the shared
+system: a diagonal navy to ocean gradient (one rounded 28px panel on desktop), translucent white glass,
+the blue gradient call to action (`bg-cta`, white text at 4.5:1), display type for the wordmark and heroes
+(`font-display`, `type-hero`), and light large numbers for stat tiles (`type-stat`).
+
+Navigation (`app-shell.tsx`, `PRIMARY_NAV`): Home `/dashboard`, Applications `/applications`, Inbox
+`/inbox`, Interviews `/interviews`, Profile `/profile`, Settings `/settings`; a bottom bar on phones, a
+side rail on desktop. Questions (`/review`) left the bar: it is reached from Home (Needs your attention,
+and the Home badge counts its open questions) and Profile, Answers on file. Owner administration is in
+Settings, Administration (owner only): `/admin`, `/advanced` (now owner only; it redirects members to
+Settings, and every member control it held is in a Settings or Profile section) and `/jobs`. The header
+status keeps its rule: only loaded data, an ellipsis while loading, "Status unknown — Retry" on error.
+
+New components and pages:
+
+| Name | File | What it is |
+|---|---|---|
+| `Wordmark`, `BetaPill`, `PoweredBy`, `AvatarButton` | `brand.tsx` | The lowercase "applynow." wordmark; the round avatar button to Profile (top right); the Beta pill and its sheet (exact Beta text, "Report a problem"); the signature "Powered by Powerhouse-grade technology." (login, welcome, introduction, app footer, About) |
+| `ReportProblem` | `report-problem.tsx` | PANEL's form (see the GENESIS Home section); the Beta sheet opens it. Contract: open and onClose props |
+| `ConnectedIntelligence` | `connected-intelligence.tsx` | PANEL's component, rendered in Settings, Connected Intelligence. No props |
+| `ProductIntro` | `product-intro.tsx` | The post-onboarding introduction: eight swipeable cards (arrow keys, Next and Back too), Skip on every card, Start or Not yet on the last; never marks itself seen and never presses START (callers do). Settings, About, "Watch the introduction" replays it |
+| `PageHeader` | `page-header.tsx` | A page's title and one plain sentence |
+| `SettingsSection` | `settings-controls.tsx` | One group of the existing settings blocks: account, search, notifications, calling, contact, work, resume, interview-availability |
+| `/applications` | `applications.tsx` | Applications in words (`@/lib/appstatus`): Sent, awaiting confirmation; Confirmed; Interview; Offer; Not selected; and Needs you listed apart. An attempt is never counted as an application; tiles for sent, confirmed, interviews, offers; each row opens the posting details |
+| `/interviews` | `interviews.tsx` | Booked interviews (`getActivity` booked list), interview requests from the inbox (`listInbox`, category interview), when you can interview (availability and `SchedulingCard`), practice |
+| `/profile` | `profile.tsx` | Contact details, resume (with the resume mode, `ResumesCard`), work history, Answers on file (to `/review` and `/answers`), preferences |
+| `/settings` | `settings.tsx` | Sections: Account, Search preferences, Connected Intelligence, Notifications, Calling, About, Administration (owner only) |
+| `/about` | `about.tsx` | About ApplyNow, under the hood: the eleven technology cards and the heritage text from `@/lib/brand`, measured facts only, no multiplier against Advanced DM Bot; public, linked from every footer |
+
+The approved words (signature, Beta text, catalog, heritage, introduction) live in `@/lib/brand` and
+brand.test.ts holds them to the brief.
+
 ## GENESIS: Home, Connected Intelligence, Report a Problem (GEN-PANEL, 3 Dec 2026)
 
 Built in GitHub (the owner's change of 3 Dec: the interface is ours; Lovable applies migrations and publishes).

@@ -1,6 +1,7 @@
 import { createFileRoute, Outlet, redirect, useRouter } from "@tanstack/react-router";
 
 import { AppShell } from "@/components/mission-control/app-shell";
+import { PoweredBy, Wordmark } from "@/components/mission-control/brand";
 import { Button } from "@/components/ui/button";
 import { supabase } from "@/integrations/supabase/client";
 import { standing, standingMessage } from "@/lib/access";
@@ -36,19 +37,21 @@ function AuthenticatedLayout() {
   const router = useRouter();
   if (access === "unknown") {
     return (
-      <main className="flex min-h-screen items-center justify-center bg-background px-4">
-        <div className="max-w-md space-y-3 rounded-lg border border-border bg-card p-6 text-sm">
-          <h1 className="text-base font-semibold">Access check unavailable</h1>
+      <main className="flex min-h-dvh flex-col items-center justify-center gap-8 px-4 py-10">
+        <Wordmark size="lg" />
+        <div className="glass w-full max-w-md space-y-4 rounded-3xl p-6 text-base">
+          <h1 className="type-section">Access check unavailable</h1>
           <p className="text-muted-foreground">{standingMessage("unknown")}</p>
           <div className="flex items-center gap-3">
             <Button type="button" variant="outline" size="sm" onClick={() => void router.invalidate()}>
               Try again
             </Button>
-            <button type="button" className="underline" onClick={() => void supabase.auth.signOut({ scope: "local" }).then(() => window.location.assign("/"))}>
+            <Button type="button" variant="ghost" onClick={() => void supabase.auth.signOut({ scope: "local" }).then(() => window.location.assign("/"))}>
               Sign out
-            </button>
+            </Button>
           </div>
         </div>
+        <PoweredBy />
       </main>
     );
   }
@@ -57,12 +60,14 @@ function AuthenticatedLayout() {
   // than shown an empty panel that looks broken.
   if (access !== "owner" && !ready) {
     return (
-      <main className="flex min-h-screen items-center justify-center bg-background px-4">
-        <div className="max-w-md space-y-3 rounded-lg border border-border bg-card p-6 text-sm">
-          <h1 className="text-base font-semibold">You are approved</h1>
+      <main className="flex min-h-dvh flex-col items-center justify-center gap-8 px-4 py-10">
+        <Wordmark size="lg" />
+        <div className="glass w-full max-w-md space-y-4 rounded-3xl p-6 text-base">
+          <h1 className="type-section">Welcome to ApplyNow. You are approved</h1>
           <p className="text-muted-foreground">Your own workspace is being set up and is not open yet. You will be able to sign in here as soon as it is.</p>
-          <button className="underline" onClick={() => void supabase.auth.signOut({ scope: "local" }).then(() => window.location.assign("/"))}>Sign out</button>
+          <Button type="button" variant="outline" onClick={() => void supabase.auth.signOut({ scope: "local" }).then(() => window.location.assign("/"))}>Sign out</Button>
         </div>
+        <PoweredBy />
       </main>
     );
   }

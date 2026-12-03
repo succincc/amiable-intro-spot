@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { Loader2, Radar } from "lucide-react";
+import { Loader2 } from "lucide-react";
+
+import { BetaPill, PoweredBy, Wordmark } from "@/components/mission-control/brand";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
@@ -142,30 +144,31 @@ function LoginPage() {
 
   if (checking) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-background">
-        <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
+      <div className="flex min-h-dvh items-center justify-center" role="status" aria-label="Loading">
+        <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" aria-hidden="true" />
       </div>
     );
   }
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-background px-4">
-      <div className="w-full max-w-sm">
-        <div className="mb-8 flex items-center gap-3">
-          <span className="flex h-10 w-10 items-center justify-center rounded-md bg-primary/15 text-primary">
-            <Radar className="h-5 w-5" />
-          </span>
-          <div>
-            <h1 className="text-lg font-semibold leading-tight">Mission Control</h1>
-            <p className="font-mono text-xs uppercase tracking-widest text-muted-foreground">
-              ApplyNow · private
+    <main className="flex min-h-dvh items-center justify-center px-4 py-10">
+      <div className="w-full max-w-md space-y-8 md:max-w-lg">
+        <div className="space-y-8 text-left">
+          <div className="flex items-center gap-2">
+            <Wordmark size="lg" />
+            <BetaPill />
+          </div>
+          <div className="space-y-2">
+            <h1 className="type-hero">Your career, elevated.</h1>
+            <p className="text-base text-muted-foreground">
+              {mode === "up" ? "ApplyNow is invitation only. Ask for access below." : "Your next opportunity is closer than you think."}
             </p>
           </div>
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-4 rounded-lg border border-border bg-card p-5">
+        <form onSubmit={handleSubmit} className="glass space-y-5 rounded-[24px] p-6">
           {notice ? (
-            <div className="space-y-2 rounded-md border border-border bg-background p-3 text-sm">
+            <div role="status" className="space-y-2 rounded-xl border border-border bg-muted p-3 text-sm">
               <p>{notice}</p>
               {reference ? (
                 <div className="space-y-1">
@@ -215,17 +218,18 @@ function LoginPage() {
               <Input id="confirm" type="password" autoComplete="new-password" required value={confirm} onChange={(event) => setConfirm(event.target.value)} />
             </div>
           ) : null}
-          <Button type="submit" className="w-full" disabled={busy}>
+          <Button type="submit" size="lg" className="w-full" disabled={busy}>
             {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : mode === "up" ? "Request access" : "Sign in"}
           </Button>
-          <p className="text-center text-xs text-muted-foreground">
+          <p className="text-center text-sm text-muted-foreground">
             {mode === "up" ? "Already approved? " : "No account? "}
-            <button type="button" className="underline" onClick={() => { setMode(mode === "up" ? "in" : "up"); setNotice(null); setReference(null); setCanRetry(false); }}>
+            <button type="button" className="min-h-11 font-medium text-primary underline underline-offset-4" onClick={() => { setMode(mode === "up" ? "in" : "up"); setNotice(null); setReference(null); setCanRetry(false); }}>
               {mode === "up" ? "Sign in" : "Request access"}
             </button>
             {mode === "up" ? " Access is by the owner's approval." : ""}
           </p>
         </form>
+        <PoweredBy withAbout />
       </div>
     </main>
   );
