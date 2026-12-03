@@ -226,6 +226,10 @@ if (process.env.EMPLOYERPREP_IMPORT_ONLY !== "1") {
   };
   // The step this runs in is given eight minutes for everybody (apply.yml): each person's share of it, never more than 150 seconds.
   const budgetMs = Math.max(30, Math.min(150, Number(process.env.EMPLOYERPREP_SECONDS) || 100)) * 1000;
+  // asr/exe (apply 47034309350: the step timed out after 8 minutes having printed nothing): said at the start, and
+  // ended at its own share whatever is still waiting (each row is saved as it is settled, so nothing done is lost).
+  console.log(`employer history: research started, ${Math.round(budgetMs / 1000)} s for this person`);
+  setTimeout(() => { console.log("employer history: this person's share of the step is used; ended here (rows settled so far are saved)"); process.exit(0); }, budgetMs + 25_000).unref();
   const overture = async (want, seconds) => overturePlaces(want, { seconds: Math.min(seconds, Number(process.env.OVERTURE_SECONDS || 200)) });
   // OpenStreetMap Nominatim, by its usage policy: one request a second, an identifying agent, answers kept for the run.
   const nominatim = politeNominatim(async (url, headers) => {

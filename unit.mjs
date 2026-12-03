@@ -13723,5 +13723,20 @@ if (process.features?.typescript) {
   ]);
 }
 
+// asr/exe (apply 47034309350: "Previous employers' addresses (before the round)" timed out after 8 minutes having
+// printed nothing): the step installs Overture's reader from wheels only, two minutes at most; each person's research
+// has a share of six minutes (30 to 150 s), says when it starts, and ends itself at its share.
+{
+  const fs = await import("node:fs");
+  const wf = fs.readFileSync(new URL("./.github/workflows/apply.yml", import.meta.url), "utf8");
+  const fu = fs.readFileSync(new URL("./forusers.mjs", import.meta.url), "utf8");
+  const ep = fs.readFileSync(new URL("./employerprep.mjs", import.meta.url), "utf8");
+  check("employer research step: wheels only and bounded; a share a person; a start line and its own end", [
+    /timeout 120 python3 -m pip install -q --only-binary=:all: duckdb==1\.4\.1 \|\| timeout 120 python3 -m pip install -q --only-binary=:all: duckdb==1\.1\.3 \|\| echo /.test(wf),
+    /if \(script === "employerprep\.mjs" && rest\.length && !process\.env\.EMPLOYERPREP_SECONDS\) env\.EMPLOYERPREP_SECONDS = String\(Math\.max\(30, Math\.min\(150, Math\.floor\(360 \/ \(rest\.length \+ 1\)\)\)\)\);/.test(fu),
+    /console\.log\(`employer history: research started, /.test(ep) && /setTimeout\(\(\) => \{[^\n]*process\.exit\(0\); \}, budgetMs \+ 25_000\)\.unref\(\);/.test(ep),
+  ], [true, true, true]);
+}
+
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

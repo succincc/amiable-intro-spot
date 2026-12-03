@@ -464,6 +464,8 @@ if (process.env.FORUSERS_IMPORT_ONLY !== "1") {
     if (script === "wdfresh.mjs" && rest.length && !process.env.BUDGET_MINUTES) env.BUDGET_MINUTES = String(freshShare(rest.length + 1, 8));
     // Discovery (discover.yml) has about seventy minutes for everyone: six each, or an even part.
     if (script === "discover.mjs" && rest.length && !process.env.BUDGET_MINUTES) env.BUDGET_MINUTES = String(freshShare(rest.length + 1, 6, 70));
+    // asr/exe: previous employers' addresses (apply.yml, eight minutes for everyone): six minutes shared, 30 to 150 s each.
+    if (script === "employerprep.mjs" && rest.length && !process.env.EMPLOYERPREP_SECONDS) env.EMPLOYERPREP_SECONDS = String(Math.max(30, Math.min(150, Math.floor(360 / (rest.length + 1)))));
     return spawnSync(process.execPath, NODE_ARGS(script, args), { stdio: "inherit", env }).status ?? 1;
   };
 

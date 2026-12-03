@@ -472,7 +472,8 @@ jobs:
           ENGINE_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_PASSWORD || '' }}
           OVERTURE_SECONDS: "200"
         run: |
-          python3 -m pip install -q duckdb==1.4.1 || python3 -m pip install -q duckdb==1.1.3 || true
+          # asr/exe: wheels only, two minutes at most (a build from source would take the whole step, printing nothing)
+          timeout 120 python3 -m pip install -q --only-binary=:all: duckdb==1.4.1 || timeout 120 python3 -m pip install -q --only-binary=:all: duckdb==1.1.3 || echo "employer history: Overture's reader not installed; the employers' own pages only"
           node forusers.mjs employerprep.mjs
 
       - name: Apply
