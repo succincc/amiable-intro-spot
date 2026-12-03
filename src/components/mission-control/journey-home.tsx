@@ -22,6 +22,7 @@ import { ReconsiderControl } from "./reconsider-control";
 import { ApplyYourselfCard } from "./apply-yourself-card";
 import { RejectionsCard } from "./rejections-card";
 import { QueueWatchCard } from "./queue-watch-card";
+import { FoundationCard } from "./foundation-card";
 import { US_SPONSORSHIP_Q, US_WORK_AUTH_Q, WorkAuthQuestions } from "./work-auth-questions";
 
 export function JourneyHome({ gmailBanner = null }: { gmailBanner?: { ok: boolean; text: string } | null }) {
@@ -187,6 +188,8 @@ function Onboarding({ journey, gmailBanner, retry }: { journey: JourneyResult; g
           </section>
         );
       })}
+
+      <FoundationCard />
 
       <section className="min-w-0 space-y-3 border border-border bg-card p-4">
         <h2 className="text-sm font-medium">START</h2>

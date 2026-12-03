@@ -40,6 +40,9 @@ export function AiKey({ primaryOnly = false }: { primaryOnly?: boolean }) {
         <li>press copy beside the new key, paste it below, and save.</li>
         <li>do not turn on billing in Google: the free allowance is all this uses, and it resets every day.</li>
       </ol>
+      <p className="text-muted-foreground">
+        On a free key, Google may use what is sent to improve its products, and people at Google may read it. ApplyNow replaces your name, e-mail, phone, address and links before anything is sent.
+      </p>
       <div className={set ? "text-success" : "text-muted-foreground"}>{set ? "● your own key is saved and in use" : "○ no key of your own; the shared one is used while its allowance lasts"}</div>
       <label className="block space-y-1">
         <span className="text-muted-foreground">your key{set ? " (saved; paste a new one to replace it)" : ""}</span>

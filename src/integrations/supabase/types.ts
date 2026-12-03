@@ -2921,6 +2921,7 @@ export type Database = {
       }
       user_keys: {
         Row: {
+          anthropic_key: string | null
           gemini_key: string | null
           groq_key: string | null
           openai_key: string | null
@@ -2929,6 +2930,7 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          anthropic_key?: string | null
           gemini_key?: string | null
           groq_key?: string | null
           openai_key?: string | null
@@ -2936,6 +2938,7 @@ export type Database = {
           user_id?: string
         }
         Update: {
+          anthropic_key?: string | null
           gemini_key?: string | null
           groq_key?: string | null
           openai_key?: string | null

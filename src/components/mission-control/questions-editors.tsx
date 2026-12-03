@@ -23,6 +23,7 @@ export function ItemStatusLine({ status, onRetry }: { status: ItemSaveStatus; on
 export function FactItemEditor({
   item,
   initialValue = "",
+  hideLabel = false,
   status,
   ready = true,
   onSave,
@@ -31,6 +32,7 @@ export function FactItemEditor({
 }: {
   item: ReviewItem;
   initialValue?: string;
+  hideLabel?: boolean;
   status: ItemSaveStatus;
   ready?: boolean;
   onSave: (answer: string) => void;
@@ -50,7 +52,11 @@ export function FactItemEditor({
         {item.employer ? (
           <span className="inline-block max-w-full break-words border border-cyan/40 px-2 py-0.5 text-xs text-cyan">{item.employer}</span>
         ) : null}
-        <h3 id={`${id}-q`} className="break-words text-sm font-medium">{item.question}</h3>
+        {hideLabel ? (
+          <span id={`${id}-q`} className="sr-only">{item.question}</span>
+        ) : (
+          <h3 id={`${id}-q`} className="break-words text-sm font-medium">{item.question}</h3>
+        )}
         {item.sensitive ? (
           <p className="break-words text-xs text-muted-foreground">Only you can answer this; ApplyNow never guesses it.</p>
         ) : null}
@@ -150,6 +156,7 @@ export function StandingItemEditor({
   ready,
   status,
   hideId = false,
+  hideLabel = false,
   focused = false,
   allowClear = false,
   onSave,
@@ -159,6 +166,7 @@ export function StandingItemEditor({
   ready: boolean;
   status: ItemSaveStatus;
   hideId?: boolean;
+  hideLabel?: boolean;
   focused?: boolean;
   allowClear?: boolean;
   onSave: (value: string | null) => void;
@@ -176,14 +184,16 @@ export function StandingItemEditor({
       id={hideId ? undefined : `standing-q-${item.key}`}
       className={`min-w-0 space-y-2.5 border border-border bg-background p-3 ${focused ? "border-l-2 border-l-primary bg-primary/5" : ""}`}
     >
-      <div className="space-y-1">
-        <p className="break-words text-sm font-medium">{item.label}</p>
-        {consent ? (
-          <p className="break-words text-xs text-muted-foreground">
-            Asked once. Choose Yes or No and confirm; until you do, forms requiring this wait for you.
-          </p>
-        ) : null}
-      </div>
+      {!hideLabel || consent ? (
+        <div className="space-y-1">
+          {!hideLabel ? <p className="break-words text-sm font-medium">{item.label}</p> : null}
+          {consent ? (
+            <p className="break-words text-xs text-muted-foreground">
+              Asked once. Choose Yes or No and confirm; until you do, forms requiring this wait for you.
+            </p>
+          ) : null}
+        </div>
+      ) : null}
 
       {isFreeText ? (
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
