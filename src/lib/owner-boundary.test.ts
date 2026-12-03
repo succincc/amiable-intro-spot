@@ -78,7 +78,12 @@ describe("the panel never hands the owner's session another person's rows", () =
     // GENESIS (GEN-PANEL): and the owner's short-lived links to the screenshots members attach to a problem report,
     // made with the owner's own session (storage RLS) in a handler that has asked is_app_owner first, from the
     // "support" bucket only.
-    expect(uses).toEqual(["components/mission-control/resume-upload.tsx", "lib/memberpurge.server.ts", "lib/support.functions.ts"]);
+    // GENESIS (GEN-PANEL): a problem report's screenshot, uploaded to the member's own folder of the "support" bucket.
+    expect(uses).toEqual(["components/mission-control/report-problem.tsx", "components/mission-control/resume-upload.tsx", "lib/memberpurge.server.ts", "lib/support.functions.ts"]);
+    const report = noComments(all.find((f) => f.path === "components/mission-control/report-problem.tsx")!.text);
+    expect(report).toMatch(/const me = \(await supabase\.auth\.getUser\(\)\)\.data\.user\?\.id;/);
+    expect(report).toMatch(/const path = `\$\{me\}\/\$\{crypto\.randomUUID\(\)\}\.\$\{ext\}`;/);
+    expect([...report.matchAll(/\.storage\s*\.\s*from\(([^)]*)\)\s*\.\s*(\w+)/g)].map((m) => `${m[1]}.${m[2]}`)).toEqual(['"support".upload']);
     const support = noComments(all.find((f) => f.path === "lib/support.functions.ts")!.text);
     expect([...support.matchAll(/\.storage\s*\.\s*from\(([^)]*)\)\s*\.\s*(\w+)/g)].map((m) => `${m[1]}.${m[2]}`)).toEqual(['"support".createSignedUrl']);
     const listing = support.slice(support.indexOf("export const listReports"), support.indexOf("export const", support.indexOf("export const listReports") + 10));

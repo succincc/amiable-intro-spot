@@ -924,3 +924,16 @@ whose result never lands stops being pending after 30 minutes and reads
 `stalled` (`getResolveStatus`); the applier keeps "I only want remote jobs"
 (remoteonly.mjs).
 
+
+## GENESIS: Home, Connected Intelligence, Report a Problem (GEN-PANEL, 3 Dec 2026)
+
+Built in GitHub (the owner's change of 3 Dec: the interface is ours; Lovable applies migrations and publishes).
+Home (`/dashboard`, `journey-home.tsx`): once started, `HomeDashboard` (`home-dashboard.tsx`): START/STOP with the
+status in words, setup readiness, Needs your attention (the top three, then the rest), `HomeStatsSection`
+(`home-stats.tsx`: `RangeFilter`, `HomeTiles`, `HomeCharts`, from `getHomeStats`), interviews booked, recent
+activity in sentences, and `HomeFooter` (the signature and a link to About ApplyNow). The queue watch moved to Admin
+(`QueueWatchCard` with source owner, `getOwnerDiagnostics`), beside `BetaReportsCard` (`beta-reports-card.tsx`,
+`listReports`, `setReportStatus`). Settings: `ConnectedIntelligence` (`connected-intelligence.tsx`,
+`getConnectedIntelligence`, `saveConnectedIntelligence`, `revokeConnection`). The Beta sheet opens `ReportProblem`
+(`report-problem.tsx`, `submitReport`; the screenshot goes to the member's own folder of the `support` bucket).
+`listMyReports` has no control yet.

@@ -15,6 +15,20 @@ production**. Nothing here is on main, published or proven in production yet.
 | D. Beta Report a Problem | Migration `20261213140000_support_reports.sql` (table + private `support` bucket), `submitReport`, `listMyReports`, `listReports` (owner), `setReportStatus` (owner) in `support.functions.ts`; sanitizer in `support.ts`. Owner told through the existing mail path (`gmail.server.ts sendToSelf` on the owner's own connected mailbox). | built, tested (isolated: vitest + local Postgres RLS test) |
 | E. Owner-only diagnostics | `getOwnerDiagnostics` (`ownerdiag.functions.ts`): `is_app_owner` checked on the server; a member gets `{ ok: false }`. | built, tested (tsc; logic is `shapeQueueWatch`, already tested) |
 
+## UI (built in GitHub after the owner's change of 3 Dec, ~14:20 UTC)
+
+| Piece | Files | Status |
+|---|---|---|
+| Home | `journey-home.tsx` (onboarding kept; once started it renders `HomeDashboard`), `home-dashboard.tsx` (START/STOP with the status in words, setup readiness, Needs your attention: top three then all, interviews booked, apply-yourself, rejections, recent activity as sentences, signature footer), `home-stats.tsx` (Today / 7 days / 30 days / All filter, Applications / Interviews / Offers tiles, recharts: applications over time and where applications stand, rates with "likely x to y" or "too few to tell", a separate "not counted as applications" card) | built, tested (render + pure tests in `src/lib/home-ui.test.ts`), vite build passes |
+| Connected Intelligence | `connected-intelligence.tsx`, `export function ConnectedIntelligence()` (providers with connect / replace / revoke, paid model, prices and monthly limit with a spend bar, the three workloads with "not active yet" reasons, resume mode, usage this month) | built (tsc, build) |
+| Report a Problem | `report-problem.tsx`, `export function ReportProblem(props: { open: boolean; onClose: () => void })` (description with counter, optional PNG/JPG/WebP up to 2 MB uploaded to the member's own folder of `support`, page and version from `/version.json` filled in) | built (tsc, build; `owner-boundary.test.ts` checks the upload path) |
+| Owner diagnostics and reports | `admin.tsx` (minimal hunk): `QueueWatchCard source="owner"` (`getOwnerDiagnostics`), `BetaReportsCard` (`beta-reports-card.tsx`); the queue watch card is gone from Home | built (tsc, build) |
+
+Deferred: `listMyReports` has no control yet; the Resumes card (`resumes-card.tsx`) and the AI key card (`ai-key.tsx`)
+still carry the provider controls that Connected Intelligence now also has (Settings' structure is UI-SHELL's:
+remove them there once the section is in place); the `/advanced` engine run buttons stay where they are (they act
+on the member's own engine, not technical diagnostics of others); "today" on Home uses the browser's offset.
+
 ## A. AI call-site audit (panel)
 
 Every generation request the panel's server makes goes through `callGemini` (gemini.server.ts) or `callSecond`
@@ -158,4 +172,8 @@ Reads are paged (1,000 a page, at most 20,000 rows a list; a cut list is named i
 | GN-P8 | Owner-only diagnostics | server-side owner check | built | `ownerdiag.functions.ts` |
 | GN-P9 | Zero regression | unit, tsc, eslint, wfcheck, vitest, accuracy 0 wrong, parity, heldout, production benchmark unchanged | see hand-back | checks.yml run on `gen/panel` |
 | GN-P10 | Inventory | new server functions in docs/UI-OVERHAUL.md 15.1 | tested | `sync-scripts.test.ts` |
-| GN-P11 | Lovable prompts | Connected Intelligence, Home dashboard, Beta + Report a Problem, owner diagnostics | written | [panel-lovable.md](panel-lovable.md) |
+| GN-P11 | Lovable note | migration to apply; the interface is ours | written | [panel-lovable.md](panel-lovable.md) |
+| GN-P12 | Home UI | START/STOP in words, readiness, needs (top 3), tiles, charts with filters, recent activity, signature; attempts and unconfirmed sends never called applications | built, tested (render) | `home-dashboard.tsx`, `home-stats.tsx`, `home-ui.test.ts`, vite build |
+| GN-P13 | Connected Intelligence UI | the full section, exact export | built | `connected-intelligence.tsx` |
+| GN-P14 | Report a Problem UI | form with screenshot, page and version, exact export | built | `report-problem.tsx`, `owner-boundary.test.ts` |
+| GN-P15 | Owner-only diagnostics UI | queue watch and reports in Admin, gone from Home | built | `admin.tsx`, `beta-reports-card.tsx`, `queue-watch-card.tsx` |
