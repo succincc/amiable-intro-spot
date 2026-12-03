@@ -33,6 +33,68 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { recordOutcome, available, outOfService, withinShare, spend, cacheKey, cached, remember, isOwn } from "./provision.mjs";
 import { pace } from "./modelpace.mjs"; // apx/perf: each person's part of a shared model's minute (MODEL_PACE=1; off unless set)
 import { deidentify, reidentify, personalFacts, sensitiveQuestion, promptQuestion, leftoverPlaceholder, PLACEHOLDER_RULE } from "./deident.mjs";
+import { guardOf } from "./airouter.mjs";
+
+// ---------------------------------------------------------------------------
+// NEXUS 3: the router's boundary (airouter.mjs). Every model request of the
+// engine passes here, so the router's guard is applied here once for all of
+// them: a question of a protected class (legalguard.protectedAsk: citizenship,
+// work authorization, sponsorship, clearance, criminal, termination, conflict,
+// restrictive agreements, self-identification, prior employment) or of a
+// sensitive kind (deident.sensitiveQuestion) is never put to a model of any
+// tier; the record answers it or the person does. Before this only the
+// sensitive kinds were refused here (the protected ones at each call site);
+// what the wider check refuses on top is counted, by class, for the log.
+// ---------------------------------------------------------------------------
+const BOUNDARY = { refused: 0, added: 0, byClass: {} };
+/** Whether the boundary refuses this question; counted. */
+export function boundaryRefuses(question) {
+  const q = String(question ?? "");
+  const kind = guardOf(q);
+  if (!kind) return false;
+  BOUNDARY.refused++;
+  BOUNDARY.byClass[kind] = (BOUNDARY.byClass[kind] ?? 0) + 1;
+  if (!sensitiveQuestion(q)) BOUNDARY.added++;
+  return true;
+}
+/** Counts only: how many questions the boundary kept from every model, by class, and how many of them only the protected-class check refused. */
+export const boundaryCounts = () => ({ refused: BOUNDARY.refused, added: BOUNDARY.added, byClass: { ...BOUNDARY.byClass } });
+export const boundaryLine = () => `router boundary: refused ${BOUNDARY.refused} question(s) before any model, by class ${JSON.stringify(BOUNDARY.byClass)}; of them ${BOUNDARY.added} refused only by the protected-class check`;
+/** For tests: as at the start of a run. */
+export function resetBoundary() { BOUNDARY.refused = 0; BOUNDARY.added = 0; BOUNDARY.byClass = {}; }
+
+// The member's own paid provider (airouter.mjs Tier 3), set once a round by
+// memberai.mjs only where the member ticked the workload, saved a key, a
+// model, prices and a monthly limit above zero. Asked only when every free
+// model has failed or is spent, for a purpose the member allowed; anything
+// it returns must state nothing the prompt does not (noNewFacts) and still
+// passes every check its caller makes. Unset (the default): nothing changes.
+let MEMBER = null;
+/** Purposes (asFor) a member may allow, as the router's workloads and the consent's names. */
+export const PAID_PURPOSES = Object.freeze({ answer: { workload: "answer", consent: "answers" }, letter: { workload: "cover", consent: "letters" }, mail: { workload: "mail", consent: "mail" } });
+/** memberai.mjs: the round's router and what the member allowed; null takes it away. */
+export function useMemberRouter(m) {
+  MEMBER = m && m.router && m.member && m.consent instanceof Set ? m : null;
+}
+const memberMay = (purpose) => {
+  const p = PAID_PURPOSES[purpose];
+  return Boolean(MEMBER && p && MEMBER.consent.has(p.consent));
+};
+async function memberReply(sent, maxTokens) {
+  const purpose = PURPOSE.getStore() ?? "other";
+  if (!memberMay(purpose)) return null;
+  try {
+    const r = await MEMBER.router.route(
+      { member: MEMBER.member, workload: PAID_PURPOSES[purpose].workload, question: promptQuestion(sent), input: sent, source: sent, maxOutputTokens: Math.max(300, Math.min(4000, maxTokens)) },
+      { validate: (v) => (typeof v === "string" && v.trim() ? v : null) },
+    );
+    if (r.tier !== 3) return null;
+    note("member", "member");
+    return String(r.value);
+  } catch {
+    return null;
+  }
+}
 let MODEL = process.env.GEMINI_MODEL || "gemini-3.8-flash";
 
 // ---------------------------------------------------------------------------
@@ -428,7 +490,7 @@ export const privacyCounts = () => ({ ...PRIVACY });
 
 async function gemini(prompt, apiKey, maxTokens = 600, attempt = 0, temperature = 0.6, hops = 0) {
   // A question of a sensitive kind is the person's to answer: never sent.
-  if (sensitiveQuestion(promptQuestion(prompt))) {
+  if (boundaryRefuses(promptQuestion(prompt))) {
     PRIVACY.sensitiveRefused++;
     throw new Error("SENSITIVE: left for the person");
   }
@@ -439,7 +501,21 @@ async function gemini(prompt, apiKey, maxTokens = 600, attempt = 0, temperature 
   const key = temperature <= 0.3 ? cacheKey(memberActAs() || "owner", sent, maxTokens, temperature) : null;
   const hit = key ? cached(key) : null;
   if (hit !== null) { PRIVACY.cacheHits++; return reidentify(hit, d.map); }
-  const reply = await geminiRouted(sent, apiKey, maxTokens, attempt, temperature, hops);
+  let reply;
+  // Every free model spent within the pause: only the member's own provider, where they allowed it.
+  if (modelSpent() && memberMay(PURPOSE.getStore())) {
+    reply = await memberReply(sent, maxTokens);
+    if (reply === null) throw new Error("RATE_LIMIT");
+  } else {
+    try {
+      reply = await geminiRouted(sent, apiKey, maxTokens, attempt, temperature, hops);
+    } catch (e) {
+      // The free ones could not answer: the member's own provider, where allowed; else as before.
+      const paid = await memberReply(sent, maxTokens);
+      if (paid === null) throw e;
+      reply = paid;
+    }
+  }
   const back = reidentify(reply, d.map);
   if (leftoverPlaceholder(back)) {
     PRIVACY.unrestorable++;
@@ -533,10 +609,10 @@ export async function generateAnswer({
   if (!question || question.length < 5) return null;
   // A box for one fact is never given prose, by the model or anyone.
   if (oneFactBox(question)) return null;
-  // A question of a sensitive kind is the person's own, never a model's (deident.mjs).
-  if (sensitiveQuestion(question)) return null;
-  // Every free model spent within the pause: the caller writes one without.
-  if (modelSpent()) return null;
+  // A question of a sensitive or protected kind is the person's own, never a model's (deident.mjs, airouter.mjs).
+  if (boundaryRefuses(question)) return null;
+  // Every free model spent within the pause: the caller writes one without (unless the member allowed their own provider for answers).
+  if (modelSpent() && !memberMay("answer")) return null;
 
   const specific = isEmployerSpecific(question, job?.company);
 
@@ -644,7 +720,7 @@ const PICK_RULES =
  */
 export async function chooseOption({ question, options, resume, apiKey }) {
   if (!apiKey || !question || !options?.length || !resume) return null;
-  if (sensitiveQuestion(question)) return null; // never a model's to pick (deident.mjs)
+  if (boundaryRefuses(question)) return null; // never a model's to pick (deident.mjs, airouter.mjs)
   if (modelSpent()) throw new Error("RATE_LIMIT");
 
   const list = options.slice(0, 30).map((o, i) => `${i + 1}. ${o}`).join("\n");
@@ -699,7 +775,7 @@ export async function chooseOptions({ items, resume, apiKey }) {
   // deident.mjs: a question of a sensitive kind is never put to a model; it
   // gets no pick here (the person's own answer, or selfid.mjs's), and the
   // rest of the page's list still goes in one request.
-  const touchy = (items ?? []).map((x) => sensitiveQuestion(x?.question));
+  const touchy = (items ?? []).map((x) => boundaryRefuses(x?.question));
   if (touchy.some(Boolean)) {
     const rest = (items ?? []).filter((_, i) => !touchy[i]);
     const got = rest.length ? await chooseOptions({ items: rest, resume, apiKey }) : [];

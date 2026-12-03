@@ -402,8 +402,175 @@ the answer path are designed, not built (section 5).
 | G25 | Gemini: own key, free tier, data terms, consumer-plan OAuth | quoted | own key built (main); free-tier data used to improve products (indexed); no consumer-plan OAuth | §1.3 |
 | G26 | ChatGPT dots | dev vs production | development help only; no production integration; never a runtime dependency | §1.4 (indexed) |
 | G27 | Audit and tier map | every call site mapped | done; boundary gap documented | §2 |
-| G28 | Unified router | tiers, isolation, accounting, hard limits, availability, fallback, central guard | built, tested in isolation (unit) | `airouter.mjs`; unit "airouter: …" |
-| G29 | Member provider connection (Anthropic) | connect, test, revoke via server functions; sealed; RLS | built, tested in isolation (unit, vitest, SQL on nx_x); needs migration + Lovable | `resumemode.functions.ts`, migration 20261213100000 |
-| G30 | Shared non-personal intelligence | validated; never personal; confirmed before reuse | module built and tested; persistence and wiring designed | `sharedintel.mjs`; §5.3 |
-| G31 | Router wired where safe | mode D only | built (gate + Anthropic provider) | `resumemode.mjs` |
+| G28 | Unified router | tiers, isolation, accounting, hard limits, availability, fallback, central guard | built; on main (246b09d); NEXUS 3 adds a per-call ledger re-read (mode D's spending included) | `airouter.mjs`; unit "airouter: …" |
+| G29 | Member provider connection (Anthropic) | connect, test, revoke via server functions; sealed; RLS | on main; owner approved migration 20261213100000 + Lovable UI; not yet applied | `resumemode.functions.ts`, migration 20261213100000 |
+| G30 | Shared non-personal intelligence | validated; never personal; confirmed before reuse; persisted; read as hints | **employer facts: built end to end (asr/nx3)**: table + 2 definer functions (migration 20261213120000), written only from own-page discovery layers after the board's own list answered, read in resolve.mjs as a hint bestFeed must accept, counts line. **field / wording kinds: persisted and validated, not read in the applier** (§9.4: unsafe without the answer path's validators) | `sharedintel.mjs`, `resolve.mjs`, `loadtest/shared-intel.test.sql`; unit "shared intelligence: …" |
+| G31 | Router wired system-wide | every engine model call through the router's guard; paid tier only per-workload consent | **built (asr/nx3)**: guard at the engine's single model boundary (answers.mjs: answers, list picks, the agent's reads, resume and letter writing, mail, assessments) with a counts line; member tier for answers / letters / mail, off by default; mode D gated (NEXUS 2). Panel-side model calls (gemini.server.ts) not routed (§9.4) | `answers.mjs`, `memberai.mjs`, `apply.mjs`; unit "router boundary: …", "member tier …", "memberai: …" |
 | G32 | Enhancement areas | assessed | §4; rest designed | §4, §5 |
+
+## 9. NEXUS 3 (branch asr/nx3): the router wired system-wide; shared intelligence persisted
+
+### 9.1 The router at the engine's one model boundary
+
+Every engine model request passes `answers.mjs gemini()`: open answers, list picks, the fall-back agent's
+reads, resume writing (`tailor.mjs`), cover letters, recruiter mail and assessment answers
+(`assessrun.mjs`). The router is applied there once, for all of them.
+
+**Guard: closes the gap found in §2.** `boundaryRefuses` = `airouter.guardOf`:
+- `legalguard.protectedAsk`: citizenship, work authorization, sponsorship, clearance, criminal,
+  termination, conflict, restrictive agreements, self-ID, prior employment;
+- non-compete wording;
+- `deident.sensitiveQuestion`.
+
+It replaces the four `sensitiveQuestion` checks in `gemini()`, `generateAnswer`, `chooseOption` and
+`chooseOptions`. In `chooseOptions` the check is per item: a protected item gets no pick and the rest
+of the page still goes. Each round logs a counts-only line:
+
+`router boundary: refused N question(s) before any model, by class {...}; of them M refused only by the protected-class check`
+
+**Measured effect on the 145 masked production wordings** (`loadtest/heldout/boundary.mjs`, a unit
+check):
+
+| Measure | Wordings | By class |
+|---|---|---|
+| Of a protected class | 86 | prior 61, sponsorship 22, workauth 2, citizenship 1 |
+| Refused only by the new check | 82 | |
+| The most it can change past the applier's own list-pick filter (`NEVER_INFER`) | 27 | prior employment 25, work authorization 2 |
+
+I read those 27 and all of them are true positives. They are exactly the questions the rules say a
+model must never answer.
+
+**Accuracy is unchanged.** Before and after outputs are byte-identical (`diff`):
+- accuracy: 163 cases; pass 81/81 correct, applier 79/79 correct; 0 wrong; agreement 163/163;
+- parity: 48/48;
+- held-out: 200/200;
+- production benchmark: 44 of 145 wordings settled, 118 of 308 postings, 0 wrong.
+
+These probes run without a model, so they show that the record path is untouched. The production
+counts line shows the boundary's effect on model calls.
+
+**Member tier (Tier 3), per workload.**
+- Consent is stored in `profile.ai_workloads`: `answers`, `letters`, `mail`. It is empty by default
+  for every member.
+- The resume limit is not consent: mode D stays the resume consent.
+- The router's paid tier is asked only when all of these hold:
+  - the purpose of the current request (`answer` → answers, `letter` → letters, `mail` → mail) was
+    allowed;
+  - every free model failed, or all are spent within the pause;
+  - the member saved their own key for their premium model's provider, plus a model, prices and a
+    monthly limit above zero (`memberai.mjs`, once a round in `apply.mjs`).
+- Its reply must pass `noNewFacts` against the de-identified prompt, and then every check its caller
+  already makes.
+- The limit is enforced on the ledger, re-read before each call, so mode D's spending counts too.
+- Rows record `workload`. The engine falls back to writing a row without it on a database that lacks
+  the migration.
+- A protected question never reaches it, because the guard runs first.
+- Picks, the agent's reads, resume facts and titles are never paid.
+
+### 9.2 Shared intelligence persisted (migration `20261213120000_ai_consent_shared_intel.sql`)
+
+**The table `public.shared_intel(kind, key, value, sources, official, quarantined)`:**
+- service-role only: no grant to anon or authenticated; grants come before RLS; RLS is on with no
+  policy;
+- reached only through two definer functions (`search_path = ''`, membership checked, revoked from
+  public and anon).
+
+**`shared_intel_note` re-validates every entry in SQL:**
+- the kind; that the value is a record field name, a canonical key, or `careers_url` / `ats` /
+  `ats_board`;
+- no `@`, no phone-like run of digits;
+- an employer fact's source page must be on the employer's own domain;
+- any other source must be a 64-hex digest made of the posting, never a member id.
+- Sources are stored as md5 of that.
+- A different value quarantines the key for good.
+
+**`shared_intel_get` returns only usable entries:** two agreeing sources, or one own-domain page for an
+employer fact; never a quarantined entry.
+
+**Local copy `nx_x`** (`loadtest/shared-intel.test.sql`):
+- applied twice cleanly;
+- add, one source not usable, the same source kept, a second source confirmed and usable;
+- a disagreement quarantines it;
+- an answer, an e-mail address, a member id as source, an unknown field, and an employer fact read
+  off-domain are all refused;
+- the table itself is refused to `authenticated`;
+- a non-member is refused and reads 0;
+- anon is refused the function.
+
+**Employer facts, wired** (`resolve.mjs`):
+- **Read:** before the by-name requests, a shared `ats_board=<ats>:<token>` for the employer's own
+  domain is only a hint. `bestFeed` (the board's own list must answer for this employer) still has to
+  accept it, as for any feed.
+- **Write:** only when discovery found the board on the employer's own pages (sitemap, careers page,
+  feed, navigation; never a guess by name or a board host) and the board's own list answered.
+- Each run logs `shared intelligence: reused N, added M, confirmed C, quarantined K, refused R`.
+
+### 9.3 Production effect and baseline
+
+- Unit: main 1557 → 1564 (7 new checks).
+- Nothing paid runs for anyone until a member ticks a workload in the new UI, with key, model,
+  prices and limit.
+- The boundary refuses at most the 27 protected wordings above, which pass the applier's list filter,
+  from model calls. Their items stay with the person (Tier 4).
+  - **This can lower sending** for postings where a model would have guessed prior employment or work
+    authorization.
+  - **To restore it, the person answers once** on the Questions page: "Have you worked for <employer>
+    before?" and the U.S. work authorization fact.
+- Shared employer facts can only replace a by-name request with a check of the same kind. They never
+  add a board that its own list does not confirm.
+
+### 9.4 Not built, and why
+
+- **`field` / `wording` hints in the applier's fill loop (`formintel.mjs`).**
+  - The only signal to learn from is a value equal to a record field, e.g. a person's own answer.
+    That does not prove the label's meaning: a "City of birth" answered with one's own city would
+    teach `city of birth → city`.
+  - Two agreeing sources lower that risk but do not remove it, and the result would be a wrong answer
+    sent under another member's name.
+  - The kinds are persisted and validated, ready for the answer path's own validators. That path is
+    `answerpath.mjs`, which QZ is editing now and I did not touch.
+- **Panel-side model calls** (`gemini.server.ts`: reply sorting and drafts, scoring, notices) are not
+  routed. They need a TS twin of the guard; the panel has no Tier 3.
+
+### 9.5 Lovable prompt (consent; after the Anthropic prompt in §6)
+
+> In Settings → the "Resumes" card (src/components/mission-control/resumes-card.tsx), premium
+> section, below the keys, add "Also let my own key write, only when the free models cannot". Show it
+> only when `resumeModeStatus` returns `aiWorkloadsAvailable: true`.
+> - Three checkboxes, all unchecked unless `aiWorkloads` contains them:
+>   - "Answers to open questions on applications" (`answers`);
+>   - "Cover letters" (`letters`);
+>   - "Recruiter e-mail drafts" (`mail`).
+> - Saving calls `saveAiWorkloads({ data: { workloads } })` from `@/lib/resumemode.functions`, shows
+>   its `message` on `ok: false`, and refreshes the status.
+> - Help text: "Uses the key, model, prices and monthly limit above, and only when the free models
+>   have failed or are used up. Nothing is spent without all four. Questions about citizenship, work
+>   authorization, sponsorship, clearance, disability, veteran status, criminal history, past
+>   employment with the employer, termination, conflicts or non-competes never go to any model."
+> - Do not show the section when `aiWorkloadsAvailable` is false.
+
+### 9.6 Migration steps (owner approved 20261213100000; 20261213120000 is new)
+
+1. Apply `20261213100000_member_anthropic_key.sql`, then send the Lovable prompt in §6.
+2. Apply `20261213120000_ai_consent_shared_intel.sql`, then send the prompt in §9.5. Both are additive
+   and idempotent.
+3. The engine feature-detects both:
+   - without them, the consent is empty, so nothing is paid;
+   - shared intelligence answers 404 once and is off for the run;
+   - ledger rows are written without `workload`.
+
+### 9.7 OpenAI interest form
+
+These hosts are still not reachable from this session: `developers.openai.com`, `help.openai.com`,
+`openai.com`.
+
+- **URL (indexed):** localized copies are at `openai.com/<locale>/form/sign-in-with-chatgpt-interest/`,
+  for example `https://openai.com/es-419/form/sign-in-with-chatgpt-interest/`. The English path is
+  inferred, not confirmed: `https://openai.com/form/sign-in-with-chatgpt-interest/`.
+- **Fields:** press coverage (indexed) says the form asks for:
+  - the app's user base;
+  - how the company charges for AI features;
+  - whether it uses the OpenAI API.
+  - I could not read the exact field list.
+- **Related:** the help center article help.openai.com/articles/20001410 also points integrators to
+  the form (indexed).

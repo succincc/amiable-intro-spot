@@ -165,13 +165,13 @@ export function makeRouter({ fetchImpl = fetch, record = async () => {}, enabled
    * (false) for an unknown provider, a key of the wrong shape, no model, no
    * limit or no prices: nothing is spent that cannot be counted.
    */
-  function connect(memberId, { provider, key, model, limitUsd = 0, priceIn = 0, priceOut = 0, spentUsd = 0 } = {}) {
+  function connect(memberId, { provider, key, model, limitUsd = 0, priceIn = 0, priceOut = 0, spentUsd = 0, ledger = null } = {}) {
     const p = MEMBER_PROVIDERS[provider];
     if (!memberId || !p || !p.keyShape.test(String(key ?? ""))) return false;
     if (!/^[A-Za-z0-9._:-]{1,64}$/.test(String(model ?? ""))) return false;
     if (!(limitUsd > 0) || !(priceIn > 0) || !(priceOut > 0)) return false;
     const mine = conns.get(memberId) ?? new Map();
-    mine.set(provider, { memberId, provider, key: String(key), model: String(model), limitUsd: Math.min(500, Number(limitUsd)), priceIn: Number(priceIn), priceOut: Number(priceOut), spentUsd: Number(spentUsd) || 0, revoked: false, available: null, ledgerBroken: false });
+    mine.set(provider, { memberId, provider, key: String(key), model: String(model), limitUsd: Math.min(500, Number(limitUsd)), priceIn: Number(priceIn), priceOut: Number(priceOut), spentUsd: Number(spentUsd) || 0, ledger: typeof ledger === "function" ? ledger : null, revoked: false, available: null, ledgerBroken: false });
     conns.set(memberId, mine);
     return true;
   }
@@ -247,7 +247,15 @@ export function makeRouter({ fetchImpl = fetch, record = async () => {}, enabled
         const maxOutputTokens = Math.max(1, Math.min(8000, Number(req.maxOutputTokens) || 1500));
         const tryOne = async (c) => {
           const estimate = estimateCost({ inputChars: String(req.input).length, maxOutputTokens, priceIn: c.priceIn, priceOut: c.priceOut });
-          if (c.spentUsd + usageOf(req.member).costUsd + estimate > c.limitUsd) return null;
+          // `ledger`: what the member's own ledger says was spent this month, read before every call
+          // (it holds every paid call of theirs, mode D's too); unreadable stops paid calls for them.
+          let base = c.spentUsd + usageOf(req.member).costUsd;
+          if (c.ledger) {
+            const fresh = await c.ledger().catch(() => null);
+            if (!(typeof fresh === "number" && fresh >= 0)) { c.ledgerBroken = true; return null; }
+            base = fresh;
+          }
+          if (base + estimate > c.limitUsd) return null;
           if (c.memberId !== req.member) { counts.isolation++; return null; }
           let got;
           try {

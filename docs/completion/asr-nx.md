@@ -16,3 +16,7 @@ migration, no workflow change. Details and quotes: docs/NEXUS-2026-12-03.md.
 ## NEXUS 2 (branch asr/nx2): system-wide intelligence
 
 Rows G23 to G32 are in docs/NEXUS-INTELLIGENCE-2026-12-03.md section 8 (router `airouter.mjs`, Anthropic key for mode D, `sharedintel.mjs`, tier map, verdicts).
+
+## NEXUS 3 (branch asr/nx3): router system-wide, shared intelligence persisted
+
+G28–G31 updated in docs/NEXUS-INTELLIGENCE-2026-12-03.md section 8; details in section 9.
