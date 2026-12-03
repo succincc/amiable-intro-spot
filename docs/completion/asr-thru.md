@@ -41,6 +41,20 @@ person's round printed "Autopilot is off".
 Safeguards untouched (T4 only narrows a rest whose checks are older than three days by the log): begin_submit / submitgate / send_hold, STOP, the 300/day cap, per-employer limits,
 never resending uncertain or confirmed submissions, human-check rests. Nothing here can lower sending.
 
+## 2b. Isolated proof of T4 (local Postgres 16, database thru4_x from cmp_tpl2, PostgREST on 3450)
+
+The production structure has `trg_touch_jobs` (BEFORE UPDATE, every column): any write to a posting sets
+`updated_at = now()`. Seeded 6 captcha postings at two made-up employers (3 each), set one employer's
+set-out events 6 days back, then wrote `score` on its postings (a bookkeeping write). The claim's own
+query and counting, through PostgREST:
+
+| | employers resting |
+|---|---|
+| before (updated_at) | 2 |
+| after (event log) | 1 (the other's 3 checks are older than three days by the log: `olderByLog` 3) |
+| peek, before / after | 2 / 1 |
+| event log unreadable (table renamed in the request) | 2 (as before) |
+
 ## 3. Tests and CI
 
 - checks.yml gains one report step (applier job, continue-on-error): the runner's Python, whether duckdb 1.4.1 and 1.4.4 have a wheel for it, and whether the address step's install works.
