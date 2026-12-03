@@ -174,6 +174,7 @@ Diagnosed only, no fix shipped:
 | GN-A7 | Certification | unit, fixtures, gates | done (isolated); CI on branch | section 8 |
 | GN-B1 | License/credential gate | a required credential the record lacks is never applied to | wired in `apply.mjs` | `credgate.mjs`; unit block |
 | GN-B2 | Before/after counts on production | newly excluded by reason | open: needs S1 | `credmeasure.mjs` |
+| GN-A8 | Assessments view (UI) | six glass sections, consumer language, prep + direct link, replaces the old card | built; tsc, vitest, vite build, uiwiring green; static render checked at 375/900px | `assessments-view.tsx`; `assess-lovable.md` |
 | GN-C1 | One throughput recoverable | top cause diagnosed | diagnosed (oracle: nothing queued; greenhouse: answer-blocked, not the adapter), not fixed | section 7 |
 
 ## 11. Slot requests (coordinator, main only, after merge; none before 15:00 UTC)
