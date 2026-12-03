@@ -2056,6 +2056,7 @@ export type Database = {
         Row: {
           account_recovery: boolean
           address: string | null
+          ai_workloads: string[]
           auto_reply: boolean | null
           autopilot: boolean | null
           availability: string | null
@@ -2128,6 +2129,7 @@ export type Database = {
         Insert: {
           account_recovery?: boolean
           address?: string | null
+          ai_workloads?: string[]
           auto_reply?: boolean | null
           autopilot?: boolean | null
           availability?: string | null
@@ -2199,6 +2201,7 @@ export type Database = {
         Update: {
           account_recovery?: boolean
           address?: string | null
+          ai_workloads?: string[]
           auto_reply?: boolean | null
           autopilot?: boolean | null
           availability?: string | null
@@ -2548,6 +2551,7 @@ export type Database = {
           output_tokens: number
           provider: string
           user_id: string
+          workload: string | null
         }
         ComputedFields: never
         Insert: {
@@ -2560,6 +2564,7 @@ export type Database = {
           output_tokens?: number
           provider: string
           user_id?: string
+          workload?: string | null
         }
         Update: {
           at?: string
@@ -2571,6 +2576,7 @@ export type Database = {
           output_tokens?: number
           provider?: string
           user_id?: string
+          workload?: string | null
         }
         Relationships: []
       }
@@ -2758,6 +2764,37 @@ export type Database = {
           titles?: string[] | null
           updated_at?: string | null
           user_id?: string
+        }
+        Relationships: []
+      }
+      shared_intel: {
+        Row: {
+          key: string
+          kind: string
+          official: boolean
+          quarantined: boolean
+          sources: string[]
+          updated_at: string
+          value: string
+        }
+        ComputedFields: never
+        Insert: {
+          key: string
+          kind: string
+          official?: boolean
+          quarantined?: boolean
+          sources?: string[]
+          updated_at?: string
+          value: string
+        }
+        Update: {
+          key?: string
+          kind?: string
+          official?: boolean
+          quarantined?: boolean
+          sources?: string[]
+          updated_at?: string
+          value?: string
         }
         Relationships: []
       }
@@ -3460,6 +3497,22 @@ export type Database = {
       schema_export: { Args: Record<PropertyKey, never>; Returns: Json }
       schema_report: { Args: Record<PropertyKey, never>; Returns: Json }
       set_fit_ranks: { Args: { p_ranks: Json }; Returns: number }
+      shared_intel_get: {
+        Args: { p_keys: string[]; p_kind: string }
+        Returns: {
+          key: string
+          value: string
+        }[]
+      }
+      shared_intel_note: {
+        Args: {
+          p_key: string
+          p_kind: string
+          p_source: string
+          p_value: string
+        }
+        Returns: string
+      }
       statement_settles: {
         Args: { company: string; id: string; resume: string; said: string }
         Returns: boolean

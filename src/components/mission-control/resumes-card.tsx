@@ -9,6 +9,7 @@ import {
   clearAnthropicKey,
   clearOpenAiKey,
   resumeModeStatus,
+  saveAiWorkloads,
   saveAnthropicKey,
   saveOpenAiKey,
   saveResumeMode,
@@ -22,6 +23,12 @@ const CHOICES: Array<{ value: ResumeMode; label: string }> = [
   { value: "premium", label: "D — Maximum Performance with my own OpenAI API key" },
 ];
 
+const AI_WORKLOAD_CHOICES: Array<{ value: "answers" | "letters" | "mail"; label: string }> = [
+  { value: "answers", label: "Answers to open questions on applications" },
+  { value: "letters", label: "Cover letters" },
+  { value: "mail", label: "Recruiter e-mail drafts" },
+];
+
 export const ResumesCard = () => {
   const qc = useQueryClient();
   const loadStatus = useServerFn(resumeModeStatus);
@@ -30,6 +37,7 @@ export const ResumesCard = () => {
   const clearKey = useServerFn(clearOpenAiKey);
   const saveAnthropic = useServerFn(saveAnthropicKey);
   const clearAnthropic = useServerFn(clearAnthropicKey);
+  const saveWorkloads = useServerFn(saveAiWorkloads);
 
   const q = useQuery({
     queryKey: ["resume-mode"],
@@ -45,12 +53,15 @@ export const ResumesCard = () => {
   const [capUsd, setCapUsd] = useState("0");
   const [apiKey, setApiKey] = useState("");
   const [anthropicKey, setAnthropicKey] = useState("");
+  const [workloads, setWorkloads] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [keyBusy, setKeyBusy] = useState(false);
   const [anthropicBusy, setAnthropicBusy] = useState(false);
+  const [workloadsBusy, setWorkloadsBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [keyMsg, setKeyMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [anthropicMsg, setAnthropicMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [workloadsMsg, setWorkloadsMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
   const data = q.data?.ok ? q.data : null;
 
@@ -62,6 +73,7 @@ export const ResumesCard = () => {
     setPriceIn(String(data.priceIn));
     setPriceOut(String(data.priceOut));
     setCapUsd(String(data.capUsd));
+    setWorkloads(Array.isArray(data.aiWorkloads) ? data.aiWorkloads : []);
   }, [data]);
 
   async function onSaveSettings() {
@@ -163,6 +175,30 @@ export const ResumesCard = () => {
       setAnthropicMsg({ ok: false, text: e instanceof Error ? e.message : "Could not remove key." });
     } finally {
       setAnthropicBusy(false);
+    }
+  }
+
+  function toggleWorkload(value: string) {
+    setWorkloads((prev) =>
+      prev.includes(value) ? prev.filter((item) => item !== value) : [...prev, value],
+    );
+  }
+
+  async function onSaveWorkloads() {
+    setWorkloadsBusy(true);
+    setWorkloadsMsg(null);
+    try {
+      const res = await saveWorkloads({ data: { workloads } });
+      if (!res.ok) {
+        setWorkloadsMsg({ ok: false, text: res.message });
+        return;
+      }
+      setWorkloadsMsg({ ok: true, text: "Saved." });
+      await qc.refetchQueries({ queryKey: ["resume-mode"], type: "active" });
+    } catch (e) {
+      setWorkloadsMsg({ ok: false, text: e instanceof Error ? e.message : "Could not save." });
+    } finally {
+      setWorkloadsBusy(false);
     }
   }
 
@@ -302,6 +338,39 @@ export const ResumesCard = () => {
               <p className="text-xs text-muted-foreground">
                 You pay OpenAI directly. Nothing is spent until a key, prices and a limit above $0 are saved; when the limit is reached Smart Tailoring is used.
               </p>
+
+              {data.aiWorkloadsAvailable ? (
+                <div className="space-y-2 border-t border-border pt-3">
+                  <p className="text-sm font-medium">
+                    Also let my own key write, only when the free models cannot
+                  </p>
+                  <div className="space-y-1.5">
+                    {AI_WORKLOAD_CHOICES.map((choice) => (
+                      <label key={choice.value} className="flex cursor-pointer items-center gap-2 text-sm">
+                        <input
+                          type="checkbox"
+                          checked={workloads.includes(choice.value)}
+                          onChange={() => toggleWorkload(choice.value)}
+                        />
+                        <span>{choice.label}</span>
+                      </label>
+                    ))}
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    Uses the key, model, prices and monthly limit above, and only when the free models have failed or are used up. Nothing is spent without all four. Questions about citizenship, work authorization, sponsorship, clearance, disability, veteran status, criminal history, past employment with the employer, termination, conflicts or non-competes never go to any model.
+                  </p>
+                  <div className="flex flex-wrap items-center gap-3">
+                    <Button type="button" variant="outline" className="min-h-11" disabled={workloadsBusy} onClick={() => void onSaveWorkloads()}>
+                      {workloadsBusy ? "Saving…" : "Save"}
+                    </Button>
+                    {workloadsMsg ? (
+                      <span role={workloadsMsg.ok ? "status" : "alert"} className={`text-xs ${workloadsMsg.ok ? "text-success" : "text-destructive"}`}>
+                        {workloadsMsg.text}
+                      </span>
+                    ) : null}
+                  </div>
+                </div>
+              ) : null}
             </div>
           ) : null}
 
