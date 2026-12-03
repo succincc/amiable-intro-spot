@@ -10206,7 +10206,7 @@ if (process.features?.typescript) {
     const ap = fsx.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
     const mail = fsx.readFileSync(new URL("./.github/workflows/mail.yml", import.meta.url), "utf8");
     check("resilience: wiring (forusers guard and round verdict, the applier's suspend and claim gate, mail never green on a failed reading)",
-      [/\["--import", QUIET, \.\.\.\(GUARD_ENV\.AP_DB_GUARD === "1" \? \["--import", BUDGET\] : \[\]\), "--import", DBUSE, "--import", SESSION_MOD, script, \.\.\.args\]/.test(fu) && (fu.match(/NODE_ARGS\(script, args\)/g) ?? []).length === 2, /process\.exit\(roundEnd\(/.test(fu), /process\.exit\(SUSPENDED_EXIT\)/.test(fu),
+      [/\["--import", QUIET, \.\.\.\(GUARD_ENV\.AP_DB_GUARD === "1" \? \["--import", BUDGET\] : \[\]\), "--import", DBUSE, "--import", SESSION_MOD, script, \.\.\.args\]/.test(fu) && (fu.match(/NODE_ARGS\(script, args\)/g) ?? []).length === 2, (fu.match(/await exitFlushed\(roundEnd\(/g) ?? []).length === 2, /process\.exit\(SUSPENDED_EXIT\)/.test(fu),
         /await claimGate\(/.test(ap), /process\.exit\(SUSPENDED_EXIT\);\n\}\);/.test(ap), /jq -e '\(\.ok == true\)/.test(mail)],
       [true, true, true, true, true, true]);
   }
@@ -13588,6 +13588,184 @@ if (process.features?.typescript) {
 }
 
 
+// Assurance (agent LIFE, the owner's decision: equal functionality, not equal authority). The archive job reads a
+// person's rows out acting for that person (x-act-as), so that the functions which hand back whole rows can refuse the
+// owner's ordinary session, which never sends the header (migration 20261212110000).
+{
+  process.env.ARCHIVE_IMPORT_ONLY = "1";
+  const AR = await import("./archive.mjs");
+  const me = "00000000-0000-4000-8000-000000000001";
+  const m = "00000000-0000-4000-8000-0000000000AA";
+  check("archive: a person's rows are read out acting for that person; the signed-in login's own rows, every other function and a bad id carry no header", [
+    AR.actingFor("archive_rows", { p_user: m }, me), AR.actingFor("archive_rows2", { p_user: m, p_kind: "rows" }, me),
+    AR.actingFor("archive_rows", { p_user: me }, me), AR.actingFor("archive_rows2", { p_user: me.toUpperCase() }, me),
+    AR.actingFor("archive_plan", { p_user: m }, me), AR.actingFor("archive_apply", { p_user: m }, me), AR.actingFor("archive_remove", { p_user: m }, me), AR.actingFor("archive_policy", {}, me),
+    AR.actingFor("archive_rows", { p_user: "x-act-as: everybody" }, me), AR.actingFor("archive_rows", {}, me), AR.actingFor("archive_rows", null, me),
+  ], [{ "x-act-as": m }, { "x-act-as": m }, {}, {}, {}, {}, {}, {}, {}, {}, {}]);
+  const fs = await import("node:fs");
+  const src = fs.readFileSync(new URL("./archive.mjs", import.meta.url), "utf8");
+  const mig = fs.readFileSync(new URL("./supabase/migrations/20261212110000_owner_least_privilege.sql", import.meta.url), "utf8");
+  check("archive: every request of the job goes through that rule; the two functions that hand back rows require the caller to act for the person; the owner's login only reads uploaded files", [
+    /headers: \{ \.\.\.auth, \.\.\.actingFor\(name, body, me\), "Content-Type": "application\/json" \}/.test(src),
+    (mig.match(/if p_user is null or p_user is distinct from public\.app_uid\(\) then\s+raise exception 'not acting for this person' using errcode = '42501';/g) ?? []).length,
+    (mig.match(/security definer\nset search_path = public, pg_temp\nas \$\$/g) ?? []).length,
+    /drop policy if exists "app owner manages artifacts" on storage\.objects;/.test(mig) && /create policy "app owner reads artifacts" on storage\.objects\s+for select to authenticated/.test(mig),
+    /\bexecute\b(?! function)/i.test(mig.replace(/^--.*$/gm, "")), /\bto anon\b/i.test(mig.replace(/^--.*$/gm, "")),
+  ], [true, 2, 2, true, false, false]);
+}
+
+// Assurance (agent LIFE3, public-log audit of 3 Dec): a form's question that names the employer in more words than
+// its record ("worked for <first word> Financial Group before") printed the rest of the name after the alias.
+{
+  const q3 = await import("./quiet.mjs");
+  q3.hideJob({ company: "Quillfrond" });
+  const a = q3.asPrinted("Error-Have you worked for Quillfrond Ledger Group before, incl");
+  const b = q3.asPrinted("Have you ever been employed by Quillfrond Ledger Group, Inc. or any of its");
+  const c = q3.asPrinted("worked for employer-1a2b3 or any of acmef; next");
+  check("quiet: the rest of an employer's name after its alias is not printed", [
+    /^Error-Have you worked for employer-[0-9a-f]{5} before, incl$/.test(a), /Ledger|Group/.test(a), /Ledger|Group|Inc/.test(b), c,
+  ], [true, false, false, "worked for employer-1a2b3 or any of [its companies]; next"]);
+}
+
+{
+  // asr/rec3 (owner's P0, item 3: one record): the confirmed answers the pass, the button and the round's own step
+  // use are the ones the applier's round uses (recordanswers.mjs; resolveall.mjs readRecord; answerback.mjs reads the
+  // record through readRecord): never an assumed or unsaid answer to a question only the person answers.
+  const RA = await import("./recordanswers.mjs");
+  const rows = [
+    { q_key: "a", question: "Are you comfortable lifting 50 pounds?", answer: "Yes", confirmed: true, generated: false, provenance: "rule" },
+    { q_key: "b", question: "Are you legally authorized to work in Canada?", answer: "Yes", confirmed: true, generated: true, provenance: null },
+    { q_key: "c", question: "Are you legally authorized to work in Canada?", answer: "No", confirmed: true, generated: true, provenance: "person" },
+    { q_key: "d", question: "Do you have any relatives currently employed by Acme Parts?", answer: "No", confirmed: true, generated: false, provenance: "rule" },
+    { q_key: "e", question: "Do you have any relatives currently employed by Acme Parts?", answer: "No", confirmed: true, generated: false, provenance: "person" },
+    { q_key: "f", question: "Are you comfortable lifting 50 pounds?", answer: "", confirmed: true, generated: false, provenance: "person" },
+    { q_key: "g", question: "Are you comfortable lifting 50 pounds?", answer: "Yes", confirmed: false, generated: false, provenance: "person" },
+  ];
+  check("one record: the usable confirmed answers are the applier's own (no assumed or unsaid answer to a person-only question, nothing blank or unconfirmed)",
+    RA.usableAnswers(rows, []).map((a) => a.q_key), ["a", "c", "e"]);
+}
+
+{
+  // asr/rec3: prior employment within a time window ("in the last 12 months"): No only when the history is confirmed
+  // complete and its own dates put every job there before the window (or there was none); Yes only from a job there
+  // that ends inside it or goes on, asked of any capacity with nothing after; a date not read or too close is theirs.
+  const W = await import("./priorwindow.mjs");
+  const AP = await import("./answerpath.mjs");
+  const now = new Date("2026-12-03T12:00:00Z");
+  const C = "Acme Parts";
+  const p = (resume, said = "Yes") => ({ posting_company: C, resume_text: resume, statements: said ? { resume_complete: said } : {} });
+  const at = "2026-12-01T00:00:00Z";
+  const ans = (q, resume, roles = [], said) => AP.deducePriorWindow(q, p(resume, said), roles, said === null ? null : at, now)?.answer ?? null;
+  const Q = "Have you worked for Acme Parts in the last 12 months?";
+  check("prior window: read off the question; dates read as ranges; inside, outside or too close", [
+    W.windowOf(Q), W.windowOf("Have you been employed by Acme Parts within the past two years?")?.months, W.windowOf("Have you worked for Acme Parts in the past year?")?.months,
+    W.windowOf("Have you worked for Acme Parts since 2019?"), W.windowOf("Have you worked for Acme Parts in the last 12 months or in the last 5 years?"),
+    W.windowSays(["2017"], 12, now), W.windowSays(["present"], 12, now), W.windowSays(["2025-11"], 12, now), W.windowSays(["2025-12"], 12, now), W.windowSays(["Mar 2024", "2017"], 12, now), W.windowSays(["soon"], 12, now),
+  ], [{ months: 12, rest: "Have you worked for Acme Parts?" }, 24, 12, null, null, "outside", "inside", null, "inside", "outside", null]);
+  check("prior window: the answers", [
+    ans(Q, "Clerk, Lakeside Grocers, 2019 - present"), ans(Q, "Clerk, Lakeside Grocers, 2019 - present", [], null),
+    ans(Q, "Clerk, Acme Parts, 2015 - 2017\nClerk, Lakeside Grocers, 2019 - present"), ans(Q, "Clerk, Acme Parts, 2015 - 2017\nClerk, Lakeside Grocers, 2019 - present", [], null),
+    ans(Q, "Clerk, Acme Parts, 2022 - present"), ans(Q, "Clerk, Acme Parts, 2025 - 2025"), ans(Q, "Clerk, Acme Parts, Nov 2025 - Nov 2025"),
+    ans("Have you worked for Acme Parts in the last 12 months? If yes, please answer the questions below.", "Clerk, Acme Parts, 2022 - present"),
+    ans("Have you worked for Acme Parts in the last 12 months? If yes, please answer the questions below.", "Clerk, Acme Parts, 2015 - 2017"),
+    ans("Are you currently employed by Acme Parts in the last 12 months?", "Clerk, Lakeside Grocers, 2019 - present"),
+    ans(Q, "Picker, Adecco (assigned to Acme Parts), 2025 - present"),
+  ], ["No", null, "No", null, "Yes", null, null, null, "No", null, null]);
+}
+
+{
+  // asr/rec3 (owner's P0, sponsorship; production 3 Dec: 74 stops on one wording with a two-line list): a list's lines
+  // that say Yes or No in the question's own words, in another form of a word ("sponsorship" for "sponsor"), or with
+  // no leading Yes or No at all; never a line adding a claim of its own, another country, or a list one line of which
+  // is neither way.
+  const O = await import("./options.mjs");
+  const Q = "Will you now or in the future require the company to file, transfer, and/or sponsor an employment-based visa petition on your behalf?";
+  check("options: Yes or No said in the question's own words", [
+    O.fitAnswer("No", ["Yes - I will require sponsorship", "No - I will not require sponsorship"], Q),
+    O.fitAnswer("No", ["Yes, I will require visa sponsorship now or in the future", "No, I will not require visa sponsorship now or in the future"], Q),
+    O.fitAnswer("No", ["I require sponsorship", "I do not require sponsorship"], Q),
+    O.fitAnswer("Yes", ["I require sponsorship", "I do not require sponsorship"], Q),
+    O.fitAnswer("Yes", ["I can work without sponsorship", "I cannot work without sponsorship"], "Are you able to work in the US without sponsorship?"),
+    O.fitAnswer("Yes", ["I am authorized to work in the United States for any employer", "I require sponsorship"], "Are you legally authorized to work in the United States?"),
+    O.fitAnswer("No", ["I require sponsorship", "I do not require sponsorship in Canada"], Q),
+    O.restatedLine(["Require sponsorship", "Do not require sponsorship", "Prefer not to say"], Q, "no"),
+    O.restatedLine(["Require sponsorship", "Do not require sponsorship", "Maybe later"], Q, "no"),
+  ], ["No - I will not require sponsorship", "No, I will not require visa sponsorship now or in the future", "I do not require sponsorship", "I require sponsorship", "I can work without sponsorship", null, null, "Do not require sponsorship", null]);
+}
+
+{
+  // asr/rec3 (privacy; production log of 3 Dec 2026 printed "relatives currently working for <employer>" in a public
+  // log): a wording printed by the Answers page names its employer only as employer-xxxxx, in any case, whole or by its
+  // first distinctive word; an ordinary word that is not the name stays.
+  const WM = await import("./wordmask.mjs");
+  const { aliasFor } = await import("./quiet.mjs");
+  const fs = await import("node:fs");
+  const a = aliasFor("Quillon Parts, Inc.");
+  check("wordmask: the posting's employer printed masked, in any case and form", [
+    WM.maskWording("[2] do you have relatives currently working for quillon parts?", ["Quillon Parts, Inc."]),
+    WM.maskWording("Have you worked at or for QUILLON? quillon's subsidiaries", ["Quillon Parts, Inc."]),
+    WM.maskWording("are you willing to lift 50 pounds of parts?", ["Quillon Parts, Inc."]),
+    /maskWording\(plain, await heldCompanies\(\)\)/.test(fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8")),
+  ], [`[2] do you have relatives currently working for ${a}?`, `Have you worked at or for ${a}? ${a} subsidiaries`, "are you willing to lift 50 pounds of parts?", true]);
+}
+
+{
+  // asr/rec3 (owner's P0, sponsorship): a U.S. work-authorization or sponsorship question the pass leaves open is
+  // named by its fact however it is worded, joined or said twice, so the person is asked once and the item is marked
+  // answered the moment they confirm it; never a fact already on the record, another country, a visa held, documents
+  // to show, or a written answer.
+  const WA = await import("./workask.mjs");
+  const none = {}; const both = { work_authorized: "Yes", needs_sponsorship: "No" }; const auth = { work_authorized: "Yes" };
+  check("workask: the item a work question is", [
+    WA.workFactAsk("Will you now or in the future require sponsorship for employment visa status? Will you now or in the future require for visa status?", "Acme Parts", none),
+    WA.workFactAsk("Are you authorized to work in the U.S. and will you not require sponsorship now or in the future?", "Acme Parts", none),
+    WA.workFactAsk("Are you authorized to work in the U.S. and will you not require sponsorship now or in the future?", "Acme Parts", auth),
+    WA.workFactAsk("Are you authorized to work in the U.S. and will you not require sponsorship now or in the future?", "Acme Parts", both),
+    WA.workFactAsk("Will you require sponsorship to work in Canada?", "Acme Parts", none),
+    WA.workFactAsk("Can you provide verification of your identity and authorization to work in the United States?", "Acme Parts", none),
+    WA.workFactAsk("Can you share more about your work authorization status and the type of sponsorship you need?", "Acme Parts", none),
+    WA.workFactAsk("Are you at least 18 and authorized to work in the U.S.?", "Acme Parts", none),
+  ], ["fact:needs_sponsorship", "fact:work_authorized", "fact:needs_sponsorship", null, null, null, null, null]);
+}
+
+{
+  // asr/rec3: a work history's date controls ("end date year end-date-year-0") are the applier's form to fill, never a
+  // question on the person's list (EXE owns the filling).
+  const AP = await import("./answerpath.mjs");
+  check("a work history's date controls are not the person's question", [
+    AP.stopsOf("Filled 3 fields, but 3 required items are still empty. Each item is named whole. Stopped before clicking: end date year end-date-year-0; end date month end-date-month-0; Do you have a forklift certification?").map((s) => s.item ?? s),
+  ], [["Do you have a forklift certification?"]]);
+}
+
+{
+  // asr/thru (flushexit.mjs): a round's last lines reach the log. Before: a process that printed more than the pipe holds
+  // (64 KiB here; a socket pair holds more, so 3 MB is written) and then called process.exit lost the rest (15 of 27 production lane logs of 3 Dec end at 65,536 bytes,
+  // without their verdict or the "round degraded" reason). The same child, read slowly, with and without the flush.
+  const { spawn } = await import("node:child_process");
+  const { fileURLToPath } = await import("node:url");
+  const fx = await import("./flushexit.mjs");
+  const mod = new URL("./flushexit.mjs", import.meta.url).href;
+  const run = (flush) => new Promise((resolve) => {
+    const code = `const big = Buffer.from(("x".repeat(99) + "\\n").repeat(30000)); process.stdout.write(big); console.log("LAST LINE");` +
+      (flush ? `import(${JSON.stringify(mod)}).then((m) => m.exitFlushed(3));` : `process.exit(3);`);
+    const child = spawn(process.execPath, ["--input-type=module", "-e", code], { stdio: ["ignore", "pipe", "ignore"], cwd: fileURLToPath(new URL(".", import.meta.url)) });
+    const parts = [];
+    child.stdout.pause();
+    setTimeout(() => child.stdout.resume(), 400);
+    child.stdout.on("data", (d) => parts.push(d));
+    child.on("close", (c) => { const out = Buffer.concat(parts).toString("utf8"); resolve([out.length, out.endsWith("LAST LINE\n"), c]); });
+  });
+  const before = await run(false);
+  const after = await run(true);
+  let waited = 0;
+  const fake = { writableLength: 10, destroyed: false };
+  const bounded = await fx.drained({ streams: [fake], maxMs: 50, stepMs: 10, sleep: async () => { waited++; } , now: (() => { let t = 0; return () => (t += 20); })() });
+  check("thru: the round's last lines reach the log before the exit (flushexit.mjs), exit code unchanged, the wait bounded", [
+    before[1], before[0] < 3000010, after, fx.pendingOutput([{ writableLength: 5 }, { writableLength: 7, destroyed: true }, null]), bounded, waited > 0,
+    await fx.exitFlushed(75, { exit: (c) => c, streams: [] }),
+  ], [false, true, [3000010, true, 3], 5, false, true, 75]);
+}
+
 // asr/exe (historyaddress.mjs): a previous employer's address control, by its machine id on any system, is the
 // program's to type from the record or research and hold; never a question for the person, never the home address.
 {
@@ -13732,8 +13910,8 @@ if (process.features?.typescript) {
   const fu = fs.readFileSync(new URL("./forusers.mjs", import.meta.url), "utf8");
   const ep = fs.readFileSync(new URL("./employerprep.mjs", import.meta.url), "utf8");
   check("employer research step: wheels only and bounded; a share a person; a start line and its own end", [
-    // rehearsal 47040530190: neither 1.4.1 nor 1.1.3 has a wheel for the runner's Python (1.4.2 and later do; 1.4.4, then 1.4.3)
-    /timeout 120 python3 -m pip install -q --only-binary=:all: duckdb==1\.4\.4 \|\| timeout 120 python3 -m pip install -q --only-binary=:all: duckdb==1\.4\.3 \|\| echo /.test(wf),
+    // rehearsal 47040530190: neither 1.4.1 nor 1.1.3 has a wheel for the runner's Python 3.14 (1.4.2 and later do); main's setup-python 3.12 has 1.4.1 too
+    /timeout 120 python3 -m pip install -q --only-binary=:all: duckdb==1\.4\.4 \|\| timeout 120 python3 -m pip install -q --only-binary=:all: duckdb==1\.4\.3 \|\| timeout 120 python3 -m pip install -q --only-binary=:all: duckdb==1\.4\.1 \|\| echo /.test(wf) && /actions\/setup-python@v5/.test(wf),
     /if \(script === "employerprep\.mjs" && rest\.length && !process\.env\.EMPLOYERPREP_SECONDS\) env\.EMPLOYERPREP_SECONDS = String\(Math\.max\(30, Math\.min\(150, Math\.floor\(360 \/ \(rest\.length \+ 1\)\)\)\)\);/.test(fu),
     /console\.log\(`employer history: research started, /.test(ep) && /setTimeout\(\(\) => \{[^\n]*process\.exit\(0\); \}, budgetMs \+ 25_000\)\.unref\(\);/.test(ep),
   ], [true, true, true]);
@@ -13806,7 +13984,12 @@ if (process.features?.typescript) {
     S.canonical("Make it Happen Lead"), S.canonical("IT Lead"), S.units("Front Desk Associate"),
     S.synonymWanted("Warehouse Associate", ["Front Desk Associate"], []), S.synonymWanted("Programmer Analyst", ["Software Developer"], []),
     S.synonymWanted("Sr. Store Mgr", ["Store Manager"], ["Senior"]), S.excludedSpelling("Sr. Analyst", ["Senior"]), S.excludedSpelling("Analyst", []),
-  ], ["make it happen lead", "information technology lead", [{ text: "receptionist", weight: 2 }, { text: "associate", weight: 1 }], false, false, false, true, false]);
+    // An exclusion is written out, never widened: punctuation-only or two-letter remains are left to the plain test.
+    wantedTitle("Customer Service Representative", ["Customer Service Representative"], ["C#"]), wantedTitle("Senior Developer", ["Developer"], ["R&D"]),
+    wantedTitle("Network Engineer", ["Network Engineer"], [".NET"]), wantedTitle("Software Developer", ["Software Developer"], ["Programmer"]),
+    wantedTitle("Receptionist", ["Receptionist"], ["Front Desk"]), wantedTitle("Internal Auditor", ["Auditor"], ["Intern"]),
+  ], ["make it happen lead", "information technology lead", [{ text: "receptionist", weight: 2 }, { text: "associate", weight: 1 }], false, false, false, true, false,
+    true, true, true, true, true, false]);
   // feeds.mjs keeps its stricter rule (every word), under any spelling.
   check("feeds: every word of a wanted title, under any of its spellings", [
     feeds.wanted("Cust Svc Rep", ["Customer Service Representative"], []), feeds.wanted("Customer Care Manager", ["Customer Service Representative"], []),
@@ -13816,10 +13999,12 @@ if (process.features?.typescript) {
   // errors are counted by source, never with the title that was asked.
   const asked = [];
   const src = [["one", async (titles, excludes, tally) => { asked.push(titles.join("|")); if (titles[0] === "Boom") { tally.errors.push("one \"Boom\": HTTP 500"); return []; } return titles.map((t) => ({ name: `Firm ${t}`, source: "one" })); }]];
-  const cfgs = { a: { titles: ["Owner Title"], exclude_titles: [] }, b: { titles: ["Nurse"], exclude_titles: ["Travel"] }, c: { titles: [] }, d: { titles: ["Boom"] }, e: { titles: ["Nurse"], exclude_titles: ["Travel"] } };
-  const r = await feeds.forOthers({ ids: ["a", "b", "c", "d", "e"], owner: { titles: ["Owner Title"], excludes: [] }, configOf: async (id) => cfgs[id], sources: src });
-  check("feeds: other people's own titles, each matched apart; errors without the title", [r.people, r.titled, asked, r.hits.map((h) => h.name), r.bySource, r.errors],
-    [5, 2, ["Nurse", "Boom"], ["Firm Nurse"], { one: 1 }, ["one: 1 error(s)"]]);
+  const on = { autopilot: true };
+  const cfgs = { a: { titles: ["Owner Title"], exclude_titles: [], ...on }, b: { titles: ["Nurse"], exclude_titles: ["Travel"], ...on }, c: { titles: [], ...on }, d: { titles: ["Boom"], ...on }, e: { titles: ["Nurse"], exclude_titles: ["Travel"], ...on },
+    f: { titles: ["Welder"], autopilot: false }, g: { titles: ["Tester"], ...on } };
+  const r = await feeds.forOthers({ ids: ["a", "b", "c", "d", "e", "f", "g"], owner: { titles: ["Owner Title"], excludes: [] }, configOf: async (id) => cfgs[id], sources: src, held: new Set(["g"]) });
+  check("feeds: other people's own titles, each matched apart, test accounts and autopilot off held back; errors without the title", [r.people, r.titled, r.held, asked, r.hits.map((h) => [h.name, h.other]), r.bySource, r.errors],
+    [7, 2, 2, ["Nurse", "Boom"], [["Firm Nurse", true]], { one: 1 }, ["one: 1 error(s)"]]);
 }
 {
   // asr/disc: a slow-down answer from one Workday host holds the whole group back for the time it asked (at most
@@ -13847,6 +14032,185 @@ if (process.features?.typescript) {
   ], [[["a", 0], ["c", 0], ["b", 10_000]], 1, 1, 1, 10_000, 1, [["a", 0], ["c", 0], ["b", 0]], [["a", 0], ["c", 0], ["b", 0]], 0]);
 }
 
+{
+  // asr/disc: a waiting posting its own board's whole list no longer shows is closed (delisted.mjs); narrow on purpose.
+  const D = await import("./delisted.mjs");
+  const gh = (id) => ({ ref: id, url: `https://job-boards.greenhouse.io/acme/jobs/${id}`, apply_url: `https://job-boards.greenhouse.io/acme/jobs/${id}` });
+  const list = [gh(400001), gh(400002), gh(400003)];
+  const rows = [
+    { id: 1, url: "https://boards.greenhouse.io/acme/jobs/400002" },            // still listed
+    { id: 2, url: "https://boards.greenhouse.io/acme/jobs/399999?gh_src=x" },   // gone
+    { id: 3, url: "https://boards.greenhouse.io/other/jobs/399998" },           // another board
+    { id: 4, url: "https://careers.acme.example/jobs?gh_jid=399997" },          // the employer's own domain: left alone
+    { id: 5, url: "https://jobs.lever.co/acme/0b3f7c1e-1111-4a2b-9c3d-123456789abc" }, // another system
+  ];
+  const lv = (u) => ({ url: `https://jobs.lever.co/acme/${u}`, apply_url: `https://jobs.lever.co/acme/${u}/apply` });
+  const lvRows = [{ id: 7, url: "https://jobs.lever.co/acme/0b3f7c1e-1111-4a2b-9c3d-123456789abc" }, { id: 8, url: "https://jobs.lever.co/ACME/9a9a9a9a-2222-4a2b-9c3d-123456789abc" }];
+  const shapeless = [{ url: "https://careers.acme.example/a" }, { url: "https://careers.acme.example/b" }, gh(400001)];
+  const many = Array.from({ length: 40 }, (_, i) => ({ id: 100 + i, url: `https://boards.greenhouse.io/acme/jobs/${300000 + i}` }));
+  check("delisted: only the board just read, by board and number, only when the list gave its numbers, at most the cap", [
+    D.goneFrom({ ats: "greenhouse", token: "Acme" }, list, rows),
+    D.goneFrom({ ats: "lever", token: "acme" }, [lv("0b3f7c1e-1111-4a2b-9c3d-123456789abc")], lvRows),
+    D.goneFrom({ ats: "greenhouse", token: "acme" }, shapeless, rows),
+    D.goneFrom({ ats: "greenhouse", token: "acme" }, [], rows),
+    D.goneFrom({ ats: "workday", token: "acme" }, list, rows),
+    D.goneFrom({ ats: "greenhouse", token: "acme" }, list, many).length,
+    D.boardIdOf("https://jobs.ashbyhq.com/Acme%20Co/0B3F7C1E-1111-4A2B-9C3D-123456789ABC/application"),
+  ], [[2], [8], [], [], [], 25, { ats: "ashby", board: "acme co", id: "0b3f7c1e-1111-4a2b-9c3d-123456789abc" }]);
+  // The quick reader asks for it only after a whole list answered 200 (not "not modified", not Workday's pages).
+  const qk = await import("./quick.mjs");
+  const seenFull = [];
+  const client = { get: async (u) => (u.includes("boards-api.greenhouse.io/v1/boards/acme/") ? { status: 200, json: { jobs: [{ id: 400001, title: "Analyst", absolute_url: "https://job-boards.greenhouse.io/acme/jobs/400001", location: { name: "Remote" } }] } } : { status: 304, notModified: true }), counts: {} };
+  const emps = [{ key: "greenhouse|acme", ats: "greenhouse", token: "acme", name: "Acme" }, { key: "greenhouse|beta", ats: "greenhouse", token: "beta", name: "Beta" }];
+  const state = { e: {}, c: {}, people: {}, k: {} };
+  await qk.sweepDue({ employers: emps, state, client, now: Date.now(), onFull: async (c, postings) => seenFull.push([c.token, postings.length]), parallel: 1 });
+  check("delisted: the quick reader hands on a whole list just read, and only that", seenFull, [["acme", 1]]);
+}
+
+// Assurance (agent LIFE3, security assessment of the combined release): the employer-address discovery reads
+// addresses taken from untrusted text (an OpenStreetMap record's website tag, an employer page's links, a redirect);
+// it never reaches this machine, the runner's metadata service or a private network, by address or by redirect.
+{
+  const PH = await import("./publichost.mjs");
+  check("publichost: only a public site by name, never a number, this machine or a network-only name", [
+    "https://www.example-school.test/directions", "http://169.254.169.254/metadata/instance", "http://127.0.0.1:5432/", "https://localhost/x", "https://[::1]/x",
+    "https://intranet/x", "https://files.internal/x", "https://user:pw@www.example.test/", "file:///etc/passwd", "https://0x7f.1/", "https://2130706433/",
+  ].map((u) => PH.publicAddress(u)), [true, false, false, false, false, false, false, false, false, false, false]);
+  const asked = [];
+  const fake = async (url) => {
+    asked.push(url);
+    if (url === "https://www.chain-example.test/stores") return { status: 302, headers: { get: () => "http://169.254.169.254/metadata/instance?api-version=2021-02-01" } };
+    if (url === "https://www.chain-example.test/a") return { status: 301, headers: { get: () => "/b" } };
+    return { status: 200, headers: { get: () => null }, text: async () => "ok" };
+  };
+  const refused = await PH.fetchPublic("https://www.chain-example.test/stores", {}, { fetchFn: fake });
+  const followed = await PH.fetchPublic("https://www.chain-example.test/a", {}, { fetchFn: fake });
+  const fs = await import("node:fs");
+  const prep = fs.readFileSync(new URL("./employerprep.mjs", import.meta.url), "utf8");
+  const find = fs.readFileSync(new URL("./employerfind.mjs", import.meta.url), "utf8");
+  check("publichost: a redirect to the metadata service is never asked; a redirect on the same site is; the employer-address reader uses it for every page and robots file", [
+    refused, asked.includes("http://169.254.169.254/metadata/instance?api-version=2021-02-01"), followed?.finalUrl, followed?.status,
+    /redirect: "follow"/.test(prep), (prep.match(/fetchPublic\(/g) ?? []).length >= 2, /if \(!publicAddress\(url\)\) return null;/.test(find), /if \(got\.url && !publicAddress\(got\.url\)\) return null;/.test(find),
+  ], [null, false, "https://www.chain-example.test/b", 200, false, true, true, true]);
+}
+
+{
+  // asr/thru (sightings.mjs): an employer's rest after three human checks in three days counts each check from the
+  // event log (when the posting was set out), not from updated_at, which a later write moves. Before: three checks
+  // met six days ago and written to yesterday rested the employer; after: they do not. A posting the log does not date,
+  // or a log that cannot be read, reads as before.
+  const S = await import("./sightings.mjs");
+  const fsx = await import("node:fs");
+  const now = Date.parse("2026-12-03T04:00:00Z");
+  const since = new Date(now - 3 * 86_400_000).toISOString().slice(0, 19) + "Z";
+  const row = (id, company) => ({ id, company, help_reason: "captcha", last_error: "human check: a challenge on the page", updated_at: "2026-12-02T20:00:00Z" });
+  const rows = [row("a1", "Acme Parts"), row("a2", "Acme Parts"), row("a3", "Acme Parts"), row("b1", "Beta Foods"), row("b2", "Beta Foods"), row("b3", "Beta Foods"), row("c1", "Cedar Works")];
+  // Acme's checks were set out six days ago (a later write moved updated_at); Beta's inside the window (b2 set out
+  // twice, the latest counts); Cedar's posting has no event at all (before the log began, or not visible): as before.
+  const events = [{ job_id: "a1", at: "2026-11-27T10:00:00Z" }, { job_id: "a2", at: "2026-11-27T11:00:00Z" }, { job_id: "a3", at: "2026-11-26T10:00:00Z" },
+    { job_id: "b1", at: "2026-12-02T10:00:00Z" }, { job_id: "b2", at: "2026-11-20T10:00:00Z" }, { job_id: "b2", at: "2026-12-01T10:00:00Z" }, { job_id: "b3", at: "2026-12-02T23:00:00Z" }];
+  const asked = [];
+  const get = async (path) => { asked.push(path); return events.filter((e) => path.includes(e.job_id)); };
+  const won = await S.sightingsInWindow(rows, since, get);
+  const failed = await S.sightingsInWindow(rows, since, async () => { throw new Error("read 404"); });
+  const ap = fsx.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
+  const pk = fsx.readFileSync(new URL("./peek.mjs", import.meta.url), "utf8");
+  check("thru: an employer's rest dates each human check by the event log; an unreadable log reads as before; wired in the claim and the peek", [
+    won.rows.map((r) => r.id), won.older, won.dated, failed.rows.length, failed.dated,
+    S.datedSightings(rows, null, since).length, S.datedSightings(rows, [], since).length, S.datedSightings(rows, [{ job_id: "a1", at: "2026-11-27T00:00:00Z" }], since).length,
+    S.idChunks([{ id: "x" }, { id: "x" }, { id: "bad id;" }, { id: 7 }], 1).map((c) => c.join()), asked.length === 1 && /kind=eq\.waiting&job_id=in\.\(/.test(asked[0]) && !/&at=/.test(asked[0]),
+    /const dated = await sightingsInWindow\(rows\.filter\(\(r\) => isSeen\(r\)\), since, \(p\) => db\(p\)\);\n[^\n]*\n    for \(const r of dated\.rows\)/.test(ap),
+    /select=id,company,help_reason,last_error&limit=1000/.test(ap), /await sightingsInWindow\(read\.filter\(\(r\) => isSeen\(r\)\)/.test(pk),
+  ], [["b1", "b2", "b3", "c1"], 3, true, 7, false, 7, 7, 6, ["x", "7"], true, true, true, true]);
+}
+
+{
+  // asr/thru (blockclass.mjs, owner's scope of 3 Dec): every block split into (a) genuine, (b) an ordinary failure filed
+  // as a check, (c) a session, (d) a technical error; (b)-(d) offered again automatically, bounded (attempts kept, below
+  // three, after twelve hours, never one pressed or held); (a) routed to the same vacancy open under another address.
+  const B = await import("./blockclass.mjs");
+  const fsx = await import("node:fs");
+  const now = Date.parse("2026-12-03T05:00:00Z");
+  const old = "2026-12-02T10:00:00Z", fresh = "2026-12-03T01:00:00Z";
+  const row = (id, help_reason, last_error, extra = {}) => ({ id, status: "needs_help", ats: "workday", help_reason, last_error, attempts: 1, updated_at: old, ...extra });
+  const rows = [
+    row("r1", "captcha", "human check: recaptcha picture challenge, on the page. Open the posting to finish it."),
+    row("r2", "captcha", "Bamboohr: handed to you unopened. Its Submit meets a human check for this browser."),
+    row("r3", "captcha", "The portal's first step ran its own invisible human check on the visit and refused the email twice"),
+    row("r4", "captcha", "This employer's portal asked for a human check on 2 applications in the last two weeks; set out unopened."),
+    row("r5", "captcha", "please try again later"),
+    row("r6", "login", "this portal's sign-in already refused an earlier job in this run; not trying it again"),
+    row("r7", "login", "ADP says an account already exists under this email, and takes applications from it only signed in."),
+    row("r8", "error", "page.goto: Timeout 30000ms exceeded."),
+    row("r9", "error", "frame.$$: Frame was detached"),
+    row("r10", "no_form", "Never reached an application form — the page has no fields on it at all."),
+    row("r11", "incomplete", "Filled 8 fields, then the portal refused to move past this screen over 2 question(s)"),
+    row("r12", "error", "page.goto: Timeout 30000ms exceeded.", { submitted_at: "2026-12-02T09:00:00Z" }),
+    row("r13", "captcha", "Filled 12 fields and pressed submit; the portal answered with a captcha challenge"),
+    row("r14", "error", "page.goto: Timeout 30000ms exceeded.", { attempts: 3 }),
+    row("r15", "error", "page.goto: Timeout 30000ms exceeded.", { updated_at: fresh }),
+    row("r16", "apply_yourself", "A job board takes this application only on its own site."),
+    row("r17", "login", "Could not get past the sign-in wall: the portal did not accept the saved sign-in."),
+    row("r18", "error", "The portal's first step refused the email twice and showed no human check (an invisible hcaptcha check's answer field was on the page, nothing to solve)"),
+    row("r19", "error", "No submit button found after filling 0 fields. The page offered: button//on/"),
+  ];
+  const cls = rows.map((r) => B.blockClass(r).cls);
+  const offers = B.recoverableOffers(rows, { now, mayOfferAgain: (r) => r.id !== "r9" }).map((o) => o.id);
+  const alt = B.alternativesFor(
+    [{ id: "g1", title: "Store Manager", company: "Acme Parts", location: "Springfield, IL", ats: "smartrecruiters", url: "u1" }, { id: "g2", title: "Clerk", company: "Beta Foods", location: "Springfield, IL", ats: "ashby", url: "u2" }, { id: "g3", title: "Driver", company: "Cedar Works", location: "Springfield, IL", ats: "ashby", url: "u3" }],
+    [{ id: "o1", title: "Store Manager", company: "Acme Parts Inc.", location: "Springfield, IL", ats: null, url: "u9", status: "queued" }, { id: "o2", title: "Clerk", company: "Beta Foods", location: "Springfield, IL", ats: "greenhouse", url: "u8", status: "applied" }],
+  );
+  const audit = B.blockAudit(rows, { now, all: [] });
+  const writes = [];
+  const fakeDb = async (path, init) => { if (init?.method === "PATCH") { writes.push([path, JSON.parse(init.body)]); return writes.length === 1 ? [] : [{ id: "x" }]; } return rows.filter((r) => ["captcha", "login", "error", "no_form"].includes(r.help_reason)).map((r) => ({ ...r, updated_at: old })); };
+  const quiet = () => {};
+  const sentNone = await B.requeueRecoverable(fakeDb, { dryRun: true, log: quiet });
+  const n = await B.requeueRecoverable(fakeDb, { log: quiet, sentPerhaps: () => false, mayOfferAgain: () => true });
+  const ap = fsx.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
+  check("thru: blocks classed a/b/c/d; b-d offered again bounded (attempts kept, below 3, after 12 h, never pressed); a routed to the same vacancy elsewhere", [
+    cls, offers, alt.routed.map((x) => `${x.id}>${x.to}`), alt.done, alt.handoff,
+    audit.byClass, audit.recoverableNow, sentNone, n, writes.length === 10 && writes.every(([p2, b]) => /status=eq\.needs_help/.test(p2) && /attempts=lt\.3/.test(p2) && /submitted_at=is\.null/.test(p2) && /confirmed_at=is\.null/.test(p2) && /send_hold=is\.null/.test(p2) && b.status === "queued" && !("attempts" in b)),
+    /if \(LEADS_THE_ROUND\) await requeueRecoverable\(db, \{ dryRun: DRY_RUN, sentPerhaps, mayOfferAgain,/.test(ap),
+  ], [
+    ["a", "a", "b", "b", "d", "c", "a", "d", "d", "d", "person", "pressed", "pressed", "d", "d", "a", "c", "b", "d"],
+    ["r3", "r4", "r5", "r6", "r8", "r10", "r18", "r19"], ["g1>o1"], ["g2"], ["g3"],
+    { a: 4, b: 3, c: 2, d: 7, person: 1, pressed: 2, other: 0 }, { b: 3, c: 1, d: 5 }, 0, 9, true, true,
+  ]);
+}
+
+
+
+{
+  // asr/disc: Phenom sites where openings were met are read every run (not only on their turn); a site on a system
+  // with a reader of its own stays with knownLists; one read this run already is not read twice; at most `max`.
+  process.env.DISCOVER_IMPORT_ONLY = "1";
+  const D = await import("./discover.mjs");
+  const state = { s: {
+    ph1: { phenom: "https://careers.example-big.test/us/en/search-results", site: { name: "Example Big", url: "https://careers.example-big.test/us/en", domain: "example-big.test" } },
+    ph2: { phenom: "https://jobs.example-two.test/search-results", site: { name: "Example Two", url: "https://jobs.example-two.test/", domain: "example-two.test" } },
+    ph3: { phenom: "https://jobs.example-three.test/search-results", site: { name: "Example Three", url: "https://jobs.example-three.test/", domain: "example-three.test" } },
+    sys: { phenom: "x", sys: { name: "breezy", where: { list: "https://x.breezy.hr/json" } }, site: { name: "S", url: "https://s.test/", domain: "s.test" } },
+    plain: { site: { name: "Plain", url: "https://plain.test/careers", domain: "plain.test" } },
+  } };
+  const got = D.phenomSites(state, [{ key: "ph2" }], 20);
+  check("discover: Phenom sites with openings met before are read every run, once, within their share", [
+    got.map((x) => x.key), got.every((x) => x.phenom && !x.listOnly), D.phenomSites(state, [], 1).length, D.phenomSites(state, [], 0).length,
+  ], [["ph1", "ph3"], true, 1, 0]);
+}
+{
+  // asr/disc: natcat's unsupported-platform loss, by system, each with how it is handled (counts only).
+  const cv = await import("./convert.mjs");
+  const sr = await import("./sysread.mjs");
+  const row = (state, system, extra = {}) => ({ state, signal: 0.6, domain: "on-record", verdict: system ? "S" : null, system, postings: 0, ...extra });
+  const rows = [row("NJ", "taleo"), row("NJ", "taleo"), row("NJ", "dayforce"), row("NJ", "phenom"), row("NJ", null, { verdict: "C", fail: "no-system" }), row("NJ", null, { verdict: "C", fail: "no-system" }),
+    row("NJ", "workday"), row("NY", "neogov"), row("NJ", "rippling")];
+  const lines = cv.unsupportedLines(cv.unsupportedBy(rows), { notRead: sr.NOT_READ, sysReaders: sr.READERS });
+  check("convert: the unsupported-platform loss by system, with how each is handled; supported systems not in it", lines, [
+    'conversion nj unsupported, by system: {"taleo (sysread: business edition only; enterprise not read: session)":2,"own page, no system recognised":2,"dayforce (not read: token)":1,"phenom (own site)":1}',
+    'conversion ny_pa unsupported, by system: {"neogov (not read: terms)":1}',
+  ]);
+}
+
 
 // asr/exe4 (the coordinator, 3 Dec): a posting held only on a previous employer's address goes back by itself once the
 // research settles that address (the round's answer path, answerback.mjs, as answers and facts do), on every system the
@@ -13870,8 +14234,13 @@ if (process.features?.typescript) {
         for (const j of jobs) if (ids.includes(j.id) && open(j)) { j.status = "queued"; j.help_reason = null; patched.push(j.id); }
         return null;
       }
+      // The record as the round reads it (resolveall.mjs readRecord): the profile, the review's marks, the answers, the
+      // person's roles and stored addresses; a column probe of jobs (select=...&limit=1) answered as present.
+      if (/^jobs\?select=[a-z_]+&limit=1$/.test(path)) return [];
       if (path.startsWith("jobs?")) { if (!guards.test(path)) throw new Error("a read without the guards"); return jobs.filter(open); }
       if (path.startsWith("employer_addresses")) { if (rows === null) throw new Error('DB 404: {"code":"PGRST205"}'); return rows; }
+      if (path.startsWith("profile?")) return [{ id: 1, city: "Princeton", state: "NJ", address: "1 Main St", country: "United States" }];
+      if (path.startsWith("experience?")) return [{ company: "Fixture Goods LLC", title: "Owner", location: "Toms River, NJ", start_date: "2019", end_date: "2025", details: "" }];
       return [];
     };
     const moved = await AB.answerableBack({ db, profile: { city: "Princeton", state: "NJ", address: "1 Main St" }, roles: [{ company: "Fixture Goods LLC", title: "Owner", location: "Toms River, NJ", start_date: "2019", end_date: "2025" }], answers: [], greenhouse: false, submitColumn: true });

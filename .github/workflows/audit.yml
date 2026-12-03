@@ -195,7 +195,11 @@ jobs:
           ENGINE_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_PASSWORD || '' }}
           HOLD_SYSTEMS: "ashby,bamboohr,jazzhr"
           HANDOFF_SYSTEMS: "ashby,bamboohr,jazzhr"
-        run: node forusers.mjs holdreport.mjs
+        # asr/thru (blockclass.mjs): every block by class (a genuine, b form failure filed as a check, c session,
+        # d technical), per system, what is offered again automatically, and the same vacancy open elsewhere. Reads only.
+        run: |
+          node forusers.mjs holdreport.mjs
+          node forusers.mjs blockclass.mjs || echo "blocked applications: not finished this time"
       # ren/sys (pre-flight P3-B): fallbackaudit.mjs was run by nothing. The old professional-response fallback
       # (ats.mjs composeAnswer) still types an open-ended answer when the in-house writer and every free model
       # gave none; its answers are never saved, so the public run logs are the only evidence, and those are

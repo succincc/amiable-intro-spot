@@ -27,6 +27,7 @@ export { placesFromCache };
 import { vendorHost } from "./outbound.mjs";
 import { parseRobots, allowed as robotsAllow } from "./robots.mjs";
 import { discover, politeNominatim, withoutEchoes, onePerPlace, whyAsked } from "./employerfind.mjs";
+import { fetchPublic, publicAddress } from "./publichost.mjs";
 guardLogs();
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -212,16 +213,19 @@ if (process.env.EMPLOYERPREP_IMPORT_ONLY !== "1") {
   // (a closed store's page sent on to the home page is not that store's page).
   const robots = new Map();
   const fetchText = async (url) => {
+    // asr/life3: an address from a record or a page is fetched only where it names a public site; every redirect is checked too.
+    if (!publicAddress(url)) return { status: 0, text: "" };
     const host = new URL(url).hostname;
     if (!robots.has(host)) {
-      const r = await fetch(`https://${host}/robots.txt`, { signal: AbortSignal.timeout(5000) }).catch(() => null);
+      const r = await fetchPublic(`https://${host}/robots.txt`, { signal: AbortSignal.timeout(5000) }).catch(() => null);
       robots.set(host, r && r.ok ? parseRobots(await r.text().catch(() => "")) : null);
     }
     if (robots.get(host) && !robotsAllow(robots.get(host), url)) return { status: 403, text: "" };
     let res;
     // A host that no longer exists is gone for certain; a timeout or a refusal says nothing.
-    try { res = await fetch(url, { headers: { "User-Agent": "Mozilla/5.0 (compatible; ApplyNow employer-address lookup)", Accept: "text/html" }, redirect: "follow", signal: AbortSignal.timeout(8000) }); } catch (e) { return { status: 0, text: "", gone: /ENOTFOUND|EAI_NONAME/.test(String(e?.cause?.code ?? e?.code ?? "")) }; }
-    return { status: res.status, url: res.url, text: res.status === 200 ? (await res.text()).slice(0, 1_500_000) : "" };
+    try { res = await fetchPublic(url, { headers: { "User-Agent": "Mozilla/5.0 (compatible; ApplyNow employer-address lookup)", Accept: "text/html" }, signal: AbortSignal.timeout(8000) }); } catch (e) { return { status: 0, text: "", gone: /ENOTFOUND|EAI_NONAME/.test(String(e?.cause?.code ?? e?.code ?? "")) }; }
+    if (!res) return { status: 0, text: "" };
+    return { status: res.status, url: res.finalUrl, text: res.status === 200 ? (await res.text()).slice(0, 1_500_000) : "" };
   };
   // The employer's own site, from the catalogue (never a hiring system's host).
   const siteOf = async (role) => {
@@ -242,7 +246,7 @@ if (process.env.EMPLOYERPREP_IMPORT_ONLY !== "1") {
   const overture = async (want, seconds) => overturePlaces(want, { seconds: Math.min(seconds, Number(process.env.OVERTURE_SECONDS || 200)) });
   // OpenStreetMap Nominatim, by its usage policy: one request a second, an identifying agent, answers kept for the run.
   const nominatim = politeNominatim(async (url, headers) => {
-    const r = await fetch(url, { headers, signal: AbortSignal.timeout(8000) }).catch(() => null);
+    const r = await fetchPublic(url, { headers, signal: AbortSignal.timeout(8000) }).catch(() => null);
     return r && r.ok ? r.json().catch(() => null) : null;
   });
   const { counts, note } = await prepare({ db, fetchText, overture, siteOf, nominatim, budgetMs });

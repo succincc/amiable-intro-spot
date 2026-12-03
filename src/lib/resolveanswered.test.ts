@@ -1,9 +1,18 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { answeredAt, readResolve, requestPass, SAVE_PASS_EVERY_MS } from "./resolveall.server";
+import {
+  answeredAt,
+  forgetDispatches,
+  readResolve,
+  requestPass,
+  SAVE_PASS_EVERY_MS,
+} from "./resolveall.server";
 
 type Rows = Record<string, unknown[]>;
-function db(tables: Rows, writes: unknown[] = []) {
+function db(tables: Rows, writes: unknown[] = [], active = true) {
   return {
+    // The signed-in person asked of the database whether they are active (activeperson.server.ts).
+    rpc: (fn: string) =>
+      Promise.resolve({ data: fn === "is_active_member" ? active : null, error: null }),
     from(t: string) {
       const rows = tables[t] ?? [];
       const q: Record<string, unknown> = {};
@@ -97,6 +106,7 @@ describe("a save starts the pass; saves close together start it once", () => {
   const env = { ...process.env };
   afterEach(() => {
     process.env = { ...env };
+    forgetDispatches();
   });
   const now = new Date("2026-12-03T05:00:00Z");
   const fetchOk = (calls: unknown[]) =>
@@ -151,5 +161,68 @@ describe("a save starts the pass; saves close together start it once", () => {
     delete process.env["GITHUB_TOKEN"];
     expect(await requestPass(db({}), null, { fetchFn: fetchOk(calls) })).toBe(false);
     expect(calls.length).toBe(0);
+  });
+});
+
+describe("who may start a pass, and how often (asr/life3 security assessment)", () => {
+  const env = { ...process.env };
+  afterEach(() => {
+    process.env = { ...env };
+    forgetDispatches();
+  });
+  const now = new Date("2026-12-03T05:00:00Z");
+  const fetchOk = (calls: unknown[]) =>
+    (async (...a: unknown[]) => (calls.push(a), { status: 204 })) as unknown as typeof fetch;
+  const member = { sub: "00000000-0000-4000-8000-0000000000a1" };
+
+  it("a held or revoked login starts nothing with the owner's token", async () => {
+    process.env["GITHUB_TOKEN"] = "t";
+    process.env["GITHUB_REPO"] = "o/r";
+    const calls: unknown[] = [];
+    expect(
+      await requestPass(db({ resolve_passes: [] }, [], false), member, {
+        now,
+        fetchFn: fetchOk(calls),
+      }),
+    ).toBe(false);
+    expect(calls.length).toBe(0);
+  });
+
+  it("the button pressed again while the last pass is on its way starts no second one", async () => {
+    process.env["GITHUB_TOKEN"] = "t";
+    process.env["GITHUB_REPO"] = "o/r";
+    const calls: unknown[] = [];
+    const asked = new Date(now.getTime() - 90_000).toISOString();
+    const ok = await requestPass(
+      db({ resolve_passes: [{ requested_at: asked, at: "1970-01-01T00:00:00Z" }] }),
+      member,
+      { now, fetchFn: fetchOk(calls) },
+    );
+    expect(ok).toBe(true);
+    expect(calls.length).toBe(0);
+  });
+
+  it("a person starts at most one pass a minute, even when their own row says otherwise", async () => {
+    process.env["GITHUB_TOKEN"] = "t";
+    process.env["GITHUB_REPO"] = "o/r";
+    const calls: unknown[] = [];
+    for (let i = 0; i < 20; i++)
+      await requestPass(db({ resolve_passes: [] }), member, {
+        now: new Date(now.getTime() + i * 1000),
+        fetchFn: fetchOk(calls),
+      });
+    expect(calls.length).toBe(1);
+    await requestPass(db({ resolve_passes: [] }), member, {
+      now: new Date(now.getTime() + 61_000),
+      fetchFn: fetchOk(calls),
+    });
+    expect(calls.length).toBe(2);
+    // Another person is not held up by the first.
+    await requestPass(
+      db({ resolve_passes: [] }),
+      { sub: "00000000-0000-4000-8000-0000000000b2" },
+      { now, fetchFn: fetchOk(calls) },
+    );
+    expect(calls.length).toBe(3);
   });
 });

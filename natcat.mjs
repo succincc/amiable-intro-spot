@@ -824,6 +824,9 @@ if (process.env.NATCAT_IMPORT_ONLY !== "1" && process.argv[1]?.endsWith("natcat.
       const { knowledgeFromNote } = await import("./discoknow.mjs");
       const rows = cv.rowsFromRecords({ candidates, companies, jobs: jobs30, bar: cfg?.auto_apply_score ?? null }, { employerKey, originState, eligible, knowledgeFromNote });
       for (const l of cv.funnelLines(cv.funnel(rows))) console.log(l);
+      // asr/disc: what the unsupported-platform loss is made of, by system (counts only).
+      const sr = await import("./sysread.mjs");
+      for (const l of cv.unsupportedLines(cv.unsupportedBy(rows), { notRead: sr.NOT_READ, sysReaders: sr.READERS })) console.log(l);
     } catch (e) {
       console.log(`conversion: not counted (${String(e?.message ?? e).slice(0, 60)})`);
     }

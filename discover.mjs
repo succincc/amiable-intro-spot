@@ -954,6 +954,28 @@ export function knownLists(state, reading = [], max = 60) {
   return out;
 }
 
+/**
+ * asr/disc: Phenom career sites where discovery has already met openings
+ * (`m.phenom`, the address its openings answered from). Phenom has no reader
+ * of its own here: its sites are read as the employer's own site, and so
+ * came round only on their turn (every few days) or once they had shown a
+ * posting the person could want. These are big employers' sites whose
+ * application goes on to the hiring system behind them (Workday and the
+ * like, which the applier knows): their openings are read every run, from
+ * the page's own data, "only if changed" where the page allows. At most
+ * `max`; not a site this run reads already.
+ */
+export function phenomSites(state, reading = [], max = 20) {
+  const out = [];
+  const skip = new Set(reading.map((x) => x.key));
+  for (const [key, m] of Object.entries(state?.s ?? {})) {
+    if (out.length >= max) break;
+    if (skip.has(key) || !m?.phenom || !m.site?.url || m.sys?.where) continue;
+    out.push({ key, name: m.site.name ?? null, url: m.site.url, domain: m.site.domain ?? null, id: m.site.id ?? null, phenom: true });
+  }
+  return out;
+}
+
 /** Which rows of a list of `count` a run takes: `take` of them, a different part each turn, never past the end. */
 export function turnSlice(count, take, turn) {
   if (!(count > 0) || !(take > 0)) return { offset: 0, limit: 0 };
@@ -1109,6 +1131,8 @@ async function round({ started, db, count, record, dbKbSoFar }) {
   for (const x of turnAll) if (!turnSites.includes(x)) rested.add(x.key);
   // And every run, the list of each site already known to be on a system that publishes one.
   const lists = knownLists(state, turnSites, LIMITS.systemSites);
+  // asr/disc: Phenom sites with openings met before, every run (DISCOVER_PHENOM_SITES, 20; 0 = off).
+  lists.push(...phenomSites(state, [...turnSites, ...lists], Math.max(0, Number(process.env.DISCOVER_PHENOM_SITES ?? 20) || 0)));
   // And each site that has shown something wanted, on its own cadence.
   const hot = hotSites(state, [...turnSites, ...lists], { max: FOCUS.maxHot, now: started, hourUtc: new Date(started).getUTCHours() });
   hideNames([...lists, ...hot].map((x) => x.name).filter(Boolean));

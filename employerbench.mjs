@@ -17,6 +17,7 @@ import { resolveResearched } from "./employerresearch.mjs";
 import { findPublished, crossReference } from "./employerhistory.mjs";
 import { parseRobots, allowed as robotsAllow } from "./robots.mjs";
 import { guardLogs } from "./quiet.mjs";
+import { fetchPublic, publicAddress } from "./publichost.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const FIX = join(HERE, "loadtest/heldout/employer-addresses");
@@ -104,16 +105,17 @@ if (startedHere) {
     const fetchText = async (url) => {
       const host = new URL(url).hostname;
       if (!robots.has(host)) {
-        const r = await fetch(`https://${host}/robots.txt`, { signal: AbortSignal.timeout(5000) }).catch(() => null);
+        const r = await fetchPublic(`https://${host}/robots.txt`, { signal: AbortSignal.timeout(5000) }).catch(() => null);
         robots.set(host, r && r.ok ? parseRobots(await r.text().catch(() => "")) : null);
       }
       if (robots.get(host) && !robotsAllow(robots.get(host), url)) return { status: 403, text: "" };
-      const res = await fetch(url, { headers: { "User-Agent": "Mozilla/5.0 (compatible; ApplyNow employer-address lookup)", Accept: "text/html" }, redirect: "follow", signal: AbortSignal.timeout(8000) }).catch((e) => ({ status: 0, error: String(e?.cause?.code ?? e?.message ?? e) }));
+      if (!publicAddress(url)) return { status: 0, text: "" };
+      const res = (await fetchPublic(url, { headers: { "User-Agent": "Mozilla/5.0 (compatible; ApplyNow employer-address lookup)", Accept: "text/html" }, signal: AbortSignal.timeout(8000) }).catch((e) => ({ status: 0, error: String(e?.cause?.code ?? e?.message ?? e) }))) ?? { status: 0, error: "refused: not a public address" };
       if (!res.ok) { console.log(`  ${url}: ${res.status ?? 0}${res.error ? ` ${res.error}` : ""}`); return { status: res.status ?? 0, text: "" }; }
       console.log(`  ${url}: 200`);
-      return { status: 200, url: res.url, text: (await res.text()).slice(0, 1_500_000) };
+      return { status: 200, url: res.finalUrl ?? res.url, text: (await res.text()).slice(0, 1_500_000) };
     };
-    const nominatim = politeNominatim(async (url, headers) => { const r = await fetch(url, { headers, signal: AbortSignal.timeout(8000) }).catch(() => null); console.log(`  nominatim: ${r?.status ?? "no answer"}`); return r?.ok ? r.json().catch(() => null) : null; });
+    const nominatim = politeNominatim(async (url, headers) => { const r = await fetchPublic(url, { headers, signal: AbortSignal.timeout(8000) }).catch(() => null); console.log(`  nominatim: ${r?.status ?? "no answer"}`); return r?.ok ? r.json().catch(() => null) : null; });
     const role = { employer, city, state, key: employer.toLowerCase(), text: "", end: "2020" };
     const d = await discover(role, { fetchText, nominatim, siteOf: async () => site ?? null });
     const res = resolveResearched(role, withoutEchoes(d.places));

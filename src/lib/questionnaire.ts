@@ -45,6 +45,7 @@ import {
   stemStatement,
 } from "./answerpath.ts";
 import { personItem } from "./formintel.ts";
+import { onceAsked } from "./labelagain.ts";
 
 const NUMBER_WORDS: Array<[string, string]> = [
   ["twenty one", "21"],
@@ -273,7 +274,7 @@ export function keyMatches(stopKey: string, cut: boolean, key: string): boolean 
  * applier's own note that a list would not take an answer on file.
  */
 const NOT_FOR_PERSON =
-  /^a list would not take the answer|\bresume\b|\bcv\b|cover letter|no file input|\bupload|\battach|password|passcode|verification code|\bpin\b|social security|\bssn\b|date of birth|birth ?date|birthday|\bdob\b|^unnamed (field|choice)$|^(prefix|suffix|title|salutation)\b|^((first|last|middle|full|legal|preferred|given|family) )?name$|^(e-?mail|phone|mobile|telephone|cell)( number| address)?$|^((street|home|mailing) )?address( line \d)?$|^(city|state|province|zip|zip code|postal code|country|county)$|^primaryquestionnaire--|^select one required [0-9a-f]{16,}|datesection|^(month|year)\b|^(company|role description|degree|overall result|phone device type)$|^if (yes|no|so|applicable),? |^other agency\b|^please (select as appropriate|of the below options)|^note to california residents|^[a-z]*[0-9_-][a-z0-9_-]*$|^(text|select|textarea|checkbox|radio|tel|number|date|combobox|search)$/i;
+  /^a list would not take the answer|\bresume\b|\bcv\b|cover letter|no file input|\bupload|\battach|password|passcode|verification code|\bpin\b|social security|\bssn\b|date of birth|birth ?date|birthday|\bdob\b|^unnamed (field|choice)$|^(prefix|suffix|title|salutation)\b|^((first|last|middle|full|legal|preferred|given|family) )?name$|^(e-?mail|phone|mobile|telephone|cell)( number| address)?$|^((street|home|mailing) )?address( line \d)?$|^(city|state|province|zip|zip code|postal code|country|county)$|^primaryquestionnaire--|^select one required [0-9a-f]{16,}|datesection|^(month|year)\b|^(start|end|from|to) ?date ?(month|year|day)\b|^(company|role description|degree|overall result|phone device type)$|^if (yes|no|so|applicable),? |^other agency\b|^please (select as appropriate|of the below options)|^note to california residents|^[a-z]*[0-9_-][a-z0-9_-]*$|^(text|select|textarea|checkbox|radio|tel|number|date|combobox|search)$/i;
 
 export function forPerson(item: unknown): boolean {
   const t = String(item ?? "").trim();
@@ -412,6 +413,23 @@ const GENERAL_YEARS =
  * fromprofile.mjs): a question about years of one kind of experience is not
  * the total years on file, and a GPA is not an education level.
  */
+/**
+ * asr/rec3: a question of two or more conditions each of which is one of the U.S. work facts (work_authorized,
+ * needs_sponsorship), every one of them on the record (the questionnaire's profile holds a held default blank, so a
+ * value there is the person's): the record settles it. Null-safe; never another country. Pure.
+ */
+export function workFactsSettle(key: string, profile: Record<string, unknown> | null): boolean {
+  if (!profile || OTHER_COUNTRY.test(key)) return false;
+  const parts = conditionsOf(key);
+  if (!parts || parts.length < 2) return false;
+  const fields = parts.map((x) => profileFieldFor(x));
+  return fields.every(
+    (f) =>
+      (f === "work_authorized" || f === "needs_sponsorship") &&
+      /^(yes|no)$/i.test(String(profile[f] ?? "").trim()),
+  );
+}
+
 export function profileFieldFor(key: string): string | null {
   const t = String(key ?? "");
   // A held default fact, as the applier names it on a parked posting
@@ -428,6 +446,9 @@ export function profileFieldFor(key: string): string | null {
   const age = ageThreshold(t);
   if (age) return pureAge(t) ? (age.n === 18 ? "over_18" : "date_of_birth") : null;
   if (/\blegal working age\b/.test(t)) return "over_18";
+  // asr/rec3: "require sponsorship (e.g., H-1B or F-1 visa status)" asks the sponsorship fact, never a citizenship.
+  if (/\b(require|need)s?\b.{0,60}\bsponsor/.test(t) && !/\bcitizen/.test(t))
+    return elsewhere ? null : "needs_sponsorship";
   if (/\bcitizen/.test(t) || STUDENT_STATUS.test(t)) return elsewhere ? null : "citizenship";
   if (/\bsponsor|\bvisa\b|\bh ?1b\b|\bwork permit\b/.test(t))
     return elsewhere ? null : "needs_sponsorship";
@@ -786,6 +807,8 @@ export type Group = {
   wordings: number;
   members: Member[];
   jobIds: string[];
+  /** Keys of groups put together into this one (questiongroups.ts groupQuestionnaire): one answer settles them all. */
+  absorbed?: string[];
 };
 
 export type Questionnaire = {
@@ -920,7 +943,14 @@ export function buildQuestionnaire(input: {
     for (const s0 of stops) {
       // Workday's box id for "have you worked here before" is that question (answerpath.ts).
       const machine = machineStop(s0.item);
-      const s = machine === s0.item ? s0 : { item: machine, cut: false };
+      // asr/rec3 (REC's hunk; labelagain.ts, the engine's onceAsked): a label said twice by the form's machinery
+      // (its validation message, its accessible name without the emphasised words) is the question once, as the
+      // engine reads it; keyed as written, each such sponsorship wording stayed the person's after they confirmed it.
+      const once = onceAsked(machine);
+      const s =
+        once === s0.item
+          ? s0
+          : { item: once, cut: once === machine ? s0.cut && machine === s0.item : false };
       const stopKey = questionKey(s.item, company ?? "");
       if (!stopKey) continue;
       // Answered already, in any writing: not asked again. A stop cut
@@ -973,6 +1003,10 @@ export function buildQuestionnaire(input: {
           ? stemStatement(s.item, company ?? "", profile, statements, statementTimes)
           : null;
       if (stem?.settled) continue;
+      // asr/rec3 (REC's hunk): U.S. work authorization and sponsorship asked together ("authorized to work in the
+      // U.S. and will not require sponsorship"): settled by the record where the person confirmed both facts, as the
+      // engine settles it (each condition on its own). Never another country.
+      if (!onField && !cut && workFactsSettle(key, profile)) continue;
       const st = narrow ?? more ?? stem?.id ?? null;
       // Settled by the person's answer to the statement it is one wording of.
       if (narrow && statementSettles(narrow, statements[narrow], profile?.["resume_text"], company))

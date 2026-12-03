@@ -34,6 +34,9 @@ import { countyOf } from "./geo.mjs";
 import { signInStepShape, readSignInStep } from "./signinstep.mjs";
 import { FIELD_SELECTOR, refusalNames, unanswered as unansweredOf, questionOf, confirmationAddress } from "./formkit.mjs";
 import { signInWithRetry, retrying, SUSPENDED_EXIT } from "./signinretry.mjs";
+import { exitFlushed } from "./flushexit.mjs"; // asr/thru
+import { sightingsInWindow } from "./sightings.mjs"; // asr/thru
+import { requeueRecoverable } from "./blockclass.mjs"; // asr/thru
 import { claimGate } from "./budget.mjs"; // fc-resilience: backpressure and the breaker at each claim
 import { secondPassAfterSignIn, secondPassOutcome, SECOND_PASS_WALL } from "./signinagain.mjs";
 import { discoveryOf, howHeardWant, sourcePrefsFor, cleanLabel, notApplicationField, termsAuthorized } from "./formintel.mjs";
@@ -48,6 +51,7 @@ import { outboundHosts } from "./outbound.mjs";
 import { educationOf, eduDateBox, eduDateValue, blockKindInPage, schoolOf } from "./edublock.mjs";
 import { wholeItem, missingNote, refusedNote, fitNote, ITEM_MAX, NOTE_MAX } from "./stopwords.mjs";
 import { allRows } from "./pages.mjs";
+import { maskWording } from "./wordmask.mjs"; // asr/rec3: employers masked in a printed wording
 import fs from "node:fs";
 import os from "node:os";
 import nodePath from "node:path";
@@ -16504,6 +16508,14 @@ const ANSWER_SAVES = { refused: 0, skipped: 0 };
 export function answerSaveRefused(e) {
   return /^DB 5\d\d\b|fetch failed|57014|statement timeout/i.test(String(e?.message ?? e ?? ""));
 }
+// asr/rec3 (REC's hunk): the employers of the person's postings that wait (any reason), read once a run, for masking.
+let HELD_COMPANIES = null;
+async function heldCompanies() {
+  if (HELD_COMPANIES) return HELD_COMPANIES;
+  const rows = (await allRows(db, "jobs?status=eq.needs_help&select=company&order=id.asc", 4000).catch(() => [])) ?? [];
+  HELD_COMPANIES = [...new Set(rows.map((r) => String(r.company ?? "").trim()).filter(Boolean))];
+  return HELD_COMPANIES;
+}
 async function refreshAnswers(profile) {
   const flat = (t) => String(t ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
   // Each write below says who it is (a rule's or an assumption), so the
@@ -16611,7 +16623,10 @@ async function refreshAnswers(profile) {
       }
     }
     if (!want) {
-      leftSaid.push({ n: unblocks.get(row.id) ?? 0, line: `${options.length ? `[${options.length}] ` : ""}${plain.slice(0, 70)}` });
+      // asr/rec3 (REC's hunk; wordmask.mjs): a public log names no employer: each employer of a parked or stopped
+      // posting is printed as its alias in the wording, in any case; a wording no stopped application names is not printed.
+      const n0 = unblocks.get(row.id) ?? 0;
+      leftSaid.push({ n: n0, line: `${options.length ? `[${options.length}] ` : ""}${n0 ? maskWording(plain, await heldCompanies()).slice(0, 70) : "(a wording no stopped application names)"}` });
       const kind = /disabilit|veteran|\brace\b|ethnic|hispanic|gender|\bsex\b|orientation/i.test(plain) ? "about the person, no decline offered"
         : /sponsorship|\bvisa\b|authori[sz]ed to work/i.test(plain) ? "work status"
         : /salary|compensation|pay\b|rate\b/i.test(plain) ? "pay"
@@ -17126,8 +17141,11 @@ const main = async () => {
   {
     const since = new Date(Date.now() - 3 * 24 * 3600_000).toISOString().slice(0, 19) + "Z";
     // fc-thru2: only a challenge seen on an opened posting counts (ruleheld.mjs isSeen); a rule's own set-outs are no evidence.
-    const rows = (await db(`jobs?help_reason=eq.captcha&updated_at=gte.%22${since}%22&select=company,help_reason,last_error&limit=1000`).catch(() => null)) ?? [];
-    for (const r of rows) {
+    const rows = (await db(`jobs?help_reason=eq.captcha&updated_at=gte.%22${since}%22&select=id,company,help_reason,last_error&limit=1000`).catch(() => null)) ?? [];
+    // asr/thru (sightings.mjs): each check dated by the event log, not by updated_at, which any later write moves.
+    const dated = await sightingsInWindow(rows.filter((r) => isSeen(r)), since, (p) => db(p));
+    if (dated.older) { console.log(`human checks met more than three days ago by the event log (a later write had moved their date), not counted for an employer's rest: ${dated.older}`); used("human check older than three days by the event log, not counted for a rest", dated.older); }
+    for (const r of dated.rows) {
       const k = String(r.company ?? "").toLowerCase().trim();
       if (k && isSeen(r)) CHECKED.set(k, (CHECKED.get(k) ?? 0) + 1);
     }
@@ -17619,6 +17637,8 @@ const main = async () => {
 
   try {
     await requeueStaleParked();
+    // asr/thru (blockclass.mjs): a block that was not the employer's requirement (b, c, d) offered again, bounded.
+    if (LEADS_THE_ROUND) await requeueRecoverable(db, { dryRun: DRY_RUN, sentPerhaps, mayOfferAgain, submitColumn: SUBMIT.column, used }).catch(() => 0);
     await requeueAwaitingMail();
     await requeueForTrial();
 
@@ -18436,6 +18456,9 @@ const main = async () => {
           (DRY_RUN ? " (a rehearsal: nothing is ever sent)" : "") +
           (tried === 0 ? nothingTriedTail({ ...PASSED.counts(), "own site or system held by name": HELD_OWN.size }) : tally.applied === tried ? "" : ` - did not go: ${why || "not recorded"}`),
       );
+      // asr/thru: also when something was tried, what the claim's rules left queued (counts by rule), so a lane that
+      // says "No queued other jobs left" beside 102 queued SmartRecruiters postings says which rule held them.
+      if (tried > 0 && PASSED.total()) console.log(`  - passed over by the claim's rules, left queued: ${PASSED.total()} ${JSON.stringify(PASSED.counts())}`);
     }
     if (HELD_OWN.size) {
       console.log(`held, not opened: ${HELD_OWN.size} posting(s) on an employer's own site, an unknown system${HOLD_SYSTEMS.size ? ` or a system held by name (${[...HOLD_SYSTEMS].join(", ")})` : ""} (OWN_SITE_HOLD, HOLD_SYSTEMS)`);
@@ -18562,7 +18585,8 @@ const main = async () => {
   // than a fixed timeout somewhere. Eight scheduled runs a day were each
   // paying six idle minutes for it.
   // A round whose queue could not be read is not a success (QUEUE_READ above).
-  process.exit(QUEUE_READ.failed ? (QUEUE_READ.ok ? SUSPENDED_EXIT : 1) : 0);
+  // asr/thru (flushexit.mjs): the last lines (verdict, what was spent) reach the log before the exit.
+  await exitFlushed(QUEUE_READ.failed ? (QUEUE_READ.ok ? SUSPENDED_EXIT : 1) : 0);
 };
 
 // The self-test imports this file to run applyToJob against fixture pages,

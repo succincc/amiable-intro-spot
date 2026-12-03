@@ -51,6 +51,7 @@ import { AFFILIATIONS_KEY, affiliationsOf, relativeAt } from "./affiliations.mjs
 import { workAvailability, asksAvailability, availabilityPicks, availabilityAnswer } from "./availprofile.mjs";
 import { questionKey } from "./normalize.mjs";
 import { resumeRoles, knowledgeAnswer, askableOf } from "./knowledge.mjs";
+import { windowOf, windowSays } from "./priorwindow.mjs";
 import { statementFor, statementAnswer, factOfQuestion, FACT_ITEM } from "./factgate.mjs";
 import { fitAnswer, topicOf, sponsorshipNowOrLater, chooseByMeaning } from "./options.mjs";
 import { isCompound, aboutUS, postingCountry } from "./screening.mjs";
@@ -560,7 +561,58 @@ export function deduce(question, p = {}, roles = [], at = {}) {
   // delegates here), so the pass releases exactly what the applier enters.
   const family = deducePriorFamily(question, p, roles, at?.resume_complete ?? null);
   if (family) return family;
+  // asr/rec3: prior employment within a time window ("in the last 12 months"), by the work history's own dates.
+  const win = deducePriorWindow(question, p, roles, at?.resume_complete ?? null);
+  if (win) return win;
   return moreStatementAnswer(question, p);
+}
+
+/**
+ * asr/rec3 (owner's P0, 3 Dec 2026): prior employment asked within a time window (priorwindow.mjs windowOf), read
+ * as the question without it by the one rule, then the window from the work history's own dates:
+ *   never there in any capacity (the rule's own "No", under the confirmed complete-history statement)   "No"
+ *   there, and every entry at the employer (or any of its family) ended at least a month before the window
+ *   starts, the history confirmed complete (in the group wording where the question reaches the group)    "No"
+ *   there within the window (an entry ends inside it or goes on), the question asking of any capacity and
+ *   asking nothing after                                                                                  "Yes"
+ *   an entry with no date read, one too close to the window's start to tell, an entry naming only a
+ *   related company, a placement by an agency, or "currently"                                             the person's
+ * { answer, why } or null. Pure but for `now`.
+ */
+export function deducePriorWindow(question, p = {}, roles = [], statementAt = null, now = new Date()) {
+  const company = String(p?.posting_company ?? "").trim();
+  if (!company) return null;
+  const w = windowOf(withoutMachineTail(question));
+  if (!w) return null;
+  const fam = priorEmploymentStrict(w.rest, company) ?? priorFamily(w.rest, company);
+  if (!fam || fam.variant === "current") return null;
+  const why = (s) => `${s} (asked within the last ${w.months} months)`;
+  // Never there: the rule's own No for the question without its window, with every guard it has.
+  const own = deducePrior(w.rest, p, roles, statementAt) ?? deducePriorFamily(w.rest, p, roles, statementAt);
+  if (own?.answer === "No") return { answer: "No", why: why(own.why) };
+  // There: the plain question's Yes says the work history names the employer as direct employment.
+  const there = deducePrior(plainPrior(fam), { ...p, posting_company: company }, roles, statementAt);
+  if (there?.answer !== "Yes") return null;
+  const all = namesOf(fam.names);
+  const yes = [...aliasesOf(fam.names), ...(fam.group ? ownedBy(fam.names) : [])];
+  const entries = [];
+  for (const r of roles ?? []) if (r?.company) entries.push({ name: String(r.company), words: firmWords(r.company), line: false, end: r.end_date == null || r.end_date === "" ? "present" : r.end_date });
+  let read = [];
+  try { read = resumeRoles(p?.resume_text ?? "", now); } catch { read = []; }
+  for (const r of read) {
+    const name = r.company || String(r.line ?? "").replace(/\b(19|20)\d\d\b.*$/, "");
+    if (name) entries.push({ name, words: firmWords(name), line: !r.company, end: r.end_date });
+  }
+  const related = entries.filter((h) => all.some((n) => historyNames(h, n)));
+  const mine = related.filter((h) => yes.some((n) => historyNames(h, n)) && !agencyEntry(h.name));
+  // An entry naming only a related company, or a placement: theirs to say.
+  if (!mine.length || mine.length !== related.length) return null;
+  const says = windowSays(mine.map((h) => h.end), w.months, now);
+  if (says === "outside" && p?.statements?.resume_complete === "Yes" && (!fam.group || (statementAt && Date.parse(statementAt) >= Date.parse(GROUP_WORDING_AT))))
+    return { answer: "No", why: why("the person's complete work history shows their work there ended before the window") };
+  if (says === "inside" && fam.variant === "any" && !fam.followUp && !fam.agency)
+    return { answer: "Yes", why: why("the person's work history shows them there within the window") };
+  return null;
 }
 
 /** The plain strict wording a family wording is settled as: the group one where it names the employer's wider family. Pure. */
@@ -844,7 +896,7 @@ export function planAnswer(question, options = [], ctx = {}) {
 
 // The questions a parked posting's note names: as src/lib/questionnaire.ts
 // stopItems and forPerson, word for word.
-const NOT_FOR_PERSON = /^a list would not take the answer|\bresume\b|\bcv\b|cover letter|no file input|\bupload|\battach|password|passcode|verification code|\bpin\b|social security|\bssn\b|date of birth|birth ?date|birthday|\bdob\b|^unnamed (field|choice)$|^(prefix|suffix|title|salutation)\b|^((first|last|middle|full|legal|preferred|given|family) )?name$|^(e-?mail|phone|mobile|telephone|cell)( number| address)?$|^((street|home|mailing) )?address( line \d)?$|^(city|state|province|zip|zip code|postal code|country|county)$|^primaryquestionnaire--|^select one required [0-9a-f]{16,}|datesection|^(month|year)\b|^(company|role description|degree|overall result|phone device type)$|^if (yes|no|so|applicable),? |^other agency\b|^please (select as appropriate|of the below options)|^note to california residents|^[a-z]*[0-9_-][a-z0-9_-]*$|^(text|select|textarea|checkbox|radio|tel|number|date|combobox|search)$/i;
+const NOT_FOR_PERSON = /^a list would not take the answer|\bresume\b|\bcv\b|cover letter|no file input|\bupload|\battach|password|passcode|verification code|\bpin\b|social security|\bssn\b|date of birth|birth ?date|birthday|\bdob\b|^unnamed (field|choice)$|^(prefix|suffix|title|salutation)\b|^((first|last|middle|full|legal|preferred|given|family) )?name$|^(e-?mail|phone|mobile|telephone|cell)( number| address)?$|^((street|home|mailing) )?address( line \d)?$|^(city|state|province|zip|zip code|postal code|country|county)$|^primaryquestionnaire--|^select one required [0-9a-f]{16,}|datesection|^(month|year)\b|^(start|end|from|to) ?date ?(month|year|day)\b|^(company|role description|degree|overall result|phone device type)$|^if (yes|no|so|applicable),? |^other agency\b|^please (select as appropriate|of the below options)|^note to california residents|^[a-z]*[0-9_-][a-z0-9_-]*$|^(text|select|textarea|checkbox|radio|tel|number|date|combobox|search)$/i;
 
 /** The questions a parked posting's note says stopped it, each { item, cut }, the person's only. */
 export function stopsOf(note) {

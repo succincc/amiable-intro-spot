@@ -137,8 +137,11 @@ export function readOption(text, question = "", also = []) {
   // "N/A" is not a No: it says the question does not apply.
   const polarity = /^(n a|na|not applicable)\b/.test(k) ? null : NO_LEAD.test(k) ? "no" : YES_LEAD.test(k) ? "yes" : null;
   const asked = new Set([...words(question), ...also]);
+  // asr/rec3: a word the question asked in another form ("sponsorship" for "sponsor", "authorization" for
+  // "authorized", "employment" for "employed") is the question's word, not a claim of the line's own.
+  const askedStems = new Set([...asked].map(stem));
   const rest = k.replace(polarity === "no" ? NO_LEAD : polarity === "yes" ? YES_LEAD : /^$/, "").trim();
-  const extra = rest.split(" ").filter((w) => w && !BENIGN.has(w) && !asked.has(w) && !asked.has(w.replace(/s$/, "")) && !asked.has(`${w}s`));
+  const extra = rest.split(" ").filter((w) => w && !BENIGN.has(w) && !asked.has(w) && !asked.has(w.replace(/s$/, "")) && !asked.has(`${w}s`) && !askedStems.has(stem(w)));
   // A Yes that goes on to say no ("Yes, I do not require...") reads both ways.
   const turned = polarity === "yes" && /\b(not|never|dont|cannot|cant|wont)\b/.test(rest);
   return {
@@ -149,6 +152,48 @@ export function readOption(text, question = "", also = []) {
 }
 
 const real = (options) => (options ?? []).map((o) => String(o ?? "").trim()).filter((o) => o && !PLACEHOLDER.test(key(o)));
+
+/** A word's stem for telling a question's own word in another form: a few English endings off ("sponsorship" and "sponsor", "authorization" and "authorized"). */
+function stem(w) {
+  const t = String(w ?? "");
+  if (t.length < 5) return t;
+  return t.replace(/(ships?|ations?|ments?|ing|ed|es|s)$/, "") || t;
+}
+
+/** The words that turn a line or a question round. */
+const TURNS = /\b(not|no|never|dont|doesnt|didnt|cannot|cant|wont|without|unable|neither|nor)\b/;
+
+/**
+ * asr/rec3 (owner's P0, sponsorship): a yes or no where the list says it in the question's own words and not with a
+ * leading Yes or No ("I require sponsorship" / "I do not require sponsorship", "Will require" / "Will not require").
+ * Read only where EVERY line of the list restates the question (no word of its own beyond the question's, in any
+ * form, and the question's turning words), none names another country the question did not, and exactly one line
+ * says the wanted way round: a line that turns the question round (or does not, where the question itself is
+ * turned) is its No. Otherwise null: never the nearest line. Pure.
+ */
+export function restatedLine(options, question, want) {
+  const lines = real(options);
+  if (lines.length < 2 || (want !== "yes" && want !== "no")) return null;
+  const q = key(question);
+  const qTurned = TURNS.test(q);
+  const asked = new Set(words(question));
+  const askedStems = new Set([...asked].map(stem));
+  const read = lines.map((o) => {
+    const k = key(o);
+    if (DECLINE.test(k)) return { text: o, decline: true };
+    if (OTHER_COUNTRY.test(k) && !OTHER_COUNTRY.test(q)) return null;
+    const own = k.split(" ").filter((w) => w && !TURNS.test(w) && !BENIGN.has(w) && !asked.has(w) && !askedStems.has(stem(w)));
+    if (own.length) return null;
+    // At least one word of what the question asks (not only "yes", "will", "do").
+    if (!k.split(" ").some((w) => !BENIGN.has(w) && !TURNS.test(w) && (asked.has(w) || askedStems.has(stem(w))))) return null;
+    const turned = TURNS.test(k);
+    return { text: o, polarity: turned === qTurned ? "yes" : "no" };
+  });
+  if (read.some((r) => r === null)) return null;
+  const hits = read.filter((r) => !r.decline && r.polarity === want);
+  const other = read.filter((r) => !r.decline && r.polarity && r.polarity !== want);
+  return hits.length === 1 && other.length >= 1 ? hits[0].text : null;
+}
 
 /**
  * A fingerprint of a list: the same lines, in any order, are the same
@@ -212,7 +257,10 @@ export function fitAnswer(answer, options, question = "", also = []) {
   if (/^(yes|no|y|n|true|false)$/.test(ka)) {
     const want = /^(yes|y|true)$/.test(ka) ? "yes" : "no";
     const hits = read.filter((r) => r.polarity === want && !r.decline && !r.extra.length && (qOther || !r.otherCountry));
-    return hits.length ? hits[0].text : null;
+    if (hits.length) return hits[0].text;
+    // No line leads with the wanted Yes or No: one that says it in the question's own words, every line of the list
+    // a restatement of the question (restatedLine).
+    return restatedLine(lines, question, want);
   }
   const num = a.replace(/[$,\s]/g, "");
   if (/^\d+(\.\d+)?$/.test(num)) return bucketOption(lines, Number(num));

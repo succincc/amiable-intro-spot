@@ -70,6 +70,8 @@ import { recordAnswer } from "./recordanswer.mjs";
 import { withoutMachineTail } from "./labeltail.mjs";
 import { onceAsked } from "./labelagain.mjs";
 import { mustRead, notThere, RecordReadError, readFailedLine } from "./recordread.mjs";
+import { usableAnswers } from "./recordanswers.mjs";
+import { workFactAsk } from "./workask.mjs";
 import { layerOfAsk } from "./asklayer.mjs";
 import { addressFor, rolesFrom, loadStored } from "./employerhistory.mjs";
 import { refusedIntoPass, REFUSED_KEY } from "./refusedback.mjs";
@@ -190,6 +192,9 @@ export function askFor(question, company = "", p = {}, base = null) {
   const keys = standingAsked(question, company);
   if (keys.length === 1) return `standing:${keys[0]}`;
   if (asksAvailability(question) && !workAvailability(p)) return "availability:profile";
+  // asr/rec3 (workask.mjs): a U.S. work-authorization or sponsorship question, however worded or joined, is its fact.
+  const work = workFactAsk(question, company, p);
+  if (work) return work;
   return base ?? askOf(question, company, p);
 }
 
@@ -648,7 +653,7 @@ function resolveLayers(question0, options = [], ctx0 = {}) {
   if (r.source === "verified" && /profile fact/i.test(String(r.why ?? "")) && !isCompound(question)
     // (Two names of the one fact are one condition: "a background check and drug screen".)
     && (secondCondition(questionKey(question, company)) ?? []).some((x) => { const f = factOfQuestion(question); return !f || (factOfQuestion(x) !== f && factOfQuestion(`are you willing to ${x}`) !== f); })) {
-    r = { source: "person", answer: null, ask: `q:${questionKey(question, company)}`, modelCalls: 0, why: "a fact on file, joined to a second condition it does not speak to" };
+    r = { source: "person", answer: null, ask: workFactAsk(question, company, p) ?? `q:${questionKey(question, company)}`, modelCalls: 0, why: "a fact on file, joined to a second condition it does not speak to" };
     base = r.ask;
   }
   // fc-int2: what the record and the posting settle that the answer path did not (formintel.mjs; owner decisions of 1 Dec).
@@ -667,7 +672,10 @@ function resolveLayers(question0, options = [], ctx0 = {}) {
       const facts = ctx.facts ?? { work_authorized: p.work_authorized ?? null, needs_sponsorship: p.needs_sponsorship ?? null };
       const w = workAuthFromFacts(question, facts, company);
       const pick = w ? (lines.length ? fitAnswer(w.answer, lines, question) : w.answer) : null;
-      r = pick ? { source: "verified", answer: pick, ask: null, modelCalls: 0, why: `${w.why} (the person's profile fact)` } : { source: "person", answer: null, ask: "fact:work_authorized", modelCalls: 0, why: "work authorization the person has not said, or asked of another country or with a condition" };
+      // asr/rec3: the fact is the item only while the person has not said it; said and still open (another country,
+      // documents to show, a condition), the item is the question's own, never a fact already answered.
+      const said = /^(yes|no)$/i.test(String(facts.work_authorized ?? "").trim());
+      r = pick ? { source: "verified", answer: pick, ask: null, modelCalls: 0, why: `${w.why} (the person's profile fact)` } : { source: "person", answer: null, ask: said ? askFor(question, company, p, `q:${questionKey(question, company)}`) : "fact:work_authorized", modelCalls: 0, why: "work authorization the person has not said, or asked of another country or with a condition" };
       base = r.ask ?? base;
     }
   }
@@ -955,7 +963,7 @@ export function consolidate(plans) {
  * Read what the pass needs from the person's own rows: { profile, marks,
  * jobs, answers, waiting, wordings, roles, search, at, selfid }.
  */
-export async function readRecord(db, { submitColumn = true, reofferColumn = true } = {}) {
+export async function readRecord(db, { submitColumn = true, reofferColumn = true, withJobs = true } = {}) {
   // asr/rec2 (recordread.mjs): a read that FAILS is never an empty record. Only a table or column this database does
   // not have yet reads as nothing; anything else stops the pass (RecordReadError) before a question is called the
   // person's, a posting is released, or the last pass on record is written over.
@@ -967,15 +975,16 @@ export async function readRecord(db, { submitColumn = true, reofferColumn = true
   const has = async (c) => db(`jobs?select=${c}&limit=1`).then(() => true, () => false);
   const cols = ["id", "company", "title", "location", "status", "help_reason", "last_error", "applied_at", "confirm_state", "url", "apply_url", "source"];
   const opt = {};
-  for (const c of ["confirmed_at", "send_hold", "submitted_at", "reoffered_for", "ats", "distance_miles", "remote", "updated_at"]) {
+  for (const c of withJobs ? ["confirmed_at", "send_hold", "submitted_at", "reoffered_for", "ats", "distance_miles", "remote", "updated_at"] : []) {
     if ((c === "submitted_at" && !submitColumn) || (c === "reoffered_for" && !reofferColumn)) continue;
     opt[c] = await has(c);
     if (opt[c]) cols.push(c);
   }
-  const parked = await need("jobs", () => allRows(db, `jobs?status=eq.needs_help&help_reason=eq.incomplete&applied_at=is.null&select=${cols.join(",")}&order=score.desc.nullslast`, 20000));
+  // asr/rec3: `withJobs: false` reads the record without the postings (the round's own step reads its postings itself).
+  const parked = withJobs ? await need("jobs", () => allRows(db, `jobs?status=eq.needs_help&help_reason=eq.incomplete&applied_at=is.null&select=${cols.join(",")}&order=score.desc.nullslast`, 20000)) : [];
   // cl/ans: postings the form refused over its own required questions, filed "error": read into the pass with their
   // questions as the note the pass reads (refusedback.mjs); any other "error" posting stays where it is.
-  const refusedRows = await need("jobs", () => allRows(db, `jobs?status=eq.needs_help&help_reason=eq.error&applied_at=is.null&confirm_state=is.null&select=${cols.join(",")}&order=score.desc.nullslast`, 2000));
+  const refusedRows = withJobs ? await need("jobs", () => allRows(db, `jobs?status=eq.needs_help&help_reason=eq.error&applied_at=is.null&confirm_state=is.null&select=${cols.join(",")}&order=score.desc.nullslast`, 2000)) : [];
   const jobs = [...parked, ...refusedRows.map(refusedIntoPass).filter(Boolean)];
   const orOlder = (e, older) => { if (notThere(e)) return older(); throw e; };
   const every = await need("answers", () => allRows(db, "answers?select=q_key,question,answer,confirmed,options,generated,provenance", 20000).catch((e) => orOlder(e, () => allRows(db, "answers?select=q_key,question,answer,confirmed,options,generated", 20000))));
@@ -994,7 +1003,9 @@ export async function readRecord(db, { submitColumn = true, reofferColumn = true
   const { said: said0, at } = statementsWithTimes(marks);
   const said = { ...said0, ...statementsFrom(marks) };
   const waiting = every.filter((a) => !String(a.answer ?? "").trim());
-  const confirmed = every.filter((a) => a.confirmed === true && String(a.answer ?? "").trim());
+  // asr/rec3 (recordanswers.mjs): the confirmed answers the round itself uses, never an assumed or unsaid answer to a
+  // question only the person answers: the pass releases only what the applier would answer.
+  const confirmed = usableAnswers(every, held);
   const wordings = wordingRows({ answers: every, notes: jobs.map((j) => j.last_error) }, stopsOf);
   return {
     profileRow, marks, jobs, every, held, at, said, columns: opt, provenance,

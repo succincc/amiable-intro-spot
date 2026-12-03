@@ -466,9 +466,13 @@ export async function readActivity(db: JourneyDb, days = 14, limit = 50): Promis
     (async () => {
       const { loadReview } = await import("@/lib/review.server");
       const { review: r } = await loadReview(db);
+      // asr/rec3 (REC's hunk; questionsbadge.server.ts): the Questions badge is the number of things the
+      // Questions page asks the person now, once each, not every wording of every parked posting.
+      const { actionableQuestions } = await import("@/lib/questionsbadge.server");
+      const { count } = await actionableQuestions(db, r);
       // The applications answering the questions shown sends now, not every
       // one parked (review.ts unlockedByShown): never more than it does.
-      return { waiting: r.requiredToUnblock, postings: r.unlockedByShown };
+      return { waiting: count, postings: r.unlockedByShown };
     })(),
     // What cannot wait (urgent_notices), once notices are live: only rows the
     // pass has marked live are shown, so a database that only records shows none.

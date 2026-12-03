@@ -20,7 +20,7 @@ const FAMILIES: [string, RegExp][] = [
   ["manager or director", /\bmanager|director|lead|head of|supervisor\b/],
   ["specialist", /\bspecialist\b/],
 ];
-function familyOf(title: string): string {
+export function familyOf(title: string): string {
   const t = String(title ?? "").toLowerCase();
   for (const [name, re] of FAMILIES) if (re.test(t)) return name;
   return t ? "other" : "untitled";
@@ -58,6 +58,7 @@ export const PHRASES: string[][] = [
   ["full stack", "fullstack"],
   ["front end", "frontend"],
   ["back end", "backend"],
+  ["developer", "programmer"],
 ];
 
 /**
@@ -107,7 +108,6 @@ export const WORDS: Record<string, string> = {
   acctg: "accounting",
   dir: "director",
   cust: "customer",
-  programmer: "developer",
 };
 
 /** Each phrase spelling as its words, to its one spelling; longest first. */
@@ -193,58 +193,89 @@ function covered(t: string, want: string, every: boolean): boolean {
 
 const compatible = (a: string, b: string) => a === b || a === "other" || b === "other";
 
-/** Counted for the run's log: postings kept only by a synonym; set aside only by an exclusion's other spelling. */
-export const SYNONYM_TALLY = { kept: 0, excluded: 0 };
+/**
+ * Counted for the run's log, each title once: titles kept only by a synonym,
+ * and titles set aside only by an exclusion's short form.
+ */
+const KEPT = new Set<string>();
+const OUT = new Set<string>();
+export const SYNONYM_TALLY = {
+  get kept() {
+    return KEPT.size;
+  },
+  get excluded() {
+    return OUT.size;
+  },
+};
+const note = (set: Set<string>, t: string) => {
+  if (set.size < 100_000) set.add(t);
+};
 
 /**
- * Whether one of the person's exclusions names this title under another
- * spelling: "Senior" excludes "Sr.", "Manager" excludes "Mgr". Asked after
- * the plain test of the exclusions (which it never replaces).
+ * A title with its short forms written out (WORDS, capitalised ACRONYMS),
+ * and nothing else: an exclusion is never widened to another job's name.
  */
-// An exclusion found in a title: anywhere in it (the engine's rule, wdfresh.mjs), or, with `whole`, only as
-// whole words (the panel's sweep, whose exclusions are whole words).
-const names = (t: string, c: string, whole: boolean) =>
-  whole ? ` ${t} `.includes(` ${c} `) : t.includes(c);
+export function spelledOut(title: unknown): string {
+  const raw = String(title ?? "")
+    .replace(/[^A-Za-z0-9]+/g, " ")
+    .trim();
+  if (!raw) return "";
+  return raw
+    .split(" ")
+    .map((w) => {
+      const lw = w.toLowerCase();
+      const exp = ACRONYMS[lw];
+      if (exp && w === w.toUpperCase() && /[A-Z]/.test(w)) return exp;
+      return WORDS[lw] ?? lw;
+    })
+    .join(" ");
+}
 
-export function excludedSpelling(
-  title: unknown,
-  excludes: string[] | null | undefined,
-  { whole = false }: { whole?: boolean } = {},
-): boolean {
+/**
+ * Whether one of the person's exclusions is in the title once short forms
+ * are written out on both sides ("Senior" excludes "Sr.", "Manager"
+ * excludes "Mgr"), as whole words. An exclusion with no word of three
+ * letters or more ("C#", "R&D") is left to the plain test alone. Asked after
+ * the plain test of the exclusions, which it never replaces.
+ */
+function excludedBy(title: unknown, excludes: string[] | null | undefined): boolean {
   const xs = (excludes ?? []).filter(Boolean);
   if (!xs.length) return false;
-  const t = canonical(title);
-  const hit =
-    Boolean(t) &&
+  const t = ` ${spelledOut(title)} `;
+  return (
+    t.trim() !== "" &&
     xs.some((x) => {
-      const c = canonical(x);
-      return Boolean(c) && names(t, c, whole);
-    });
-  if (hit) SYNONYM_TALLY.excluded++;
+      const c = spelledOut(x);
+      return c.split(" ").some((w) => w.length > 2) && t.includes(` ${c} `);
+    })
+  );
+}
+
+export function excludedSpelling(title: unknown, excludes: string[] | null | undefined): boolean {
+  const hit = excludedBy(title, excludes);
+  if (hit) note(OUT, String(title).toLowerCase());
   return hit;
 }
 
 /**
  * Whether the posting's title is one of the person's titles under another
- * spelling (and not one the person excluded, under any spelling). Only
- * asked once the plain rule has said no. `every` = all words (feeds.mjs);
- * `whole` = exclusions as whole words (the panel's sweep).
+ * spelling (and none of the person's exclusions, short forms written out).
+ * Only asked once the plain rule has said no. `every` = all words (feeds.mjs).
  */
 export function synonymWanted(
   title: unknown,
   titles: string[],
   excludes: string[] = [],
-  { every = false, whole = false }: { every?: boolean; whole?: boolean } = {},
+  { every = false }: { every?: boolean } = {},
 ): boolean {
   if (!titles?.length) return false;
   const t = canonical(title);
   if (!t) return false;
-  if ((excludes ?? []).some((x) => x && canonical(x) && names(t, canonical(x), whole)))
-    return false;
+  if (excludedBy(title, excludes)) return false;
   const famT = familyOf(t);
   const hit = titles.some(
     (want) => covered(t, want, every) && compatible(famT, wantOf(want).family),
   );
-  if (hit) SYNONYM_TALLY.kept++;
+  if (hit) note(KEPT, String(title).toLowerCase());
   return hit;
 }

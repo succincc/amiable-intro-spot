@@ -22,7 +22,8 @@ import { greenhouseWholeWordings, readJson, waitingRow } from "./ghwording.mjs";
 // fc/answers: the same pass as the "Resolve All" button (resolveall.mjs):
 // standing answers the person authorized, an unchosen self-identification
 // declined where the form offers it, in-house prose, every answer checked again.
-import { resolvePosting, mayRelease, loadProse, consolidate, keepPass, sensitiveFacts } from "./resolveall.mjs";
+import { resolvePosting, mayRelease, loadProse, consolidate, keepPass, sensitiveFacts, readRecord } from "./resolveall.mjs";
+import { RecordReadError, readFailedLine } from "./recordread.mjs";
 import { selfIdPrefs } from "./selfid.mjs";
 import { loadStored } from "./employerhistory.mjs";
 
@@ -35,9 +36,23 @@ import { loadStored } from "./employerhistory.mjs";
 export async function answerableBack(o) {
   const { db } = o;
   if (!db || o.dryRun) return 0;
-  const { said, at } = statementsWithTimes(o.marks ?? []);
-  const facts = o.rawProfile ? sensitiveFacts(o.rawProfile, o.marks ?? [], o.answers ?? []) : null;
-  const profile = { ...(o.profile ?? {}), ...(facts ?? {}), statements: { ...said, ...(o.profile?.statements ?? {}) } };
+  // asr/rec3 (owner's P0, 3 Dec 2026, item 3): the person's record as the pass and the button read it
+  // (resolveall.mjs readRecord), so the round's step, the pass and the button decide from one record. A read that
+  // fails puts nothing back (recordread.mjs); `o.record: false` keeps the caller's own record (tests).
+  let rec = null;
+  if (o.record !== false) {
+    try {
+      rec = o.record ?? (await readRecord(db, { submitColumn: o.submitColumn !== false, reofferColumn: o.reofferColumn !== false, withJobs: false }));
+    } catch (e) {
+      if (e instanceof RecordReadError) { console.log(readFailedLine(e.what, "no parked posting is put back this round")); return 0; }
+      throw e;
+    }
+    if (!rec) return 0;
+  }
+  const base = rec?.ctx ?? null;
+  const { said, at } = base ? { said: base.profile?.statements ?? {}, at: base.at ?? {} } : statementsWithTimes(o.marks ?? []);
+  const facts = base ? base.facts : o.rawProfile ? sensitiveFacts(o.rawProfile, o.marks ?? [], o.answers ?? []) : null;
+  const profile = base ? base.profile : { ...(o.profile ?? {}), ...(facts ?? {}), statements: { ...said, ...(o.profile?.statements ?? {}) } };
   const select = `id,company,title,location,distance_miles,remote,status,help_reason,last_error,applied_at,confirm_state,confirmed_at,send_hold,url,apply_url,ats${o.submitColumn ? ",submitted_at" : ""}${o.reofferColumn ? ",reoffered_for" : ""}`;
   const rows = (await allRows(db, `jobs?status=eq.needs_help&help_reason=eq.incomplete&applied_at=is.null&confirm_state=is.null&confirmed_at=is.null&send_hold=is.null${o.submitColumn ? "&submitted_at=is.null" : ""}&select=${select}&order=score.desc.nullslast`, 2000).catch(() => null)) ?? [];
   // The questions whole, as the applier met them, with the form's own lines.
@@ -62,12 +77,12 @@ export async function answerableBack(o) {
     if (gh?.eligible) console.log(`answer path: parked on Greenhouse with a question cut short ${gh.eligible}; postings read from the system's public data ${gh.fetched} (unread ${gh.failed}); questions read whole ${gh.completes.length}, recorded ${recorded}`);
     if (recorded) o.used?.("cut-short questions read whole from the hiring system's public data", recorded);
   }
-  const ctx = { profile, roles: o.roles ?? [], answers: o.answers ?? [], waiting, wordings, search: o.search ?? null, at, model: Boolean(o.model), reoffer: Boolean(o.reofferColumn) };
+  const ctx = { profile, roles: base ? base.roles : (o.roles ?? []), answers: base ? base.answers : (o.answers ?? []), waiting, wordings, search: base ? base.search : (o.search ?? null), at, model: Boolean(o.model), reoffer: Boolean(o.reofferColumn) };
   await loadProse().catch(() => null);
   // Operation Zero Blockers: the person's previous employers' addresses (employerhistory.mjs; null without the table),
   // so a work-history address box settles in the rounds as in the button's pass.
-  const employerAddresses = o.employerAddresses ?? (await loadStored(db).catch(() => null));
-  const rctx = { ...ctx, model: false, selfid: o.selfid ?? selfIdPrefs(o.rawProfile ?? o.profile ?? {}, o.marks ?? []), ruleHeld: o.ruleHeld ?? null, employerAddresses, ...(facts ? { facts } : {}) };
+  const employerAddresses = base ? base.employerAddresses : (o.employerAddresses ?? (await loadStored(db).catch(() => null)));
+  const rctx = { ...ctx, model: false, selfid: base ? base.selfid : (o.selfid ?? selfIdPrefs(o.rawProfile ?? o.profile ?? {}, o.marks ?? [])), ruleHeld: o.ruleHeld ?? null, employerAddresses, ...(facts ? { facts } : {}), ...(base ? { intel: base.intel } : {}) };
   const plans = [];
   const back = rows
     .filter((r) => !(o.sentPerhaps?.(r) ?? false) && (o.mayOfferAgain?.(r) ?? true))

@@ -40,6 +40,7 @@ import { laneWindow, fastSince } from "./fastlane.mjs";
 import { FRESH_DAYS } from "./fresh.mjs";
 import { trialScope } from "./agent.mjs";
 import { isSeen } from "./ruleheld.mjs";
+import { sightingsInWindow } from "./sightings.mjs"; // asr/thru
 
 export const NAMED = ["workday", "greenhouse", "oracle", "successfactors", "ashby", "lever", "linkedin", "indeed", "ziprecruiter"];
 
@@ -206,9 +207,12 @@ async function main() {
         const since = new Date(Date.now() - 3 * 86_400_000).toISOString().slice(0, 19) + "Z";
         const day = new Date(Date.now() - 86_400_000).toISOString().slice(0, 19) + "Z";
         const offered = await get(`jobs?id=in.(${openRows.map((r) => r.id).join(",")})&reoffered_for=not.is.null&select=id`);
-        const checks = await get(`jobs?help_reason=eq.captcha&updated_at=gte.%22${since}%22&select=company,help_reason,last_error,updated_at&limit=1000`);
+        const read = await get(`jobs?help_reason=eq.captcha&updated_at=gte.%22${since}%22&select=id,company,help_reason,last_error,updated_at&limit=1000`);
+        // asr/thru (sightings.mjs): dated by the event log as the claim dates them, from 45 minutes later (the margin
+        // below), so this stays a superset of what the claim could take.
+        const checks = read.length < 1000 ? (await sightingsInWindow(read.filter((r) => isSeen(r)), new Date(Date.now() - 3 * 86_400_000 + 45 * 60_000).toISOString().slice(0, 19) + "Z", get)).rows : read;
         const sent = await get(`jobs?or=(applied_at.gte.%22${day}%22,and(help_reason.eq.unconfirmed,updated_at.gte.%22${day}%22))&select=company&limit=2000`);
-        if (checks.length < 1000 && sent.length < 2000) {
+        if (read.length < 1000 && sent.length < 2000) {
           const again = new Set(offered.map((r) => r.id));
           const resting = restingEmployers(checks, sent);
           const left = openRows.filter((r) => again.has(r.id) || !restingRow(r, resting)).length;
