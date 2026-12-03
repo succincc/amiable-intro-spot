@@ -4,7 +4,11 @@ One file, top to bottom. Each step says what to do, how to verify it, and what i
 secret pasted into a chat. Do not apply `20261201150000_urgent_notices_live`. `OUTREACH_SEND_KEY` and
 `SEAL_UNSEAL_KEY` stay unset.
 
-State when written: main `3332970`; production has migrations to #22; #23, #24, #25 are on main and not applied;
+**Current as of 3 Dec 2026, 00:00 UTC:** Lovable has done steps 1 to 4 and 6 (published; #23, #24, #25 applied, in
+that order). What remains is the section "Scan closure" at the end (publish, then #27), step 5 (#26) and the
+re-scan. The steps below are kept as they were written.
+
+State when first written: main `3332970`; production has migrations to #22; #23, #24, #25 are on main and not applied;
 #26 is on branch `asr/life` and reaches main with it. Certified on the production structure, in this order, each
 migration applied twice: columns, functions, policies and triggers identical after the second pass (local, 52
 migrations; `loadtest.yml` on the branch: see `docs/completion/asr-life.md`).

@@ -57,7 +57,10 @@ report). With the hunk and nobody having chosen, behaviour is exactly as today (
 | checks 46988261291 | `fe7f43f` | success (panel, fixtures, applier Node 20 and 22, window) |
 | loadtest 46988293709 | `fe7f43f` | failure, rightly: migration #26 was not in the documented rollout; added to `docs/LOVABLE-ACTIVATION.md` |
 | loadtest 46990754116 | `5f04abf` | success (rollout order twice, trusted-evidence, capability-equality 7 of 7) |
-| checks on the final commit | see the hand-back | |
+| checks 46994376986, e2e 46994380808 | `1042082` | checks cancelled by the next dispatch after panel (Node 20, `resume-readback.test.ts`), applier, applier-node22 and window had passed; e2e success (sizes 2, 5; fresh-person, refixed-offer, start-stop) |
+| checks 46996923063 | `a9e84c4` (main `cd998b2` merged; the scan closure) | success: applier, applier-node22, fixtures, window, panel, gate-env (20, 1), gate-env (20, 40), gate-env (22, 1) |
+| loadtest 46997572615 | `434c0aa` | success: the rollout order twice with #26 and #27; scan-closure fails without #27 and passes with it (21 of 21, 8 of 8, 12 of 12); capability-equality 7 of 7 |
+| e2e 46999168134 | `434c0aa` (every migration; size 2; start-stop, held-fact, resolve-all, fresh-person) | see the hand-back |
 
 Local on the final commit: unit 1,380 of 1,380 (Node 22) and 1,360 of 1,360 (Node 20.20.2; 11 TypeScript blocks run
 on Node 22 only), tsc, eslint, wfcheck clean. Baseline on `3332970`: 1,365.
