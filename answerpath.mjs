@@ -429,11 +429,21 @@ export function deducePrior(question, p = {}, roles = [], statementAt = null) {
 // A relative at this employer; a citizenship of the countries a form lists
 // ---------------------------------------------------------------------------
 
+/** What the standing answer on relatives does not speak to: the past, and anyone but relatives and household. */
+export const RELATIVE_NOT_NOW = /\b(friends?|acquaintances?|know anyone|ever|previously|formerly|former|in the past|past|used to|been employed|were employed|was employed|has worked|have worked|had worked|retired)\b/;
+/** A question that reaches the employer's companies, not the employer alone. */
+const RELATIVE_GROUP = /\b(subsidiar\w*|affiliat\w*|parent|sister compan\w*|family of (?:companies|brands|businesses)|group compan\w*|its (?:companies|brands|divisions|entities|businesses)|related (?:companies|entities|organizations?))\b/;
+
 /** Whether a question asks if a relative or household member works for this employer (one yes or no). */
 export function asksRelatives(question, company = "") {
-  const k = employmentKey(question, company);
-  if (!/^(do|does|are|is|have|has) (you|any)\b/.test(k)) return false;
+  // asr/rec3: "works here" is this employer; "is anyone in your family ..." asks the same as "is any member ...".
+  const k = employmentKey(question, company).replace(/\b(works?|working|employed|employees?) here\b/g, "$1 at this employer");
+  if (!/^(do|does|are|is|have|has) (you|any|anyone|anybody|someone)\b/.test(k)) return false;
   if (/\b(explain|describe|details?|name|names|relationship|list|provide|if so|if yes|please (state|indicate|specify)|conflict|financial|interest|referred|government|official|competitor|client|customer|vendor|supplier)\b/.test(k)) return false;
+  // asr/rec3 (owner's P0, 3 Dec 2026): the person's standing answer says who works there NOW, of their relatives and
+  // household. A question about the past ("ever been employed", "previously", "former") or about friends is another
+  // question: never answered from it.
+  if (RELATIVE_NOT_NOW.test(k)) return false;
   if (!/\b(relatives?|family members?|immediate family|household|related to (anyone|an employee|any employee|someone|a current|any current)|spouse|domestic partner|significant other)\b/.test(k)) return false;
   if (!/\b(works?|working|employed|employee|employees)\b/.test(k)) return false;
   return namesEmployer(k, company);
@@ -478,10 +488,29 @@ export function licenceNo(question, p = {}) {
  * "No" only where they said "none that I know of" for the rest, "not sure" the person's. Where they keep no list, the
  * older statement's "No" stands as before (it is never asked anew once the list is given). { answer, why } or null.
  */
-export function relativeSaid(p = {}, company = "") {
+export function relativeSaid(p = {}, company = "", question = "") {
   const aff = affiliationsOf(standingOf(p)[AFFILIATIONS_KEY]?.value);
-  if (aff) return relativeAt(company, aff, sameFirm);
+  if (aff) {
+    const r = relativeAt(company, aff, sameFirm);
+    // asr/rec3: a question that reaches the employer's companies, where the person listed employers: whether one of
+    // theirs belongs to this employer's group is a corporate relationship the record may not know. Never guessed: a
+    // "No" there is theirs (a "Yes" from the list stands; "none" with no list covers every employer, so it stands).
+    if (r?.answer === "No" && aff.employers.length && RELATIVE_GROUP.test(employmentKey(question, company))) return null;
+    return r;
+  }
   return p?.statements?.relatives === "No" ? { answer: "No", why: "the person said no relative works for an employer they apply to" } : null;
+}
+
+/** "Do you have relatives working at X? If yes, please give their names": the relatives question, then details for a Yes. Pure. */
+export function relativesThenDetails(question, company = "") {
+  const raw = String(question ?? "").replace(/\s+/g, " ").trim();
+  const at = raw.indexOf("?");
+  if (at < 0) return false;
+  const rest = questionKey(raw.slice(at + 1));
+  if (!/^(if (yes|so|you answered yes|you selected yes|applicable)|please (provide|list|give|name|state|indicate) .*\bif (yes|so)\b)/.test(rest)) return false;
+  // Only details asked for a Yes, nothing else asked: one sentence, no second question.
+  if (/\?/.test(raw.slice(at + 1).replace(/\?\s*$/, "")) || /\b(conflict|financial|interest|government|official|competitor|client|customer|vendor|supplier|friends?)\b/.test(rest)) return false;
+  return asksRelatives(raw.slice(0, at + 1), company);
 }
 
 /**
@@ -490,7 +519,10 @@ export function relativeSaid(p = {}, company = "") {
  */
 export function moreStatementAnswer(question, p = {}) {
   const company = String(p?.posting_company ?? "");
-  if (asksRelatives(question, company)) return relativeSaid(p, company);
+  if (asksRelatives(question, company)) return relativeSaid(p, company, question);
+  // asr/rec3: the same question followed by "If yes, please name them" (in this field or the next): a "No" settles
+  // it; a "Yes" brings the details, which are the person's.
+  if (relativesThenDetails(question, company)) { const r = relativeSaid(p, company, question); return r?.answer === "No" ? r : null; }
   if (licenceAsked(question)) return licenceNo(question, p);
   const listed = citizenshipAsked(question);
   if (listed) {
@@ -898,9 +930,9 @@ export function stemPlan(stem, company = "", p = {}, at = {}) {
     const v = String(p?.needs_sponsorship ?? "").trim();
     return v && /^(yes|no)$/i.test(v) ? { answer: v, why: "the sponsorship fact on file; the applier reads the whole question on the form" } : null;
   }
-  if (RELATIVE_STEM.test(k) && !/\b(conflict|financial|interest|government|official|competitor|client|customer|vendor|supplier|name|relationship)\b/.test(k)) {
+  if (RELATIVE_STEM.test(k) && !/\b(conflict|financial|interest|government|official|competitor|client|customer|vendor|supplier|name|relationship)\b/.test(k) && !RELATIVE_NOT_NOW.test(k)) {
     // Only a "No" from a start: a "Yes" is given on the whole question alone (the applier reads it whole on the form).
-    const said = relativeSaid(p, company);
+    const said = relativeSaid(p, company, stem);
     if (said?.answer !== "No") return null;
     if (!(namesEmployer(k, company) || /\b(employed|works?|working|employees?)\b/.test(k))) return null;
     return { answer: "No", why: `${said.why}; the applier reads the whole question on the form` };

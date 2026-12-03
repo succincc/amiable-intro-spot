@@ -311,16 +311,26 @@ export function priorEmployment(question: string, company = ""): Prior | null {
   };
 }
 
+/** As answerpath.mjs RELATIVE_NOT_NOW. */
+const RELATIVE_NOT_NOW =
+  /\b(friends?|acquaintances?|know anyone|ever|previously|formerly|former|in the past|past|used to|been employed|were employed|was employed|has worked|have worked|had worked|retired)\b/;
+
 /** As answerpath.mjs asksRelatives. */
 export function asksRelatives(question: string, company = ""): boolean {
-  const k = employmentKey(question, company);
-  if (!/^(do|does|are|is|have|has) (you|any)\b/.test(k)) return false;
+  // asr/rec3: "works here" is this employer; "is anyone in your family ..." as "is any member ...".
+  const k = employmentKey(question, company).replace(
+    /\b(works?|working|employed|employees?) here\b/g,
+    "$1 at this employer",
+  );
+  if (!/^(do|does|are|is|have|has) (you|any|anyone|anybody|someone)\b/.test(k)) return false;
   if (
     /\b(explain|describe|details?|name|names|relationship|list|provide|if so|if yes|please (state|indicate|specify)|conflict|financial|interest|referred|government|official|competitor|client|customer|vendor|supplier)\b/.test(
       k,
     )
   )
     return false;
+  // asr/rec3: the past, or friends: another question than the person's standing answer (who works there now).
+  if (RELATIVE_NOT_NOW.test(k)) return false;
   if (
     !/\b(relatives?|family members?|immediate family|household|related to (anyone|an employee|any employee|someone|a current|any current)|spouse|domestic partner|significant other)\b/.test(
       k,

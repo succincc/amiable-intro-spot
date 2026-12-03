@@ -13509,5 +13509,29 @@ if (process.features?.typescript) {
   ], ["No", "No", null, null, null, "No", null, "Yes", "No", null, true, true, null, "No", "Yes", null, null]);
 }
 
+{
+  // asr/rec3 (owner's P0, 3 Dec 2026): the standing answer on relatives (who works there now, of relatives and
+  // household) applied by the question's own scope: the past and friends are other questions; a question reaching the
+  // employer's companies with employers on the person's list is theirs (a corporate relationship the record may not
+  // know); "If yes, name them" after the question is settled by a No, never by a Yes; "works here" is this employer.
+  process.env.RESOLVEALL_IMPORT_ONLY = "1";
+  const AP = await import("./answerpath.mjs");
+  const ra = await import("./resolveall.mjs");
+  const at = "2026-12-03T00:00:00Z";
+  const person = (text, company, statements = {}) => ({ profile: { posting_company: company, resume_text: "Cashier, 2019 - 2024", statements, standing_answers: text === null ? null : { relative_employers: { value: text, at } } }, facts: {}, roles: [], answers: [], selfid: {}, at: {}, posting: { company, title: "Clerk" } });
+  const ans = (q, text, company = "Acme Parts", statements) => { const r = ra.resolveQuestion(q, ["Yes", "No"], person(text, company, statements)); return r.source === "person" ? null : r.answer; };
+  const group = "Do you have a relative or household member currently employed by Acme Parts or any of its subsidiaries?";
+  const details = "Do you have any relatives currently employed by Acme Parts? If yes, please give their name and relationship.";
+  check("relatives by scope: the past and friends never answered from the standing answer; a group question with employers listed is the person's; details after the question settled by a No only; 'here' is this employer", [
+    ans("Have any of your relatives ever been employed by Acme Parts?", "none"), ans("Do you have friends or relatives working for Acme Parts?", "none"),
+    ans("Has a member of your household previously worked for Acme Parts?", "none"),
+    ans(group, "none"), ans(group, "none other: Beta Foods"), ans(group, "none other: Acme Parts"), ans(group, null, "Acme Parts", { relatives: "No" }),
+    ans(details, "none"), ans(details, "none other: Acme Parts"), ans(details, "unsure"),
+    ans("Do you have a relative who works here?", "none"), ans("Is anyone in your immediate family employed by Acme Parts?", "none other: Acme Parts"),
+    AP.relativesThenDetails(details, "Acme Parts"), AP.relativesThenDetails("Do you have any relatives at Acme Parts? Do you have a conflict of interest?", "Acme Parts"),
+    AP.asksRelatives("Do you have friends or relatives working for Acme Parts?", "Acme Parts"), AP.asksRelatives("Do you have a relative who works here?", "Acme Parts"),
+  ], [null, null, null, "No", null, "Yes", "No", "No", null, null, "No", "Yes", true, false, false, true]);
+}
+
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

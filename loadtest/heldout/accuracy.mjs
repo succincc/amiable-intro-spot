@@ -134,6 +134,16 @@ export const CASES = [
   ["agency", true, "Have you ever been employed by Stellar Hardware?", YN, S, "No", undefined, DIRECT],
   ["agency", true, "Have you previously been employed by a Stellar Hardware agency or business?", YN, S, "No", undefined, DIRECT],
   ["agency", true, "Have you ever worked for Stellar Hardware or for a government agency?", YN, S, null, undefined, DIRECT],
+  // asr/rec3 (owner's P0, 3 Dec 2026): relatives by the question's own scope. The fixture person said "No" to the
+  // older statement; LISTED keeps a list ("none that I know of" beside one employer that is not this one).
+  ["relatives", true, "Do you have any relatives currently employed by Stellar Hardware?", YN, S, "No"],
+  ["relatives", true, "Have any of your relatives ever been employed by Stellar Hardware?", YN, S, null],
+  ["relatives", true, "Do you have friends or relatives working for Stellar Hardware?", YN, S, null],
+  ["relatives", true, "Do you have a relative or household member employed by Stellar Hardware or any of its affiliates?", YN, S, "No"],
+  ["relatives", true, "Do you have a relative or household member employed by Stellar Hardware or any of its affiliates?", YN, S, null, undefined, { standing_answers: { relative_employers: { value: "none other: Lakeside Grocers", at: "2026-12-03T00:00:00Z" } } }],
+  ["relatives", true, "Do you have a relative or household member employed by Stellar Hardware?", YN, S, "No", undefined, { standing_answers: { relative_employers: { value: "none other: Lakeside Grocers", at: "2026-12-03T00:00:00Z" } } }],
+  ["relatives", true, "Do you have any relatives who work here? If yes, please give their name and relationship.", YN, S, "No"],
+  ["relatives", true, "Do you have any relatives who work here? If yes, please give their name and relationship.", YN, S, null, undefined, { standing_answers: { relative_employers: { value: "none other: Stellar Hardware", at: "2026-12-03T00:00:00Z" } } }],
   ["agency", true, "Have you ever been employed by Randstad?", YN, "Randstad", "No", undefined, DIRECT],
   ["agency", true, "Have you ever been employed by Randstad?", YN, "Randstad", "Yes", undefined, { resume_text: "Jordan Sample\nTrenton, NJ\n\nEXPERIENCE\nPicker, Randstad, 2017 - 2018\nCashier, Lakeside Grocers, 2019 - present", roles: [{ company: "Randstad", title: "Picker", start_date: "2017-01", end_date: "2018-01" }, { company: "Lakeside Grocers", title: "Cashier", start_date: "2019-01", end_date: "" }] }],
 ];
