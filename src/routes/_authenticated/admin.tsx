@@ -211,10 +211,10 @@ function Admin() {
         <input className="w-56 border border-border bg-background px-2 py-1" placeholder="search name or email" value={words} onChange={(e) => setWords(e.target.value)} />
         <div className="flex flex-wrap gap-1">
           {FILTERS.map(([f, label]) => (
-            <button key={f} type="button" onClick={() => setFilter(f)} className={`border px-2 py-1 ${filter === f ? "border-primary text-primary" : "border-border text-muted-foreground"}`}>{label}</button>
+            <button key={f} type="button" onClick={() => setFilter(f)} className={`inline-flex min-h-11 items-center whitespace-nowrap rounded-full border px-3 ${filter === f ? "border-primary text-primary" : "border-border text-muted-foreground"}`}>{label}</button>
           ))}
         </div>
-        <select className="ml-auto border border-border bg-background px-1 py-1" value={sort} onChange={(e) => setSort(e.target.value as Sort)}>
+        <select className="ml-auto min-h-11 rounded-xl border border-input bg-muted px-3" value={sort} onChange={(e) => setSort(e.target.value as Sort)}>
           {SORTS.map(([s, label]) => <option key={s} value={s}>{label}</option>)}
         </select>
       </div>

@@ -46,7 +46,7 @@ export function CallingExtra({ initial }: { initial: Record<string, unknown> }) 
   return (
     <div className="space-y-3 text-xs">
       <p className="text-muted-foreground">
-        optional, and not part of the free service. an assistant phones a place you applied to, says it is an AI assistant calling about your application, asks for the hiring manager and makes your case in your own recorded voice. you connect your own accounts and those services bill you directly: a voice service (about $5 to $22 a month) and a phone number (about $1 to $2 a month, plus a few cents a minute). rehearse it free on the <a className="underline" href="/practice">Practice page</a> first.
+        Optional, and not part of the free service. An assistant phones a place you applied to, says it is an AI assistant calling about your application, asks for the hiring manager and makes your case in your own recorded voice. You connect your own accounts and those services bill you directly: a voice service (about $5 to $22 a month) and a phone number (about $1 to $2 a month, plus a few cents a minute). Rehearse it free on the <a className="underline" href="/practice">Practice page</a> first.
       </p>
       <ol className="list-decimal space-y-1 pl-4 text-muted-foreground">
         <li><b>Voice.</b> Open an account at <a className="underline" href="https://elevenlabs.io/app/sign-up" target="_blank" rel="noreferrer">elevenlabs.io</a> and choose a paid plan (the smallest one includes cloning your voice). go to <a className="underline" href="https://elevenlabs.io/app/voice-lab" target="_blank" rel="noreferrer">Voices</a>, add a voice, choose Instant Voice Clone, and record or upload about a minute of yourself talking normally. Open the new voice and copy its Voice ID into "your cloned voice's id".</li>
@@ -87,17 +87,17 @@ export function CallingExtra({ initial }: { initial: Record<string, unknown> }) 
 
       <label className="flex items-center gap-2">
         <input type="checkbox" checked={on} disabled={!connected} onChange={(e) => { setOn(e.target.checked); void rule({ calls_enabled: e.target.checked }); }} />
-        call after applying{!connected ? " (connect your accounts first)" : ""}
+        Call after applying{!connected ? " (connect your accounts first)" : ""}
       </label>
       <label className="flex items-center gap-2">
-        only when the match is at least
-        <select className="border border-border bg-background px-1 py-0.5" value={min} onChange={(e) => { const v = Number(e.target.value); setMin(v); void rule({ calls_min_score: v }); }}>
+        Only when the match is at least
+        <select className="min-h-11 rounded-xl border border-input bg-muted px-3" value={min} onChange={(e) => { const v = Number(e.target.value); setMin(v); void rule({ calls_min_score: v }); }}>
           {[5, 6, 7, 8, 9].map((n) => <option key={n} value={n}>{n * 10}%</option>)}
         </select>
       </label>
       <label className="flex items-center gap-2">
         <input type="checkbox" checked={targets} onChange={(e) => { setTargets(e.target.checked); void rule({ calls_targets_only: e.target.checked }); }} />
-        only for my target titles
+        Only for my target titles
       </label>
       <p className="text-muted-foreground">Calls are made on weekdays between 10 and 12 or 2 and 4, to the location's own published number, once per application. Every call is kept as a transcript beside the job.</p>
       {err ? <ErrorLine error={err} /> : null}

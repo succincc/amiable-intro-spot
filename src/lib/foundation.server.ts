@@ -10,6 +10,8 @@
 // ============================================================================
 
 import { answeredAt } from "@/lib/resolveall.server";
+import { SELFID } from "@/lib/selfid";
+import { STANDING } from "@/lib/standing";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Db = any;
@@ -56,6 +58,9 @@ export function foundationItems(
         String(r?.ask ?? ""),
       ),
     )
+    // Skew tolerance (cert/ui2): an engine ahead of the panel may list an ask this panel cannot save; it is left
+    // out rather than shown as a control that can only fail.
+    .filter((r) => panelCanSave(String(r?.ask ?? "")))
     .map((r) => {
       const measured =
         r.releasable !== null &&
@@ -107,6 +112,15 @@ export const UNIVERSAL_FOUNDATION: { ask: string; label: string }[] = [
   },
 ];
 
+/** Whether this panel has a working save for an ask: a standing key it knows, a self-identification category it
+ *  knows; every other kind (statement, fact, profile, availability) is saved by its own known path. */
+export function panelCanSave(ask: string): boolean {
+  const [kind, key = ""] = ask.split(":");
+  if (kind === "standing") return key in STANDING;
+  if (kind === "selfid") return key in SELFID;
+  return ["statement", "fact", "profile", "availability"].includes(String(kind));
+}
+
 /** Pure: the universal facts not on the pass's list and not yet given, after the pass's own (releases unknown: 0, at least). */
 export function withUniversal(
   items: FoundationItem[],
@@ -116,6 +130,7 @@ export function withUniversal(
   const have = new Set(items.map((i) => i.ask));
   const more = UNIVERSAL_FOUNDATION.filter(
     (u) =>
+      panelCanSave(u.ask) &&
       !have.has(u.ask) && !answered.has(u.ask) && !(u.ask === "profile:date_of_birth" && dobOnFile),
   ).map((u) => ({
     ask: u.ask,

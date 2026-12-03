@@ -24,7 +24,7 @@ import {
 } from "@/lib/questionnaire";
 import { answerFromGiven } from "@/lib/knowledge";
 import { ownerOf } from "@/lib/sessionowner";
-import { SELFID_ITEM, selfIdSave, type SelfIdCategory } from "@/lib/selfid";
+import { SELFID, SELFID_ASK, SELFID_DECLINE, SELFID_ITEM, selfIdSave, type SelfIdCategory } from "@/lib/selfid";
 import {
   buildReview,
   FACTS,
@@ -356,7 +356,20 @@ export async function saveReviewItem(
   data: { key: string; answer: string; skip: boolean },
 ): Promise<SaveResult> {
   const { review, ready } = await loadReview(supabase);
-  const item = review.entries.find((e) => e.key === data.key);
+  let item = review.entries.find((e) => e.key === data.key);
+  // Confirm these once (foundation.server.ts) asks every self-identification the person has not made a choice
+  // for, also where the review lists none (no application waits on it yet): the same save, from the same
+  // choices, so a tap there is kept instead of answered "That is no longer waiting for you".
+  // Only while the applier follows standing choices (intel): otherwise a self-identification is not offered at all.
+  if (!item && /^selfid:/.test(data.key) && !data.skip && (await loadIntel(supabase))) {
+    const cat = data.key.slice("selfid:".length) as SelfIdCategory;
+    if (SELFID[cat])
+      item = {
+        key: data.key,
+        reason: "selfid_preference",
+        options: [SELFID_DECLINE, SELFID_ASK, ...SELFID[cat].choices],
+      } as unknown as ReviewEntry;
+  }
   if (!item) return { ok: false, message: "That is no longer waiting for you." };
   if (data.skip) {
     if (!item.skippable)

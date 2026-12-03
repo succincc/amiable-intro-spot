@@ -31,20 +31,20 @@ export type PageValue = string | number | boolean | string[];
 
 /** Every field a page may show, with where it comes from. */
 export const FIELDS = {
-  display_name: "the preferred name, or the first word of the full name",
-  headline: "the target role",
-  roles: "the job titles searched for",
-  location: "city and state",
-  region: "state only",
-  years_experience: "years of experience",
-  education_level: "education level",
-  relocation: "open to relocating",
-  earliest_start: "earliest start date",
+  display_name: "The preferred name, or the first word of the full name",
+  headline: "The target role",
+  roles: "The job titles searched for",
+  location: "City and state",
+  region: "State only",
+  years_experience: "Years of experience",
+  education_level: "Education level",
+  relocation: "Open to relocating",
+  earliest_start: "Earliest start date",
   linkedin_url: "LinkedIn profile link (a link only; nothing is read from LinkedIn)",
   github_url: "GitHub link",
-  portfolio_url: "portfolio link",
-  email: "email address (only with contact opt-in)",
-  phone: "phone number (only with contact opt-in)",
+  portfolio_url: "Portfolio link",
+  email: "Email address (only with contact opt-in)",
+  phone: "Phone number (only with contact opt-in)",
 } as const;
 
 export type FieldKey = keyof typeof FIELDS;

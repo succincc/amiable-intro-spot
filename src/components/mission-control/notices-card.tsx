@@ -189,7 +189,7 @@ export function NoticesCard() {
                         {item.action}{item.dueText ? ` · by ${item.dueText}` : ""}
                       </p>
                       <p className="break-words text-xs text-muted-foreground">
-                        received {relTime(item.receivedAt)}{item.reminders > 0 ? ` · reminded ${item.reminders}×` : ""}
+                        Received {relTime(item.receivedAt)}{item.reminders > 0 ? ` · reminded ${item.reminders}×` : ""}
                       </p>
                       <div className="flex flex-wrap gap-2">
                         {safeLink ? (

@@ -57,8 +57,8 @@ function Answers() {
     <div className="space-y-3">
       <p className="text-xs text-muted-foreground">ApplyNow answers from this list first. Questions it couldn't answer appear here; answer once and it's reused.</p>
       <div className="flex gap-1 text-xs">
-        <button onClick={() => setTab("need")} className={`border px-2 py-1 ${tab === "need" ? "border-primary text-primary" : "border-border text-muted-foreground"}`}>Needs answer {needCount}</button>
-        <button onClick={() => setTab("saved")} className={`border px-2 py-1 ${tab === "saved" ? "border-primary text-primary" : "border-border text-muted-foreground"}`}>Saved</button>
+        <button onClick={() => setTab("need")} className={`inline-flex min-h-11 items-center whitespace-nowrap rounded-full border px-3 ${tab === "need" ? "border-primary text-primary" : "border-border text-muted-foreground"}`}>Needs answer {needCount}</button>
+        <button onClick={() => setTab("saved")} className={`inline-flex min-h-11 items-center whitespace-nowrap rounded-full border px-3 ${tab === "saved" ? "border-primary text-primary" : "border-border text-muted-foreground"}`}>Saved</button>
       </div>
       {tab === "saved" ? <input className={inputCls} placeholder="search" value={filter} onChange={(e) => setFilter(e.target.value)} /> : null}
       {q.isLoading ? <Cursor /> : q.error ? <ErrorLine error={q.error} /> : !rows.length ? (
@@ -103,7 +103,7 @@ function Row({ a, onSave, onDelete }: { a: Answer; onSave: (a: Answer, v: string
             <button
               key={o}
               onClick={() => keep(o)}
-              className={`border px-2 py-1 text-left ${
+              className={`min-h-11 rounded-xl border px-3 py-2 text-left ${
                 v === o ? "border-primary text-primary" : "border-border text-muted-foreground"
               }`}
             >

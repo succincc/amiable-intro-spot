@@ -242,9 +242,24 @@ export async function requestPass(
   claims: unknown,
   opts: { fromSave?: boolean; now?: Date; fetchFn?: typeof fetch } = {},
 ): Promise<boolean> {
+  // Never throws: it runs after a save, and a pass that could not be started must not turn a kept answer into
+  // "Couldn't save" (cert/ui2). The round's own pass applies every saved answer anyway.
+  try {
+    return await requestPassInner(db, claims, opts);
+  } catch {
+    return false;
+  }
+}
+
+async function requestPassInner(
+  db: Db,
+  claims: unknown,
+  opts: { fromSave?: boolean; now?: Date; fetchFn?: typeof fetch },
+): Promise<boolean> {
   const { testClaims } = await import("@/lib/testfence");
-  const token = process.env["GITHUB_TOKEN"];
-  const repo = process.env["GITHUB_REPO"];
+  const env = typeof process === "undefined" ? ({} as Record<string, string | undefined>) : process.env;
+  const token = env["GITHUB_TOKEN"];
+  const repo = env["GITHUB_REPO"];
   if (!token || !repo || testClaims(claims)) return false;
   // asr/life3 (security assessment, 3 Dec): the dispatch uses the owner's repository token, so only an active
   // person (the owner or an approved member, asked of the database as that person) may start one; a held or

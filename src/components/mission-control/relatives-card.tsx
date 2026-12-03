@@ -11,7 +11,11 @@ export function RelativesCard({
   onSave,
   hideId = false,
   initialEditing = false,
+  heading = "Relatives and household members at employers",
+  listLabel = "Employers where a relative or a member of your household works, one per line",
 }: {
+  heading?: string | null;
+  listLabel?: string;
   value: string | null;
   ready: boolean;
   onSave: (text: string) => Promise<void>;
@@ -38,8 +42,8 @@ export function RelativesCard({
     finally { setBusy(false); }
   }
   return (
-    <div id={hideId ? undefined : "standing-q-relative_employers"} className="min-w-0 space-y-3 border border-border bg-background p-3">
-      <h3 className="text-sm font-medium">Relatives and household members at employers</h3>
+    <div id={hideId ? undefined : "standing-q-relative_employers"} className={`min-w-0 space-y-3 ${hideId ? "" : "rounded-2xl border border-border bg-white/[0.04] p-4"}`}>
+      {heading ? <h3 className="text-sm font-medium">{heading}</h3> : null}
       {value && !editing ? (
         <div className="space-y-2">
           <p className="break-words text-sm">{value}</p>
@@ -47,7 +51,7 @@ export function RelativesCard({
         </div>
       ) : (
         <div className="space-y-3">
-          <label htmlFor={`${id}-employers`} className="block text-sm">Employers where a relative or a member of your household works, one per line</label>
+          <label htmlFor={`${id}-employers`} className="block text-sm">{listLabel}</label>
           <Textarea id={`${id}-employers`} value={employers} disabled={busy || !ready} onChange={(event) => setEmployers(event.target.value)} />
           <div role="radiogroup" aria-label="What you know about other employers" aria-required="true" className="space-y-2">
             {(["none", "unsure"] as const).map((option) => (

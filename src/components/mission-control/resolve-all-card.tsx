@@ -1,5 +1,6 @@
-import { useState } from "react";
-import { ChevronDown } from "lucide-react";
+import { useEffect, useState } from "react";
+import { ChevronDown, Loader2 } from "lucide-react";
+import { toast } from "sonner";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { Button } from "@/components/ui/button";
@@ -26,6 +27,9 @@ export function ResolveAllCard({ onOpenItem }: { onOpenItem: (item: ResolveItem)
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [notStarted, setNotStarted] = useState(false);
+  // Set when this page asked for a pass: it shows "Working…" until the pass lands, then the summary and a toast.
+  const [askedAt, setAskedAt] = useState<number | null>(null);
+  const [announced, setAnnounced] = useState(false);
 
   // The question count is the Questions page's and the Home badge's (getActivity counts.question).
   const loadActivity = useServerFn(getActivity);
@@ -36,7 +40,7 @@ export function ResolveAllCard({ onOpenItem }: { onOpenItem: (item: ResolveItem)
     queryFn: () => load(),
     refetchOnMount: "always",
     refetchOnWindowFocus: true,
-    refetchInterval: (query) => (query.state.data?.pending ? POLL_MS : false),
+    refetchInterval: (query) => (query.state.data?.pending ? (askedAt ? 10_000 : POLL_MS) : false),
   });
 
   async function onResolve() {
@@ -46,6 +50,10 @@ export function ResolveAllCard({ onOpenItem }: { onOpenItem: (item: ResolveItem)
     try {
       const res = await run();
       qc.setQueryData(["resolve-status"], res);
+      if (res.pending) {
+        setAskedAt(Date.now());
+        setAnnounced(false);
+      }
       if (!res.pending && res.started === false) {
         setNotStarted(true);
       }
@@ -55,6 +63,16 @@ export function ResolveAllCard({ onOpenItem }: { onOpenItem: (item: ResolveItem)
       setBusy(false);
     }
   }
+
+  const lastPass = q.data?.last ?? null;
+  const landed = Boolean(
+    askedAt && lastPass && !q.data?.pending && Date.parse(lastPass.at) >= askedAt - 60_000,
+  );
+  useEffect(() => {
+    if (!landed || announced || !lastPass) return;
+    setAnnounced(true);
+    toast.success(`Resolve all finished: ${lastPass.resolved} answered, ${lastPass.released} back in line to send.`);
+  }, [landed, announced, lastPass]);
 
   if (q.isPending) {
     return (
@@ -97,8 +115,44 @@ export function ResolveAllCard({ onOpenItem }: { onOpenItem: (item: ResolveItem)
           }
         : null;
 
+  const justFinished = Boolean(askedAt && last && finishedAfterRequest && !data.pending);
+  const yoursItems = groups.find((group) => group.layer === "yours")?.items ?? [];
+
   return (
     <section id="resolve-all" className="glass space-y-4 rounded-3xl p-5">
+      {data.pending || busy ? (
+        <p role="status" className="flex items-center gap-2 rounded-2xl border border-border bg-white/[0.04] p-3 text-sm">
+          <Loader2 className="size-4 animate-spin text-primary motion-reduce:animate-none" aria-hidden="true" />
+          Working… this takes a few minutes. You can leave this page; the result will be here.
+        </p>
+      ) : null}
+      {justFinished && last ? (
+        <div role="status" className="space-y-2 rounded-2xl border border-primary/40 bg-accent p-4 text-sm">
+          <p className="font-semibold">
+            Answered {last.resolved.toLocaleString()} question{last.resolved === 1 ? "" : "s"}.{" "}
+            {last.released.toLocaleString()} application{last.released === 1 ? " is" : "s are"} back in line to send.{" "}
+            {yoursItems.length > 0 ? `${last.remainingCount.toLocaleString()} still need you.` : ""}
+          </p>
+          {last.released === 0 && yoursItems.length > 0 ? (
+            <p className="text-muted-foreground">
+              None could be sent yet: each of these jobs still needs at least one answer only you can give, for example
+              “{yoursItems[0]?.label}”.
+            </p>
+          ) : null}
+          {yoursItems.length > 0 ? (
+            <ul className="space-y-1">
+              {yoursItems.slice(0, 3).map((item) => (
+                <li key={item.ask} className="flex items-center justify-between gap-2">
+                  <span className="min-w-0 break-words">{item.label}</span>
+                  <Button type="button" variant="outline" size="sm" className="shrink-0" onClick={() => onOpenItem(item)}>
+                    Answer
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+        </div>
+      ) : null}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0 flex-1 space-y-1">
           <h2 className="type-section">Resolve all</h2>

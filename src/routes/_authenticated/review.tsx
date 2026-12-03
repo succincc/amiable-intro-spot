@@ -375,7 +375,7 @@ function Review() {
               ) : (
                 <>
                   <p className="text-sm text-muted-foreground">
-                    {`${plural(pageCounts.uniqueQuestions, "question")} need${pageCounts.uniqueQuestions === 1 ? "s" : ""} you: ${pageCounts.facts} about you and ${pageCounts.questions} about the jobs · ${plural(pageCounts.applications.waiting, "application")} waiting`}
+                    {`${plural(pageCounts.uniqueQuestions, "question")} need${pageCounts.uniqueQuestions === 1 ? "s" : ""} you: ${pageCounts.facts} about you and ${pageCounts.questions} about the jobs · ${plural(pageCounts.applications.waiting, "application")} wait on these answers`}
                   </p>
                   <p className="text-xs text-muted-foreground">
                     {`Answering everything shown lets ${pageCounts.applications.sentWhenShownAnswered} go. ${pageCounts.applications.waitingOnReadBack} wait on ApplyNow reading a form again; ${pageCounts.applications.waitingOnOther} wait on something else.`}
@@ -386,7 +386,7 @@ function Review() {
               <p className="text-sm text-muted-foreground">
                 {needsCount === 0 && !loadingAny
                   ? "Nothing needs you right now. ApplyNow keeps applying."
-                  : `${plural(needsCount, "question")} need${needsCount === 1 ? "s" : ""} you · ${plural(waitingApps, "application")} waiting`}
+                  : `${plural(needsCount, "question")} need${needsCount === 1 ? "s" : ""} you · ${plural(waitingApps, "application")} wait on these answers`}
               </p>
             )}
             {resolveStatusText ? <p role="status" className="text-xs text-muted-foreground">{resolveStatusText}</p> : null}
