@@ -24,6 +24,10 @@
 // (runSearch's answer; feeds.mjs writes it to board_search_log), and
 // decides when it is next asked (askAgain): a refusal not for a week.
 
+import { FRESH_DAYS } from "./fresh.mjs";
+import { normalizeEmployment, employmentVerdict } from "./employment.mjs";
+import { stateCode, stateName } from "./near.mjs";
+
 export const ENDPOINT = "https://api.ziprecruiter.com/mcp";
 /** The protocol version asked for; the endpoint's own answer is the one then used. */
 export const PROTOCOL = "2025-03-26";
@@ -130,13 +134,92 @@ export function argsFor(schema, want) {
   put(pick(/radius|distance/i), want.radius);
   put(pick(/days|recency|posted|age|fresh/i), want.days);
   put(pick(/^(offset|page|start)$/i, /offset/i), want.offset);
+  put(pick(/employment_?type|job_?type|work_?type/i), want.employmentType);
+  put(pick(/^(remote|is_?remote|work_?mode|workplace)$/i, /remote/i), want.remote);
+  put(pick(/min_?salary|salary_?min|min_?pay|compensation/i), want.salaryMin);
   return out;
 }
 
 const TITLE = /^(title|job_?title|name|position)$/i;
 const COMPANY = /^(company|company_?name|hiring_?company|employer|employer_?name|organization)$/i;
+const ID_KEY = /^(id|job_?id|listing_?id|posting_?id)$/i;
+const LOC_KEY = /^(location|job_?location|where|city_?state|place)$/i;
+const URL_KEY = /^(url|job_?url|link|canonical_?url|listing_?url)$/i;
+const APPLY_URL_KEY = /^(apply_?url|application_?url|external_?apply_?url|direct_?url)$/i;
+const DESC_KEY = /^(snippet|description|job_?description|summary|excerpt)$/i;
+const EMP_KEY = /^(employment_?type|job_?type|work_?type|schedule|commitment)$/i;
+const REMOTE_KEY = /^(remote|is_?remote|work_?mode|workplace|workplace_?type)$/i;
+const SAL_MIN_KEY = /^(salary_?min|min_?salary|compensation_?min|pay_?min)$/i;
+const SAL_MAX_KEY = /^(salary_?max|max_?salary|compensation_?max|pay_?max)$/i;
+const SAL_TEXT_KEY = /^(salary|salary_?range|compensation|pay|pay_?range|formatted_?salary)$/i;
 
-/** The postings in a tool's answer, wherever in it they sit: title and employer. */
+function readLocation(raw) {
+  if (typeof raw === "string") return raw.trim() || null;
+  if (raw && typeof raw === "object") {
+    if (typeof raw.display_name === "string" && raw.display_name.trim()) return raw.display_name.trim();
+    if (typeof raw.name === "string" && raw.name.trim()) return raw.name.trim();
+    const parts = [raw.city, raw.state, raw.country].map((x) => String(x ?? "").trim()).filter(Boolean);
+    if (parts.length) return parts.join(", ");
+  }
+  return null;
+}
+
+function readNumber(v) {
+  if (typeof v === "number" && Number.isFinite(v)) return v;
+  if (typeof v === "string") {
+    const n = Number(v.replace(/[$,\s]/g, ""));
+    if (Number.isFinite(n) && n > 0) return n;
+  }
+  return null;
+}
+
+function readSalary(obj, keys) {
+  let min = null;
+  let max = null;
+  let text = null;
+  const minK = keys.find((k) => SAL_MIN_KEY.test(k));
+  const maxK = keys.find((k) => SAL_MAX_KEY.test(k));
+  const txtK = keys.find((k) => SAL_TEXT_KEY.test(k));
+  if (minK) min = readNumber(obj[minK]);
+  if (maxK) max = readNumber(obj[maxK]);
+  if (txtK) {
+    const raw = obj[txtK];
+    if (typeof raw === "string" && raw.trim()) {
+      text = raw.trim().slice(0, 120);
+    } else if (raw && typeof raw === "object") {
+      min ??= readNumber(raw.min ?? raw.minimum ?? raw.min_annual ?? raw.from);
+      max ??= readNumber(raw.max ?? raw.maximum ?? raw.max_annual ?? raw.to);
+      if (typeof raw.formatted === "string") text = raw.formatted.trim().slice(0, 120);
+      else if (typeof raw.text === "string") text = raw.text.trim().slice(0, 120);
+    }
+  }
+  // Convert hourly figures (< 500) to approximate annualized USD for floor checks.
+  const annualize = (n, hint) => {
+    if (n === null) return null;
+    if (n < 500 && /hour|hr|\/h/i.test(String(hint ?? ""))) return Math.round(n * 2080);
+    return n;
+  };
+  const hint = text ?? (txtK && typeof obj[txtK] === "object" ? obj[txtK]?.interval ?? obj[txtK]?.period : "");
+  return { salary_min: annualize(min, hint), salary_max: annualize(max, hint), salary_text: text };
+}
+
+function readRemote(obj, keys, title, location) {
+  const rk = keys.find((k) => REMOTE_KEY.test(k));
+  if (rk) {
+    const v = obj[rk];
+    if (typeof v === "boolean") return v;
+    if (typeof v === "string") {
+      if (/\b(remote|telecommute|work from home|wfh)\b/i.test(v)) return true;
+      if (/\b(on[- ]?site|in[- ]?person)\b/i.test(v)) return false;
+    }
+  }
+  return /\bremote\b/i.test(`${title ?? ""} ${location ?? ""}`);
+}
+
+const cleanText = (v, max = 1200) => (typeof v === "string" ? v.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, max) || null : null);
+const cleanUrl = (v) => (typeof v === "string" && /^https?:\/\//i.test(v.trim()) ? v.trim().slice(0, 500) : null);
+
+/** The postings in a tool's answer, preserving all available listing metadata. */
 export function jobsIn(result) {
   const found = [];
   const seen = new Set();
@@ -149,11 +232,33 @@ export function jobsIn(result) {
     if (tk && ck) {
       const company = typeof v[ck] === "object" && v[ck] ? v[ck].name ?? v[ck].display_name : v[ck];
       if (typeof v[tk] === "string" && typeof company === "string" && company.trim()) {
-        const key = `${v[tk]}|${company}`;
+        const locK = keys.find((k) => LOC_KEY.test(k));
+        const location = locK ? readLocation(v[locK]) : null;
+        const idK = keys.find((k) => ID_KEY.test(k));
+        const id = idK && v[idK] !== null && v[idK] !== undefined && String(v[idK]).trim() ? String(v[idK]).trim() : null;
+        const key = id ? `id:${id}` : `${v[tk].trim().toLowerCase()}|${company.trim().toLowerCase()}|${String(location ?? "").toLowerCase()}`;
         if (!seen.has(key)) {
           seen.add(key);
           const posted = keys.find((k) => /posted|date|created/i.test(k));
-          found.push({ title: v[tk], company: company.trim(), posted: posted ? v[posted] : null, keys });
+          const urlK = keys.find((k) => URL_KEY.test(k));
+          const applyUrlK = keys.find((k) => APPLY_URL_KEY.test(k));
+          const descK = keys.find((k) => DESC_KEY.test(k));
+          const empK = keys.find((k) => EMP_KEY.test(k));
+          const sal = readSalary(v, keys);
+          found.push({
+            id,
+            title: v[tk],
+            company: company.trim(),
+            posted: posted ? v[posted] : null,
+            location,
+            remote: readRemote(v, keys, v[tk], location),
+            employment_type: empK ? (Array.isArray(v[empK]) ? v[empK].join(", ") : String(v[empK] ?? "").trim() || null) : null,
+            ...sal,
+            description: descK ? cleanText(v[descK]) : null,
+            url: urlK ? cleanUrl(v[urlK]) : null,
+            apply_url: applyUrlK ? cleanUrl(v[applyUrlK]) : null,
+            keys,
+          });
         }
         return;
       }
@@ -166,6 +271,90 @@ export function jobsIn(result) {
     try { walk(JSON.parse(c.text), 0); } catch { /* prose, not a list */ }
   }
   return found;
+}
+
+/** Canonical duplicate key for a listing: external id when present, else normalized company|title|location. */
+export function listingDedupeKey(hit) {
+  if (hit?.id) return `id:${String(hit.id).trim().toLowerCase()}`;
+  const norm = (s) => String(s ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  return `${norm(hit?.company)}|${norm(hit?.title)}|${norm(hit?.location)}`;
+}
+
+const NON_US_COUNTRIES = /\b(canada|united kingdom|uk|england|germany|france|india|australia|ireland|netherlands|spain|italy|poland|brazil|mexico|singapore|philippines|japan|ontario|quebec|british columbia|alberta|toronto|vancouver|montreal|london|berlin|paris|dublin|sydney|melbourne|bangalore|bengaluru)\b/i;
+
+/**
+ * Per-member eligibility, geo, employment-type, salary, freshness and duplicate filter
+ * for a ZipRecruiter listing. Pure; never mutates prefs.
+ */
+export function filterZipListing(hit, prefs = {}, { now = Date.now(), seenKeys = null, titleOk = null } = {}) {
+  const dedupeKey = listingDedupeKey(hit);
+  if (!hit || !String(hit.title ?? "").trim() || !String(hit.company ?? "").trim()) {
+    return { keep: false, reason: "incomplete", dedupeKey };
+  }
+  if (seenKeys?.has(dedupeKey)) return { keep: false, reason: "duplicate", dedupeKey };
+
+  // 1. Freshness
+  const maxDays = Number.isFinite(Number(prefs.fresh_days)) && Number(prefs.fresh_days) > 0 ? Number(prefs.fresh_days) : FRESH_DAYS;
+  if (hit.posted) {
+    const ts = Date.parse(hit.posted);
+    if (Number.isFinite(ts) && now - ts > maxDays * 86_400_000) return { keep: false, reason: "stale", dedupeKey };
+  }
+
+  // 2. Excluded companies & no-go patterns
+  const compLow = String(hit.company).toLowerCase();
+  const exCompanies = (prefs.exclude_companies ?? []).map((x) => String(x ?? "").trim().toLowerCase()).filter(Boolean);
+  if (exCompanies.some((x) => compLow.includes(x))) return { keep: false, reason: "excluded_company", dedupeKey };
+
+  const hay = `${hit.title ?? ""} ${hit.description ?? ""}`.toLowerCase();
+  const noGo = (prefs.no_go_patterns ?? []).map((x) => String(x ?? "").trim().toLowerCase()).filter(Boolean);
+  if (noGo.some((p) => hay.includes(p))) return { keep: false, reason: "no_go", dedupeKey };
+
+  // 3. Title eligibility
+  if (typeof titleOk === "function" && !titleOk(hit.title)) return { keep: false, reason: "title", dedupeKey };
+
+  // 4. Geographic restrictions
+  const isRemote = hit.remote === true || /\bremote\b/i.test(`${hit.title ?? ""} ${hit.location ?? ""}`);
+  const loc = String(hit.location ?? "").trim();
+  if (prefs.remote_only === true && !isRemote) return { keep: false, reason: "not_remote", dedupeKey };
+  if (prefs.include_remote === false && isRemote && !loc.replace(/\bremote\b/gi, "").trim()) {
+    return { keep: false, reason: "remote_excluded", dedupeKey };
+  }
+  if (prefs.include_unknown_location === false && !isRemote && !loc) {
+    return { keep: false, reason: "unknown_location", dedupeKey };
+  }
+  if (prefs.same_country_only !== false && loc && NON_US_COUNTRIES.test(loc) && !/\b(usa|united states|u\.s\.)\b/i.test(loc)) {
+    return { keep: false, reason: "country", dedupeKey };
+  }
+  if (prefs.same_state_only === true && !isRemote && prefs.state) {
+    const code = stateCode(prefs.state);
+    const name = stateName(prefs.state);
+    if (code && loc) {
+      const codeRe = new RegExp(`(?:^|[,\\s])${code}(?:\\b|\\s|$)`, "i");
+      const nameRe = name ? new RegExp(`\\b${name}\\b`, "i") : null;
+      if (!codeRe.test(loc) && !(nameRe && nameRe.test(loc))) {
+        return { keep: false, reason: "state", dedupeKey };
+      }
+    }
+  }
+
+  // 5. Employment type
+  if (Array.isArray(prefs.employment_types) && prefs.employment_types.length > 0) {
+    const detected = normalizeEmployment([hit.employment_type, hit.title].filter(Boolean).join(" "));
+    const verdict = employmentVerdict(detected, prefs.employment_types, prefs.employment_unknown !== false);
+    if (!verdict.keep) return { keep: false, reason: "employment_type", dedupeKey };
+  }
+
+  // 6. Salary floor (only rejects when listing gives a pay ceiling below floor)
+  const floor = Number(prefs.salary_floor) || 0;
+  if (floor > 0) {
+    const ceiling = hit.salary_max ?? hit.salary_min ?? null;
+    if (typeof ceiling === "number" && Number.isFinite(ceiling) && ceiling > 0 && ceiling < floor) {
+      return { keep: false, reason: "salary", dedupeKey };
+    }
+  }
+
+  seenKeys?.add(dedupeKey);
+  return { keep: true, reason: null, dedupeKey };
 }
 
 // A tool that would do more than read: never called, whatever it is named beside.
@@ -275,7 +464,7 @@ export async function open(fetchImpl = fetch, { timeoutMs = 30_000, pause = (ms)
  * pause between calls; the first refusal or limit ends it (whatever was
  * read before it is kept, and the ending is the refusal's).
  */
-export async function runSearch({ titles = [], where = "", radius = 40, days = 30, pages = [0, 5], perPage = 5, maxCalls = 12, fetchImpl = fetch, pause = (ms) => new Promise((r) => setTimeout(r, ms)), pauseMs = 1200, timeoutMs = 30_000, onSchema = null } = {}) {
+export async function runSearch({ titles = [], where = "", radius = 40, days = 30, employmentType = null, remote = null, salaryMin = null, pages = [0, 5], perPage = 5, maxCalls = 12, fetchImpl = fetch, pause = (ms) => new Promise((r) => setTimeout(r, ms)), pauseMs = 1200, timeoutMs = 30_000, onSchema = null } = {}) {
   const t0 = Date.now();
   const out = { outcome: "answered", http_status: 200, calls: 0, postings: 0, hits: [], ms: 0, tool: null, tools: [], said: null };
   const end = (e) => {
@@ -298,7 +487,7 @@ export async function runSearch({ titles = [], where = "", radius = 40, days = 3
         asked++;
         let result;
         try {
-          result = await mcp.call(argsFor(mcp.tool.inputSchema, { title, where, radius, days, offset }));
+          result = await mcp.call(argsFor(mcp.tool.inputSchema, { title, where, radius, days, offset, employmentType, remote, salaryMin }));
         } catch (e) {
           // A refusal or a limit ends the search; one title's own error does not.
           if (e instanceof ZipStop && (e.outcome === "refused" || e.outcome === "limited" || e.outcome === "unreachable")) { end(e); break search; }
@@ -309,7 +498,21 @@ export async function runSearch({ titles = [], where = "", radius = 40, days = 3
         const rows = jobsIn(result);
         if (!shown && onSchema) { shown = true; onSchema(mcp.tool, result, rows); }
         out.postings += rows.length;
-        out.hits.push(...rows.map((r) => ({ title: r.title, company: r.company, posted: r.posted })));
+        out.hits.push(...rows.map((r) => ({
+          id: r.id ?? null,
+          title: r.title,
+          company: r.company,
+          posted: r.posted ?? null,
+          location: r.location ?? null,
+          remote: r.remote ?? false,
+          employment_type: r.employment_type ?? null,
+          salary_min: r.salary_min ?? null,
+          salary_max: r.salary_max ?? null,
+          salary_text: r.salary_text ?? null,
+          description: r.description ?? null,
+          url: r.url ?? null,
+          apply_url: r.apply_url ?? null,
+        })));
         if (rows.length < perPage) break;
         await pause(pauseMs);
       }

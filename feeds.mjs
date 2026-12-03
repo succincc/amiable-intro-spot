@@ -466,7 +466,7 @@ export async function zipStoppedThisRun(file = ZIP_NOTE()) {
  * null where it is switched off, otherwise the employers found (none where
  * it did not go through).
  */
-export async function zipSearch({ titles, excludes, where, tally, sources, env = process.env, io }) {
+export async function zipSearch({ titles, excludes, where, tally, sources, config = {}, existingKeys = null, maxCalls = 12, env = process.env, io }) {
   if (!zipSearchOn(sources, env)) return null;
   const zip = await import("./zipmcp.mjs");
   const record = async (row) => io.write(row).then(() => true, () => false);
@@ -485,8 +485,14 @@ export async function zipSearch({ titles, excludes, where, tally, sources, env =
   }
   const turn = Math.floor(Date.now() / (12 * 3_600_000));
   const startAt = titles.length ? (turn * 6) % titles.length : 0;
+  const singleEmp = Array.isArray(config?.employment_types) && config.employment_types.length === 1 ? config.employment_types[0] : null;
   const got = await io.search({
     titles: [...titles.slice(startAt), ...titles.slice(0, startAt)].slice(0, 6), where,
+    radius: Number.isFinite(Number(config?.radius_miles)) ? Number(config.radius_miles) : 40,
+    remote: config?.remote_only === true ? true : null,
+    salaryMin: Number(config?.salary_floor) > 0 ? Number(config.salary_floor) : null,
+    employmentType: singleEmp,
+    maxCalls,
     // What the tool takes and what an answer is made of, by name and kind; never what is put in it.
     onSchema: (tool, result, rows) => {
       const props = tool.inputSchema?.properties ?? {};
@@ -496,10 +502,50 @@ export async function zipSearch({ titles, excludes, where, tally, sources, env =
     },
   });
   const out = [];
+  const seenKeys = new Set(existingKeys ?? []);
+  const filteredBy = {};
+  const prefs = {
+    ...config,
+    state: config?.state ?? (where && where.includes(",") ? where.split(",").pop().trim() : where || null),
+  };
   for (const r of got.hits ?? []) {
-    if (r.posted && !fresh14(r.posted)) continue;
-    if (!wanted(r.title, titles, excludes)) continue;
-    out.push({ name: r.company, source: "ziprecruiter" });
+    const verdict = zip.filterZipListing(r, prefs, {
+      seenKeys,
+      titleOk: (t) => wanted(t, titles, excludes),
+    });
+    if (!verdict.keep) {
+      filteredBy[verdict.reason] = (filteredBy[verdict.reason] ?? 0) + 1;
+      continue;
+    }
+    const link = boardLink(r.apply_url) ?? boardLink(r.url);
+    const hasMeta = Boolean(
+      r.id || r.location || r.remote === true || r.employment_type ||
+      r.salary_min != null || r.salary_max != null || r.salary_text ||
+      r.description || r.url || r.apply_url
+    );
+    out.push({
+      name: r.company,
+      source: "ziprecruiter",
+      ...(link ? { link } : {}),
+      ...(hasMeta ? {
+        listing: {
+          id: r.id ?? null,
+          title: r.title,
+          company: r.company,
+          location: r.location ?? null,
+          remote: r.remote ?? false,
+          employment_type: r.employment_type ?? null,
+          salary_min: r.salary_min ?? null,
+          salary_max: r.salary_max ?? null,
+          salary_text: r.salary_text ?? null,
+          description: r.description ?? null,
+          posted: r.posted ?? null,
+          url: r.url ?? null,
+          apply_url: r.apply_url ?? null,
+          dedupeKey: verdict.dedupeKey,
+        },
+      } : {}),
+    });
   }
   tally.read += got.postings ?? 0;
   if (got.outcome === "refused" || got.outcome === "limited") await io.noteStopped(got.outcome).catch(() => {});
@@ -508,10 +554,105 @@ export async function zipSearch({ titles, excludes, where, tally, sources, env =
   console.log(`  ziprecruiter: ${got.outcome}${got.http_status ? ` (HTTP ${got.http_status})` : ""}; tools offered ${(got.tools ?? []).length}, the one read with ${got.tool ? "is a search" : "none"}; calls ${got.calls ?? 0}; postings read ${got.postings ?? 0}; employers for this person's titles ${new Set(out.map((o) => flat(o.name))).size}; ${Math.round((got.ms ?? 0) / 100) / 10} s; ${kept ? "recorded" : "not recorded (board_search_log is not in this database yet: migration 20261130200500)"}`);
   return out;
 }
-async function fromZipRecruiter(titles, excludes, where, tally, sources) {
+/**
+ * Per-member ZipRecruiter search across approved members (up to 30 by default).
+ * Each member runs with strictly isolated preferences, existingKeys, and board_search_log IO.
+ * A shared runner-level stop (HTTP 403 refusal or 429 limit) halts remaining members cleanly.
+ */
+export async function zipSearchForMembers({
+  members = [],
+  env = process.env,
+  ioFor,
+  maxMembers = 30,
+  perMemberMaxCalls = 6,
+  pause = (ms) => new Promise((r) => setTimeout(r, ms)),
+  pauseMs = 150,
+} = {}) {
+  const t0 = Date.now();
+  const summary = {
+    membersEligible: 0,
+    membersSearched: 0,
+    membersSkipped: 0,
+    membersStoodAside: 0,
+    totalCalls: 0,
+    totalPostingsRead: 0,
+    totalKept: 0,
+    errors: [],
+    perMember: {},
+    hits: [],
+    ms: 0,
+  };
+  let sharedStop = null;
+  for (const m of (members ?? []).slice(0, maxMembers)) {
+    if (!m || !m.id || m.held || m.autopilot !== true) {
+      summary.membersSkipped++;
+      continue;
+    }
+    if (!zipSearchOn(m.sources, env)) {
+      summary.membersSkipped++;
+      continue;
+    }
+    const titles = (m.titles ?? []).filter(Boolean);
+    if (!titles.length) {
+      summary.membersSkipped++;
+      continue;
+    }
+    summary.membersEligible++;
+    const baseIo = ioFor(m.id);
+    let memberCalls = 0;
+    const tally = { read: 0, errors: [] };
+    const wrappedIo = {
+      read: () => baseIo.read(),
+      write: (row) => baseIo.write(row),
+      stoppedThisRun: async () => sharedStop ?? (await baseIo.stoppedThisRun?.()) ?? null,
+      noteStopped: async (how) => {
+        sharedStop = how;
+        await baseIo.noteStopped?.(how);
+      },
+      search: async (opts) => {
+        const res = await baseIo.search(opts);
+        memberCalls += Number(res?.calls ?? 0);
+        return res;
+      },
+    };
+    const beforeStop = sharedStop;
+    const got = await zipSearch({
+      titles,
+      excludes: (m.exclude_titles ?? []).filter(Boolean),
+      where: m.where ?? "",
+      tally,
+      sources: m.sources,
+      config: m.config ?? {},
+      existingKeys: m.existingKeys ?? null,
+      maxCalls: perMemberMaxCalls,
+      env,
+      io: wrappedIo,
+    });
+    const kept = Array.isArray(got) ? got : [];
+    if (beforeStop) summary.membersStoodAside++;
+    else if (memberCalls > 0 || tally.read > 0 || tally.errors.length > 0) summary.membersSearched++;
+    else summary.membersSkipped++;
+    summary.totalCalls += memberCalls;
+    summary.totalPostingsRead += tally.read;
+    summary.totalKept += kept.length;
+    if (tally.errors.length) summary.errors.push(...tally.errors);
+    summary.perMember[m.id] = {
+      calls: memberCalls,
+      postingsRead: tally.read,
+      kept: kept.length,
+      stoodAside: Boolean(beforeStop),
+      hits: kept,
+    };
+    summary.hits.push(...kept.map((h) => ({ ...h, other: !m.isOwner, memberId: m.id })));
+    if (!sharedStop && pauseMs > 0) await pause(pauseMs);
+  }
+  summary.ms = Date.now() - t0;
+  return summary;
+}
+async function fromZipRecruiter(titles, excludes, where, tally, sources, config = {}) {
   const fs = await import("node:fs");
   return zipSearch({
-    titles, excludes, where, tally, sources,
+    titles, excludes, where, tally, sources, config,
     io: {
       read: () => db("board_search_log?board=eq.ziprecruiter&select=at,outcome&order=at.desc&limit=10"),
       write: async (row) => {
@@ -578,7 +719,7 @@ if (process.env.FEEDS_IMPORT_ONLY !== "1") {
   }
   await auth({ email: AP_EMAIL, password: AP_PASSWORD }, "password");
 
-  const [cfg] = (await db("search_config?id=eq.1&select=titles,exclude_titles,sources")) ?? [{}];
+  const [cfg] = (await db("search_config?id=eq.1&select=titles,exclude_titles,sources,radius_miles,remote_only,include_remote,include_unknown_location,same_state_only,same_country_only,employment_types,employment_unknown,salary_floor,exclude_companies,no_go_patterns")) ?? [{}];
   const titles = (cfg?.titles ?? []).filter(Boolean);
   const excludes = (cfg?.exclude_titles ?? []).filter(Boolean);
   // The town is the owner's; it is used in the request and not printed.
@@ -599,7 +740,7 @@ if (process.env.FEEDS_IMPORT_ONLY !== "1") {
     ["workingnomads", () => fromWorkingNomads(titles, excludes, tally)],
     ["adzuna", () => fromAdzuna(titles, excludes, where, tally)],
     ["jooble", () => fromJooble(titles, excludes, where, tally)],
-    ["ziprecruiter", () => fromZipRecruiter(titles, excludes, where, tally, cfg?.sources)],
+    ["ziprecruiter", () => fromZipRecruiter(titles, excludes, where, tally, cfg?.sources, { ...cfg, state: prof?.state ?? null })],
   ]) {
     const got = await run().catch((e) => {
       tally.errors.push(`${label}: ${String(e?.message ?? e).slice(0, 40)}`);
@@ -631,6 +772,46 @@ if (process.env.FEEDS_IMPORT_ONLY !== "1") {
     hits.push(...theirs.hits);
     console.log(`other people: ${theirs.people} (held back: test account or autopilot off ${theirs.held}), with titles of their own ${theirs.titled}; matching their titles and fresh: ${JSON.stringify(theirs.bySource)}; the owner's own employers stay first`);
     if (theirs.errors.length) console.log(`their errors: ${JSON.stringify(theirs.errors.slice(0, 8))}`);
+    if (process.env.ZIPRECRUITER === "on" && ids.length) {
+      const fs = await import("node:fs");
+      const memberSpecs = [];
+      for (const id of ids.slice(0, 30)) {
+        if (fu?.TEST_IDS?.has(id)) continue;
+        const as = { headers: { "x-act-as": id } };
+        const [mCfg] = (await db("search_config?id=eq.1&select=titles,exclude_titles,sources,radius_miles,remote_only,include_remote,include_unknown_location,same_state_only,same_country_only,employment_types,employment_unknown,salary_floor,exclude_companies,no_go_patterns", as).catch(() => null)) ?? [];
+        const [mProf] = (await db("profile?select=autopilot,city,state&limit=1", as).catch(() => null)) ?? [];
+        if (!mCfg || mProf?.autopilot !== true) continue;
+        const mWhere = mProf?.city && mProf?.state ? `${mProf.city}, ${mProf.state}` : String(mProf?.state ?? "");
+        memberSpecs.push({
+          id,
+          autopilot: true,
+          titles: mCfg.titles ?? [],
+          exclude_titles: mCfg.exclude_titles ?? [],
+          sources: mCfg.sources ?? [],
+          where: mWhere,
+          config: { ...mCfg, state: mProf?.state ?? null },
+        });
+      }
+      const zipAll = await zipSearchForMembers({
+        members: memberSpecs,
+        env: process.env,
+        ioFor: (id) => {
+          const as = { headers: { "x-act-as": id } };
+          return {
+            read: () => db("board_search_log?board=eq.ziprecruiter&select=at,outcome&order=at.desc&limit=10", as),
+            write: async (row) => {
+              await db("board_search_log", { method: "POST", headers: { ...as.headers, Prefer: "return=minimal" }, body: JSON.stringify(row) });
+              await db(`board_search_log?at=lt.${encodeURIComponent(new Date(Date.now() - 90 * 86_400_000).toISOString())}`, { method: "DELETE", headers: { ...as.headers, Prefer: "return=minimal" } }).catch(() => {});
+            },
+            search: async (o) => (await import("./zipmcp.mjs")).runSearch(o),
+            stoppedThisRun: () => zipStoppedThisRun(),
+            noteStopped: async (how) => { if (ZIP_NOTE()) fs.writeFileSync(ZIP_NOTE(), how); },
+          };
+        },
+      });
+      hits.push(...zipAll.hits);
+      console.log(`ziprecruiter (other people): eligible ${zipAll.membersEligible}, searched ${zipAll.membersSearched}, stood aside ${zipAll.membersStoodAside}, calls ${zipAll.totalCalls}, postings ${zipAll.totalPostingsRead}, kept ${zipAll.totalKept}`);
+    }
   }
 
   // One row per employer, most openings first.

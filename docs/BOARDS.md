@@ -550,3 +550,40 @@ true. Do not modify any `src/lib` file.
    > ZipRecruiter, Monster, Glassdoor) is never stored." The save already
    > shows the server's message when it refuses; change nothing else.
 
+## Operation Vanguard Checkpoint 1 findings (3 Dec 2026)
+
+### ZipRecruiter MCP live probe & HTTP 403 root cause
+
+- **Verified live (`POST https://api.ziprecruiter.com/mcp`, 3 Dec 2026):** returned `HTTP 403` with JSON body `{"error":"Forbidden"}` from ZipRecruiter's Express application behind Cloudflare (`server: cloudflare`, `x-powered-by: Express`, `x-zr-request-id: CFRAY:...-AMS`). This is an application-level rejection, not a Cloudflare HTML interstitial. Independent public MCP monitors also record `HTTP 403` on unauthenticated probes (`https://workinsiders.com/mcp-servers/ziprecruiter/`).
+- **Verified live (`GET https://api.ziprecruiter.com/.well-known/oauth-protected-resource`, 3 Dec 2026):** returned `HTTP 200` advertising `authorization_servers: ["https://www.ziprecruiter.com"]`, `bearer_methods_supported: ["header"]`, and `scopes_supported: ["mcp:search", "mcp:apply"]`.
+- **Verified live (`GET https://www.ziprecruiter.com/.well-known/oauth-authorization-server`, 3 Dec 2026):** returned `HTTP 200` advertising OAuth 2.0 Authorization Code + PKCE (`S256`), `refresh_token`, `scopes_supported: ["mcp:search", "mcp:apply", "mcp:profile"]`, and `client_id_metadata_document_supported: true`.
+- **Precise blocker:** unauthenticated requests from cloud/datacenter and/or non-US/CA egress (`AMS`) are rejected at ZipRecruiter's Express layer with `HTTP 403`.
+- **Supported resolution options:**
+  1. Host an OAuth 2.0 Client ID Metadata Document on `applynow.lol` and implement per-member OAuth PKCE for `mcp:search` (confirming with ZipRecruiter Partner Support whether third-party client IDs require allowlisting).
+  2. Route ZipRecruiter MCP calls through a US-based non-datacenter egress or partner-allowlisted host rather than GitHub Actions / EU cloud runners.
+  3. Note on `mcp:apply`: advertised in OAuth metadata, but `zipmcp.mjs` stays strictly read-only (`searchTool` refuses any write/apply tool) until explicitly verified and authorized by the owner.
+
+### Actionable integration opportunities & external approvals required
+
+| Board | Actionable official route | Direction | External approval required |
+| --- | --- | --- | --- |
+| **Indeed** | (1) Beta MCP Server (`https://mcp.indeed.com/claude/mcp`, read-only `search_jobs`/`get_job_details`; verified via `docs.indeed.com/mcp` & Anthropic directory). (2) Publisher JS Plugin (`docs.indeed.com/indeed-plus/publisher-js-plugin`, UI cards only, not raw data). Legacy `api.indeed.com/ads/apisearch` is retired (verified). | Read-only discovery (no candidate apply API) | Indeed Partner Agreement + Permitted AI Connector approval (platform-by-platform, at Indeed's discretion). |
+| **LinkedIn** | Free developer APIs cover only Sign In with LinkedIn (OIDC) and Share on LinkedIn. Job Posting API and Apply Connect are restricted to approved ATS partners and not accepting general self-serve sign-ups (verified). LinkedIn Hiring Pro MCP is employer-side only. | No candidate search or apply API | LinkedIn Talent Solutions Partner Program approval (ATS-only). |
+| **Monster** | Sold to BOLD Holdings in 2025 (verified). Partner-gated Job Search API (`api.jobs.com` / `partner.monster.com/job-search`) and Easy Apply partner integration exist, alongside employer SOAP Real-Time Posting / XML feeds (verified via `partner.monster.com` & `jobspipe.dev`). | Partner-gated read search & ATS apply delivery | Monster / BOLD Partner Agreement and partner-issued API token. |
+| **ZipRecruiter** | Published MCP endpoint (`https://api.ziprecruiter.com/mcp`, `search_jobs`) + OAuth 2.0 PKCE metadata (`client_id_metadata_document_supported: true`). Legacy `/jobs/v1` publisher search API is retired (verified: HTTP 404). | Read-only search (`mcp:search`); `mcp:apply` unverified/unused | OAuth Client ID Metadata approval / US egress or ZipRecruiter Partner allowlisting to clear HTTP 403. |
+
+### Competitor research: Sorce.jobs
+
+- **Verified from public sources (`sorce.jobs/articles/sorce-faq`, `sorce.jobs/articles/automatic-job-application`, `sorce.jobs/articles/swipe-right-on-jobs`, YC F25):** Sorce (RedantAI Inc.) indexes 3.5M–4M+ jobs and lets users swipe right to apply. Its own documentation explicitly states its AI agent *"navigates to the company's career site (Greenhouse, Workday, Lever, Ashby, iCIMS, etc.)"*, fills the form, generates a cover letter, and submits.
+- **Monster coverage:** Sorce operates **employer-direct ATS submission**, not native Monster Apply / Indeed Apply / LinkedIn Easy Apply submission. No public documentation shows a direct Monster partner API or native Monster submission integration (assumed absent; listings come from aggregated feeds and company career sites routed to employer ATS portals).
+
+### Open-source reference evaluation
+
+- `microsoft/playwright` (Apache-2.0, active): already integrated in ApplyNow (`apply.mjs`, `resolve.mjs`, `icims.mjs`); retain as-is.
+- `nturl/openapply` (TypeScript, MIT, 5 stars, pushed Nov 2026): local job-search/tailoring toolkit for AI agents; compatible license/language for selective ATS/tailoring pattern reuse, no separate dashboard needed.
+- `Liam-Frost/AutoApply` (Python, custom license `NOASSERTION`, 114 stars, pushed Dec 2026): personal AI job-application agent; inspect license before any code reuse; Python stack does not fit Node/GitHub Actions directly.
+- `zeeshaniskhan5/job-auto-apply` (Python, no license, 0 stars, pushed May 2026) & `meteor314/indeed_bot` (Python, MIT, 45 stars, last pushed Jul 2025): direct Playwright automation of LinkedIn/Indeed board pages — **incompatible** with ApplyNow's supported-access/ToS policy (no board login or board-page automation).
+- `browserbase/stagehand` (TypeScript, MIT, 26.2k stars, active): useful pattern reference for structured DOM/accessibility action fallback (parallel to `agent.mjs`); do not install the full framework (paid LLM dependency).
+- `modelcontextprotocol/typescript-sdk` (TypeScript, 13.8k stars, active): standard SDK for Checkpoint 5 (Native MCP server); keep `zipmcp.mjs` zero-dependency native `fetch` JSON-RPC.
+- `pipecat-ai/pipecat` (Python, BSD-2-Clause, 17.6k stars, active) & `livekit/agents` (Python, Apache-2.0, 15.5k stars, active): real-time voice/media agent frameworks; defer detailed evaluation to Checkpoints 3–4 (Phone 2.0 / Digital Rep).
+

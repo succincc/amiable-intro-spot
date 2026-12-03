@@ -120,6 +120,50 @@ export function searchTally(rows, now = Date.now()) {
   return { asks: (rows ?? []).length, by, last: last ? { outcome: last.outcome, daysAgo: Math.max(0, Math.round((now - Date.parse(last.at)) / 86_400_000)) } : null };
 }
 
+/**
+ * Per-member and per-board coverage summary. Keeps member identities anonymous
+ * (keyed by caller-supplied memberKey/index) and never emits employer or title text.
+ */
+export function memberBoardSummary(memberRecords = [], now = Date.now()) {
+  const perMember = [];
+  const byBoard = {};
+  for (const b of BOARDS) {
+    byBoard[b] = { found: 0, direct: 0, appliedDirect: 0, appliedDirectByPerson: 0, handoff: 0, appliedByPerson: 0, unresolved: 0, sentOnBoard: 0 };
+  }
+  for (let i = 0; i < (memberRecords ?? []).length; i++) {
+    const rec = memberRecords[i] ?? {};
+    const boards = boardCounts(rec.jobs ?? [], rec.routes ?? null, rec.byId ?? new Map());
+    const totals = { found: 0, direct: 0, appliedDirect: 0, appliedDirectByPerson: 0, handoff: 0, appliedByPerson: 0, unresolved: 0, sentOnBoard: 0 };
+    for (const b of BOARDS) {
+      const c = boards[b];
+      const unresolved = c.pending + c.neither;
+      totals.found += c.found;
+      totals.direct += c.direct;
+      totals.appliedDirect += c.appliedDirect;
+      totals.appliedDirectByPerson += c.appliedDirectByPerson;
+      totals.handoff += c.handoff;
+      totals.appliedByPerson += c.appliedByPerson;
+      totals.unresolved += unresolved;
+      totals.sentOnBoard += c.sentOnBoard;
+      byBoard[b].found += c.found;
+      byBoard[b].direct += c.direct;
+      byBoard[b].appliedDirect += c.appliedDirect;
+      byBoard[b].appliedDirectByPerson += c.appliedDirectByPerson;
+      byBoard[b].handoff += c.handoff;
+      byBoard[b].appliedByPerson += c.appliedByPerson;
+      byBoard[b].unresolved += unresolved;
+      byBoard[b].sentOnBoard += c.sentOnBoard;
+    }
+    perMember.push({
+      memberKey: rec.memberKey ?? `member_${i + 1}`,
+      boards,
+      totals,
+      search: searchTally(rec.searchLog ?? [], now),
+    });
+  }
+  return { members: perMember.length, byBoard, perMember };
+}
+
 async function main() {
   const sign = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, {
     method: "POST",
