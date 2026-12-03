@@ -86,6 +86,8 @@ try {
   let page = await signIn(CERT, 375, true);
   await visit(page, "/dashboard", 9000);
   await shot(page, "12-start-not-ready-375");
+  const notReadyHome = await body(page);
+  check("Home is the new Home, never the old step page (not ready)", /Let's work/.test(notReadyHome) && !/Step \d of \d/.test(notReadyHome), (notReadyHome.match(/Let's work|Step \d of \d/g) ?? ["neither"]).join(", "));
   // A member not set up yet sees the step-by-step Home (journey-home.tsx), whose button reads START.
   const pressBefore = page.getByRole("button", { name: /^start$/i });
   if ((await pressBefore.count()) && (await pressBefore.first().isEnabled())) {
@@ -159,6 +161,8 @@ try {
   const off = sql(`select autopilot, auto_reply from public.profile where user_id = ${lit(CERT.id)}`);
   check("(d) Stop writes autopilot OFF to the row", autopilot() === "f", `row: ${off}; status: ${await statusLine(page)}`);
   await shot(page, "12-start-stopped-375");
+  const stoppedHome = await body(page);
+  check("Home is the new Home, never the old step page (after Stop)", /Let's work/.test(stoppedHome) && !/Step \d of \d/.test(stoppedHome), (stoppedHome.match(/Let's work|Step \d of \d/g) ?? ["neither"]).join(", "));
   note("# Engine round with the member OFF");
   const e2 = engine("off");
   check("(d) the engine round ends without an error", /2 people's rounds done; 0 ended in an error/.test(e2.log), (e2.log.match(/\d+ people's rounds done[^\n]*/) ?? ["no round summary"])[0]);
