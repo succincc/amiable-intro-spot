@@ -13,7 +13,8 @@
 //   12 START end to end: startcert.mjs     13 one count everywhere
 //   14 old-UI detector (square bordered, opaque near-black, ALL-CAPS buttons,
 //   lower-case labels) on every page   15 redirects: existing member free,
-//   new member sent to setup once per session
+//   new member sent to setup once per session   16 Never show me assessments,
+//   Set aside and Reopen (cert/assess)
 //
 //   PGHOST=/var/tmp/apn-pg PGPORT=5433 PGUSER=postgres POSTGREST_BIN=... \
 //   SMOKE_BASE_PORT=57700 E2E_DB=gensmoke node loadtest/e2e/smoke-ui.mjs [out-dir]
@@ -207,6 +208,8 @@ function seedCompleted(who, tag) {
   for (const [i, [title, status, at, cs, help]] of jobs.entries()) {
     psql(`insert into public.jobs (url, title, company, location, status, applied_at, submitted_at, confirm_state, confirmed_at, help_reason, user_id) values (${lit(`https://jobs.example.test/${tag}/${i}`)}, ${lit(title)}, ${lit(`${tag}co`)}, 'Newark, NJ', ${lit(status)}, ${at ?? "null"}, ${at ?? "null"}, ${cs ? lit(cs) : "null"}, ${cs ? "now() - interval '2 hours'" : "null"}, ${help ? lit(help) : "null"}, ${lit(who.id)})`);
   }
+  // Set aside at a personal assessment (cert/assess), reopenable from Applications.
+  if (tag === "Alpha") psql(`insert into public.jobs (url, title, company, location, status, skip_reason, help_reason, user_id) values ('https://jobs.example.test/Alpha/aside', 'Alpha Assessment Role', 'Alphaco', 'Newark, NJ', 'skipped', 'set aside: personal assessment required', 'assessment', ${lit(who.id)})`);
   // The last Resolve All pass left two one-time yes/no questions ("Confirm these once").
   psql(`insert into public.resolve_passes (user_id, source, at, detail) values (${lit(who.id)}, 'round', now() - interval '1 hour', ${lit(JSON.stringify({ foundation: [{ ask: "standing:drug_screen", label: "Drug screen", postings: 2, alone: 2 }, { ask: "standing:background_check", label: "Background check", postings: 1, alone: 1 }] }))}::jsonb)`);
   psql(`insert into public.answers (q_key, question, answer, confirmed, user_id) values (${lit(`${tag}-q1`)}, ${lit(`${tag} favourite shift question?`)}, ${lit(`${tag} mornings`)}, true, ${lit(who.id)})`);
@@ -484,6 +487,51 @@ try {
       await quality(page, "applications", w);
     });
 
+    // ---- 16. "Never show me assessments" persists; Set aside renders once and Reopen works (cert/assess).
+    await guard(16, w, async () => {
+      await visit(page, "/applications", 8000);
+      const sections = await page.locator("#set-aside-title").count();
+      const asideText = await page.locator('section[aria-labelledby="set-aside-title"]').first().innerText().catch(() => "");
+      await shot(page, `16-set-aside-${w}`);
+      check(16, w, "Set aside renders once on Applications, listing the set-aside application", sections === 1 && /Alpha Assessment Role/.test(asideText), `${sections} "Set aside" section(s); ${asideText.replace(/\s+/g, " ").slice(0, 160)}`);
+      if (w === 375) {
+        const reopen = page.locator('section[aria-labelledby="set-aside-title"]').first().getByRole("button", { name: /Reopen/ }).first();
+        if (await reopen.count()) {
+          await reopen.click();
+          await page.waitForTimeout(4000);
+          const row = psql(`select status || '|' || coalesce(skip_reason, '') from public.jobs where user_id = ${lit(A.id)} and title = 'Alpha Assessment Role'`);
+          await page.reload({ waitUntil: "domcontentloaded" });
+          await page.waitForTimeout(8000);
+          const after = await page.locator('section[aria-labelledby="set-aside-title"]').first().innerText().catch(() => "");
+          check(16, w, "Reopen puts the application back and it leaves Set aside", !/^skipped/.test(row) && !/Alpha Assessment Role/.test(after), `row ${row}; Set aside after reload: ${after.replace(/\s+/g, " ").slice(0, 120)}`);
+        } else check(16, w, "Reopen puts the application back and it leaves Set aside", false, "no Reopen button");
+        await visit(page, "/settings", 6000);
+        await page.locator('nav[aria-label="Settings sections"] button').filter({ hasText: "Search preferences" }).first().click();
+        await page.waitForTimeout(3500);
+        const sw = page.locator("#assess-never-show");
+        if (await sw.count()) {
+          // Its fold opened, as a person would.
+          await sw.evaluate((el) => { const d = el.closest("details"); if (d) d.open = true; });
+          const before = await sw.getAttribute("aria-checked");
+          await sw.scrollIntoViewIfNeeded();
+          await sw.click();
+          await page.waitForTimeout(3000);
+          await page.reload({ waitUntil: "domcontentloaded" });
+          await page.waitForTimeout(6000);
+          await page.locator('nav[aria-label="Settings sections"] button').filter({ hasText: "Search preferences" }).first().click().catch(() => {});
+          await page.waitForTimeout(3500);
+          const after = await page.locator("#assess-never-show").getAttribute("aria-checked").catch(() => null);
+          const db = psql(`select assess_never_show from public.profile where user_id = ${lit(A.id)}`);
+          await shot(page, `16-never-show-${w}`);
+          check(16, w, "\"Never show me assessments\" persists after reload", before === "false" && after === "true" && db === "t", `switch ${before} -> ${after} after reload; profile.assess_never_show ${db}`);
+          // Put it back for the rest of the run.
+          await page.locator("#assess-never-show").evaluate((el) => { const d = el.closest("details"); if (d) d.open = true; }).catch(() => {});
+          await page.locator("#assess-never-show").click().catch(() => {});
+          await page.waitForTimeout(2500);
+        } else check(16, w, "\"Never show me assessments\" persists after reload", false, "no #assess-never-show switch in Search preferences");
+      }
+    });
+
     // ---- 6. Questions / Confirm these once
     await guard(6, w, async () => {
       await visit(page, "/review", 8000);
@@ -641,14 +689,18 @@ try {
       const needs = Number(((await page.locator("#home-needs").innerText().catch(() => "")).match(/\((\d+)\)/) ?? [0, NaN])[1]);
       const questionsHome = Number(((await body(page)).match(/(\d+) questions? to answer/) ?? [0, NaN])[1]);
       await visit(page, "/applications", 8000);
-      const resolveText = (await body(page)).match(/(\d+) (?:jobs?|applications?|postings?) (?:are |is )?waiting[^\n]*/i)?.[0] ?? "";
+      const resolveText = (await body(page)).match(/(\d+) (?:questions?|jobs?|applications?|postings?) (?:are |is )?waiting[^\n]*/i)?.[0] ?? "";
       const resolve = Number((resolveText.match(/\d+/) ?? [NaN])[0]);
       await visit(page, "/review", 8000);
       const qText = (await body(page)).match(/(\d+) questions? need you[^\n]*/i)?.[0] ?? "";
       const questions = Number((qText.match(/\d+/) ?? [NaN])[0]);
       const vals = { homeBadge: badge, needsYourAttention: needs, homeQuestionsLine: questionsHome, resolveAllWaiting: resolve, questionsTotal: questions };
       const nums = Object.values(vals).filter((v) => Number.isFinite(v));
-      check(13, w, "Home badge = Needs your attention = Resolve all waiting = Questions total", nums.length === 5 && new Set(nums).size === 1, `${JSON.stringify(vals)}; Resolve all says "${resolveText.slice(0, 80)}"; Questions says "${qText.slice(0, 80)}"`);
+      const said = `${JSON.stringify(vals)}; Resolve all says "${resolveText.slice(0, 80)}"; Questions says "${qText.slice(0, 80)}"`;
+      // Two units on the panel: what needs the member (questions counted once, plus each other item) and the questions themselves.
+      check(13, w, "Home badge = Needs your attention", Number.isFinite(badge) && badge === needs, said);
+      check(13, w, "Resolve all waiting = Questions total = Home's questions line", Number.isFinite(resolve) && resolve === questions && questions === questionsHome, said);
+      check(13, w, "literal: Home badge = Needs your attention = Resolve all waiting = Questions total", nums.length === 5 && new Set(nums).size === 1, said);
     });
 
     // ---- 10. Isolation: A never sees B's records on any page; B never sees A's.
