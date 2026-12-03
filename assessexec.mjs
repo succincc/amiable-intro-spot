@@ -36,6 +36,8 @@
 import { questionOf } from "./formkit.mjs";
 import { PERSON_TOPIC, factClass } from "./factgate.mjs";
 
+import { questionKey } from "./normalize.mjs";
+
 const lib = await import("./src/lib/assessagent.ts");
 const done = await import("./src/lib/assessment.ts");
 export const { providerOf, testKindOf, statementsIn, executorFor, pageStatus, evidenceFrom, mergeEvidence } = lib;
@@ -56,6 +58,148 @@ export const DELEGABLE = new Set(["work_sample", "written_questions"]);
 /** The member's own explicit authorization for delegated completion: OFF unless their record says exactly true (no column, no consent). */
 export function delegationAuthorized(profile) {
   return profile?.assess_delegate === true;
+}
+
+// ----------------------------------------------------------------------------
+// Destination discovery, Question Zero 2.0 lookup, result reuse, progress
+// ----------------------------------------------------------------------------
+
+const REDIRECT_PARAMS = ["url", "redirect", "redirect_url", "target", "dest", "destination", "next", "link", "u", "goto"];
+
+/**
+ * Unwraps tracking/redirect parameters from an assessment invitation link
+ * (pure, no network) to discover the actual provider destination.
+ */
+export function discoverAssessmentDestination(link) {
+  const raw = String(link ?? "").trim();
+  if (!/^https?:\/\//i.test(raw)) return { finalUrl: null, host: null, unwrapped: false, provider: null };
+  let cur = raw;
+  let unwrapped = false;
+  for (let hop = 0; hop < 3; hop++) {
+    let u;
+    try { u = new URL(cur); } catch { break; }
+    let next = null;
+    for (const p of REDIRECT_PARAMS) {
+      const v = u.searchParams.get(p);
+      if (v && /^https?:\/\//i.test(v.trim())) { next = v.trim(); break; }
+    }
+    if (!next || next === cur) break;
+    cur = next;
+    unwrapped = true;
+  }
+  let host = null;
+  try { host = new URL(cur).hostname.toLowerCase(); } catch { host = null; }
+  const provider = providerOf({ link: cur, text: "" });
+  return { finalUrl: cur, host, unwrapped, provider };
+}
+
+/** Providers with documented candidate score-sharing / result-reuse windows (days). */
+export const REUSABLE_PROVIDERS = {
+  codesignal: { days: 180, note: "CodeSignal General Coding Framework results can be shared across employers within 180 days." },
+  shl: { days: 180, note: "SHL verifies reusable cognitive/ability scores when the employer accepts shared results." },
+  criteria: { days: 180, note: "Criteria Corp supports score portability within its 180-day reuse window where employer-enabled." },
+  indeed_assessments: { days: 180, note: "Indeed Assessments scores can be reused across employers for up to 6 months." },
+  testgorilla: { days: 90, note: "TestGorilla allows candidates to reuse certain core test scores where enabled." },
+  hackerrank: { days: 180, note: "HackerRank certifications/verified skill badges can be shared where the employer accepts them." },
+};
+
+/**
+ * Checks whether a member already has a verified completed assessment for the
+ * same provider and test kind within that provider's reuse window.
+ */
+export function findReusableAssessmentResult(assessment, completedAssessments = [], now = Date.now()) {
+  const dest = discoverAssessmentDestination(assessment?.link);
+  const providerKey = assessment?.provider_key ?? dest.provider?.key ?? null;
+  const kind = assessment?.test_kind ?? dest.provider?.kind ?? "unknown";
+  if (!providerKey || !REUSABLE_PROVIDERS[providerKey]) return { reusable: false, reason: "provider_not_reusable" };
+  const rule = REUSABLE_PROVIDERS[providerKey];
+  const cutoff = now - rule.days * 86_400_000;
+  const matches = (completedAssessments ?? [])
+    .filter((c) => c && c.id !== assessment?.id && c.status === "completed" && c.completed_at)
+    .filter((c) => (c.provider_key === providerKey) && (kind === "unknown" || c.test_kind === kind))
+    .filter((c) => {
+      const ts = Date.parse(c.completed_at);
+      return Number.isFinite(ts) && ts >= cutoff && ts <= now;
+    })
+    .sort((a, b) => Date.parse(b.completed_at) - Date.parse(a.completed_at));
+  const best = matches[0];
+  if (!best) return { reusable: false, reason: "no_recent_completed_result" };
+  const validUntil = new Date(Date.parse(best.completed_at) + rule.days * 86_400_000).toISOString();
+  const daysRemaining = Math.max(0, Math.floor((Date.parse(validUntil) - now) / 86_400_000));
+  return {
+    reusable: true,
+    sourceAssessmentId: best.id,
+    provider: providerKey,
+    testKind: best.test_kind ?? kind,
+    completedAt: best.completed_at,
+    validUntil,
+    daysRemaining,
+    note: rule.note,
+  };
+}
+
+/**
+ * Resolves a non-sensitive factual screening question from Question Zero 2.0
+ * verified answers (`[{ question, answer }]` or `{ [key]: answer }`).
+ */
+export function questionZeroAnswer(field, qzAnswers) {
+  if (!qzAnswers || !field?.label) return { left: "no_fact", topic: null };
+  const q = questionOf(field.label) || String(field.label);
+  if (topicOf(q) === "sensitive") return { left: "sensitive", topic: "sensitive" };
+  const targetKey = questionKey(q);
+  const targetWords = norm(q).split(" ").filter((w) => w.length > 2);
+  const entries = Array.isArray(qzAnswers)
+    ? qzAnswers.map((r) => ({ k: questionKey(r?.question ?? r?.key ?? ""), q: String(r?.question ?? r?.key ?? ""), a: r?.answer ?? r?.value }))
+    : Object.entries(qzAnswers).map(([k, a]) => ({ k: questionKey(k), q: k, a }));
+  let matched = entries.find((e) => e.a !== null && e.a !== undefined && String(e.a).trim() !== "" && e.k && e.k === targetKey);
+  if (!matched && targetWords.length >= 2) {
+    matched = entries.find((e) => {
+      if (e.a === null || e.a === undefined || String(e.a).trim() === "") return false;
+      const ew = new Set(norm(e.q).split(" ").filter((w) => w.length > 2));
+      const overlap = targetWords.filter((w) => ew.has(w)).length;
+      return overlap >= Math.max(2, Math.ceil(targetWords.length * 0.7));
+    });
+  }
+  if (!matched) return { left: "no_fact", topic: null };
+  const options = field.options ?? [];
+  if (options.length) {
+    const o = optionFor(options, matched.a);
+    return o ? { value: o, topic: "question_zero" } : { left: "no_option", topic: "question_zero" };
+  }
+  if (field.type === "checkbox") {
+    const yn = yesNo(matched.a);
+    return yn ? { value: yn === "yes", topic: "question_zero" } : { left: "no_fact", topic: "question_zero" };
+  }
+  return { value: String(matched.a), topic: "question_zero" };
+}
+
+/** Classifies whether an error during assessment navigation/fill is transient and safely retryable before Submit. */
+export function isRecoverableAssessmentError(err) {
+  const msg = String(err?.message ?? err ?? "");
+  return /\b(timeout|timed out|etimedout|econnreset|econnrefused|err_network|502|503|504|stale element|detached|execution context was destroyed|navigation interrupted)\b/i.test(msg);
+}
+
+/** Deadline urgency & multi-page progress summary for an assessment. */
+export function assessmentProgress({ assessment = {}, pagesCompleted = 0, totalFieldsAnswered = 0, retries = 0, now = Date.now() } = {}) {
+  const dueTs = assessment?.due_at ? Date.parse(assessment.due_at) : NaN;
+  let urgency = "no_deadline";
+  let hoursRemaining = null;
+  if (Number.isFinite(dueTs)) {
+    hoursRemaining = Math.round(((dueTs - now) / 3_600_000) * 10) / 10;
+    if (hoursRemaining < 0) urgency = "overdue";
+    else if (hoursRemaining <= 24) urgency = "urgent_24h";
+    else if (hoursRemaining <= 72) urgency = "due_72h";
+    else urgency = "upcoming";
+  }
+  return {
+    assessmentId: assessment?.id ?? null,
+    status: assessment?.status ?? "invited",
+    urgency,
+    hoursRemaining,
+    pagesCompleted,
+    totalFieldsAnswered,
+    retries,
+  };
 }
 
 /** The lane's switch: off (default), rehearse (open, read and decide; type and press nothing), on. */
@@ -293,13 +437,14 @@ export function deidentify(text, p = {}) {
  * page says it was completed), "expired", or "handoff" (the person's).
  * answers: [{ field, value, by: "fact" | "model" }]; left: [{ label, why }].
  */
-export function planFor({ assessment = {}, snap = {}, facts = {}, model = false, authorized = false } = {}) {
+export function planFor({ assessment = {}, snap = {}, facts = {}, qzAnswers = null, model = false, authorized = false } = {}) {
   const text = String(snap.text ?? "");
   const st = pageStatus(text);
   if (st === "completed") return { method: "done", reason: "page_says_completed", answers: [], left: [] };
   if (st === "expired") return { method: "expired", reason: "page_expired", answers: [], left: [] };
   const req = requirementsOf(snap);
-  const provider = providerOf({ link: snap.url ?? assessment.link, text });
+  const dest = discoverAssessmentDestination(snap.url ?? assessment.link);
+  const provider = providerOf({ link: dest.finalUrl ?? snap.url ?? assessment.link, text });
   // What the page itself says about AI and someone else completing it: a prohibition anywhere wins.
   const said = statementsIn(text);
   const pick = (about, kept) => {
@@ -314,7 +459,11 @@ export function planFor({ assessment = {}, snap = {}, facts = {}, model = false,
   const pageKind = testKindOf(text, provider, null);
   const recorded = assessment.test_kind && assessment.test_kind !== "unknown" ? assessment.test_kind : null;
   // A form of nothing but fact questions is a questionnaire whatever the invitation called it, unless a provider tests ability.
-  const factual = fields.length > 0 && fields.every((f) => topicOf(questionOf(f.label ?? "") || f.label) !== null || WRITTEN.test(String(f.label ?? "")));
+  const factual = fields.length > 0 && fields.every((f) =>
+    topicOf(questionOf(f.label ?? "") || f.label) !== null
+    || WRITTEN.test(String(f.label ?? ""))
+    || (qzAnswers != null && "value" in questionZeroAnswer(f, qzAnswers))
+  );
   let kind = recorded ?? (pageKind !== "unknown" ? pageKind : factual ? "screening_questionnaire" : "unknown");
   if (THEIRS.has(pageKind)) kind = pageKind;
   if (ABILITY.has(pageKind) && kind === "screening_questionnaire" && !factual) kind = pageKind;
@@ -338,7 +487,12 @@ export function planFor({ assessment = {}, snap = {}, facts = {}, model = false,
       }
       const got = answerFact(f, facts);
       if ("value" in got) answers.push({ field: f, value: got.value, by: "fact", topic: got.topic });
-      else if (got.left === "sensitive" || f.required) left.push({ label: f.label, why: got.left });
+      else if (got.left === "sensitive") left.push({ label: f.label, why: "sensitive" });
+      else {
+        const qz = qzAnswers ? questionZeroAnswer(f, qzAnswers) : { left: "no_fact" };
+        if ("value" in qz) answers.push({ field: f, value: qz.value, by: "fact", topic: "question_zero" });
+        else if (f.required) left.push({ label: f.label, why: got.left });
+      }
     }
     if (left.some((l) => l.why === "sensitive")) return { ...base, method: "handoff", reason: "sensitive_question", answers: [], left };
     if (left.length) return { ...base, method: "handoff", reason: "needs_their_answer", answers: [], left };
@@ -360,11 +514,113 @@ export function planFor({ assessment = {}, snap = {}, facts = {}, model = false,
     else if (t && t !== "specific_years") {
       const got = answerFact(f, facts);
       if ("value" in got) answers.push({ field: f, value: got.value, by: "fact", topic: t });
-      else left.push({ label: f.label, why: got.left });
+      else {
+        const qz = qzAnswers ? questionZeroAnswer(f, qzAnswers) : { left: "no_fact" };
+        if ("value" in qz) answers.push({ field: f, value: qz.value, by: "fact", topic: "question_zero" });
+        else left.push({ label: f.label, why: got.left });
+      }
     } else answers.push({ field: f, by: "model", written: !(f.options ?? []).length });
   }
   if (left.length) return { ...base, method: "handoff", reason: left.some((l) => l.why === "sensitive") ? "sensitive_question" : "needs_their_answer", answers: [], left };
   return { ...base, method: "agent", reason: "both_permitted", answers, left };
+}
+
+/**
+ * Multi-page questionnaire execution loop (pure orchestration; browser IO injected).
+ * Re-verifies STOP, page walls, sensitive questions, verified facts / Question Zero 2.0,
+ * readback verification, and loop detection on every page before pressing Next.
+ * Stops before the final Submit press and returns { outcome: "ready_to_submit", ... }
+ * so the caller's begin_submit gate owns the one final press.
+ */
+export async function runMultiPageSteps({
+  assessment = {},
+  facts = {},
+  qzAnswers = null,
+  model = false,
+  authorized = false,
+  maxPages = 8,
+  maxRetries = 2,
+  autopilot = async () => true,
+  readStep,
+  fillStep,
+  verifyStep = async () => ({ ok: true }),
+  pressNext,
+} = {}) {
+  const seenPages = new Set();
+  let pagesCompleted = 0;
+  let totalFieldsAnswered = 0;
+  let retries = 0;
+
+  for (let step = 0; step < maxPages; step++) {
+    if ((await autopilot()) !== true) {
+      return { outcome: "stopped", reason: "stop", pagesCompleted, totalFieldsAnswered, retries, lastPlan: null, lastSnap: null };
+    }
+    let stepData = null;
+    let lastErr = null;
+    for (let attempt = 0; attempt <= maxRetries; attempt++) {
+      try {
+        stepData = await readStep(step);
+        lastErr = null;
+        break;
+      } catch (e) {
+        lastErr = e;
+        if (attempt < maxRetries && isRecoverableAssessmentError(e)) { retries++; continue; }
+        return { outcome: "handoff", reason: "step_read_error", pagesCompleted, totalFieldsAnswered, retries, lastPlan: null, lastSnap: null };
+      }
+    }
+    if (lastErr || !stepData?.snap) {
+      return { outcome: "handoff", reason: "step_read_error", pagesCompleted, totalFieldsAnswered, retries, lastPlan: null, lastSnap: null };
+    }
+    const { snap, actionKind } = stepData; // actionKind: "next" | "submit" | "none"
+    const fp = `${snap.url ?? ""}|${(snap.fields ?? []).map((f) => f.label).join(",")}|${String(snap.text ?? "").slice(0, 200)}`;
+    if (seenPages.has(fp)) {
+      return { outcome: "handoff", reason: "step_loop_detected", pagesCompleted, totalFieldsAnswered, retries, lastPlan: null, lastSnap: snap };
+    }
+    seenPages.add(fp);
+
+    const plan = planFor({ assessment, snap, facts, qzAnswers, model, authorized });
+    if (plan.method === "done") return { outcome: "done", reason: plan.reason, pagesCompleted, totalFieldsAnswered, retries, lastPlan: plan, lastSnap: snap };
+    if (plan.method === "expired") return { outcome: "expired", reason: plan.reason, pagesCompleted, totalFieldsAnswered, retries, lastPlan: plan, lastSnap: snap };
+    if (plan.method === "handoff") return { outcome: "handoff", reason: plan.reason, pagesCompleted, totalFieldsAnswered, retries, lastPlan: plan, lastSnap: snap };
+
+    let typed = 0;
+    for (let attempt = 0; attempt <= maxRetries; attempt++) {
+      try {
+        typed = await fillStep(plan.answers, step);
+        break;
+      } catch (e) {
+        if (attempt < maxRetries && isRecoverableAssessmentError(e)) { retries++; continue; }
+        return { outcome: "handoff", reason: "could_not_fill", pagesCompleted, totalFieldsAnswered, retries, lastPlan: plan, lastSnap: snap };
+      }
+    }
+    if (typed < plan.answers.length) {
+      return { outcome: "handoff", reason: "could_not_fill", pagesCompleted, totalFieldsAnswered, retries, lastPlan: plan, lastSnap: snap };
+    }
+    const verified = await verifyStep(step).catch(() => ({ ok: false }));
+    if (!verified?.ok) {
+      return { outcome: "handoff", reason: "readback_held", pagesCompleted, totalFieldsAnswered, retries, lastPlan: plan, lastSnap: snap };
+    }
+    totalFieldsAnswered += typed;
+
+    if (actionKind === "submit") {
+      pagesCompleted++;
+      return { outcome: "ready_to_submit", reason: plan.reason, pagesCompleted, totalFieldsAnswered, retries, lastPlan: plan, lastSnap: snap };
+    }
+    if (actionKind === "next") {
+      if ((await autopilot()) !== true) {
+        return { outcome: "stopped", reason: "stop", pagesCompleted, totalFieldsAnswered, retries, lastPlan: plan, lastSnap: snap };
+      }
+      try {
+        await pressNext(step);
+      } catch (e) {
+        return { outcome: "handoff", reason: isRecoverableAssessmentError(e) ? "next_step_timeout" : "next_step_failed", pagesCompleted, totalFieldsAnswered, retries, lastPlan: plan, lastSnap: snap };
+      }
+      pagesCompleted++;
+      continue;
+    }
+    return { outcome: "handoff", reason: "no_submit", pagesCompleted, totalFieldsAnswered, retries, lastPlan: plan, lastSnap: snap };
+  }
+  return { outcome: "handoff", reason: "max_pages_exceeded", pagesCompleted, totalFieldsAnswered, retries, lastPlan: null, lastSnap: null };
 }
 
 /**

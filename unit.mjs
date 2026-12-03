@@ -6604,7 +6604,7 @@ quiet.hideJob({ company: "ZQ" });
   const crumbsYml = rd(".github/workflows/crumbs.yml");
   const ext = rd("extension/background.js") + rd("extension/content.js");
   const routes = readdirSync(new URL("src/routes/api/public/", import.meta.url), { recursive: true }).map(String).filter((f) => f.endsWith(".ts"));
-  const open = new Set(["access/request.ts", "google/callback.ts"]);
+  const open = new Set(["access/request.ts", "google/callback.ts", "accounts/callback.ts", "oauth-client-metadata.ts"]);
   const guarded = routes.filter((f) => !open.has(f)).every((f) => {
     const src = rd(`src/routes/api/public/${f}`);
     const hs = [...src.matchAll(/\b(?:GET|POST|PUT|PATCH|DELETE): async \(\{ request \}\) => \{\n[^\n]*\n[^\n]*\n/g)];
@@ -6617,7 +6617,7 @@ quiet.hideJob({ company: "ZQ" });
     /[?&]x-engine-key=|engine_key=/i.test(rd(".github/workflows/watch.yml") + rd(".github/workflows/mail.yml") + crumbs),
     guarded,
     routes.length,
-  ], [true, true, true, false, false, true, 11]);
+  ], [true, true, true, false, false, true, 13]);
 }
 {
   // clockcheck.mjs asks the live clock route without the key only when the

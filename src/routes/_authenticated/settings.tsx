@@ -8,6 +8,7 @@ import { ConnectedIntelligence } from "@/components/mission-control/connected-in
 import { PageHeader } from "@/components/mission-control/page-header";
 import { ProductIntro } from "@/components/mission-control/product-intro";
 import { SettingsSection } from "@/components/mission-control/settings-controls";
+import { ConnectedAccountsCard } from "@/components/mission-control/connected-accounts-card";
 import { NeverShowAssessmentsRow } from "@/components/mission-control/assess-never-show";
 import { cn } from "@/lib/utils";
 import { getJourney } from "@/lib/journey.functions";
@@ -134,7 +135,12 @@ function Settings() {
 function SectionBody({ name, isOwner }: { name: SectionKey; isOwner: boolean }) {
   switch (name) {
     case "account":
-      return <SettingsSection name="account" isOwner={isOwner} />;
+      return (
+        <div className="space-y-4">
+          <SettingsSection name="account" isOwner={isOwner} />
+          <ConnectedAccountsCard />
+        </div>
+      );
     case "search":
       return (
         <div className="space-y-4">

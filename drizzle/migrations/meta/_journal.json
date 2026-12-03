@@ -911,6 +911,13 @@
       "when": 1796325088751,
       "tag": "0129_20261213141500_assess_never_show",
       "breakpoints": true
+    },
+    {
+      "idx": 130,
+      "version": "7",
+      "when": 1796335988786,
+      "tag": "0130_external_account_connections",
+      "breakpoints": true
     }
   ]
 }
