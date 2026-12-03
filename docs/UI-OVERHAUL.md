@@ -921,3 +921,25 @@ whose result never lands stops being pending after 30 minutes and reads
 `stalled` (`getResolveStatus`); the applier keeps "I only want remote jobs"
 (remoteonly.mjs).
 
+
+## Genesis GEN-ROLES interface (3 Dec 2026, built in the repository)
+
+Pages:
+
+- `/onboarding`: the 18-step setup, one step per screen (`OnboardingFlow`, src/components/onboarding).
+  - The server holds the current step (`getOnboardingFlow`, `saveOnboardingStep`), so another device resumes on the same screen.
+  - Buttons: Back, Continue, Save and exit, and Skip on optional steps only.
+  - A member who already finished setting up sees only "A few new things".
+  - Step 5 reuses `ExperienceBlock` (`settings-controls.tsx`).
+  - Step 11 reuses `FoundationCard` and `ReviewCard` (`saveReview` keeps each answer as the person's own; the self-ID choices can be declined).
+  - Step 17 shows `ProductIntro` (`product-intro.tsx`; UI-SHELL's version replaces GEN-ROLES's stand-in at merge) and then `setIntroSeen`.
+- `/roles`: Eligible Roles (`EligibleRoles`, src/components/roles), reached from Settings → search ("Eligible Roles" link in `search-essentials.tsx`) and used as onboarding step 10. It contains:
+  - the Targeted / Eligible / Both switch (`setSearchMode`);
+  - each role's reason and the resume lines behind it;
+  - Approve, Exclude and Undo (`setEligibleRole`), Add (`addEligibleRole`) and Remove (`removeEligibleRole`);
+  - "Not suggested, and why";
+  - when the list was last read from the resume, and "Re-read my resume" (`getEligibleRoles`).
+
+Layout: the signed-in layout sends a person whose setup is unfinished to `/onboarding` once per browser session (`OnboardingRedirect`). "Save and exit" means not again in that session.
+
+Settings: "Help → Show the introduction again" (`IntroAgain`, `setIntroSeen`).

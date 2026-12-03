@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Link } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { addEligibleTitles, addTitle, titleSuggestions } from "@/lib/setup.functions";
@@ -185,6 +186,11 @@ export function SearchEssentials({ initial, profile, open = false, technical = f
       ) : (
         <>
           {titlesField}
+          {/* Genesis GEN-ROLES: Eligible Roles and the Targeted / Eligible / Both switch. */}
+          <Link to="/roles" className="flex min-h-11 items-center justify-between rounded-lg border border-border px-3 text-sm text-foreground hover:bg-accent">
+            <span>Eligible Roles: search for the roles your resume qualifies you for</span>
+            <span aria-hidden className="text-muted-foreground">›</span>
+          </Link>
           {homeCityField}
         </>
       )}
