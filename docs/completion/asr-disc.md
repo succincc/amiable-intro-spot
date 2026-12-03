@@ -65,13 +65,20 @@ Where eligible postings are lost, from those counts:
 | 7 | Expired-post detection | a waiting row (new, queued, review) whose own Greenhouse/Lever/Ashby board's whole list no longer shows its number is set aside before an application is spent on it; claimed or sent rows never touched; other boards, employer domains and Workday's paged lists left alone; report runs only count | tested (isolated) | `delisted.mjs`, `quick.mjs` `onFull` (`QUICK_DELISTED=false` off). unit: 7 cases (board and number only, coverage guard 90%, cap 25, another board/system/domain untouched) and the hand-on only after a whole list answered 200. Production structure: `loadtest/discover/delisted-e2e.mjs disc4_x` (every migration, RLS on, PostgREST, `node forusers.mjs quick.mjs`, one board on loopback): saving run closes exactly the two waiting gone rows (one per person, each in their own rows), leaves the listed rows, an `applying` and an `applied` row untouched: PASS; report run changes nothing and counts 1 each: PASS |
 | 8 | Wider free coverage (ATS public boards, schema.org, local employers, remote by state) | | open | |
 
-## A change that can lower sending
+## Changes that can lower sending
 
 Item 2 sets aside a posting whose title names one of the person's own
 exclusions under another spelling ("Senior" -> "Sr.", "Manager" -> "Mgr").
 Fixture: 1 of 104. Each run prints the count ("set aside only by an
 exclusion's other spelling: N"). The one-time answer that restores it: the
 person removes or rewords that exclusion in their search settings.
+
+Item 7 sets aside waiting rows whose own board no longer lists them (each
+run prints the count per person). Those postings are closed at the
+employer; an application would have ended "no longer open". If a count
+looks wrong, `QUICK_DELISTED=false` in quick.yml's env stops it at once,
+and the rows are found by their reason ("the posting is no longer on its
+employer's board") to be put back (status new) by hand.
 
 ## Production slot requests (after merge; ref main; the coordinator runs them, one at a time)
 
