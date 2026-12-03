@@ -168,3 +168,32 @@ posting was parked again by the applier anyway.
 
 Production benchmark after H1 to H3: 42 of 145 wordings, 116 of 308 postings, 0 wrong (no production wording asks a
 window of prior employment; the one window there asks about an interview and stays the person's).
+
+# Sponsorship (top priority, 3 Dec 2026 from 04:00 UTC; branch asr/rec3)
+
+Evidence: production pass answers.yml run 47030796597 (03:51 UTC; both U.S. facts "both": column and mark), and every
+sponsorship and authorization wording of loadtest/heldout/production/wordings-2026-12-02.txt (25 wordings) read with
+both facts confirmed.
+
+| # | Root cause | Where | Fix | Evidence |
+|---|---|---|---|---|
+| S1 | A two-line list saying Yes or No in the question's own words ("No - I will not require sponsorship", "I do not require sponsorship", "No, I will not require visa sponsorship now or in the future") matched no line: "sponsorship" was a word the question ("sponsor") did not ask, and lines without a leading Yes or No were never read. The engine's "No" then had no line, and the question went to the person: on the pass (options from the waiting row) and on the Answers page alike. The 74-stop wordings carry such two-line lists ("[2]") | options.mjs fitAnswer, readOption | a word in another form is the question's own (stem); `restatedLine`: where every line restates the question, the line that turns it the wanted way; never a line with a claim of its own, another country, or a list one line of which is neither | unit "options: Yes or No said in the question's own words"; accuracy 8 new cases (127, 0 wrong); option corpus 400/400 |
+| S2 | The panel keyed a label said twice by the form's machinery ("...visa status? ...require for visa status?") as a question of its own: 25 of 28 sponsorship and authorization wordings stayed on the person's list with both facts confirmed | questionnaire.ts (stop items) | `labelagain.ts`, the engine's onceAsked word for word (labelagain.test.ts holds it to labelagain.mjs on every production wording); applied to each stop item | 25 -> 3 not settled on file (the three left: two I-9 verification wordings and a notice, the person's) |
+| S3 | A question of only the two U.S. work facts ("authorized to work in the U.S. and will not require sponsorship") was never settled on the panel, though the engine settles it | questionnaire.ts | `workFactsSettle`: every condition a U.S. work fact, both on the record: settled; either missing: the person's own question, as before (test updated to the owner's rule, with the converse kept) | questionnaire.test.ts |
+| S4 | "require sponsorship (e.g. H-1B or F-1 visa status)" was asked as citizenship on the panel | questionnaire.ts profileFieldFor | sponsorship before student status | panel probe |
+| S5 | The pass named an open work question by its own wording when joined, said twice or turned round; and named "fact:work_authorized" even when that fact was confirmed (an I-9 wording): each wording a separate item, never marked "answered since the pass", and an item pointing at a fact already answered | resolveall.mjs askFor, the work-authorization layer | `workask.mjs workFactAsk`: the item is the first U.S. fact the record lacks; with both held, the question's own wording; never another country, a visa held, documents to show or a written answer | unit "workask"; with both facts confirmed the 25 production wordings leave 4 items, each its own (I-9 x2, a written one, a notice) |
+| S6 | The Questions badge counted every questionnaire group not on file (every wording on every parked posting): 454 | journey.server.ts readActivity (REC's separated hunk) | `questionsbadge.server.ts`: the distinct keys the live Questions page asks now (U.S. facts unconfirmed, availability, standing answers not given, facts and statements to confirm, the last pass's "yours" items not answered since) | questionsbadge.test.ts; journey-server.test.ts ordering assertion restated (it held only while the count was 1) |
+| S7 | Privacy: the Answers page printed waiting wordings with employers' names in a public log | apply.mjs refreshAnswers (REC's separated hunk) | `wordmask.mjs`: every employer of a waiting posting printed as employer-xxxxx, any case; a wording no stopped application names is not printed | unit "wordmask" |
+| S8 | A work history's date controls reached the person's list | answerpath.mjs / questionnaire.ts NOT_FOR_PERSON | left to the applier's form | unit |
+
+Judgements: an I-9 question ("can you provide verification of your identity and authorization to work") is not the
+work-authorization fact (documents to show): the person's, never guessed. "Are you a citizen of the United States?"
+stays the person's (one item, profile:citizenship). A privacy-notice receipt is already acknowledged by the engine
+within applying (formintel termsAuthorized); the GitHub/GitLab URL item is "recognition" (machine name) in the pass.
+
+Production benchmark: 42 of 145 wordings, 116 of 308 postings, 0 wrong; as production stands with both U.S. facts
+confirmed: 21 wordings on 41 postings (the benchmark's sponsorship wordings were already settled; S1 and S2 act on the
+option lists and the panel, which the benchmark does not hold).
+
+Badge, once LIFE3's Questions page (questionspage.server.ts, asr/life3 0e0d7ee) is the live page: the badge should
+read its `counts.uniqueQuestions` instead (one line in journey.server.ts, after that merge).
