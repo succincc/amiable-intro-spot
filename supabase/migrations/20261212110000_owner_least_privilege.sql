@@ -29,8 +29,8 @@
 --      member's, only a request that carries x-act-as naming them, which is
 --      what the engine's archive job sends (archive.mjs) and the panel never
 --      does. Bodies copied exactly from 20261129070000 and 20261129100000
---      (search path as 20261207100000 pinned it), with that one condition added (and a listed engine login accepted
---      beside the owner, so the archive job can move to it at the cut-over).
+--      (search path as 20261207100000 pinned it), with that one condition added and nothing else (still the
+--      owner's only: the engine login is not accepted here until the cut-over widens the whole archive path).
 --   2. Storage, bucket "artifacts" (each person's uploaded resume file): the
 --      policy "app owner manages artifacts" let the owner's login read, WRITE,
 --      REPLACE and DELETE every person's files. The engine only ever reads a
@@ -47,7 +47,9 @@
 -- signed-in session (tested: src/lib/owner-boundary.test.ts). The gap closes
 -- when the owner provisions the engine login and the cut-over is applied
 -- (docs/drafts/engine_cutover.draft.sql): the owner's login then loses the
--- header, and everything above already accepts the engine instead.
+-- header. The uploaded-file read policy below already accepts the engine; the archive functions (archive_policy,
+-- archive_plan, archive_apply, archive_rows, archive_rows2 and the archive bucket) do not yet, and move together
+-- at the cut-over.
 --
 -- Additive and idempotent: two functions replaced (one condition each), one
 -- storage policy replaced by a narrower one. No table, column or row changes;
@@ -73,7 +75,7 @@ declare
   after_n bigint;
   out jsonb;
 begin
-  if not (public.is_app_owner() or public.is_engine()) then
+  if not public.is_app_owner() then
     raise exception 'owner only';
   end if;
   -- 20261212110000: a person's rows are read out only by a caller acting for that person.
@@ -132,7 +134,7 @@ declare
   after_u uuid;
   out jsonb;
 begin
-  if not (public.is_app_owner() or public.is_engine()) then
+  if not public.is_app_owner() then
     raise exception 'owner only';
   end if;
   -- 20261212110000: a person's rows are read out only by a caller acting for that person.

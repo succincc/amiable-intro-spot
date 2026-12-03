@@ -15,7 +15,12 @@ started.
 | 2e | One additive migration | applied twice; the engine works with and without it | tested (isolated) | `supabase/migrations/20261212110000_owner_least_privilege.sql`; `archive.mjs actingFor` (unit 2 checks) |
 | 2f | The engine's path documented as the remaining gap | written | done | `docs/ENGINE-CREDENTIALS.md` section 8 |
 | 2g | capability-equality and sec-isolation | pass | pass | local, with the migration: both, and trusted-evidence, scan-closure, person-day, booking-steps, removal, sentby, archive, adaptive, the two archive engines, safeguards (all checks) |
-| 3 | Retention: logs through quiet.mjs, artifacts counts only | audited; what is code fixed | see below | |
+| 3 | Retention 30 days with sanitized logs | set by the owner on 3 Dec (not by us: our token gets 403); logs and artifacts sanitized | retention done (owner); sanitization audited, one leak fixed (tested, isolated) | see "Public logs and artifacts" below |
+| 4 | One-click saving (server): idempotent, truthful states, compare-and-set, explicit confirm for sensitive and consent items, reconsideration hook | the click's five states proven on the real database API; two tabs at once: exactly one wins | tested (isolated) | `src/lib/oneclick.ts`, `oneclick.server.ts`, `oneclick.functions.ts saveStructuredAnswer`; `oneclick.test.ts` 6/6; `oneclick.e2e.test.ts` 7/7 (local PostgREST 12.2.3, life3_oc), wired into `loadtest/e2e/paneltests.mjs`; seam `src/lib/answersaved.server.ts reconsiderAfterSave` for REC (and the coordinator's `requestPass`) |
+| 5 | Questions page server read: A / B / C, counts reconciled (unique questions vs facts vs applications), small, paginated | one call, pages of 50 at most, B reads no posting, item versions match the save's | tested (isolated) | `src/lib/questionspage.ts`, `.server.ts`, `.functions.ts listQuestionsPage`; `questionspage.test.ts` 3/3; e2e: the listed version saves. Grouping seam `groupOf` for REC's `questiongroups.ts` (not on any branch at 03:00 UTC) |
+| 6 | Settings and Inbox: server-side performance | oversized responses and sequential reads fixed; client issues as a Lovable prompt | tested (isolated) | Inbox: `src/lib/inbox.server.ts`, `inbox.functions.ts listInbox, openInboxMessage`, `inbox.e2e.test.ts` 3/3; 729,542 bytes a load before vs about 17 KB after (synthetic, 130 messages of 5 KB). Settings: `sensitiveProvenance` reads 8 columns not the whole profile, reads at once; `workAuthState` reads at once; `getCompanySummary` six counts at once |
+| 7 | #26 send_review_band, the switch for every approved member | Lovable prompt | prompt ready (migration on main) | hand-back |
+| 8 | Regression found by CI: `loadtest/storage-measure.mjs` did not act for the person (run 47020427276: "not acting for this person") | harness acts as archive.mjs does | fixed, passes locally | commit 1fd28be |
 
 ## 2a. What names the owner, and what it gives (effective structure: every migration on main)
 
@@ -47,3 +52,22 @@ mail sync (the signed-in, active person's own rows). Admin page: `members`, `adm
 |---|---|---|---|---|
 | `archive_rows(2)` need the caller to act for the person | any session of the owner was handed any person's rows | the SQL tests with and without the migration; the three archive harnesses with and without it; the safeguards harness (all checks) both ways | none | no: the archive job is not part of a round. If #28 were applied before this branch's `archive.mjs` is on main, archiving a member's rows stops with "not acting for this person" (nothing is removed without its file): apply after the merge |
 | Owner's login: uploaded files read only | read, write, replace, delete | the SQL test | none | no: the applier only reads the file |
+
+## Public logs and artifacts (objective 5, 3 Dec)
+
+Retention: set to 30 days by the owner on 3 Dec (repository setting; our token cannot). Artifact steps that ask
+for more (natcat, natcold: 90) are capped by that setting.
+
+Sanitization, read from public logs (GitHub API, read only; no workflow started): 29 job logs of 10 production runs
+on main (apply fresh, apply timed, mail, resolve, discover, quick, tailor, natcat, measure, oracle; 2 Dec 23:00 to
+3 Dec 02:45 UTC), 2.0 MB. Found: 0 e-mail addresses, 0 tokens or keys (JWT, GitHub, Groq, Gemini, OpenAI forms),
+0 phone numbers; employers printed as employer-xxxxx 1,100 times; hosts printed: package mirrors, github.com,
+127.0.0.1, the project's public SUPABASE_URL and APP_URL (environment lines, public configuration, not secrets).
+**One leak:** apply (timed) 47015143821 printed "worked for employer-xxxxx Financial Group before": the rest of an
+employer's name after its alias (the form named the employer in more words than its record). Fixed in `quiet.mjs`
+(the alias stands for the whole name), unit check added; before/after shown on the same line. The logs already
+published keep it until they expire (30 days) or the owner deletes that run's logs.
+Artifacts: `monitor-*` (resolve.yml) carry `stats-*.json` (counts) and `found-*.bin` sealed with the repository's
+secret (no key: not written). `catalogue-cold` / `catalogue-coldtier` (natcat, natcold) carry the shared employer
+catalogue (public directory records: names, domains, states), no person's data; they are employer names in a
+public artifact: an owner decision whether to keep publishing them (no change made).
