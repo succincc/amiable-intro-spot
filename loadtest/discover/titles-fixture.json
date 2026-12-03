@@ -1,0 +1,278 @@
+{
+ "about": "asr/disc title funnel fixture. SYNTHETIC: posting titles written in the shapes US employers post (abbreviations, acronyms, synonyms, numbering, punctuation), no employer, place or person. people: wanted titles in the shapes members write. expect_new: postings the synonym rule must add for that person; must_not: postings it must never add. expect_excluded: kept by the plain rule before, set aside now by the person's own exclusion under another spelling.",
+ "people": {
+  "service": {
+   "titles": [
+    "Customer Service Representative",
+    "Receptionist",
+    "Administrative Assistant",
+    "Front Desk Associate"
+   ],
+   "excludes": [
+    "Senior",
+    "Manager"
+   ]
+  },
+  "warehouse": {
+   "titles": [
+    "Warehouse Associate",
+    "Inventory Specialist",
+    "Shift Supervisor"
+   ],
+   "excludes": [
+    "Driver",
+    "CDL"
+   ]
+  },
+  "clinical": {
+   "titles": [
+    "RN",
+    "LPN",
+    "CNA",
+    "Medical Assistant"
+   ],
+   "excludes": [
+    "Travel"
+   ]
+  },
+  "office": {
+   "titles": [
+    "HR Generalist",
+    "HR Coordinator",
+    "Office Manager",
+    "Executive Assistant"
+   ],
+   "excludes": [
+    "Intern"
+   ]
+  },
+  "tech": {
+   "titles": [
+    "IT Support Specialist",
+    "Software Engineer",
+    "QA Analyst",
+    "Full Stack Developer"
+   ],
+   "excludes": [
+    "Principal",
+    "Staff"
+   ]
+  }
+ },
+ "postings": [
+  "Customer Service Representative",
+  "Customer Service Rep",
+  "Cust Svc Rep II",
+  "Customer Care Representative",
+  "Customer Support Specialist",
+  "Guest Services Agent",
+  "Member Services Representative",
+  "Client Services Associate",
+  "CSR - Bilingual",
+  "Customer Care Advocate",
+  "Call Center Agent",
+  "Front Desk Agent",
+  "Front Desk Coordinator",
+  "Receptionist",
+  "Medical Receptionist",
+  "Front Desk Receptionist",
+  "Administrative Assistant",
+  "Admin Assistant",
+  "Admin Asst - Facilities",
+  "Administrative Asst II",
+  "Executive Assistant",
+  "Exec Assistant to CEO",
+  "Office Coordinator",
+  "Office Manager",
+  "Office Mgr",
+  "System Administrator",
+  "Database Administrator",
+  "Network Admin",
+  "Warehouse Associate",
+  "Warehouse Worker",
+  "Material Handler",
+  "Materials Handler II",
+  "Picker Packer",
+  "Order Picker - 2nd Shift",
+  "Forklift Operator",
+  "Inventory Specialist",
+  "Inventory Control Clerk",
+  "Shift Supervisor",
+  "Shift Supv",
+  "Warehouse Supervisor",
+  "CDL Driver",
+  "Delivery Driver",
+  "Sales Associate",
+  "Retail Associate",
+  "Store Associate",
+  "Cashier",
+  "Assistant Store Manager",
+  "Store Manager",
+  "Sr. Store Mgr",
+  "RN",
+  "Registered Nurse",
+  "Registered Nurse - ICU",
+  "RN Med/Surg Nights",
+  "Travel RN - Telemetry",
+  "LPN",
+  "Licensed Practical Nurse",
+  "LPN/LVN Charge Nurse",
+  "CNA",
+  "Certified Nursing Assistant",
+  "Certified Nursing Assistant (CNA) - Nights",
+  "Medical Assistant",
+  "Patient Care Technician",
+  "Pharmacy Tech",
+  "Pharmacy Technician",
+  "Phlebotomist",
+  "Nurse Practitioner",
+  "Nursing Home Administrator",
+  "HR Generalist",
+  "Human Resources Generalist",
+  "HR Coordinator",
+  "Human Resources Coordinator",
+  "HR Manager",
+  "Human Resources Business Partner",
+  "Recruiter",
+  "Talent Acquisition Coordinator",
+  "Payroll Specialist",
+  "Benefits Administrator",
+  "People Operations Generalist",
+  "IT Support Specialist",
+  "IT Help Desk Technician",
+  "Information Technology Support Technician",
+  "IT Support Tech",
+  "Desktop Support Technician",
+  "Service Desk Analyst",
+  "Software Engineer",
+  "Software Developer",
+  "Sr. Software Engineer",
+  "SWE II",
+  "Programmer Analyst",
+  "Full Stack Developer",
+  "Fullstack Engineer",
+  "Full-Stack Software Engineer",
+  "Frontend Developer",
+  "Backend Engineer",
+  "QA Analyst",
+  "Quality Assurance Analyst",
+  "QA Engineer",
+  "Quality Assurance Engineer",
+  "Test Engineer",
+  "Data Analyst",
+  "Business Analyst",
+  "Financial Analyst",
+  "Staff Software Engineer",
+  "Principal Engineer",
+  "Mechanical Engineer",
+  "Sales Engineer",
+  "Account Executive",
+  "Account Manager",
+  "Accountant",
+  "Staff Accountant",
+  "Bookkeeper",
+  "Accounts Payable Specialist",
+  "Teller",
+  "Universal Banker",
+  "Bank Teller",
+  "Marketing Coordinator",
+  "Social Media Manager",
+  "Operations Manager",
+  "Ops Mgr",
+  "General Manager",
+  "Project Manager",
+  "Program Coordinator",
+  "Teacher",
+  "Substitute Teacher",
+  "Paraprofessional",
+  "Line Cook",
+  "Dishwasher",
+  "Server",
+  "Bartender",
+  "Housekeeper",
+  "Janitor",
+  "Custodian",
+  "Security Officer",
+  "Maintenance Technician",
+  "Maint Tech",
+  "HVAC Technician",
+  "Electrician",
+  "Plumber",
+  "Welder",
+  "Machine Operator",
+  "Production Associate",
+  "Assembler",
+  "Quality Inspector",
+  "Senior Customer Service Representative",
+  "Customer Service Manager",
+  "Sr. Customer Svc Rep",
+  "Customer Service Mgr",
+  "HR Intern",
+  "Travel CNA"
+ ],
+ "expect_new": {
+  "service": [
+   "Cust Svc Rep II",
+   "Guest Services Agent",
+   "CSR - Bilingual",
+   "Customer Care Advocate",
+   "Admin Asst - Facilities"
+  ],
+  "warehouse": [
+   "Material Handler",
+   "Materials Handler II",
+   "Picker Packer"
+  ],
+  "clinical": [
+   "RN",
+   "Registered Nurse",
+   "Registered Nurse - ICU",
+   "RN Med/Surg Nights",
+   "Licensed Practical Nurse"
+  ],
+  "office": [],
+  "tech": [
+   "SWE II"
+  ]
+ },
+ "must_not": {
+  "service": [
+   "System Administrator",
+   "Database Administrator",
+   "Network Admin",
+   "Sales Associate",
+   "Warehouse Associate",
+   "Sr. Customer Svc Rep",
+   "Customer Service Mgr",
+   "Production Associate"
+  ],
+  "warehouse": [
+   "CDL Driver",
+   "Delivery Driver",
+   "Sales Associate",
+   "Store Associate"
+  ],
+  "clinical": [
+   "Travel RN - Telemetry",
+   "Travel CNA",
+   "Nurse Practitioner",
+   "Nursing Home Administrator"
+  ],
+  "office": [
+   "HR Intern",
+   "Ops Mgr",
+   "Recruiter"
+  ],
+  "tech": [
+   "Staff Software Engineer",
+   "Principal Engineer",
+   "Mechanical Engineer",
+   "Sales Engineer"
+  ]
+ },
+ "expect_excluded": {
+  "service": [
+   "Customer Service Mgr"
+  ]
+ }
+}

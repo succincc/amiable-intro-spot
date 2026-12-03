@@ -26,6 +26,8 @@ import { login, signInEmail } from "./enginecreds.mjs";
 import { allRows } from "./pages.mjs";
 import { guardLogs, hideNames, shape } from "./quiet.mjs";
 import { FRESH_DAYS, FRESH_MS } from "./fresh.mjs";
+// asr/disc: every word of a wanted title, under any of its spellings (titlesyn.mjs).
+import { excludedSpelling, synonymWanted } from "./titlesyn.mjs";
 // Nothing this prints names an employer, a posting or a place: see quiet.mjs.
 guardLogs();
 const SUPABASE_URL = process.env.SUPABASE_URL;
@@ -68,14 +70,21 @@ async function db(path, init = {}) {
   return text ? JSON.parse(text) : null;
 }
 
+// asr/disc: a public feed's answer, kept for the run, so another person's
+// titles are matched against the same answer without asking the feed again.
+const ANSWERS = new Map();
 async function getJson(url, init = {}) {
+  const once = !init.method && !init.body;
+  if (once && ANSWERS.has(url)) return ANSWERS.get(url);
   const res = await fetch(url, {
     signal: AbortSignal.timeout(25_000),
     ...init,
     headers: { "User-Agent": "applypilot-feeds/1.0", Accept: "application/json", ...(init.headers || {}) },
   });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  return await res.json();
+  const j = await res.json();
+  if (once) ANSWERS.set(url, j);
+  return j;
 }
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -84,11 +93,12 @@ export function wanted(title, titles, excludes) {
   const t = String(title ?? "").toLowerCase();
   if (!t) return false;
   if (excludes.some((x) => x && t.includes(String(x).toLowerCase()))) return false;
+  if (excludedSpelling(title, excludes)) return false;
   if (!titles.length) return true;
   return titles.some((want) => {
     const words = String(want).toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 2);
     return words.length > 0 && words.every((w) => t.includes(w));
-  });
+  }) || synonymWanted(title, titles, excludes, { every: true });
 }
 
 export const flat = (s) =>
@@ -292,14 +302,15 @@ async function fromHimalayas(titles, excludes, tally) {
 /** We Work Remotely: its public feed, where a title reads "Company: Role". */
 async function fromWeWorkRemotely(titles, excludes, tally) {
   const out = [];
-  let xml;
-  try {
+  let xml = ANSWERS.get("wwr");
+  if (xml === undefined) try {
     const res = await fetch("https://weworkremotely.com/remote-jobs.rss", {
       signal: AbortSignal.timeout(25_000),
       headers: { "User-Agent": "applypilot-feeds/1.0", Accept: "application/rss+xml, application/xml, text/xml" },
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     xml = await res.text();
+    ANSWERS.set("wwr", xml);
   } catch (e) {
     tally.errors.push(`weworkremotely: ${String(e?.message ?? e).slice(0, 30)}`);
     return out;
@@ -515,6 +526,47 @@ async function fromZipRecruiter(titles, excludes, where, tally, sources) {
   });
 }
 
+/** The public feeds that need no key and no place: asked again (from the answers kept above) for each person's titles. */
+const PUBLIC_SOURCES = [
+  ["remotive", fromRemotive], ["jobicy", fromJobicy], ["remoteok", fromRemoteOk],
+  ["himalayas", fromHimalayas], ["weworkremotely", fromWeWorkRemotely], ["workingnomads", fromWorkingNomads],
+];
+
+/**
+ * asr/disc: every approved person's own titles, not the owner's alone. This
+ * round is the owner's only (forusers.mjs ONE_LIST), so a member whose titles
+ * differ never had an employer found here for them. Each person's titles and
+ * exclusions are matched apart, against the same public answers (getJson
+ * keeps them: no feed is asked twice for the same address); the keyed feeds,
+ * asked by the owner's town, are not asked for anyone else. A person with no
+ * titles (who would match everything), or the owner's very titles, adds
+ * nothing. FEEDS_EVERYONE=false turns it off.
+ */
+export async function forOthers({ ids, owner, configOf, sources }) {
+  const out = { people: ids.length, titled: 0, bySource: {}, errors: [], hits: [] };
+  const seen = new Set([JSON.stringify([owner.titles, owner.excludes])]);
+  for (const id of ids) {
+    const c = await configOf(id).catch(() => null);
+    const titles = (c?.titles ?? []).filter(Boolean);
+    const excludes = (c?.exclude_titles ?? []).filter(Boolean);
+    const key = JSON.stringify([titles, excludes]);
+    if (!titles.length || seen.has(key)) continue;
+    seen.add(key);
+    out.titled++;
+    // Errors are counted by source only: a source's own error text can carry a
+    // fragment of the title asked, and a member's titles are not for this log.
+    const tally = { read: 0, errors: [] };
+    for (const [label, run] of sources) {
+      const before = tally.errors.length;
+      const got = (await run(titles, excludes, tally).catch(() => { tally.errors.push(label); return []; })) ?? [];
+      if (tally.errors.length > before) out.errors.push(`${label}: ${tally.errors.length - before} error(s)`);
+      out.bySource[label] = (out.bySource[label] ?? 0) + got.length;
+      out.hits.push(...got);
+    }
+  }
+  return out;
+}
+
 if (process.env.FEEDS_IMPORT_ONLY !== "1") {
   if (!SUPABASE_URL || !ANON_KEY || !AP_EMAIL || !AP_PASSWORD) {
     console.error("Missing SUPABASE_URL, SUPABASE_ANON_KEY, APPLYPILOT_EMAIL or APPLYPILOT_PASSWORD.");
@@ -555,6 +607,20 @@ if (process.env.FEEDS_IMPORT_ONLY !== "1") {
     }
     bySource[label] = got.length;
     hits.push(...got);
+  }
+
+  // asr/disc: every approved person's own titles too (forOthers, above).
+  if (process.env.FEEDS_EVERYONE !== "false") {
+    process.env.FORUSERS_IMPORT_ONLY = "1";
+    const ids = await import("./forusers.mjs").then((m) => m.others()).catch(() => []);
+    const theirs = await forOthers({
+      ids, owner: { titles, excludes },
+      configOf: async (id) => ((await db("search_config?id=eq.1&select=titles,exclude_titles", { headers: { "x-act-as": id } }).catch(() => null)) ?? [])[0],
+      sources: PUBLIC_SOURCES,
+    });
+    hits.push(...theirs.hits);
+    console.log(`other people: ${theirs.people}, with titles of their own ${theirs.titled}; matching their titles and fresh: ${JSON.stringify(theirs.bySource)}`);
+    if (theirs.errors.length) console.log(`their errors: ${JSON.stringify(theirs.errors.slice(0, 8))}`);
   }
 
   // One row per employer, most openings first.

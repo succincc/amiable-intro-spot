@@ -1,0 +1,127 @@
+# Discovery expansion (asr/disc): completion tracker
+
+Branch `asr/disc` from main 070e15f. Status words: built / tested (isolated) /
+on main / published / proven in production. Production numbers are public
+Actions logs (counts only). Synthetic is never production. No migration.
+
+## Measurement (production logs, 3 Dec 2026, counts only)
+
+Read with `gh api .../actions/jobs/<id>/logs`: discover 47022107678 (02:44),
+sweep 46997682464 (two shards), feeds 47008182854, natcat 47008210261.
+
+| Source | Listed / found | Set aside (largest reasons) | Kept / eligible | Saved |
+|---|---|---|---|---|
+| sweep (panel, 22 rounds), person 1 | 36,721 found | title not relevant 11,302; older than 30 d 10,092; excluded title 4,816; remote switched off 2,318; wrong state 2,097; abroad 1,477; over radius 1,377; place unknown 949; pay 381 | 1,011 kept | not printed (masked key) |
+| sweep, person 2 | 61,873 found | older than 30 d 22,707; title not relevant 13,131; abroad 5,642; excluded title 5,318; wrong state 4,113; place unknown 3,018; over radius 2,145 | 5,066 kept | not printed |
+| sweep, both | 4 of 44 rounds ended by the panel host (502/503 time limit); person 1 ended with 526 employers "not read yet" | | | |
+| discover, employer_site, person 1 | 247 listed | title not wanted 70; unchanged longer than window 54 | 3 read, 0 eligible | 0 |
+| discover, employer_site, person 2 | 2,816 listed | title not wanted 2,289; older 31; unchanged 13; too far 10 | 54 read, 7 eligible (5 already held from another source, 1 held) | 1 (additional and eligible 1), median age when met 551.7 h |
+| discover, employer_system, person 2 | 17 listed | title not wanted 9, too far 7, older 1: all set aside before a fetch | 0 read | 0 |
+| discover, staffing / education | 0 listed (education: robots forbids) | | | |
+| feeds (remote boards, owner's round only) | 1,088 read | every word of an owner's title required | 85 matching -> 72 employers, 34 new to the resolver | employers only |
+| feeds keyed (adzuna, jooble, ziprecruiter) | skipped: no key | | | owner action |
+| natcat | 155 employers added for the resolver | NJ conversion losses: unsupported platform 596 of 976, not yet 79, restriction 83 | | |
+
+Where eligible postings are lost, from those counts:
+
+1. **Title matching** is the largest filter of every reader (sweep 24,433 of
+   98,594 found; discover 2,359 of 3,063 listed). How much of it is a synonym
+   of a wanted title cannot be read from counts; the rule's blind spots can be
+   read from the code: abbreviations ("Cust Svc Rep"), two-letter acronyms
+   (a title "RN" or "HR Generalist" counted no word, or only "generalist"),
+   phrase synonyms ("Guest Services", "Front Desk", "Material Handler").
+2. **The remote feeds read for the owner's titles only** (forusers ONE_LIST):
+   a member's own titles never found an employer there.
+3. **employer_system "read 0"** is not unread sites: all 17 entries were set
+   aside before a fetch (title 9, far 7, older 1). No defect.
+4. **Age**: the 551.7 h median is of 7 postings at one person's sites, 5 of
+   them already held from another source (the ATS readers met them first).
+   Discovery's sites are visited every ~4 days by design; the hourly quick
+   reader is the fresh path. Too few to tell more.
+5. Robots forbidden 9 and 16: respected, not a loss to recover.
+6. **Workday in the quick reader (the fresh path, every 2 h) is mostly
+   answered "slow down".** Eight runs on main, 3 Dec (47031860793,
+   47025439449, 47018727079, 47011685638, 47004751326, 46997672677,
+   46989912049, 46981449273): Workday requests 3,684, answered 429/503
+   2,943 (80%; per run 60% to 87%); relevant saved 8 to 57 a run (median
+   about 36). About two requests per employer, so most Workday employers
+   due in a run end unread, and their new postings wait for a later run.
+   Workday is the engine's largest sending source. Which status (429 or
+   503) and whether Retry-After was given were not counted: they are now.
+7. **The sweep (panel) does not reach every employer**: person 1's 22
+   rounds ended with 526 "not read yet"; 4 of 44 rounds ended by the panel
+   host's time limit. Panel code (Lovable-published); not changed here.
+
+## Items
+
+| # | Item | Acceptance | Status | Evidence |
+|---|---|---|---|---|
+| 1 | Per-source measurement | per source: listed, set aside by reason, eligible, saved; where lost | done (production logs) | table above |
+| 2 | Title synonyms of the person's own titles | only adds matches for the person's own titles; family guard; exclusions under other spellings; scorer and filters unchanged; panel copy equal | tested (isolated) | `titlesyn.mjs`, hooked in `wdfresh.mjs` `wantedTitle` (discover, sysread via prefilter, quick, wdfresh), `feeds.mjs` `wanted` (every word kept), `src/lib/titlesyn.ts` in `discover.server.ts` `keep` (whole-word exclusions as the sweep's). Fixture funnel (synthetic, `loadtest/discover/titles-fixture.json`, 146 titles x 5 people): kept before 104, after 123 (+20, +19%), lost 1 (by the person's own exclusion "Manager" under "Mgr"), forbidden additions 0. unit 1451/1451; vitest titlesyn 3/3 (parity on every fixture title x person) |
+| 3 | Remote feeds for every member's titles | each approved person's titles and exclusions matched apart; no feed asked twice; member titles never printed | tested (isolated) | `feeds.mjs` `forOthers`; unit check with stub sources (owner's titles and empty titles skipped; errors counted without the title) |
+| 4 | employer_system listed but never read | | no defect | measurement 3 |
+| 5 | Freshness: Workday answered "slow down" 80% | a slow-down from one Workday host holds the whole system back for the time asked (5 s default, at most 10 s), bounded to 2 min a run; other systems not held; counts by status and Retry-After printed | tested (isolated) | `cadence.mjs` `politeClient` `groupCoolMs`/`groupCoolBudgetMs` (off by default for other callers), `quick.mjs` `QUICK_GROUP_COOL_MS` (10 s, 0 = off) and the log line "quick, slow-down answers: {...}". unit check with a fake clock: the second Workday host waits 10 s after the first's 503; a non-Workday host does not; off and budget-spent cases unchanged. Whether it lowers the 80% is for production to show (slot request 2) |
+| 6 | Cross-source identity, ATS URL preferred | | open | |
+| 7 | Expired-post detection | | open | |
+| 8 | Wider free coverage (ATS public boards, schema.org, local employers, remote by state) | | open | |
+
+## A change that can lower sending
+
+Item 2 sets aside a posting whose title names one of the person's own
+exclusions under another spelling ("Senior" -> "Sr.", "Manager" -> "Mgr").
+Fixture: 1 of 104. Each run prints the count ("set aside only by an
+exclusion's other spelling: N"). The one-time answer that restores it: the
+person removes or rewords that exclusion in their search settings.
+
+## Production slot requests (after merge; ref main; the coordinator runs them, one at a time)
+
+1. `feeds.yml`, ref main, inputs `apply=false`. About 2 min. Reads: the
+   owner's search settings, each approved person's titles and exclusions
+   (one row each, as that person), `company_candidates` and `companies`
+   names (about 10,000 rows, as every run). Writes nothing. Before
+   (47008182854): "matching the owner's titles and fresh" 85, 72
+   employers, 34 new. After: the new line "other people: N, with titles
+   of their own M; matching their titles and fresh: {...}" and "report
+   only: would add K employer(s)" (K against 34).
+2. `quick.yml`, ref main, inputs `apply=false`. About 9 min. Reads public
+   boards and each person's boards and queue keys, as every run; writes
+   its counts row to `discovery_sweeps` and its sealed cache state, as
+   every run; saves no posting. Before: Workday answered 429/503 for 80%
+   of its requests (eight runs above); relevant 8 to 57. After: "quick,
+   by system" workday `limited`/`requests` and `relevant`; the new lines
+   "quick, slow-down answers: {...}" (429 vs 503, Retry-After, group
+   cool-downs) and "titles wanted only under another spelling: N".
+   The scheduled runs every 2 h then give the before/after over a day.
+3. `discover.yml`, ref main, inputs `mode=report`. About 8 min. Reads
+   sites under robots rules, as every run; writes its `discovery_rounds`
+   count rows, as every run; saves nothing. Before (47022107678): title
+   not wanted 70 and 2,289 of 247 and 2,816 listed. After: the same
+   counts and the new line "titles wanted only under another spelling:
+   N; set aside only by an exclusion's other spelling: M".
+
+The sweep's part (`src/lib/discover.server.ts`) takes effect only once
+Lovable publishes main; then `sweep.yml`'s scheduled runs show "title not
+relevant to targets" against the 11,302 and 13,131 above.
+
+## Owner actions
+
+- Free keys for Adzuna (ADZUNA_APP_ID, ADZUNA_APP_KEY) and Jooble
+  (JOOBLE_KEY): `feeds.yml` skips both without them (47008182854). Only the
+  owner can sign up. ZipRecruiter stays off by the owner's switch.
+- USAJOBS key (docs/USAJOBS.md), still not set.
+
+## Continuation (not done here)
+
+- Sweep coverage: 526 employers left unread by person 1's 22 rounds and 4
+  rounds ended by the panel host; needs a panel change (smaller rounds or a
+  resume point), published by Lovable.
+- Expired-post detection on full-list boards (Greenhouse, Lever, Ashby):
+  `quick.mjs` already knows which ids a full list no longer shows
+  (`afterRead`, `result.full`); a queued row of that board whose id is gone
+  could be set aside before an application slot is spent on it. Not built:
+  the write must never touch a row being claimed, which needs the claim's
+  states read first.
+- Wider free coverage (new ATS public boards, schema.org on independent
+  pages, local employers): not started; natcat's NJ conversion shows
+  "unsupported platform" 596 of 976 as the largest loss, its systems not
+  broken down in the log.

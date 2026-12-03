@@ -297,6 +297,12 @@ export function retryAfterMs(value, now = Date.now()) {
  *                (every Workday employer has its own), with a limit for the
  *                lot: [{ test: /…/, limit }]
  *   rewrite      (url) => url, for the benchmark's mock employers only
+ *   groupCoolMs  asr/disc: when one host of a group asks to slow down (429,
+ *                503), the whole group waits that long before its next
+ *                request (Retry-After, else 5 s; at most this): the system
+ *                asked, not only the one name it answered under. 0 = off.
+ *   groupCoolBudgetMs  the most cool-down a run sets for its groups in all
+ *                (2 min): past it, a group is as before (each host alone).
  *
  * `get(url, { validators, method, body, headers, tally, raw, redirect })`
  * answers { status, notModified, json, text, etag, lastModified, retryAt }
@@ -305,7 +311,7 @@ export function retryAfterMs(value, now = Date.now()) {
  * comes back as { status: 30x, location } for the caller to follow.
  */
 export const GROUPS = [{ test: /\.myworkdayjobs\.com$/i, limit: 3 }];
-export function politeClient({ perHost = 2, gapMs = 400, total = 8, groups = GROUPS, maxWaitMs = 30_000, trip = 3, timeoutMs = 15_000, userAgent = "ApplyNow/1.0 (job search; reads public job lists)", fetchImpl = fetch, rewrite = (u) => u, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), now = () => Date.now() } = {}) {
+export function politeClient({ perHost = 2, gapMs = 400, total = 8, groups = GROUPS, maxWaitMs = 30_000, trip = 3, timeoutMs = 15_000, userAgent = "ApplyNow/1.0 (job search; reads public job lists)", fetchImpl = fetch, rewrite = (u) => u, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), now = () => Date.now(), groupCoolMs = 0, groupCoolBudgetMs = 120_000 } = {}) {
   const lim = Math.max(1, Math.min(2, perHost));
   const hosts = new Map();
   let running = 0;
@@ -314,7 +320,9 @@ export function politeClient({ perHost = 2, gapMs = 400, total = 8, groups = GRO
   // an answer, not a failure. `redirects` are answers that named another
   // address to a caller that asked to follow them itself.
   const counts = { requests: 0, conditional: 0, notModified: 0, limited: 0, errors: 0, missing: 0, refused: 0, tripped: 0, redirects: 0, waitedMs: 0, bytes: 0, maxPerHost: 0 };
-  const group = groups.map((g) => ({ ...g, active: 0 }));
+  // asr/disc: what a slow-down answer said (429 or 503, with or without Retry-After), and the group's waits.
+  counts.limitedBy = { 429: 0, 503: 0, retry_after: 0, group_cools: 0, group_cool_ms: 0, group_waits: 0, group_waited_ms: 0 };
+  const group = groups.map((g) => ({ ...g, active: 0, nextAt: 0 }));
   const host = (h) => {
     if (!hosts.has(h)) hosts.set(h, { active: 0, nextAt: 0, fails: 0, blockedUntil: 0, waiting: [], group: group.find((g) => g.test.test(h)) ?? null });
     return hosts.get(h);
@@ -326,8 +334,11 @@ export function politeClient({ perHost = 2, gapMs = 400, total = 8, groups = GRO
     if (s.group) s.group.active++;
     running++;
     counts.maxPerHost = Math.max(counts.maxPerHost, s.active);
-    const wait = s.nextAt - now();
+    let wait = s.nextAt - now();
     s.nextAt = Math.max(now(), s.nextAt) + gapMs;
+    // asr/disc: a group cooling down after a slow-down answer is waited for as a whole.
+    const gw = s.group ? s.group.nextAt - now() : 0;
+    if (gw > 0) { counts.limitedBy.group_waits++; counts.limitedBy.group_waited_ms += gw; wait = Math.max(wait, gw); }
     if (wait > 0) await sleep(wait);
   };
   const release = (h) => {
@@ -374,7 +385,18 @@ export function politeClient({ perHost = 2, gapMs = 400, total = 8, groups = GRO
       }
       if (res.status === 429 || res.status === 503) {
         bump("limited");
-        const ms = retryAfterMs(res.headers.get("retry-after"), now()) ?? (attempt === 0 ? 5_000 : 60_000);
+        counts.limitedBy[res.status]++;
+        const said = retryAfterMs(res.headers.get("retry-after"), now());
+        if (said !== null) counts.limitedBy.retry_after++;
+        const ms = said ?? (attempt === 0 ? 5_000 : 60_000);
+        if (s.group && groupCoolMs > 0 && counts.limitedBy.group_cool_ms < groupCoolBudgetMs) {
+          const until = now() + Math.min(ms, groupCoolMs);
+          if (until > s.group.nextAt) {
+            counts.limitedBy.group_cools++;
+            counts.limitedBy.group_cool_ms += until - Math.max(now(), s.group.nextAt);
+            s.group.nextAt = until;
+          }
+        }
         await res.arrayBuffer().catch(() => null);
         if (ms > maxWaitMs || attempt === 1) {
           s.blockedUntil = now() + Math.max(ms, 60_000);

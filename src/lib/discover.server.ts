@@ -8,6 +8,7 @@ import { countOnly, placesOf, statesWritten } from "@/lib/placestate.server";
 import { cachedGeocode, geocode } from "@/lib/geo.server";
 import { rankedTitles } from "@/lib/titles.server";
 import { fetchWorkday } from "@/lib/workday.server";
+import { excludedSpelling, synonymWanted } from "@/lib/titlesyn";
 
 /** How old a posting may be and still be wanted. The same number as fresh.mjs. */
 const FRESH_DAYS = 30;
@@ -310,6 +311,9 @@ function keep(job: Job, cfg: any): { ok: boolean; why?: string } {
       return { ok: false, why: `excluded title: ${bad}` };
     }
   }
+  // asr/disc: an exclusion under another spelling ("Senior" is "Sr.") is the person's exclusion too (titlesyn.ts).
+  if (excludedSpelling(job.title, cfg.exclude_titles ?? [], { whole: true }))
+    return { ok: false, why: "excluded title: another spelling" };
   for (const bad of cfg.exclude_companies ?? []) {
     if (bad && (job.company ?? "").toLowerCase().includes(bad.toLowerCase())) {
       return { ok: false, why: `blocked company: ${job.company}` };
@@ -329,7 +333,9 @@ function keep(job: Job, cfg: any): { ok: boolean; why?: string } {
       const matched = words.filter((w) => title.includes(w)).length;
       return matched / words.length >= 0.5; // half the words of any target title
     });
-    if (!hit) return { ok: false, why: "title not relevant to targets" };
+    // asr/disc: the person's own titles under another spelling (titlesyn.ts); only ever adds a match.
+    if (!hit && !synonymWanted(job.title ?? "", titles, cfg.exclude_titles ?? [], { whole: true }))
+      return { ok: false, why: "title not relevant to targets" };
   }
 
   // Words the owner will not have in a posting. Looked for after the title
