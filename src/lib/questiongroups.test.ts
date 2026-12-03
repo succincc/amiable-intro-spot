@@ -268,12 +268,10 @@ describe("groupQuestionnaire: the panel's questionnaire put together", () => {
       held: [],
     });
 
-  it("one question asked twice by a form's machinery is one group; its keys and postings are kept", () => {
+  it("one question with a form's numeric suffix is one group; its keys and postings are kept", () => {
     const q = build([
       job("j1", "Zzyzx Holdings", ["Are you comfortable working in a cold warehouse?"]),
-      job("j2", "Quillon Parts", [
-        "Are you comfortable working in a cold warehouse? Are you comfortable working in a cold warehouse?",
-      ]),
+      job("j2", "Quillon Parts", ["Are you comfortable working in a cold warehouse? 2"]),
     ]);
     expect(q.groups.length).toBe(2);
     const g = groupQuestionnaire(q);

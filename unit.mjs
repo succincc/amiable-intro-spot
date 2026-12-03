@@ -13670,5 +13670,24 @@ if (process.features?.typescript) {
   ], [`[2] do you have relatives currently working for ${a}?`, `Have you worked at or for ${a}? ${a} subsidiaries`, "are you willing to lift 50 pounds of parts?", true]);
 }
 
+{
+  // asr/rec3 (owner's P0, sponsorship): a U.S. work-authorization or sponsorship question the pass leaves open is
+  // named by its fact however it is worded, joined or said twice, so the person is asked once and the item is marked
+  // answered the moment they confirm it; never a fact already on the record, another country, a visa held, documents
+  // to show, or a written answer.
+  const WA = await import("./workask.mjs");
+  const none = {}; const both = { work_authorized: "Yes", needs_sponsorship: "No" }; const auth = { work_authorized: "Yes" };
+  check("workask: the item a work question is", [
+    WA.workFactAsk("Will you now or in the future require sponsorship for employment visa status? Will you now or in the future require for visa status?", "Acme Parts", none),
+    WA.workFactAsk("Are you authorized to work in the U.S. and will you not require sponsorship now or in the future?", "Acme Parts", none),
+    WA.workFactAsk("Are you authorized to work in the U.S. and will you not require sponsorship now or in the future?", "Acme Parts", auth),
+    WA.workFactAsk("Are you authorized to work in the U.S. and will you not require sponsorship now or in the future?", "Acme Parts", both),
+    WA.workFactAsk("Will you require sponsorship to work in Canada?", "Acme Parts", none),
+    WA.workFactAsk("Can you provide verification of your identity and authorization to work in the United States?", "Acme Parts", none),
+    WA.workFactAsk("Can you share more about your work authorization status and the type of sponsorship you need?", "Acme Parts", none),
+    WA.workFactAsk("Are you at least 18 and authorized to work in the U.S.?", "Acme Parts", none),
+  ], ["fact:needs_sponsorship", "fact:work_authorized", "fact:needs_sponsorship", null, null, null, null, null]);
+}
+
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

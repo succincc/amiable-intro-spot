@@ -9,7 +9,6 @@ import {
   type WaitingJob,
 } from "@/lib/questionnaire";
 import type { SaveResult } from "@/lib/review.server";
-import { groupQuestionnaire } from "@/lib/questiongroups";
 
 // ============================================================================
 // questionnaire.functions.ts: the questions the signed-in person's parked
@@ -107,17 +106,14 @@ async function load(supabase: Db) {
       .range(from, from + 999),
   );
   const answers: AnswerRow[] = (await loadAnswers(supabase)).rows;
-  // One question per fact, employer, jurisdiction and scope (questiongroups.ts): as the Review page shows it.
-  return groupQuestionnaire(
-    buildQuestionnaire({
-      jobs,
-      answers,
-      profile: qi.profile,
-      statements: qi.statements,
-      held: qi.held,
-      statementTimes: qi.statementTimes,
-    }),
-  );
+  return buildQuestionnaire({
+    jobs,
+    answers,
+    profile: qi.profile,
+    statements: qi.statements,
+    held: qi.held,
+    statementTimes: qi.statementTimes,
+  });
 }
 
 const publicItem = ({ members: _m, jobIds: _j, ...g }: Group): QuestionnaireItem => g;

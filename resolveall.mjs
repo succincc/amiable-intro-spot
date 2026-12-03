@@ -70,6 +70,7 @@ import { withoutMachineTail } from "./labeltail.mjs";
 import { onceAsked } from "./labelagain.mjs";
 import { mustRead, notThere, RecordReadError, readFailedLine } from "./recordread.mjs";
 import { usableAnswers } from "./recordanswers.mjs";
+import { workFactAsk } from "./workask.mjs";
 import { layerOfAsk } from "./asklayer.mjs";
 import { addressFor, rolesFrom, loadStored } from "./employerhistory.mjs";
 import { refusedIntoPass, REFUSED_KEY } from "./refusedback.mjs";
@@ -190,6 +191,9 @@ export function askFor(question, company = "", p = {}, base = null) {
   const keys = standingAsked(question, company);
   if (keys.length === 1) return `standing:${keys[0]}`;
   if (asksAvailability(question) && !workAvailability(p)) return "availability:profile";
+  // asr/rec3 (workask.mjs): a U.S. work-authorization or sponsorship question, however worded or joined, is its fact.
+  const work = workFactAsk(question, company, p);
+  if (work) return work;
   return base ?? askOf(question, company, p);
 }
 
@@ -648,7 +652,7 @@ function resolveLayers(question0, options = [], ctx0 = {}) {
   if (r.source === "verified" && /profile fact/i.test(String(r.why ?? "")) && !isCompound(question)
     // (Two names of the one fact are one condition: "a background check and drug screen".)
     && (secondCondition(questionKey(question, company)) ?? []).some((x) => { const f = factOfQuestion(question); return !f || (factOfQuestion(x) !== f && factOfQuestion(`are you willing to ${x}`) !== f); })) {
-    r = { source: "person", answer: null, ask: `q:${questionKey(question, company)}`, modelCalls: 0, why: "a fact on file, joined to a second condition it does not speak to" };
+    r = { source: "person", answer: null, ask: workFactAsk(question, company, p) ?? `q:${questionKey(question, company)}`, modelCalls: 0, why: "a fact on file, joined to a second condition it does not speak to" };
     base = r.ask;
   }
   // fc-int2: what the record and the posting settle that the answer path did not (formintel.mjs; owner decisions of 1 Dec).
@@ -667,7 +671,10 @@ function resolveLayers(question0, options = [], ctx0 = {}) {
       const facts = ctx.facts ?? { work_authorized: p.work_authorized ?? null, needs_sponsorship: p.needs_sponsorship ?? null };
       const w = workAuthFromFacts(question, facts, company);
       const pick = w ? (lines.length ? fitAnswer(w.answer, lines, question) : w.answer) : null;
-      r = pick ? { source: "verified", answer: pick, ask: null, modelCalls: 0, why: `${w.why} (the person's profile fact)` } : { source: "person", answer: null, ask: "fact:work_authorized", modelCalls: 0, why: "work authorization the person has not said, or asked of another country or with a condition" };
+      // asr/rec3: the fact is the item only while the person has not said it; said and still open (another country,
+      // documents to show, a condition), the item is the question's own, never a fact already answered.
+      const said = /^(yes|no)$/i.test(String(facts.work_authorized ?? "").trim());
+      r = pick ? { source: "verified", answer: pick, ask: null, modelCalls: 0, why: `${w.why} (the person's profile fact)` } : { source: "person", answer: null, ask: said ? askFor(question, company, p, `q:${questionKey(question, company)}`) : "fact:work_authorized", modelCalls: 0, why: "work authorization the person has not said, or asked of another country or with a condition" };
       base = r.ask ?? base;
     }
   }
