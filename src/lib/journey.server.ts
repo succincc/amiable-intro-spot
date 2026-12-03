@@ -464,15 +464,16 @@ export async function readActivity(db: JourneyDb, days = 14, limit = 50): Promis
     ),
     db.from("profile").select("autopilot,auto_reply,interview_holds").eq("id", 1).maybeSingle(),
     (async () => {
-      const { loadReview } = await import("@/lib/review.server");
-      const { review: r } = await loadReview(db);
-      // asr/rec3 (REC's hunk; questionsbadge.server.ts): the Questions badge is the number of things the
-      // Questions page asks the person now, once each, not every wording of every parked posting.
-      const { actionableQuestions } = await import("@/lib/questionsbadge.server");
-      const { count } = await actionableQuestions(db, r);
-      // The applications answering the questions shown sends now, not every
-      // one parked (review.ts unlockedByShown): never more than it does.
-      return { waiting: count, postings: r.unlockedByShown };
+      // asr/rec4 (REC's hunk): the Questions badge is the Questions page's own count of unique questions in
+      // "Needs your attention" (questionspage.server.ts, grouped by questiongroups.ts): the number the page shows,
+      // never every wording of every parked posting. The applications answering them sends now (review.ts
+      // unlockedByShown), never more.
+      const { questionsPage } = await import("@/lib/questionspage.server");
+      const { counts } = await questionsPage(db, { section: "A", limit: 1 });
+      return {
+        waiting: counts?.uniqueQuestions ?? 0,
+        postings: counts?.applications.sentWhenShownAnswered ?? 0,
+      };
     })(),
     // What cannot wait (urgent_notices), once notices are live: only rows the
     // pass has marked live are shown, so a database that only records shows none.

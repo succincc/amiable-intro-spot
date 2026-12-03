@@ -14037,5 +14037,22 @@ if (process.features?.typescript) {
   check("delisted: the quick reader hands on a whole list just read, and only that", seenFull, [["acme", 1]]);
 }
 
+{
+  // asr/rec4: a person's save starts the pass at once (resolveall.server.ts requestPass: the "resolve" event), and that
+  // pass never gives way to an application round: only the clock's six-hourly pass (pass=true) does. So the held
+  // postings a save settles are reconsidered within minutes even while rounds run all night.
+  const fs = await import("node:fs");
+  const y = fs.readFileSync(new URL("./.github/workflows/answers.yml", import.meta.url), "utf8");
+  const step = (name) => { const i = y.indexOf(`- name: ${name}`); const j = y.indexOf("\n      - name:", i + 10); return i < 0 ? "" : y.slice(i, j < 0 ? undefined : j); };
+  const giveway = step("The clock's pass gives way to an application round");
+  const resolve = step("Resolve All, for the panel's button");
+  check("a save's pass is never held back by an application round; the clock's pass is", [
+    /^\s+types: \[[^\]]*\bresolve\b/m.test(y),
+    /if: \$\{\{ github\.event\.inputs\.pass == 'true' \}\}/.test(giveway),
+    /github\.event\.action == 'resolve'/.test(resolve),
+    /steps\.giveway\.outputs\.skip != 'true'/.test(resolve),
+  ], [true, true, true, true]);
+}
+
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);
