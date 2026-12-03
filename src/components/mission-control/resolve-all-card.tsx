@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { ChevronDown } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { Button } from "@/components/ui/button";
@@ -52,15 +53,15 @@ export function ResolveAllCard({ onOpenItem }: { onOpenItem: (item: ResolveItem)
 
   if (q.isPending) {
     return (
-      <section aria-busy="true" className="space-y-3 border border-border bg-card p-4">
-        <div className="h-6 w-56 animate-pulse bg-muted" />
-        <div className="h-14 animate-pulse bg-muted" />
+      <section aria-busy="true" className="glass space-y-3 rounded-3xl p-5">
+        <div className="h-6 w-56 animate-pulse rounded-lg bg-muted" />
+        <div className="h-14 animate-pulse rounded-2xl bg-muted" />
       </section>
     );
   }
   if (q.error || !q.data) {
     return (
-      <section className="border border-border bg-card p-4">
+      <section className="glass rounded-3xl p-5">
         <ErrorLine error={q.error} onRetry={() => void q.refetch()} />
       </section>
     );
@@ -86,22 +87,24 @@ export function ResolveAllCard({ onOpenItem }: { onOpenItem: (item: ResolveItem)
         }
       : finishedAfterRequest && last
         ? {
-            text: `Finished ${clockTime(last.at)}: ${last.resolved} answered, ${last.released} sent back`,
+            text: `Finished ${clockTime(last.at)}: ${last.resolved} settled, ${last.released} back in line to send`,
             tone: "text-muted-foreground",
           }
         : null;
 
   return (
-    <section className="space-y-4 border border-border bg-card p-4">
+    <section id="resolve-all" className="glass space-y-4 rounded-3xl p-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="space-y-0.5">
-          <h2 className="text-sm font-medium">Resolve All &amp; Resume Applying</h2>
+        <div className="min-w-0 flex-1 space-y-1">
+          <h2 className="type-section">Resolve all</h2>
           <p className="text-xs text-muted-foreground">
-            {data.waitingPostings} applications are waiting on your answers
+            {data.waitingPostings.toLocaleString()} jobs are waiting on answers. Resolve all answers what your profile and resume
+            support, and never guesses citizenship, work authorization, sponsorship, clearance, disability, veteran, criminal,
+            prior employment, termination, conflict, non-compete, SSN or date of birth.
           </p>
         </div>
-        <Button type="button" className="min-h-11" disabled={!data.ready || busy || Boolean(data.pending)} onClick={() => void onResolve()}>
-          {busy ? "Starting…" : "Resolve All & Resume Applying"}
+        <Button type="button" className="min-h-11 w-full sm:w-auto" disabled={!data.ready || busy || Boolean(data.pending)} onClick={() => void onResolve()}>
+          {busy ? "Starting…" : "Resolve all and resume applying"}
         </Button>
       </div>
 
@@ -115,22 +118,27 @@ export function ResolveAllCard({ onOpenItem }: { onOpenItem: (item: ResolveItem)
       {err ? <p role="alert" className="text-xs text-destructive">{err}</p> : null}
 
       {last ? (
-        <div className="space-y-3">
+        <details className="group space-y-3" open={finishedAfterRequest && Boolean(data.requestedAt)}>
+          <summary className="flex min-h-11 cursor-pointer items-center justify-between gap-2 rounded-xl text-sm font-medium text-primary">
+            What was settled, and what is left ({last.remainingCount} left)
+            <ChevronDown aria-hidden="true" className="size-4 transition-transform duration-200 group-open:rotate-180" />
+          </summary>
+          <div className="space-y-3 pt-3">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-            <div className="border border-border p-3">
+            <div className="rounded-2xl border border-border bg-muted p-3">
               <div className="text-2xl font-medium">{last.resolved}</div>
-              <div className="text-xs font-medium">Resolved</div>
+              <div className="text-xs font-medium">Settled</div>
               <p className="text-xs text-muted-foreground">questions answered from your record, your confirmed preferences and calculations</p>
             </div>
-            <div className="border border-border p-3">
+            <div className="rounded-2xl border border-border bg-muted p-3">
               <div className="text-2xl font-medium">{last.released}</div>
-              <div className="text-xs font-medium">Released</div>
+              <div className="text-xs font-medium">Back in line</div>
               <p className="text-xs text-muted-foreground">applications back in the queue; they are sent in the next rounds, within your daily cap</p>
             </div>
-            <div className="border border-border p-3">
+            <div className="rounded-2xl border border-border bg-muted p-3">
               <div className="text-2xl font-medium">{last.remainingCount}</div>
-              <div className="text-xs font-medium">Remaining</div>
-              <p className="text-xs text-muted-foreground">{yours} yours, {ours} ours</p>
+              <div className="text-xs font-medium">Left</div>
+              <p className="text-xs text-muted-foreground">{yours} for you to answer, {ours} we are working on</p>
             </div>
           </div>
           {last.at ? (
@@ -142,7 +150,7 @@ export function ResolveAllCard({ onOpenItem }: { onOpenItem: (item: ResolveItem)
                 <div key={group.layer} className="space-y-2">
                   <h3 className="text-sm font-medium">{LAYER_COPY[group.layer][0]} ({group.items.length})</h3>
                   <p className="text-xs text-muted-foreground">{LAYER_COPY[group.layer][1]}</p>
-                  <ul className="divide-y divide-border border border-border">
+                  <ul className="divide-y divide-border overflow-hidden rounded-2xl border border-border">
               {group.items.map((item) => (
                 <li key={item.ask} className="flex flex-col gap-2 p-3 sm:flex-row sm:items-center sm:justify-between">
                   <div className="min-w-0 space-y-0.5">
@@ -170,7 +178,8 @@ export function ResolveAllCard({ onOpenItem }: { onOpenItem: (item: ResolveItem)
               ))}
             </div>
           ) : null}
-        </div>
+          </div>
+        </details>
       ) : null}
     </section>
   );

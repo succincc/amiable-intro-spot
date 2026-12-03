@@ -17,7 +17,8 @@ import { RelativesCard } from "./relatives-card";
 import type { ItemSaveStatus } from "./review-answer-state";
 
 function releasesText(item: FoundationItem): string {
-  return `releases ${item.atLeast || !item.measured ? `at least ${item.releases}` : item.releases} applications`;
+  const n = item.atLeast || !item.measured ? `at least ${item.releases.toLocaleString()}` : item.releases.toLocaleString();
+  return `Answering this lets ${n} application${item.releases === 1 ? "" : "s"} go`;
 }
 
 function FallbackReviewConfirm({
@@ -40,7 +41,7 @@ function FallbackReviewConfirm({
       <div className="space-y-2">
         <div role="radiogroup" aria-label={item.label} className="space-y-2">
           {(["Yes", "No"] as const).map((opt) => (
-            <label key={opt} className="flex min-h-10 cursor-pointer items-center gap-3 border border-border px-3 py-2 text-sm">
+            <label key={opt} className="flex min-h-11 cursor-pointer items-center gap-3 rounded-xl border border-border bg-white/[0.04] px-3 py-2 text-sm">
               <input
                 type="radio"
                 name={`foundation-${item.ask}`}
@@ -169,8 +170,11 @@ export function FoundationCard() {
   }
 
   return (
-    <section className="space-y-4 border border-border bg-card p-4" aria-labelledby="confirm-these-once-title">
-      <h2 id="confirm-these-once-title" className="text-base font-medium">Confirm these once</h2>
+    <section id="confirm-these-once" className="glass space-y-4 rounded-3xl p-5" aria-labelledby="confirm-these-once-title">
+      <div className="space-y-1">
+        <h2 id="confirm-these-once-title" className="type-section">Confirm these once</h2>
+        <p className="text-sm text-muted-foreground">Each is asked once. ApplyNow never guesses these for you.</p>
+      </div>
       <div className="space-y-3">
         {items.map((item) => {
           const answered = item.answeredSincePass || Boolean(savedLocally[item.ask]);
@@ -178,10 +182,10 @@ export function FoundationCard() {
           const onRetry = () => retryRef.current[item.ask]?.();
 
           return (
-            <div key={item.ask} className="min-w-0 space-y-2.5 border border-border bg-background p-3">
+            <div key={item.ask} className="min-w-0 space-y-3 rounded-2xl border border-border bg-white/[0.04] p-4">
               <div className="space-y-0.5">
-                <p className="break-words text-sm font-medium">{item.label}</p>
-                <p className="text-xs text-muted-foreground">{releasesText(item)}</p>
+                <p className="break-words text-base font-medium leading-snug">{item.label}</p>
+                <p className="text-sm text-primary">{releasesText(item)}</p>
               </div>
 
               {answered ? (

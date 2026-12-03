@@ -176,7 +176,7 @@ export function AppShell({
       </aside>
 
       {/* Mobile header */}
-      <header className="sticky top-0 z-20 flex min-h-16 items-center justify-between gap-3 bg-background/50 px-4 pt-[env(safe-area-inset-top)] backdrop-blur-xl md:hidden">
+      <header className="sticky top-0 z-30 flex min-h-16 items-center justify-between gap-3 border-b border-white/10 bg-background/85 px-4 pt-[env(safe-area-inset-top)] backdrop-blur-xl md:hidden">
         <div className="flex items-center gap-2">
           <Link to="/dashboard" aria-label="ApplyNow home">
             <Wordmark />
@@ -189,7 +189,7 @@ export function AppShell({
         </div>
       </header>
 
-      <main id="main" className="relative px-4 pb-28 pt-6 md:ml-[256px] md:px-10 md:pb-12 md:pt-10">
+      <main id="main" className="relative px-4 pb-[calc(6.5rem+env(safe-area-inset-bottom))] pt-6 md:ml-[256px] md:px-10 md:pb-12 md:pt-10">
         <div className="absolute right-10 top-9 hidden md:block">
           <AvatarButton />
         </div>

@@ -1,23 +1,34 @@
 import { describe, expect, it } from "vitest";
 
-import { APPLICATIONS_FILTER, STAGE_WORDS, isApplication, stageOf } from "./appstatus";
+import { STAGE_ORDER, STAGE_WORDS, isSentApplication, stageOf } from "./appstatus";
 
 const j = (
   status: string,
   applied_at: string | null = null,
   confirm_state: string | null = null,
-) => ({ status, applied_at, confirm_state });
+  apply_mode: string | null = null,
+) => ({
+  status,
+  applied_at,
+  confirm_state,
+  apply_mode,
+});
 const T = "2026-12-01T10:00:00Z";
 
-describe("Applications: status in words", () => {
-  it("never counts an attempt as an application", () => {
-    for (const s of ["new", "review", "queued", "applying", "failed", "skipped"]) {
+describe("Applications: only postings actually sent, in plain words", () => {
+  it("never lists an attempt or a parked posting as an application", () => {
+    for (const s of ["new", "review", "queued", "applying", "failed", "skipped", "needs_help"]) {
       expect(stageOf(j(s))).toBeNull();
-      expect(isApplication(stageOf(j(s)))).toBe(false);
+      expect(stageOf(j(s, T))).toBeNull();
     }
-    // Not selected only when something was sent.
+    // Sent statuses without applied_at were never sent.
+    expect(stageOf(j("applied"))).toBeNull();
     expect(stageOf(j("rejected"))).toBeNull();
-    expect(stageOf(j("rejected", T))).toBe("not_selected");
+    expect(stageOf(j("interview"))).toBeNull();
+  });
+  it("has no 'Needs you' stage at all", () => {
+    expect(Object.values(STAGE_WORDS)).not.toContain("Needs you");
+    expect(STAGE_ORDER).toEqual(["awaiting", "confirmed", "interview", "offer", "not_selected"]);
   });
   it("keeps sent-awaiting-confirmation apart from confirmed", () => {
     expect(stageOf(j("applied", T))).toBe("awaiting");
@@ -25,18 +36,39 @@ describe("Applications: status in words", () => {
     expect(stageOf(j("applied", T, "confirmed"))).toBe("confirmed");
     expect(STAGE_WORDS.awaiting).toBe("Sent, awaiting confirmation");
   });
-  it("lists the person's open items apart, not as applications", () => {
-    expect(stageOf(j("needs_help"))).toBe("needs_you");
-    expect(isApplication("needs_you")).toBe(false);
-    // A job sent and then flagged is still the application it was.
-    expect(stageOf(j("needs_help", T))).toBe("awaiting");
-  });
-  it("names interviews and offers whatever else is on the row", () => {
-    expect(stageOf(j("interview"))).toBe("interview");
+  it("names the employer's answer", () => {
+    expect(stageOf(j("interview", T))).toBe("interview");
     expect(stageOf(j("offer", T, "confirmed"))).toBe("offer");
+    expect(stageOf(j("rejected", T))).toBe("not_selected");
   });
-  it("reads the rows it can place", () => {
-    expect(APPLICATIONS_FILTER).toContain("applied_at.not.is.null");
-    expect(APPLICATIONS_FILTER).toContain("needs_help");
+  it("counts what Home counts: the person's own sends and ones found already there are not ApplyNow's", () => {
+    expect(isSentApplication(j("applied", T, null, "by_hand"))).toBe(false);
+    expect(isSentApplication(j("applied", T, null, "found_applied"))).toBe(false);
+    expect(isSentApplication(j("applied", T, null, "assisted"))).toBe(true);
+    expect(isSentApplication(j("applied", T, null, null))).toBe(true);
+  });
+});
+
+describe("the Applications list's database filter", () => {
+  it("keeps one `or` per query (two would not combine as intended)", async () => {
+    const { AWAITING, narrow } = await import("./applications.server");
+    const calls: Array<[string, unknown[]]> = [];
+    const q: Record<string, (...a: unknown[]) => unknown> = {};
+    for (const m of ["in", "not", "eq", "or"]) q[m] = (...a: unknown[]) => (calls.push([m, a]), q);
+    for (const stage of [
+      "all",
+      "awaiting",
+      "confirmed",
+      "interview",
+      "offer",
+      "not_selected",
+    ] as const) {
+      calls.length = 0;
+      narrow(q, stage);
+      expect(calls.filter(([m]) => m === "or")).toHaveLength(1);
+    }
+    expect(AWAITING).toBe(
+      "and(apply_mode.is.null,confirm_state.is.null),and(apply_mode.is.null,confirm_state.neq.confirmed),and(apply_mode.not.in.(by_hand,found_applied),confirm_state.is.null),and(apply_mode.not.in.(by_hand,found_applied),confirm_state.neq.confirmed)",
+    );
   });
 });

@@ -7,6 +7,12 @@ import { isStandingConsent, type ItemSaveStatus } from "./review-answer-state";
 
 export type StandingQuestion = StandingState["questions"][number];
 
+/** Yes before No, whatever order the form listed them in; other options keep their order. */
+function yesFirst(options: string[]): string[] {
+  const yes = options.filter((o) => /^yes\b/i.test(o.trim()));
+  return yes.length ? [...yes, ...options.filter((o) => !/^yes\b/i.test(o.trim()))] : options;
+}
+
 export function ItemStatusLine({ status, onRetry }: { status: ItemSaveStatus; onRetry: () => void }) {
   if (status === "saving") return <span role="status" className="text-xs text-muted-foreground">Saving…</span>;
   if (status === "saved") return <span role="status" className="text-xs text-success">Saved ✓</span>;
@@ -47,7 +53,7 @@ export function FactItemEditor({
   const oneClick = hasOptions && !item.sensitive;
 
   return (
-    <div className="min-w-0 space-y-2.5 border border-border bg-background p-3" aria-labelledby={`${id}-q`}>
+    <div className={`min-w-0 space-y-3 ${hideLabel ? "" : "rounded-2xl border border-border bg-white/[0.04] p-4"}`} aria-labelledby={`${id}-q`}>
       <div className="space-y-1">
         {item.employer ? (
           <span className="inline-block max-w-full break-words border border-cyan/40 px-2 py-0.5 text-xs text-cyan">{item.employer}</span>
@@ -63,7 +69,7 @@ export function FactItemEditor({
         {item.onFile !== null && !item.sensitive ? (
           <p className="break-words text-xs text-muted-foreground">On file: {item.onFile}</p>
         ) : null}
-        {item.blocks > 0 ? (
+        {item.blocks > 0 && !hideLabel ? (
           <p className="break-words text-xs text-muted-foreground">
             Holds {item.blocks} applications; answering this frees {item.frees}.
           </p>
@@ -72,7 +78,7 @@ export function FactItemEditor({
 
       {oneClick ? (
         <div className="flex flex-wrap items-center gap-2" role="group" aria-labelledby={`${id}-q`}>
-          {item.options.map((option, idx) => (
+          {yesFirst(item.options).map((option, idx) => (
             <Button
               key={`${idx}-${option}`}
               type="button"
@@ -94,10 +100,10 @@ export function FactItemEditor({
       ) : hasOptions ? (
         <div className="space-y-2">
           <div role="radiogroup" aria-labelledby={`${id}-q`} className="space-y-2">
-            {item.options.map((option, idx) => {
+            {yesFirst(item.options).map((option, idx) => {
               const optId = `${id}-opt-${idx}`;
               return (
-                <label key={`${idx}-${option}`} htmlFor={optId} className="flex min-h-10 max-w-full cursor-pointer items-start gap-3 break-words border border-border px-3 py-2 text-sm">
+                <label key={`${idx}-${option}`} htmlFor={optId} className="flex min-h-11 max-w-full cursor-pointer items-start gap-3 break-words rounded-xl border border-border bg-white/[0.04] px-3 py-2 text-sm">
                   <input
                     id={optId}
                     type="radio"
@@ -182,7 +188,7 @@ export function StandingItemEditor({
   return (
     <div
       id={hideId ? undefined : `standing-q-${item.key}`}
-      className={`min-w-0 space-y-2.5 border border-border bg-background p-3 ${focused ? "border-l-2 border-l-primary bg-primary/5" : ""}`}
+      className={`min-w-0 space-y-3 ${hideLabel ? "" : "rounded-2xl border border-border bg-white/[0.04] p-4"} ${focused ? "border-l-2 border-l-primary bg-primary/5" : ""}`}
     >
       {!hideLabel || consent ? (
         <div className="space-y-1">
