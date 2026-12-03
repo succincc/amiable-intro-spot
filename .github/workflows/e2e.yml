@@ -284,6 +284,30 @@ jobs:
             psql -U postgres -d assess_x -q -v ON_ERROR_STOP=1 -f "supabase/migrations/$m"
           done
           ASSESS_DB=assess_x ASSESS_AUTH_PASSWORD=loadtest-only node loadtest/assesslane.run.mjs | tee "$RUNNER_TEMP/assesslane.txt"
+      # asr/life (20261212110000) over the real database API: the owner's own token (no x-act-as, as the panel sends
+      # it) reads 0 rows of another person in every table PostgREST serves, credentials included, and is handed no
+      # archived rows; a member reads only their own and reaches no admin function; the owner still approves,
+      # revokes and reads the overview. Proven to bite: on the structure without that one migration it must FAIL.
+      - name: Owner least privilege over the database API (fails without its migration)
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          node rebuild.mjs sql supabase/baseline/schema.json "$RUNNER_TEMP/rebuild-olp.sql"
+          for d in apn_olp_rest apn_olp_rest_before; do
+            psql -U postgres -q -c "drop database if exists $d" -c "create database $d"
+            psql -U postgres -d $d -q -f loadtest/supabase-shim.sql
+            psql -U postgres -d $d -q -v ON_ERROR_STOP=1 -f "$RUNNER_TEMP/rebuild-olp.sql"
+          done
+          for m in $(ls supabase/migrations | awk '$0 >= "20261128060000"'); do
+            psql -U postgres -d apn_olp_rest -q -v ON_ERROR_STOP=1 -f "supabase/migrations/$m"
+            if [ "${m#20261212110000}" = "$m" ]; then psql -U postgres -d apn_olp_rest_before -q -v ON_ERROR_STOP=1 -f "supabase/migrations/$m"; fi
+          done
+          if OLP_DB=apn_olp_rest_before OLP_AUTH_PASSWORD=loadtest-only node loadtest/owner-least-privilege.rest.mjs --before > "$RUNNER_TEMP/olp-rest-before.txt" 2>&1; then
+            echo "FAILED: the API test passes without migration 20261212110000 (it proves nothing)"; exit 1
+          fi
+          grep -E "^FAILED" "$RUNNER_TEMP/olp-rest-before.txt" | cut -c1-400
+          echo "ok: without the migration the API test fails, as it must"
+          OLP_DB=apn_olp_rest OLP_AUTH_PASSWORD=loadtest-only node loadtest/owner-least-privilege.rest.mjs
       # SYNTHETIC benchmark (by hand only, off unless asked): per size, CPU,
       # memory, database growth and the phases of each application.
       - name: SYNTHETIC benchmark per size
