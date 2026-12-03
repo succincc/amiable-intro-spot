@@ -1,0 +1,63 @@
+name: prodcheck
+
+# Read-only certification of the PUBLISHED site (prodcheck.mjs): the live release marker against main's, the live
+# schema as the owner's own session (status codes only), and every major route in a real browser at phone and desktop
+# sizes (errors, sideways scroll, rendered). Nothing is clicked except sign-in. Signed-in screenshots are encrypted to
+# the public key given as input; only public pages are uploaded in the clear. By hand only.
+on:
+  workflow_dispatch:
+    inputs:
+      pubkey:
+        description: "PEM public key (RSA) to encrypt signed-in screenshots to; empty: they are not kept"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.ref == 'refs/heads/main' && 'prodcheck' || 'dev-prod' }}
+  cancel-in-progress: false
+
+env:
+  AP_DB_LIMITS: ${{ vars.AP_DB_LIMITS }}
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Browser
+        run: |
+          set -euo pipefail
+          npm init -y >/dev/null 2>&1 || true
+          npm install --no-audit --no-fund --no-save playwright@1.63.0
+          for try in 1 2 3; do
+            if npx playwright install --with-deps chromium; then break; fi
+            if [ "${try}" = 3 ]; then exit 1; fi
+            sleep $((try * 30))
+          done
+      - name: The published site, its schema and its routes (pass/fail only)
+        env:
+          SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co
+          SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
+          APPLYPILOT_EMAIL: ${{ github.ref == 'refs/heads/main' && secrets.APPLYPILOT_EMAIL || '' }}
+          APPLYPILOT_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.APPLYPILOT_PASSWORD || '' }}
+          ENGINE_EMAIL: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_EMAIL || '' }}
+          ENGINE_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_PASSWORD || '' }}
+          PRODCHECK_PUBKEY: ${{ github.event.inputs.pubkey }}
+        run: node prodcheck.mjs
+      - name: Public screenshots and the encrypted signed-in ones
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: prodcheck
+          path: |
+            prodcheck-out/public
+            prodcheck-out/private.tgz.enc
+            prodcheck-out/k.bin.enc
+          retention-days: 3
