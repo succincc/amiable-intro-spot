@@ -70,6 +70,7 @@ import { recordAnswer } from "./recordanswer.mjs";
 import { withoutMachineTail } from "./labeltail.mjs";
 import { onceAsked } from "./labelagain.mjs";
 import { fillBlankFirm, blankFirmOn } from "./blankfirm.mjs";
+import { i9Ability, i9AbilityOn } from "./i9ability.mjs";
 import { mustRead, notThere, RecordReadError, readFailedLine } from "./recordread.mjs";
 import { usableAnswers } from "./recordanswers.mjs";
 import { workFactAsk } from "./workask.mjs";
@@ -700,7 +701,9 @@ function resolveLayers(question0, options = [], ctx0 = {}) {
       // asr/rec3: the fact is the item only while the person has not said it; said and still open (another country,
       // documents to show, a condition), the item is the question's own, never a fact already answered.
       const said = /^(yes|no)$/i.test(String(facts.work_authorized ?? "").trim());
-      r = pick ? { source: "verified", answer: pick, ask: null, modelCalls: 0, why: `${w.why} (the person's profile fact)` } : { path: `resolve:workauth/${workAuthSub(question, company, said)}`, source: "person", answer: null, ask: said ? askFor(question, company, p, `q:${questionKey(question, company)}`) : "fact:work_authorized", modelCalls: 0, why: workAuthWhy(question, company, said) };
+      // asr/qz (i9ability.mjs): "can you provide verification of identity and right to work" (U.S.), both facts confirmed: Yes.
+      if (!pick && i9AbilityOn()) { const i9 = i9Ability(question, facts, company, ctx.posting ?? null); const l9 = i9 ? (lines.length ? fitAnswer("Yes", lines, question) : "Yes") : null; if (l9) { r = { source: "verified", answer: l9, ask: null, modelCalls: 0, why: i9.why }; base = null; } }
+      if (r.source === "verified" && /Form I-9/.test(String(r.why ?? ""))) { /* settled above */ } else r = pick ? { source: "verified", answer: pick, ask: null, modelCalls: 0, why: `${w.why} (the person's profile fact)` } : { path: `resolve:workauth/${workAuthSub(question, company, said)}`, source: "person", answer: null, ask: said ? askFor(question, company, p, `q:${questionKey(question, company)}`) : "fact:work_authorized", modelCalls: 0, why: workAuthWhy(question, company, said) };
       base = r.ask ?? base;
     }
   }

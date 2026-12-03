@@ -14529,5 +14529,21 @@ if (process.features?.typescript) {
   ], ["have you been employed by Globex?", "have you worked for Globex?", false]);
 }
 
+{
+  // asr/qz (i9ability.mjs, built OFF until the owner decides): ability to provide I-9 verification, U.S., both facts confirmed.
+  const I = await import("./i9ability.mjs");
+  const both = { work_authorized: "Yes", needs_sponsorship: "No" };
+  check("i9ability: Yes only for the ability to provide U.S. verification with both facts confirmed; never which documents, another country, one fact, or a posting outside the U.S.; off by default", [
+    I.i9Ability("Can you provide verification of both your identity and authorization to work in the United States, to the extent required by law?", both)?.answer ?? null,
+    I.i9Ability("Upon hire, can you provide verification of your identity and legal right to work in the country where this job is located?", both, "", { location: "Trenton, NJ" })?.answer ?? null,
+    I.i9Ability("Upon hire, can you provide verification of your identity and legal right to work in the country where this job is located?", both, "", { location: "Toronto, Canada" }),
+    I.i9Ability("Which documents can you provide to verify your identity and right to work in the United States?", both),
+    I.i9Ability("Can you provide verification of your right to work in Canada?", both),
+    I.i9Ability("Can you provide verification of your identity and authorization to work in the United States?", { work_authorized: "Yes", needs_sponsorship: null }),
+    I.i9Ability("Can you provide verification of your identity and authorization to work in the United States?", { work_authorized: "No", needs_sponsorship: "No" }),
+    I.i9AbilityOn({}), I.i9AbilityOn({ QZ_I9_ABILITY: "1" }),
+  ], ["Yes", "Yes", null, null, null, null, null, false, true]);
+}
+
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

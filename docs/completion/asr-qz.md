@@ -147,3 +147,7 @@ Counts: (a) 44, (b) 45, (c) 13, (d) 1
 | after, blank-firm on (owner decision) | 50 of 145 | 50 (49.5%) | 6 against the hand labels "P" |
 
 Accuracy 146 cases 0 wrong; parity 48 of 48; unit 1503 of 1503.
+
+| # | Requirement | Status | Evidence |
+|---|---|---|---|
+| Q5 | I-9 ability ("can you provide verification of your identity and right to work", U.S.) answered Yes from both confirmed U.S. facts | built, OFF (`QZ_I9_ABILITY=1`): owner decision (REC's hand labels and the 3 Dec judgement call these the person's) | `i9ability.mjs`; on: production diagnostic items 1, 2, 6 and 10 (about 11 postings, the first only for a U.S. posting); benchmark +2 wordings, both against hand labels "P" (lines 129, 130); never which documents, another country, one fact only |
