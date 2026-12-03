@@ -322,14 +322,41 @@ export function placesFromCache(rows) {
   return (rows ?? []).map((r) => ({ street: r.street, city: r.city, state: r.region, zip: r.postal_code ?? "", name: r.name ?? undefined, verified: !!r.verified, sources: r.sources ?? [], source: (r.sources ?? []).includes("employer_site") ? "employer_site" : "business_record" }));
 }
 
-/** The row to store for a role and its resolution (an "asked" row carries the options). */
-export function rowFor(role, resolution) {
+/**
+ * Whether this database has the evidence columns of 20261212100000 (source_url, provenance, verified_at, evidence,
+ * research_method): null until the person's rows have been read (loadStored), then true or false. A database
+ * without them is written exactly as before (the page, the date and what it shows stay in `reason`).
+ */
+export const EVIDENCE = { columns: null };
+
+/** What a resolution rests on, as the evidence columns hold it: { source_url, provenance, verified_at, evidence, research_method }. Pure. */
+export function evidenceOf(resolution, now = new Date()) {
+  if (resolution?.status !== "resolved") return { source_url: null, provenance: null, verified_at: null, evidence: null, research_method: null };
+  const ev = resolution.evidence ?? null;
+  const own = resolution.address?.source === "person" || resolution.rule === "given";
+  let url = null;
+  try { const u = new URL(String(ev?.url ?? "")); if (u.protocol === "https:" && !/\s/.test(u.href) && u.href.length <= 300) url = u.href; } catch { url = null; }
+  const method = own ? "role_text" : ev?.record ? "public_record" : ev?.archived ? "archived_page" : ev ? "place_page" : resolution.rule === "named" ? "role_text" : "employer_site";
+  const says = own ? "the person's own address for the role"
+    : ev?.record ? `the only public record of this employer in ${ev.shows}; its own page no longer answers`
+    : ev ? `the page${ev.archived ? " (archived copy)" : ""} shows this street in ${ev.shows} (${ev.how})`
+    : String(resolution.how ?? "the only published location in the town on the person's history");
+  return { source_url: url, provenance: own ? "user_entered" : "researched", verified_at: (ev?.time ? new Date(ev.time) : now).toISOString(), evidence: clean(says, 300), research_method: method };
+}
+
+/**
+ * The row to store for a role and its resolution (an "asked" row carries the options). With the evidence columns
+ * (`evidence` true: this database has them), the row also says where the address came from; `reason` is written as
+ * before either way, so an older reader and the rows written before read the same.
+ */
+export function rowFor(role, resolution, { evidence = EVIDENCE.columns === true, now = new Date() } = {}) {
   const base = { employer_key: role.key, employer: role.employer.slice(0, 120), branch_key: branchKey(role.city, role.state), role_city: role.city || null, role_state: role.state || null, role_title: role.title || null };
+  const more = evidence ? evidenceOf(resolution, now) : {};
   if (resolution.status === "resolved") {
     const a = resolution.address;
-    return { ...base, status: "resolved", street: a.street, city: a.city, region: a.state, postal_code: a.zip || null, country: "US", source: ["employer_site", "business_record", "person"].includes(a.source) ? a.source : "employer_site", reason: resolution.how ?? "the only published location in the town on the person's history", options: [] };
+    return { ...base, status: "resolved", street: a.street, city: a.city, region: a.state, postal_code: a.zip || null, country: "US", source: ["employer_site", "business_record", "person"].includes(a.source) ? a.source : "employer_site", reason: resolution.how ?? "the only published location in the town on the person's history", options: [], ...more };
   }
-  return { ...base, status: "asked", street: null, city: null, region: null, postal_code: null, source: null, reason: resolution.reason, options: resolution.options.map((a, i) => ({ id: `o${i + 1}`, street: a.street, city: a.city, state: a.state, zip: a.zip, source: a.source })) };
+  return { ...base, status: "asked", street: null, city: null, region: null, postal_code: null, source: null, reason: resolution.reason, options: resolution.options.map((a, i) => ({ id: `o${i + 1}`, street: a.street, city: a.city, state: a.state, zip: a.zip, source: a.source })), ...more };
 }
 
 /** The review item for an asked row, shaped like listReview's items. */
@@ -382,8 +409,16 @@ export const missingTable = (e) => /PGRST20[05]|42P01|does not exist|schema cach
  * engine then leaves every work-history address to the person.
  */
 export async function loadStored(db) {
+  const base = "employer_key,employer,branch_key,role_city,role_state,status,street,street2,city,region,postal_code,source,reason,options";
+  // With the evidence columns where this database has them (20261212100000); as before where it does not.
   try {
-    const rows = await db("employer_addresses?select=employer_key,employer,branch_key,role_city,role_state,status,street,street2,city,region,postal_code,source,reason,options&limit=200");
+    const rows = await db(`employer_addresses?select=${base},source_url,provenance,verified_at,evidence,research_method&limit=200`);
+    EVIDENCE.columns = true;
+    return Array.isArray(rows) ? rows : [];
+  } catch { /* the columns, or the table, are not there: the older reading says which */ }
+  try {
+    const rows = await db(`employer_addresses?select=${base}&limit=200`);
+    EVIDENCE.columns = false;
     return Array.isArray(rows) ? rows : [];
   } catch (e) {
     if (missingTable(e)) return null;

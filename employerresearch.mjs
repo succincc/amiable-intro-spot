@@ -223,7 +223,7 @@ export async function verifyPlaces(role, places = [], fetchText, { max = 4, unti
     if (shows) {
       counts.shown++;
       if (archived) counts.archived++;
-      out.push({ ...p, source: "employer_site", verified: true, sources: ["employer_site", "overture"], zip: p.zip || shows.zip || "", evidence: { url: p.page, how: shows.how, shows: `${shows.city}, ${shows.state}${shows.zip ? ` ${shows.zip}` : ""}`, at: now.toISOString().slice(0, 10), archived } });
+      out.push({ ...p, source: "employer_site", verified: true, sources: ["employer_site", "overture"], zip: p.zip || shows.zip || "", evidence: { url: p.page, how: shows.how, shows: `${shows.city}, ${shows.state}${shows.zip ? ` ${shows.zip}` : ""}`, at: now.toISOString().slice(0, 10), time: now.toISOString(), archived } });
     } else {
       if (gone) counts.gone++;
       out.push(gone ? { ...p, pageGone: true } : p);
@@ -262,7 +262,7 @@ export function resolveResearched(role, places = [], { now = new Date() } = {}) 
   if (!role?.city || !role?.state) return res;
   const here = inTown;
   if (here.length === 1 && here[0].pageGone && !here[0].verified && roleEnded(role, now) && (here[0].confidence ?? 0) >= 0.8) {
-    const ev = { url: here[0].page ?? "", how: "closed", shows: `${here[0].city}, ${here[0].state}${here[0].zip ? ` ${here[0].zip}` : ""}`, at: now.toISOString().slice(0, 10), record: true };
+    const ev = { url: here[0].page ?? "", how: "closed", shows: `${here[0].city}, ${here[0].state}${here[0].zip ? ` ${here[0].zip}` : ""}`, at: now.toISOString().slice(0, 10), time: now.toISOString(), record: true };
     return { status: "resolved", rule: "closed", address: { ...here[0], source: "business_record" }, evidence: ev, how: researchReason(ev) };
   }
   return res;

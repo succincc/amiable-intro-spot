@@ -1,0 +1,77 @@
+# Operation Assurance, second branch: agent REC (answer engine) tracker
+
+Branch `asr/rec2` (from main 271a12a, which has `asr/rec` at 7a07639). Times UTC, 3 Dec 2026. Built and tested in
+isolation (unit, held-out runners, local Postgres 16, checks.yml and e2e.yml on this branch). Nothing here is on main
+or proven in production.
+
+| # | Requirement | Acceptance | Status | Evidence |
+|---|---|---|---|---|
+| 3a | A failed read of the person's record is never a missing answer | the round stops before anything is applied; the pass before anything is released or kept; only a relation this database lacks reads as nothing | done | `recordread.mjs`; `apply.mjs` main (gate, marks, own answers, answers, roles); `resolveall.mjs readRecord`, `pass`; unit "a read of the record", "the pass: ... unread is an error", "the round: ... each a read that stops the round" |
+| 3b | The round says where each fact stands | one counts-only line every round: column, mark, both, neither, read failed, held or not, and the person's own answers that ask it | done | `factgate.mjs factStates, factStatesLine`; unit "facts, where each stands", "facts, the round's line" |
+| 3c | The person's own word reaches the engine where the column is empty | the confirmed mark (yes or no in any casing), else their own answer to the fact's own question; never another wording's answer, never a rule's | done | `factgate.mjs confirmedBlankFacts`; unit as above |
+| 1 | Structured employer addresses | additive migration 20261212100000; written from the research; `reason` kept; feature-detected; loadtest SQL applied twice with member isolation; Lovable prompt with a verification query | done | below |
+| 2 | Agencies | see increments | | |
+| 3d | Answer persistence end to end (e2e scenario) | see increments | | |
+
+## Which states leave a fact "not held and not answered" (from the code)
+
+For `needs_sponsorship` (default "No"; `factgate.mjs factClass` holds a fact only where the column is AT its default
+and nothing confirms it), a round prints "held: ... (not needs_sponsorship)" and still has no answer in these states:
+
+| state | column | review mark | read by the engine | printed as |
+|---|---|---|---|---|
+| nothing saved | empty | none | no: the question is the person's | `neither` |
+| confirmed, the column never written | empty | confirmed, Yes or No | **yes since asr/rec** (the mark is the fact) | `mark only` |
+| confirmed with another spelling | empty | confirmed, "no" / "false" | **yes since this branch** | `mark only` |
+| a mark that says neither | empty | confirmed, other words | no | `mark only, not a yes or no` |
+| a mark not confirmed | empty | skipped or another state | no | `mark only, not confirmed` |
+| answered as a question, not as the fact | empty | none; the person's own answer to the fact's own question | **yes since this branch**, where every such answer agrees | `answer only` |
+| answered in other wordings only | empty | none; their answers to other sponsorship wordings | no (each answers its own wording); counted | `neither [own answers asking it: n]` |
+| a value the readers cannot read | words that are neither yes nor no | any | no | `column only` or `both` |
+| the review unread | any | read failed | **the round stops** (it used to answer every default as confirmed) | `read failed` |
+
+The column's default was withdrawn by migration 20261203120500 (an unconfirmed "No" became NULL), which is how the
+column comes to be empty for a person who never typed it. Rehearsals 47014667255 and 47014670782 (main 7a07639, with
+the mark reading) still show the owner's sponsorship lists unanswered and no "confirmed facts read" line: so the state
+there is not "mark only, Yes or No". The next round's line says which of the others it is.
+
+## Structured employer addresses (item 1)
+
+- Migration `supabase/migrations/20261212100000_employer_address_evidence.sql`: five nullable columns, four checks, one
+  trigger that writes `provenance` from the row's status (never `user_confirmed` without the person; always
+  `user_confirmed` once they confirm; none on an asked or declined row); a backfill of provenance for rows written
+  before; grants restated before row level security; nothing to anon; no policy changed.
+- Engine: `employerhistory.mjs loadStored` feels for the columns (`EVIDENCE.columns`), `evidenceOf` and `rowFor` write
+  them where they are there; `employerresearch.mjs` hands the page, the time and what the page shows. `reason` is
+  written exactly as before in both cases.
+- Local Postgres 16 (`rec_addr`: production structure, migrations 20261129110000 onward, 53 files): the migration
+  applied twice cleanly; `loadtest/sec-isolation.test.sql` 20 of 20 after it; `loadtest/employer-address-evidence.test.sql`
+  22 of 22, run twice; a row as the engine writes it inserted as member A under row level security.
+- For LIFE (loadtest.yml is theirs), one step after the sec-isolation step, in the same database:
+  `psql ... -f supabase/migrations/20261212100000_employer_address_evidence.sql` twice, then
+  `psql ... -qtA -f loadtest/employer-address-evidence.test.sql | grep -E "ok:|FAILED|address-evidence"`.
+
+**Lovable prompt (migration only; no interface change).**
+
+> Apply the migration file `supabase/migrations/20261212100000_employer_address_evidence.sql` exactly as written, with no
+> edits (it is additive and safe to apply twice). Then mirror it into `drizzle/migrations` and regenerate
+> `src/integrations/supabase/types.ts`, the whole file. Do not change any page, component or server function. Then run
+> this query and paste its one row back; every value must be `true`:
+>
+> ```sql
+> select
+>   (select count(*) = 5 from information_schema.columns where table_schema = 'public' and table_name = 'employer_addresses'
+>      and column_name in ('source_url', 'provenance', 'verified_at', 'evidence', 'research_method')) as five_columns,
+>   (select count(*) = 4 from pg_constraint where conrelid = 'public.employer_addresses'::regclass
+>      and conname in ('employer_addresses_source_url_shape', 'employer_addresses_provenance_known',
+>                      'employer_addresses_evidence_short', 'employer_addresses_method_shape')) as four_checks,
+>   (select count(*) = 1 from pg_trigger where tgrelid = 'public.employer_addresses'::regclass
+>      and tgname = 'trg_employer_address_provenance' and not tgisinternal) as one_trigger,
+>   (not has_table_privilege('anon', 'public.employer_addresses', 'select')
+>      and not has_function_privilege('anon', 'public.employer_address_provenance()', 'execute')) as nothing_to_anon,
+>   (select relrowsecurity from pg_class where oid = 'public.employer_addresses'::regclass) as row_level_security_on,
+>   (select count(*) = 0 from public.employer_addresses
+>     where (status = 'confirmed' and provenance is distinct from 'user_confirmed')
+>        or (status = 'resolved' and provenance is null)
+>        or (status in ('asked', 'declined') and provenance is not null)) as provenance_follows_status;
+> ```

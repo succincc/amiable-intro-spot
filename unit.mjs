@@ -13411,5 +13411,63 @@ if (process.features?.typescript) {
     [true, true, false, { [S]: "No" }, { [S]: "No" }, { [S]: "No" }, {}, {}, {}, {}]);
 }
 
+{
+  // asr/rec2 (owner, 3 Dec 2026; migration 20261212100000): a previous employer's address says where it came from in
+  // columns of its own, written only where the database has them; `reason` reads as before either way.
+  process.env.EMPLOYERPREP_IMPORT_ONLY = "1";
+  const fs = await import("node:fs");
+  const EH = await import("./employerhistory.mjs");
+  const EP = await import("./employerprep.mjs");
+  const now = new Date("2026-12-03T10:00:00Z");
+  const role = EH.rolesFrom([{ company: "Gearhouse", title: "Clerk", location: "Hartsdale, NJ", start_date: "2013-01", end_date: "2016-08" }], [])[0];
+  const addr = { street: "3140 Route 35", city: "Hartsdale", state: "NJ", zip: "07730", source: "employer_site" };
+  const page = { status: "resolved", rule: "town", address: addr, how: "researched 2026-12-03: stores.gearhouse.test/nj/hartsdale/3140-route-35 shows this street in Hartsdale, NJ 07730 (the page's structured data); the public record agrees",
+    evidence: { url: "https://stores.gearhouse.test/nj/hartsdale/3140-route-35", how: "the page's structured data", shows: "Hartsdale, NJ 07730", at: "2026-12-03", time: "2026-12-03T09:00:00.000Z", archived: false } };
+  const cols = (r) => [r.source_url ?? null, r.provenance ?? null, r.verified_at ?? null, r.research_method ?? null, r.evidence ?? null];
+  const EV = (res) => { const e = EH.evidenceOf(res, now); return [e.provenance, e.research_method, e.source_url, e.verified_at]; };
+  check("address evidence: a researched row carries its page, when it was verified, what the page shows and how it was found; the person's own address is user_entered; an asked row carries none; without the columns the row is exactly the older one", [
+    cols(EH.rowFor(role, page, { evidence: true, now })), Object.keys(EH.rowFor(role, page, { evidence: false, now })).filter((k) => ["source_url", "provenance", "verified_at", "evidence", "research_method"].includes(k)),
+    EH.rowFor(role, page, { evidence: true, now }).reason === page.how, EH.rowFor(role, page, { evidence: false, now }).reason === page.how,
+    EV({ ...page, evidence: { ...page.evidence, archived: true } }), EV({ status: "resolved", rule: "closed", address: { ...addr, source: "business_record" }, evidence: { url: "", how: "closed", shows: "Hartsdale, NJ", at: "2026-12-03", time: "2026-12-03T09:00:00.000Z", record: true } }),
+    EV({ status: "resolved", rule: "given", address: { ...addr, source: "person" }, how: "the person's own address for the role" }), EV({ status: "resolved", rule: "town", address: addr, how: "the only published location in the role's town" }),
+    EV({ ...page, evidence: { ...page.evidence, url: "http://plain.gearhouse.test/x" } })[2], EV({ ...page, evidence: { ...page.evidence, url: "javascript:alert(1)" } })[2],
+    cols(EH.rowFor(role, { status: "ask", reason: "two locations", options: [] }, { evidence: true, now })),
+  ], [
+    ["https://stores.gearhouse.test/nj/hartsdale/3140-route-35", "researched", "2026-12-03T09:00:00.000Z", "place_page", "the page shows this street in Hartsdale, NJ 07730 (the page's structured data)"], [], true, true,
+    ["researched", "archived_page", "https://stores.gearhouse.test/nj/hartsdale/3140-route-35", "2026-12-03T09:00:00.000Z"], ["researched", "public_record", null, "2026-12-03T09:00:00.000Z"],
+    ["user_entered", "role_text", null, "2026-12-03T10:00:00.000Z"], ["researched", "employer_site", null, "2026-12-03T10:00:00.000Z"], null, null, [null, null, null, null, null],
+  ]);
+  // The reader feels for the columns: with them, the rows carry them; without, the older select; with no table, null.
+  const reads = [];
+  const dbOf = (mode) => async (path) => { reads.push(path.includes("provenance")); if (mode === "none") throw new Error('DB 404: {"code":"PGRST205"}'); if (mode === "old" && path.includes("provenance")) throw new Error('DB 400: {"code":"42703","message":"column employer_addresses.provenance does not exist"}'); return []; };
+  const feel = async (mode) => { const rows = await EH.loadStored(dbOf(mode)); return [rows === null ? null : rows.length, EH.EVIDENCE.columns]; };
+  const felt = [await feel("new"), await feel("old"), await feel("none")];
+  check("address evidence: the engine feels for the columns and runs without the migration as before", felt, [[0, true], [0, false], [null, false]]);
+  // The step writes the columns where they are there, and not where they are not.
+  const stepWrites = async (mode) => {
+    const writes = [];
+    const db = async (path, init = {}) => {
+      if (init.method) { writes.push(JSON.parse(init.body)); return null; }
+      if (path.startsWith("employer_addresses?")) { if (mode === "old" && path.includes("provenance")) throw new Error('DB 400: {"code":"42703"}'); return []; }
+      if (path.startsWith("experience?")) return [{ company: "Gearhouse", title: "Clerk", location: "Hartsdale, NJ", start_date: "2013-01", end_date: "2016-08" }];
+      return [];
+    };
+    const records = { gearhouse: [{ name: "Gearhouse", street: "3140 Route 35", city: "Hartsdale", state: "US-NJ", zip: "07730", website: "https://stores.gearhouse.test/nj/hartsdale/3140-route-35", confidence: 0.99, overture_id: "o-3" }] };
+    const html = `<script type="application/ld+json">${JSON.stringify({ "@type": "LocalBusiness", address: { "@type": "PostalAddress", streetAddress: "3140 State Route 35", addressLocality: "Hartsdale", addressRegion: "NJ", postalCode: "07730" } })}</script>`;
+    await EP.prepare({ db, fetchText: async (url) => ({ status: 200, url, text: html }), overture: async () => ({ places: records, note: "fixture" }), now, budgetMs: 60_000 });
+    const row = writes.flat().find((w) => w.employer_key === "gearhouse" && w.status === "resolved");
+    return row ? [row.provenance ?? null, row.research_method ?? null, row.source_url ?? null, /^researched 2026-12-03: stores\.gearhouse\.test/.test(row.reason)] : null;
+  };
+  check("address evidence, the step: with the columns the researched row says researched, its method and its page; without them the row is the older one, the reason kept",
+    [await stepWrites("new"), await stepWrites("old")], [["researched", "place_page", "https://stores.gearhouse.test/nj/hartsdale/3140-route-35", true], [null, null, null, true]]);
+  const sql = fs.readFileSync(new URL("./supabase/migrations/20261212100000_employer_address_evidence.sql", import.meta.url), "utf8");
+  const body = sql.split("\n").filter((l) => !l.trim().startsWith("--")).join("\n");
+  check("address evidence, the migration: additive and idempotent in form (columns if not exists, each check and the trigger dropped before it is made), nothing to anon, grants before row level security, no dynamic SQL, the function's search path empty", [
+    (body.match(/add column if not exists/g) ?? []).length, (body.match(/drop constraint if exists/g) ?? []).length === (body.match(/add constraint/g) ?? []).length, /drop trigger if exists trg_employer_address_provenance/.test(body),
+    /to anon/.test(body), body.indexOf("grant select, insert, update, delete on public.employer_addresses to authenticated") < body.indexOf("enable row level security"), /\bexecute\s+(format|'|\$)/i.test(body), /set search_path = ''/.test(body),
+    /security definer/i.test(body), /drop (table|column)\b/i.test(body), fs.existsSync(new URL("./loadtest/employer-address-evidence.test.sql", import.meta.url)),
+  ], [5, true, true, false, true, false, true, false, false, true]);
+}
+
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);
