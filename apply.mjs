@@ -249,9 +249,16 @@ const HOLD_SYSTEMS = new Set(String(process.env.HOLD_SYSTEMS ?? "").toLowerCase(
  * carried one, or where one was met after a press, is held and handed over as before. A check met after a press at a
  * clean-looking form since HANDOFF_EMPLOYER_SINCE trips the system back to today's whole-system hand-off.
  */
-const HANDOFF_MODE = handoffMode(process.env);
-const HANDOFF_LIST = handoffSystems(process.env.HANDOFF_SYSTEMS);
+let HANDOFF_MODE = handoffMode(process.env);
+let HANDOFF_LIST = handoffSystems(process.env.HANDOFF_SYSTEMS);
 const EMPWALL = { loaded: false, walled: new Set(), names: new Map(), tripped: new Set() };
+/** The self-test only: judge the named systems per employer (or back to today's mode), with an empty record of walled employers. */
+export function setHandoffForTests(mode, systems = "") {
+  if (process.env.APPLY_SELFTEST !== "1") return;
+  HANDOFF_MODE = handoffMode({ HANDOFF_MODE: mode });
+  HANDOFF_LIST = handoffSystems(systems);
+  Object.assign(EMPWALL, { loaded: mode === "employer", walled: new Set(), names: new Map(), tripped: new Set(), pressed: {} });
+}
 const perEmployer = (sys) => HANDOFF_MODE === "employer" && HANDOFF_LIST.includes(sys) && EMPWALL.loaded && !EMPWALL.tripped.has(sys);
 const heldSystem = (row) => {
   const sys = String(row?.ats ?? "").toLowerCase();
@@ -607,7 +614,8 @@ async function beforeFinalSubmit(job, where = "form") {
   {
     const sys = String(job?.ats ?? "").toLowerCase();
     if (HANDOFF_MODE === "employer" && HANDOFF_LIST.includes(sys)) {
-      const pages = outboundState(job)?.pages ?? [];
+      // Every page of this application: outbound.mjs's, and the page of the form the filler read back (READ_ON).
+      const pages = [...new Set([...(outboundState(job)?.pages ?? []), ...(READ_ON.frames.get(id) ?? []).map((x) => (typeof x?.frames === "function" ? x : typeof x?.page === "function" ? x.page() : null)).filter(Boolean)])];
       const snaps = [];
       for (const page of pages) snaps.push(await formSnapshot(page).catch(() => null));
       const read = pages.length > 0 && snaps.every(Boolean);

@@ -25,6 +25,9 @@
 //                 Ashby draws them: two plain buttons and a hidden tick box
 //                 (29 Nov: "Missing entry for required field: Do you have
 //                 experience …").
+//   "clean"     — asr/un: as "pass", with no reCAPTCHA of any kind on the
+//                 page (no badge, no challenge frame, no answer field): an
+//                 employer's form with no check (HANDOFF_MODE=employer).
 //   "docx"      — as "pass", the resume box taking Word files only
 //                 (accept ".doc,.docx"): the resume goes as a .docx.
 //
@@ -66,13 +69,13 @@ ${mode === "asks" ? `    <div class="ashby-application-form-field-entry"><label 
     <div style="margin:16px"><button type="submit" class="ashby-application-form-submit-button">Submit Application</button></div>
   </form>
 </div>
-<div class="grecaptcha-badge" data-style="bottomright"><iframe title="reCAPTCHA" width="256" height="60" src="/recaptcha/api2/anchor?ar=1&k=fixture&size=invisible" frameborder="0"></iframe>
+${mode === "clean" ? "" : `<div class="grecaptcha-badge" data-style="bottomright"><iframe title="reCAPTCHA" width="256" height="60" src="/recaptcha/api2/anchor?ar=1&k=fixture&size=invisible" frameborder="0"></iframe>
   <textarea id="g-recaptcha-response-100000" name="g-recaptcha-response" class="g-recaptcha-response" style="width:250px;height:40px;display:none"></textarea></div>
 <div id="rc-holder" style="visibility:hidden;position:absolute;width:100%;top:-10000px;left:0;right:0;transition:visibility 0s linear 0.3s, opacity 0.3s linear;opacity:0">
   <div style="width:100%;height:100%;position:fixed;top:0;left:0;z-index:2000000000;background-color:#fff;opacity:0.05"></div>
   <div style="z-index:2000000000;position:relative;width:400px;height:580px;margin:0 auto"><iframe title="recaptcha challenge expires in two minutes" name="c-fixture" src="/recaptcha/api2/bframe?hl=en&k=fixture" style="width:400px;height:580px" frameborder="0"></iframe></div>
 </div>
-<script>
+`}<script>
   const MODE = ${JSON.stringify(mode)};
   const v = (id) => document.getElementById(id).value.trim();
   const yesno = {};
