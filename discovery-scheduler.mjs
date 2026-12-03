@@ -13,6 +13,17 @@
 
 import { FRESH_DAYS } from "./fresh.mjs";
 import { stateCode, stateName } from "./near.mjs";
+import fs from "node:fs";
+import path from "node:path";
+import { boardUrl } from "./seedboards.mjs";
+
+let _boardsMod = null;
+async function loadBoardsParsers() {
+  if (_boardsMod) return _boardsMod;
+  process.env.BOARDS_IMPORT_ONLY = "1";
+  _boardsMod = await import("./boards.mjs");
+  return _boardsMod;
+}
 
 function wanted(title, titles, excludes) {
   const t = String(title ?? "").toLowerCase();
@@ -23,6 +34,254 @@ function wanted(title, titles, excludes) {
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
+const MAX_STATE_AGE_MS = 60 * DAY;
+
+/** Load persisted per-board scheduler state (ETag, Last-Modified, tier, backoff) from disk. */
+export function loadSchedulerState(filePath) {
+  const map = new Map();
+  if (!filePath) return map;
+  try {
+    if (!fs.existsSync(filePath)) return map;
+    const raw = JSON.parse(fs.readFileSync(filePath, "utf8"));
+    const entries = raw && typeof raw === "object" && raw.boards && typeof raw.boards === "object"
+      ? Object.entries(raw.boards)
+      : [];
+    for (const [k, v] of entries) {
+      if (k && v && typeof v === "object") map.set(k, v);
+    }
+  } catch {
+    // Corrupt or unreadable cache starts fresh without failing the run.
+  }
+  return map;
+}
+
+/** Atomically persist per-board scheduler state to disk, pruning entries untouched for 60+ days. */
+export function saveSchedulerState(filePath, stateMap, now = Date.now()) {
+  if (!filePath || !(stateMap instanceof Map)) return false;
+  try {
+    const dir = path.dirname(filePath);
+    if (dir && dir !== ".") fs.mkdirSync(dir, { recursive: true });
+    const boards = {};
+    for (const [k, v] of stateMap.entries()) {
+      if (!v || typeof v !== "object") continue;
+      if (v.lastCheckedAt && now - v.lastCheckedAt > MAX_STATE_AGE_MS) continue;
+      boards[k] = v;
+    }
+    const tmp = `${filePath}.tmp.${process.pid}`;
+    fs.writeFileSync(tmp, JSON.stringify({ v: 1, savedAt: new Date(now).toISOString(), boards }), "utf8");
+    fs.renameSync(tmp, filePath);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Fetch and parse one employer ATS board across all supported ATS platforms
+ * with conditional ETag / Last-Modified headers (304 short-circuit).
+ */
+export async function fetchAtsBoard(board, { headers = {}, fetchImpl = fetch, timeoutMs = 12_000 } = {}) {
+  const ats = String(board?.ats ?? "").toLowerCase();
+  const token = String(board?.token ?? "").trim();
+  if (!ats || !token) return { status: 0, error: "invalid_board", jobs: [] };
+
+  const reqHeaders = { Accept: "application/json, text/xml, text/html;q=0.8", "User-Agent": "ApplyNow", ...headers };
+  let url = null;
+  let mode = "json";
+  let host = "";
+
+  switch (ats) {
+    case "greenhouse":
+      url = `https://boards-api.greenhouse.io/v1/boards/${encodeURIComponent(token)}/jobs`;
+      break;
+    case "lever":
+      url = `https://api.lever.co/v0/postings/${encodeURIComponent(token)}?mode=json`;
+      break;
+    case "ashby":
+      url = `https://api.ashbyhq.com/posting-api/job-board/${encodeURIComponent(token)}`;
+      break;
+    case "smartrecruiters":
+      url = `https://api.smartrecruiters.com/v1/companies/${encodeURIComponent(token)}/postings?limit=100`;
+      break;
+    case "workable":
+      url = `https://apply.workable.com/api/v1/widget/accounts/${encodeURIComponent(token)}`;
+      break;
+    case "bamboohr":
+      host = `${token}.bamboohr.com`;
+      url = `https://${host}/careers/list`;
+      break;
+    case "breezy":
+      host = `${token}.breezy.hr`;
+      url = `https://${host}/json`;
+      break;
+    case "personio":
+      host = `${token}.jobs.personio.${board.pod || "com"}`;
+      url = `https://${host}/xml`;
+      mode = "text";
+      break;
+    case "rippling":
+      url = `https://api.rippling.com/platform/api/ats/v1/board/${encodeURIComponent(token)}/jobs`;
+      break;
+    case "recruitee":
+      url = `https://${token}.recruitee.com/api/offers/`;
+      break;
+    case "pinpoint":
+      url = `https://${token}.pinpointhq.com/postings.json`;
+      break;
+    case "teamtailor":
+      url = `https://${token}.teamtailor.com/jobs.rss`;
+      mode = "text";
+      break;
+    case "jazzhr":
+      host = `${token}.applytojob.com`;
+      url = `https://${host}/apply`;
+      mode = "text";
+      break;
+    case "jobvite":
+      url = `https://jobs.jobvite.com/${encodeURIComponent(token)}`;
+      mode = "text";
+      break;
+    case "paylocity":
+      url = `https://recruiting.paylocity.com/Recruiting/Jobs/All/${encodeURIComponent(token)}`;
+      mode = "text";
+      break;
+    case "eightfold":
+      host = `${token}.eightfold.ai`;
+      url = `https://${host}/api/apply/v2/jobs?domain=${encodeURIComponent(token)}&start=0&num=50`;
+      break;
+    default:
+      url = boardUrl(board);
+      mode = "text";
+      try { host = url ? new URL(url).hostname : ""; } catch { host = ""; }
+      break;
+  }
+
+  if (!url) return { status: 0, error: "no_url", jobs: [] };
+  try {
+    const res = await fetchImpl(url, { headers: reqHeaders, signal: AbortSignal.timeout(timeoutMs) });
+    const etag = res.headers?.get?.("etag") ?? null;
+    const lastModified = res.headers?.get?.("last-modified") ?? null;
+    if (res.status === 304) return { notModified: true, status: 304, etag, lastModified, jobs: [] };
+    if (!res.ok) return { status: res.status, error: `http_${res.status}`, etag, lastModified, jobs: [] };
+    const raw = mode === "json" ? await res.json().catch(() => null) : await res.text().catch(() => "");
+    const B = ["greenhouse", "lever", "ashby", "smartrecruiters", "workable"].includes(ats)
+      ? null
+      : await loadBoardsParsers();
+    let jobs = [];
+    switch (ats) {
+      case "greenhouse":
+        jobs = (Array.isArray(raw?.jobs) ? raw.jobs : []).map((j) => ({ id: String(j.id ?? ""), title: j.title ?? "", location: j.location?.name ?? "", url: j.absolute_url ?? "", posted_at: j.updated_at ?? j.first_published ?? null }));
+        break;
+      case "lever":
+        jobs = (Array.isArray(raw) ? raw : []).map((j) => ({ id: String(j.id ?? ""), title: j.text ?? "", location: j.categories?.location ?? "", url: j.hostedUrl ?? "", posted_at: j.createdAt ? new Date(j.createdAt).toISOString() : null }));
+        break;
+      case "ashby":
+        jobs = (Array.isArray(raw?.jobs) ? raw.jobs : []).map((j) => ({ id: String(j.id ?? ""), title: j.title ?? "", location: j.location ?? "", url: j.jobUrl ?? "", posted_at: j.publishedAt ?? null }));
+        break;
+      case "smartrecruiters":
+        jobs = (Array.isArray(raw?.content) ? raw.content : []).map((j) => ({ id: String(j.id ?? ""), title: j.name ?? "", location: [j.location?.city, j.location?.region, j.location?.country].filter(Boolean).join(", "), url: j.ref ?? `https://jobs.smartrecruiters.com/${token}/${j.id}`, posted_at: j.releasedDate ?? null }));
+        break;
+      case "workable":
+        jobs = (Array.isArray(raw?.jobs) ? raw.jobs : []).map((j) => ({ id: String(j.shortcode ?? ""), title: j.title ?? "", location: [j.city, j.state, j.country].filter(Boolean).join(", "), url: j.url ?? "", posted_at: j.published_on ?? null }));
+        break;
+      case "bamboohr": jobs = B.readBamboo(raw, host); break;
+      case "breezy": jobs = B.readBreezy(raw, host); break;
+      case "personio": jobs = B.readPersonio(raw, host); break;
+      case "rippling": jobs = B.readRippling(raw, token); break;
+      case "recruitee": jobs = B.readRecruitee(raw); break;
+      case "pinpoint": jobs = B.readPinpoint(raw); break;
+      case "teamtailor": jobs = B.readTeamtailor(raw); break;
+      case "jazzhr": jobs = B.readJazz(raw, host); break;
+      case "jobvite": jobs = B.readJobvite(raw, token); break;
+      case "paylocity": jobs = B.readPaylocity(raw); break;
+      case "icims": jobs = B.readIcims(raw, host); break;
+      case "adp": jobs = B.readAdp(raw, token, board.site || "19000101_000001"); break;
+      case "ukg": jobs = B.readUkg(raw, host, board.site || ""); break;
+      case "dayforce": jobs = B.readDayforce(raw, host); break;
+      case "taleo": jobs = B.readTaleo(raw, host); break;
+      case "avature": jobs = B.readAvature(raw, host); break;
+      case "brassring": jobs = B.readBrassRing(raw); break;
+      case "cornerstone": jobs = B.readCornerstone(raw, host); break;
+      case "eightfold": jobs = B.readEightfold(raw, host); break;
+      default: jobs = []; break;
+    }
+    return { status: res.status, etag, lastModified, jobs };
+  } catch (e) {
+    return { status: 0, error: String(e?.message ?? e).slice(0, 80), jobs: [] };
+  }
+}
+
+/**
+ * Unify and deduplicate opportunities across all five ApplyNow discovery channels:
+ *   1. cold_catalog (3.42M-employer cold tier shortlist / activated sites)
+ *   2. ats_catalog  (115,437-board ATS catalog via scheduler)
+ *   3. freehire     (FreeHire public employer-direct ATS search)
+ *   4. employer_direct (existing direct careers / company_candidates discovery)
+ *   5. external_feeds  (supported public feeds & ZipRecruiter)
+ *
+ * Deduplicates by canonical URL and normalized (company, title, location) key,
+ * prioritizing application-ready direct ATS listings and fresher postings.
+ */
+export function unifyDiscoverySources({
+  coldCatalog = [],
+  atsCatalog = [],
+  freehire = [],
+  employerDirect = [],
+  externalFeeds = [],
+  existingKeys = [],
+} = {}) {
+  const channels = [
+    ["ats_catalog", atsCatalog, 5],
+    ["employer_direct", employerDirect, 4],
+    ["freehire", freehire, 3],
+    ["external_feeds", externalFeeds, 2],
+    ["cold_catalog", coldCatalog, 1],
+  ];
+  const seenUrl = new Set();
+  const seenTuple = new Set(existingKeys);
+  const items = [];
+  const byChannel = {};
+  let duplicatesDropped = 0;
+
+  for (const [channel, list, rank] of channels) {
+    let kept = 0;
+    for (const raw of list ?? []) {
+      if (!raw || typeof raw !== "object") continue;
+      const company = String(raw.company ?? raw.name ?? "").trim();
+      const title = String(raw.title ?? "").trim();
+      const url = String(raw.apply_url ?? raw.url ?? raw.careers_url ?? "").trim();
+      const normUrl = url ? url.replace(/#.*$/, "").replace(/\/+$/, "").toLowerCase() : "";
+      const normCo = company.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+      const normTitle = title.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+      const normLoc = String(raw.location ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+      const tupleKey = normTitle ? `${normCo}|${normTitle}|${normLoc}` : normCo ? `employer|${normCo}` : normUrl;
+      if (!tupleKey) continue;
+
+      if ((normUrl && seenUrl.has(normUrl)) || seenTuple.has(tupleKey)) {
+        duplicatesDropped++;
+        continue;
+      }
+      if (normUrl) seenUrl.add(normUrl);
+      seenTuple.add(tupleKey);
+      kept++;
+      items.push({
+        ...raw,
+        channel,
+        channelRank: rank,
+        dedupeKey: tupleKey,
+        applicationReady: Boolean(normUrl && /^https?:\/\//.test(normUrl) && title),
+      });
+    }
+    byChannel[channel] = kept;
+  }
+
+  items.sort((a, b) =>
+    Number(b.applicationReady) - Number(a.applicationReady) ||
+    b.channelRank - a.channelRank ||
+    (Date.parse(b.posted_at ?? "") || 0) - (Date.parse(a.posted_at ?? "") || 0),
+  );
+  return { items, byChannel, duplicatesDropped, totalUnique: items.length };
+}
 
 /** Default backoff intervals for inactive/failing boards. */
 export const INACTIVE_BACKOFF_MS = [

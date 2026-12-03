@@ -34,6 +34,7 @@ import fs from "node:fs";
 import { memberActAs } from "./enginecreds.mjs";
 
 export const SUPPORTED = ["workday", "greenhouse", "lever", "ashby", "smartrecruiters", "workable"];
+export const CORE_COMPANIES_ATS = new Set(SUPPORTED);
 export const ALL_SUPPORTED = [
   ...SUPPORTED,
   "bamboohr", "paylocity", "icims", "adp", "ukg", "dayforce", "taleo",
@@ -93,35 +94,50 @@ export function boardUrl(b) {
  *   seed   loadSeed()
  *   known  the owner's companies rows { ats, token, site } (on and off)
  */
-export function seedPlan(seed, known, { cap = CAP, supported = SUPPORTED } = {}) {
+export function seedPlan(seed, known, { cap = CAP, supported = ALL_SUPPORTED, knownCandidateUrls = [] } = {}) {
   const have = new Set(known.map(boardId));
+  const haveUrls = new Set(knownCandidateUrls.map((u) => String(u ?? "").replace(/#.*$/, "").replace(/\/+$/, "").toLowerCase()));
   const by = {};
   const fresh = [];
   const once = new Set();
   for (const b of seed) {
     if (!supported.includes(b.ats)) continue;
     if (b.ats === "workday" && !(b.pod && b.site)) continue;
+    const url = boardUrl(b);
+    if (!url) continue;
     // The list itself names a few boards twice (letter case): once only.
     if (once.has(boardId(b))) continue;
     once.add(boardId(b));
     const s = (by[b.ats] ??= { listed: 0, known: 0, new: 0 });
     s.listed++;
-    if (have.has(boardId(b))) { s.known++; continue; }
+    const normUrl = url.replace(/\/+$/, "").toLowerCase();
+    if (have.has(boardId(b)) || haveUrls.has(normUrl)) { s.known++; continue; }
     s.new++;
     fresh.push(b);
   }
   fresh.sort((a, b) => b.jobs - a.jobs);
-  return { by, newTotal: fresh.length, add: fresh.slice(0, Math.max(0, cap)) };
+  const add = fresh.slice(0, Math.max(0, cap));
+  const addCompanies = add.filter((b) => CORE_COMPANIES_ATS.has(b.ats));
+  const addCandidates = add.filter((b) => !CORE_COMPANIES_ATS.has(b.ats));
+  return { by, newTotal: fresh.length, add, addCompanies, addCandidates };
 }
 
 /** A companies row for one seed board. */
 export const rowOf = (b) => ({ ats: b.ats, token: b.token, pod: b.pod, site: b.site, name: String(b.name ?? b.token).slice(0, 120), enabled: true, careers_url: `${boardUrl(b)}${MARK}`, last_error: null });
 
+/** A company_candidates row for extended ATS platforms in ALL_SUPPORTED beyond the 6 core tables. */
+export const candidateRowOf = (b) => ({
+  name: String(b.name ?? b.token).slice(0, 120),
+  careers_url: `${boardUrl(b)}${MARK}`,
+  status: "pending",
+  note: `seed:${b.ats}`,
+});
+
 /**
  * The run's part: counts always; rows added only when `apply` and the
  * switch is on, in the owner's round. `db(path, init)` is the run's
  * database helper; `allRows(db, path, max)` pages.mjs's.
- * Answers { by, newTotal, added, failed, mode }.
+ * Answers { by, newTotal, added, addedCompanies, addedCandidates, failed, mode }.
  */
 export async function seedBoards({ db, allRows, apply, env = process.env, owner = !memberActAs(env), log = console.log, seed = null, now = Date.now() }) {
   const off = String(env.SEED_BOARDS ?? "").toLowerCase() === "false";
@@ -129,32 +145,65 @@ export async function seedBoards({ db, allRows, apply, env = process.env, owner 
   const list = seed ?? loadSeed();
   const known = await allRows(db, "companies?select=ats,token,site", 50000).catch(() => null);
   if (!known) { log("seed boards: the owner's boards could not be read; nothing compared or added."); return { mode: "unreadable" }; }
+  const knownCands = await allRows(db, "company_candidates?select=careers_url", 50000).catch(() => []);
+  const knownCandidateUrls = Array.isArray(knownCands) ? knownCands.map((r) => r?.careers_url).filter(Boolean) : [];
   // An unset repository variable arrives as "": the default then.
   const asked = Number(env.SEED_BOARDS_CAP);
   const cap = String(env.SEED_BOARDS_CAP ?? "").trim() !== "" && Number.isFinite(asked) ? Math.max(0, Math.min(MAX_CAP, Math.floor(asked))) : CAP;
-  const plan = seedPlan(list, known, { cap });
+  const plan = seedPlan(list, known, { cap, supported: ALL_SUPPORTED, knownCandidateUrls });
   const mode = off ? "off" : !apply ? "report" : "save";
   let added = 0;
+  let addedCompanies = 0;
+  let addedCandidates = 0;
   let failed = 0;
   let stopped = null;
   if (mode === "save" && plan.add.length) {
-    const rows = plan.add.map(rowOf);
-    for (let i = 0; i < rows.length; i += 50) {
-      const part = rows.slice(i, i + 50);
+    const companyRows = plan.addCompanies.map(rowOf);
+    for (let i = 0; i < companyRows.length; i += 50) {
+      const part = companyRows.slice(i, i + 50);
       try {
         await db("companies", { method: "POST", headers: { Prefer: "return=minimal" }, body: JSON.stringify(part) });
         added += part.length;
+        addedCompanies += part.length;
       } catch (e) {
         // A board added meanwhile refuses the whole batch (409, the unique
         // rule): each is then tried alone, and one refused is only that one.
         // Any other refusal stops the run's additions, said as it is.
         if (!/DB 409/.test(String(e?.message ?? e))) { stopped = String(e?.message ?? e).slice(0, 40); break; }
         for (const r of part) {
-          try { await db("companies", { method: "POST", headers: { Prefer: "return=minimal" }, body: JSON.stringify([r]) }); added++; } catch { failed++; }
+          try { await db("companies", { method: "POST", headers: { Prefer: "return=minimal" }, body: JSON.stringify([r]) }); added++; addedCompanies++; } catch { failed++; }
+        }
+      }
+    }
+    if (!stopped && plan.addCandidates.length) {
+      const candRows = plan.addCandidates.map(candidateRowOf);
+      for (let i = 0; i < candRows.length; i += 50) {
+        const part = candRows.slice(i, i + 50);
+        try {
+          await db("company_candidates?on_conflict=user_id,careers_url", {
+            method: "POST",
+            headers: { Prefer: "resolution=ignore-duplicates,return=minimal" },
+            body: JSON.stringify(part),
+          });
+          added += part.length;
+          addedCandidates += part.length;
+        } catch (e) {
+          if (!/DB 409/.test(String(e?.message ?? e))) { stopped = String(e?.message ?? e).slice(0, 40); break; }
+          for (const r of part) {
+            try {
+              await db("company_candidates?on_conflict=user_id,careers_url", {
+                method: "POST",
+                headers: { Prefer: "resolution=ignore-duplicates,return=minimal" },
+                body: JSON.stringify([r]),
+              });
+              added++;
+              addedCandidates++;
+            } catch { failed++; }
+          }
         }
       }
     }
   }
   log(`seed boards (openapply list, MIT): by system ${JSON.stringify(plan.by)}; new ${plan.newTotal}; ${mode === "save" ? `added ${added} (cap ${cap})${failed ? `, refused ${failed}` : ""}${stopped ? `; stopped: ${stopped}` : ""} at ${new Date(now).toISOString()}` : mode === "off" ? `switched off (SEED_BOARDS=false): would add ${plan.add.length}` : `report only: would add ${plan.add.length} (cap ${cap})`}`);
-  return { by: plan.by, newTotal: plan.newTotal, added, failed, mode };
+  return { by: plan.by, newTotal: plan.newTotal, added, addedCompanies, addedCandidates, failed, mode };
 }

@@ -459,6 +459,47 @@ export async function zipStoppedThisRun(file = ZIP_NOTE()) {
   const fs = await import("node:fs");
   try { const t = fs.readFileSync(file, "utf8").trim(); return t === "refused" || t === "limited" ? t : null; } catch { return null; }
 }
+
+/**
+ * Build a secure per-member external OAuth bearer-token reader for feeds.mjs.
+ * Calls the engine-authenticated `/api/public/accounts/token` endpoint using
+ * `x-engine-key` (and `x-act-as` for non-owner members). Returns `{ ok, token }`
+ * or `{ ok: false, token: null }` when unconfigured, disconnected, or paused by START/STOP.
+ */
+export function makeExternalAuthReader({
+  panelUrl = process.env.APP_URL || process.env.PANEL_URL || "",
+  engineKey = process.env.ENGINE_API_KEY || "",
+  actAs = null,
+  fetchImpl = fetch,
+  timeoutMs = 8000,
+} = {}) {
+  const base = String(panelUrl ?? "").replace(/\/+$/, "");
+  const key = String(engineKey ?? "").trim();
+  return async function readExternalAuth(provider = "ziprecruiter") {
+    if (!base || !key) return { ok: false, token: null, reason: "unconfigured" };
+    try {
+      const headers = {
+        "Content-Type": "application/json",
+        "x-engine-key": key,
+        ...(actAs ? { "x-act-as": actAs } : {}),
+      };
+      const res = await fetchImpl(`${base}/api/public/accounts/token`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ provider }),
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+      if (!res.ok) return { ok: false, token: null, reason: `http_${res.status}` };
+      const json = await res.json().catch(() => null);
+      if (json?.ok && typeof json.token === "string" && json.token) {
+        return { ok: true, token: json.token, scopes: Array.isArray(json.scopes) ? json.scopes : [] };
+      }
+      return { ok: false, token: null, reason: json?.reason ?? "unavailable" };
+    } catch {
+      return { ok: false, token: null, reason: "network_error" };
+    }
+  };
+}
 /**
  * One person's ZipRecruiter search, with its switches, its record and its
  * waits. `io` is how it reads and writes (the database, the search itself,
@@ -611,6 +652,9 @@ export async function zipSearchForMembers({
     const wrappedIo = {
       read: () => baseIo.read(),
       write: (row) => baseIo.write(row),
+      ...(typeof baseIo.readExternalAuth === "function"
+        ? { readExternalAuth: (provider) => baseIo.readExternalAuth(provider) }
+        : {}),
       stoppedThisRun: async () => sharedStop ?? (await baseIo.stoppedThisRun?.()) ?? null,
       noteStopped: async (how) => {
         sharedStop = how;
@@ -670,6 +714,7 @@ async function fromZipRecruiter(titles, excludes, where, tally, sources, config 
       search: async (o) => (await import("./zipmcp.mjs")).runSearch(o),
       stoppedThisRun: () => zipStoppedThisRun(),
       noteStopped: async (how) => { if (ZIP_NOTE()) fs.writeFileSync(ZIP_NOTE(), how); },
+      readExternalAuth: makeExternalAuthReader({ actAs: null }),
     },
   });
 }
@@ -730,7 +775,7 @@ if (process.env.FEEDS_IMPORT_ONLY !== "1") {
   const titles = (cfg?.titles ?? []).filter(Boolean);
   const excludes = (cfg?.exclude_titles ?? []).filter(Boolean);
   // The town is the owner's; it is used in the request and not printed.
-  const [prof] = (await db("profile?id=eq.1&select=city,state")) ?? [];
+  const [prof] = (await db("profile?id=eq.1&select=city,state,autopilot")) ?? [];
   const where = prof?.city && prof?.state ? `${prof.city}, ${prof.state}` : String(prof?.state ?? "");
 
   const tally = { read: 0, errors: [] };
@@ -762,6 +807,21 @@ if (process.env.FEEDS_IMPORT_ONLY !== "1") {
   }
 
   // asr/disc: every approved person's own titles too (forOthers, above).
+  const activeMembers = [{
+    id: "owner",
+    user_id: "owner",
+    autopilot: prof?.autopilot !== false,
+    titles,
+    excludes,
+    state: prof?.state ?? null,
+    remote_only: cfg?.remote_only === true,
+    include_remote: cfg?.include_remote !== false,
+    same_state_only: cfg?.same_state_only === true,
+    same_country_only: cfg?.same_country_only !== false,
+    employment_types: cfg?.employment_types ?? null,
+    employment_unknown: cfg?.employment_unknown !== false,
+    salary_floor: cfg?.salary_floor ?? 0,
+  }];
   if (process.env.FEEDS_EVERYONE !== "false") {
     process.env.FORUSERS_IMPORT_ONLY = "1";
     const fu = await import("./forusers.mjs").catch(() => null);
@@ -779,8 +839,7 @@ if (process.env.FEEDS_IMPORT_ONLY !== "1") {
     hits.push(...theirs.hits);
     console.log(`other people: ${theirs.people} (held back: test account or autopilot off ${theirs.held}), with titles of their own ${theirs.titled}; matching their titles and fresh: ${JSON.stringify(theirs.bySource)}; the owner's own employers stay first`);
     if (theirs.errors.length) console.log(`their errors: ${JSON.stringify(theirs.errors.slice(0, 8))}`);
-    if (process.env.ZIPRECRUITER === "on" && ids.length) {
-      const fs = await import("node:fs");
+    if (ids.length) {
       const memberSpecs = [];
       for (const id of ids.slice(0, 30)) {
         if (fu?.TEST_IDS?.has(id)) continue;
@@ -791,14 +850,27 @@ if (process.env.FEEDS_IMPORT_ONLY !== "1") {
         const mWhere = mProf?.city && mProf?.state ? `${mProf.city}, ${mProf.state}` : String(mProf?.state ?? "");
         memberSpecs.push({
           id,
+          user_id: id,
           autopilot: true,
           titles: mCfg.titles ?? [],
           exclude_titles: mCfg.exclude_titles ?? [],
+          excludes: mCfg.exclude_titles ?? [],
           sources: mCfg.sources ?? [],
           where: mWhere,
           config: { ...mCfg, state: mProf?.state ?? null },
+          state: mProf?.state ?? null,
+          remote_only: mCfg.remote_only === true,
+          include_remote: mCfg.include_remote !== false,
+          same_state_only: mCfg.same_state_only === true,
+          same_country_only: mCfg.same_country_only !== false,
+          employment_types: mCfg.employment_types ?? null,
+          employment_unknown: mCfg.employment_unknown !== false,
+          salary_floor: mCfg.salary_floor ?? 0,
         });
       }
+      activeMembers.push(...memberSpecs);
+      if (process.env.ZIPRECRUITER === "on" && memberSpecs.length) {
+      const fs = await import("node:fs");
       const zipAll = await zipSearchForMembers({
         members: memberSpecs,
         env: process.env,
@@ -813,11 +885,71 @@ if (process.env.FEEDS_IMPORT_ONLY !== "1") {
             search: async (o) => (await import("./zipmcp.mjs")).runSearch(o),
             stoppedThisRun: () => zipStoppedThisRun(),
             noteStopped: async (how) => { if (ZIP_NOTE()) fs.writeFileSync(ZIP_NOTE(), how); },
+            readExternalAuth: makeExternalAuthReader({ actAs: id }),
           };
         },
       });
       hits.push(...zipAll.hits);
       console.log(`ziprecruiter (other people): eligible ${zipAll.membersEligible}, searched ${zipAll.membersSearched}, stood aside ${zipAll.membersStoodAside}, calls ${zipAll.totalCalls}, postings ${zipAll.totalPostingsRead}, kept ${zipAll.totalKept}`);
+      }
+    }
+  }
+
+  // FreeHire public employer-direct ATS search (freehire.mjs): shared query cache,
+  // member-specific filtering, START/STOP enforcement, zero extra cost.
+  if (String(process.env.FREEHIRE ?? "").toLowerCase() !== "false") {
+    try {
+      const { runSharedFreehireDiscovery } = await import("./freehire.mjs");
+      const fh = await runSharedFreehireDiscovery({ members: activeMembers, directAtsOnly: true, limitPerQuery: 50 });
+      let fhKept = 0;
+      for (const [mid, res] of fh.perMember.entries()) {
+        if (res.skipped) continue;
+        for (const item of res.items) {
+          fhKept++;
+          const link = boardLink(item.apply_url) ?? boardLink(item.url) ?? item.url ?? null;
+          hits.push({ name: item.company, source: "freehire", ...(link ? { link } : {}), ...(mid !== "owner" ? { other: true } : {}) });
+        }
+      }
+      bySource.freehire = fhKept;
+      console.log(`freehire: queries ${fh.uniqueQueries} (net ${fh.networkCalls}, cached ${fh.cacheHits}), kept ${fhKept}${fh.rateLimited ? " (rate limited)" : ""}`);
+    } catch (e) {
+      tally.errors.push(`freehire: ${String(e?.message ?? e).slice(0, 40)}`);
+    }
+  }
+
+  // Scheduled 115k-board ATS catalog discovery (discovery-scheduler.mjs) with
+  // persistent ETag/backoff state across runs and active-member fan-out.
+  if (String(process.env.CATALOG_SCHEDULER ?? "").toLowerCase() !== "false") {
+    try {
+      const { loadSeed } = await import("./seedboards.mjs");
+      const { loadSchedulerState, saveSchedulerState, runScheduledDiscovery, fetchAtsBoard } = await import("./discovery-scheduler.mjs");
+      const stateFile = process.env.SCHEDULER_STATE_FILE || "";
+      const maxBoards = Math.max(0, Math.min(200, Number(process.env.SCHEDULER_MAX_BOARDS || 40) || 40));
+      if (maxBoards > 0) {
+        const stateMap = loadSchedulerState(stateFile);
+        const sched = await runScheduledDiscovery({
+          boards: loadSeed(),
+          members: activeMembers,
+          stateMap,
+          fetchBoard: (b, o) => fetchAtsBoard(b, o),
+          maxBoards,
+          maxConcurrency: 8,
+        });
+        if (stateFile) saveSchedulerState(stateFile, sched.stateMap);
+        let schedKept = 0;
+        for (const [mid, bucket] of sched.perMember.entries()) {
+          if (bucket.skipped) continue;
+          for (const item of bucket.items) {
+            schedKept++;
+            const link = boardLink(item.url) ?? item.url ?? null;
+            hits.push({ name: item.company, source: `catalog:${item.ats}`, ...(link ? { link } : {}), ...(mid !== "owner" ? { other: true } : {}) });
+          }
+        }
+        bySource.catalog_scheduler = schedKept;
+        console.log(`catalog scheduler: selected ${sched.stats.selected}, fetched ${sched.stats.fetched}, 304 ${sched.stats.notModified}, inactive ${sched.stats.inactiveDetected}, qualified ${sched.stats.qualifiedListings} in ${Math.round(sched.stats.durationMs / 100) / 10}s`);
+      }
+    } catch (e) {
+      tally.errors.push(`catalog_scheduler: ${String(e?.message ?? e).slice(0, 40)}`);
     }
   }
 

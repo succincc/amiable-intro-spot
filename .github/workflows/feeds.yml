@@ -53,6 +53,12 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "20"
+      - name: Restore discovery scheduler state
+        uses: actions/cache/restore@v4
+        with:
+          path: .feeds
+          key: feeds-scheduler-state-${{ github.run_id }}
+          restore-keys: feeds-scheduler-state-
       - name: Read the feeds
         env:
           SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co
@@ -75,5 +81,15 @@ jobs:
           # SEED_BOARDS_CAP (default 200) new boards a saving run.
           SEED_BOARDS: ${{ vars.SEED_BOARDS }}
           SEED_BOARDS_CAP: ${{ vars.SEED_BOARDS_CAP }}
+          SCHEDULER_STATE_FILE: .feeds/scheduler-state.json
+          SCHEDULER_MAX_BOARDS: ${{ vars.SCHEDULER_MAX_BOARDS }}
+          APP_URL: https://applynow.lol
+          ENGINE_API_KEY: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_API_KEY || '' }}
           APPLY: ${{ github.event_name == 'schedule' || github.event.inputs.apply == 'true' }}
         run: node forusers.mjs feeds.mjs
+      - name: Save discovery scheduler state
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: .feeds
+          key: feeds-scheduler-state-${{ github.run_id }}

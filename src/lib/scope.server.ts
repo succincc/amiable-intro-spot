@@ -19,6 +19,7 @@ export const OWN_TABLES = new Set([
   "application_evidence", "recruiter_intro_auth", "recruiter_visibility",
   "member_setup",
   "support_reports",
+  "external_account_connections",
 ]);
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

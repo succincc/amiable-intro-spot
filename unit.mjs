@@ -6617,7 +6617,7 @@ quiet.hideJob({ company: "ZQ" });
     /[?&]x-engine-key=|engine_key=/i.test(rd(".github/workflows/watch.yml") + rd(".github/workflows/mail.yml") + crumbs),
     guarded,
     routes.length,
-  ], [true, true, true, false, false, true, 13]);
+  ], [true, true, true, false, false, true, 14]);
 }
 {
   // clockcheck.mjs asks the live clock route without the key only when the
@@ -14793,7 +14793,7 @@ if (process.features?.typescript) {
   ], [115437, 24, 4, true, "https://acme.wd5.myworkdayjobs.com/Ext"]);
   const seed = [
     { ats: "greenhouse", token: "alpha", jobs: 5 }, { ats: "greenhouse", token: "beta", jobs: 50 }, { ats: "lever", token: "gamma", jobs: 9 }, { ats: "ashby", token: "Delta", jobs: 1 },
-    { ats: "workday", token: "eps", pod: "wd1", site: "Ext", jobs: 7 }, { ats: "workday", token: "zeta", pod: null, site: null, jobs: 99 }, { ats: "recruitee", token: "eta", jobs: 80 },
+    { ats: "workday", token: "eps", pod: "wd1", site: "Ext", jobs: 7 }, { ats: "workday", token: "zeta", pod: null, site: null, jobs: 99 }, { ats: "unsupported_ats", token: "eta", jobs: 80 },
   ].map((b) => ({ pod: null, site: null, name: b.token, ...b }));
   const known = [{ ats: "greenhouse", token: "ALPHA", site: null }, { ats: "ashby", token: "delta", site: null, enabled: false }];
   const plan = SB.seedPlan(seed, known, { cap: 2 });
