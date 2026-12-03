@@ -62,7 +62,7 @@ Where eligible postings are lost, from those counts:
 | 4 | employer_system listed but never read | | no defect | measurement 3 |
 | 5 | Freshness: Workday answered "slow down" 80% | a slow-down from one Workday host holds the whole system back for the time asked (5 s default, at most 10 s), bounded to 2 min a run; other systems not held; counts by status and Retry-After printed | tested (isolated) | `cadence.mjs` `politeClient` `groupCoolMs`/`groupCoolBudgetMs` (off by default for other callers), `quick.mjs` `QUICK_GROUP_COOL_MS` (10 s, 0 = off) and the log line "quick, slow-down answers: {...}". unit check with a fake clock: the second Workday host waits 10 s after the first's 503; a non-Workday host does not; off and budget-spent cases unchanged. Whether it lowers the 80% is for production to show (slot request 2) |
 | 6 | Cross-source identity, ATS URL preferred | | open | |
-| 7 | Expired-post detection | | open | |
+| 7 | Expired-post detection | a waiting row (new, queued, review) whose own Greenhouse/Lever/Ashby board's whole list no longer shows its number is set aside before an application is spent on it; claimed or sent rows never touched; other boards, employer domains and Workday's paged lists left alone; report runs only count | tested (isolated) | `delisted.mjs`, `quick.mjs` `onFull` (`QUICK_DELISTED=false` off). unit: 7 cases (board and number only, coverage guard 90%, cap 25, another board/system/domain untouched) and the hand-on only after a whole list answered 200. Production structure: `loadtest/discover/delisted-e2e.mjs disc4_x` (every migration, RLS on, PostgREST, `node forusers.mjs quick.mjs`, one board on loopback): saving run closes exactly the two waiting gone rows (one per person, each in their own rows), leaves the listed rows, an `applying` and an `applied` row untouched: PASS; report run changes nothing and counts 1 each: PASS |
 | 8 | Wider free coverage (ATS public boards, schema.org, local employers, remote by state) | | open | |
 
 ## A change that can lower sending
@@ -92,6 +92,8 @@ person removes or rewords that exclusion in their search settings.
    "quick, slow-down answers: {...}" (429 vs 503, Retry-After, group
    cool-downs) and "titles wanted only under another spelling: N".
    The scheduled runs every 2 h then give the before/after over a day.
+   Also per person "no longer on their board, closed (would close) N":
+   rows a saving run would set aside (new; before: 0 by construction).
 3. `discover.yml`, ref main, inputs `mode=report`. About 8 min. Reads
    sites under robots rules, as every run; writes its `discovery_rounds`
    count rows, as every run; saves nothing. Before (47022107678): title
@@ -115,12 +117,6 @@ relevant to targets" against the 11,302 and 13,131 above.
 - Sweep coverage: 526 employers left unread by person 1's 22 rounds and 4
   rounds ended by the panel host; needs a panel change (smaller rounds or a
   resume point), published by Lovable.
-- Expired-post detection on full-list boards (Greenhouse, Lever, Ashby):
-  `quick.mjs` already knows which ids a full list no longer shows
-  (`afterRead`, `result.full`); a queued row of that board whose id is gone
-  could be set aside before an application slot is spent on it. Not built:
-  the write must never touch a row being claimed, which needs the claim's
-  states read first.
 - Wider free coverage (new ATS public boards, schema.org on independent
   pages, local employers): not started; natcat's NJ conversion shows
   "unsupported platform" 596 of 976 as the largest loss, its systems not
