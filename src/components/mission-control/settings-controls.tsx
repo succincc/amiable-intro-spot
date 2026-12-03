@@ -105,7 +105,8 @@ export function SettingsSection({ name, isOwner = false }: { name: SettingsSecti
         <Block title="Email connection" open><GmailSettings /></Block>
         <EmailBlock initial={profile} open={false} />
         <ApplyingBlock initial={profile} />
-        <AgentBlock />
+        {/* Owner rule (Genesis): no browser extension is offered to members; owner-only. */}
+        {isOwner ? <AgentBlock /> : null}
         <YourDataBlock />
         <Block title="My archive"><ArchiveCard /></Block>
         <div className="pt-2">
@@ -159,7 +160,7 @@ export function SettingsControls({ advanced = false, isOwner = false, gmailBanne
       <SearchEssentials technical initial={q.data.search} profile={q.data.profile} />
       <EmailBlock initial={q.data.profile} open={false} />
       <Block title="Calling (optional, paid by the person)"><CallingExtra initial={q.data.profile as unknown as Record<string, unknown>} /></Block>
-      <AgentBlock />
+      {isOwner ? <AgentBlock /> : null}
       <VisibilityCard />
       <YourDataBlock />
       <Block title="My archive"><ArchiveCard /></Block>
