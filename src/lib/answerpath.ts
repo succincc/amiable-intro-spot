@@ -235,6 +235,20 @@ function twice(raw: string, company: string): { text: string; followUp: boolean 
   return { text: raw, followUp: false };
 }
 
+/** As answerpath.mjs CAPACITY_QUALIFIER. */
+const CAPACITY_QUALIFIER =
+  /\b(?:as|in) (?:an? |any )?(?:[a-z]+ (?:or|and|and or) )*(?:seasonal|temporary|temp|part time|parttime|full time|contract|contingent|hourly|salaried|regular|permanent|per diem|casual|union|w 2|1099|intern|interns|co op|coop|student|apprentice|trainee|freelance)\b/;
+
+/** As answerpath.mjs BROAD and capacityOnly. */
+const BROAD =
+  /\b(employed|or otherwise|provided (?:any )?services|performed (?:any )?services|in any capacity|any capacity)\b/;
+function capacityOnly(head = "", tail = ""): boolean {
+  return (
+    CAPACITY_QUALIFIER.exec(String(tail).trim())?.index === 0 ||
+    (CAPACITY_QUALIFIER.test(head) && !BROAD.test(head.replace(CAPACITY_QUALIFIER, " ")))
+  );
+}
+
 /** As answerpath.mjs priorEmployment. */
 export function priorEmployment(question: string, company = ""): Prior | null {
   // "Previous employment with X or its affiliates", written as a phrase (formintel.ts priorPhraseQuestion).
@@ -307,7 +321,12 @@ export function priorEmployment(question: string, company = ""): Prior | null {
   return {
     names,
     group,
-    variant: current ? "current" : generic && !excludes ? "any" : "capacity",
+    // asr/rec3: one capacity named ("as a seasonal employee"): as answerpath.mjs CAPACITY_QUALIFIER.
+    variant: current
+      ? "current"
+      : generic && !excludes && !capacityOnly(head, tail)
+        ? "any"
+        : "capacity",
   };
 }
 

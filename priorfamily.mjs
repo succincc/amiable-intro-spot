@@ -23,6 +23,9 @@
 import { questionKey } from "./normalize.mjs";
 import { onceAsked } from "./labelagain.mjs";
 import { agencyClause } from "./agency.mjs";
+/** As answerpath.mjs CAPACITY_QUALIFIER and BROAD (not imported: answerpath.mjs imports this module). */
+const BROAD = /\b(employed|or otherwise|provided (?:any )?services|performed (?:any )?services|in any capacity|any capacity)\b/;
+const CAPACITY_QUALIFIER = /\b(?:as|in) (?:an? |any )?(?:[a-z]+ (?:or|and|and or) )*(?:seasonal|temporary|temp|part time|parttime|full time|contract|contingent|hourly|salaried|regular|permanent|per diem|casual|union|w 2|1099|intern|interns|co op|coop|student|apprentice|trainee|freelance)\b/;
 
 /** Every word a prior-employment question may use besides the employer. */
 const VOCAB = new Set(("have has had are were was is do did will you your ever previously currently presently now before past prior previous former current at any time " +
@@ -250,7 +253,10 @@ function readFamily(question, company = "") {
   const ever = /\b(ever|previously|previous|former|before|past|prior|been)\b/.test(k) || /^(have|had|were|was|did) you\b/.test(k);
   if (!ever) return no("asks only about now");
   // Only some capacities ("not as a contractor", "excluding interns"): a Yes is then the person's; a No is not affected.
-  const variant = narrowed || /\b(not|excluding|except)\b/.test(k) ? "capacity" : "any";
+  // asr/rec3: one capacity named ("as a seasonal employee"): a Yes is the person's too (answerpath.mjs CAPACITY_QUALIFIER).
+  const emp = k.indexOf("this employer");
+  const capacityOnly = emp >= 0 && (CAPACITY_QUALIFIER.exec(k.slice(emp + "this employer".length).trim())?.index === 0 || (CAPACITY_QUALIFIER.test(k.slice(0, emp)) && !BROAD.test(k.slice(0, emp).replace(CAPACITY_QUALIFIER, " "))));
+  const variant = narrowed || /\b(not|excluding|except)\b/.test(k) || capacityOnly ? "capacity" : "any";
   // The employer's own name in another writing ("Acme" for Acme Parts) is the employer, not another name to look for.
   const others = [...new Set(extra)].filter((n) => !SAME(n, company));
   return { ok: true, read: { names: [String(company).trim(), ...others], group: group || others.length > 0, variant, key: k, ...(after ? { followUp: true } : {}), ...(clause ? { agency: true } : {}) } };

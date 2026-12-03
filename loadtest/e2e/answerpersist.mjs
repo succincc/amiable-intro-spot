@@ -88,6 +88,16 @@ try {
   check("held again for the round's own step", parked() === 1);
   const moved = await answerableBack({ db, profile: rec.ctx.profile, rawProfile: rec.profileRow, roles: rec.ctx.roles, answers: roundAnswers, marks: rec.marks, search: rec.ctx.search, submitColumn: Boolean(rec.columns?.submitted_at), reofferColumn: Boolean(rec.columns?.reoffered_for), greenhouse: false });
   check("one round's own step (answerableBack) puts the held posting back in the queue", moved === 1 && parked() === 0);
+
+  // 6. The resolve pass itself (resolveall.mjs resolvePass: what the panel's save now starts, and the button and the
+  //    clock's resolve.yml run), with the person's own session: it re-reads the record, applies the newly confirmed
+  //    answer to the held posting, releases it, and keeps its own record for the panel.
+  psql("update public.jobs set status = 'needs_help', help_reason = 'incomplete', reoffered_for = null where status = 'queued' and last_error like 'Stopped before clicking: Are you comfortable%'");
+  check("held again for the pass", parked() === 1);
+  const passed = await ra.resolvePass({ db, keep: true, source: "button" });
+  const kept = Number(psql("select count(*) from public.resolve_passes where source = 'button' and released >= 1"));
+  check("the resolve pass re-applies the saved answer and releases the held posting (resolvePass)", passed.released === 1 && passed.remaining.length === 0 && parked() === 0);
+  check("the pass keeps its record for the panel, with the posting released", kept === 1);
   console.log(`answer persistence: ${failed ? `${failed} FAILED` : "every check passed"}`);
 } catch (e) {
   console.log(`answer persistence: FAILED to run (${String(e?.message ?? e).slice(0, 200)})`);

@@ -84,8 +84,11 @@ main or proven in production.
 | # | Requirement | Acceptance | Status | Evidence |
 |---|---|---|---|---|
 | P0-4 | Semantic grouping of questions for the panel and the pass | one group per fact, employer, jurisdiction and scope; machine names, numeric suffixes, the field's message, a placeholder and a doubled label taken off; never two employers, never two ways round, never another country with the US, never a two-condition question with either condition; a cut-short label completed only where exactly one occurrence gives the whole (a stem under 30 characters only from the same posting); a conditional question set aside only where its parent's answer is known and does not meet it | built (pure module), not hooked in (the coordinator's files) | `src/lib/questiongroups.ts`, `src/lib/questiongroups.test.ts` 17 of 17 |
-| P0-5 | Auto-reconsider after a save | the held posting goes back with no Resolve All press | already so, proven: the database on the save itself (`questionnaire_reconsider`, migration 20261205100000), and the round's own step (`answerback.mjs answerableBack`, every round that leads; apply.yml is started hourly by the clock, `watch.yml`) | `loadtest/e2e/answerpersist.mjs` checks 5 and 6 |
-| P0-6 | Persistence end to end | saved as the panel saves it; in the database after signing out and in; read by the pass (`readRecord` + `resolveQuestion`) and the applier's call (`applierAnswer` from the round's own read) and used | done (isolated) | `loadtest/e2e/answerpersist.mjs` 6 of 6 locally (local Postgres 16, PostgREST 12, every migration since the baseline); new e2e.yml step |
+| P0-5 | Auto-reconsider after a save | the held posting goes back with no Resolve All press | the save starts the pass (coordinator, asr/perf a3874a6, `requestPass`); proven here that each of the three reconsider paths re-applies the newly confirmed answer and releases the held posting: the database on the save itself (`questionnaire_reconsider`), the round's own step (`answerback.mjs answerableBack`), and the resolve pass itself (`resolveall.mjs resolvePass`, with its record kept for the panel) | `loadtest/e2e/answerpersist.mjs` checks 5 to 9; e2e run 47021953212 (32ba366, the first six checks) success |
+| P0-6 | Persistence end to end | saved as the panel saves it; in the database after signing out and in; read by the pass (`readRecord` + `resolveQuestion`) and the applier's call (`applierAnswer` from the round's own read) and used | done (isolated) | `loadtest/e2e/answerpersist.mjs` 9 of 9 locally (local Postgres 16, PostgREST 12, every migration since the baseline); e2e.yml step |
+| P0-2 | Relatives by the question's scope | the standing answer (who works there NOW, relatives and household) never answers the past ("ever been employed", "previously", "former") or friends; a question reaching the employer's companies with employers on the list is the person's (a relationship the record may not know); "If yes, name them" after the question settled by a No only; "works here", "is anyone in your family" read | done (isolated) | `answerpath.mjs asksRelatives, relativeSaid, relativesThenDetails`, TS mirror `src/lib/answerpath.ts asksRelatives` with 5 new shared examples (`loadtest/answer-path.json`); unit "relatives by scope"; accuracy 8 new cases: the old engine gave 3 legally significant wrong answers on them, now 0 |
+| P0-1 | Prior employment by the question's scope | a question naming one capacity ("as a seasonal employee", "in a temporary capacity") is never a Yes from a work history (which says where, not in which capacity); a No (never there in any capacity, history confirmed complete) stands; a list offering more ("employed by, worked as a contractor, or otherwise ...", "or engaged as a contractor") is not one capacity | done (isolated) | `answerpath.mjs CAPACITY_QUALIFIER, capacityOnly`, `priorfamily.mjs`, TS mirror; unit "one capacity named"; accuracy 4 new cases (the old engine said Yes to the seasonal one) |
+| P0-1 | Completeness mark | how "employment history confirmed complete" is recorded | exists, universal: review mark `statement:resume_complete` = Yes with its time (`answerpath.mjs statementsWithTimes`); the wording covers employee, contractor, consultant, temporary or contingent worker, intern, and the larger company each belonged to; a group-scope No needs the mark given after GROUP_WORDING_AT. No migration needed | — |
 
 ## questiongroups: the hook-in (for the coordinator; questionnaire.ts, review.ts and journey.server.ts untouched)
 
@@ -105,3 +108,20 @@ main or proven in production.
 |---|---|---|---|
 | main 271a12a (brief) | 41 of 145 | 111 of 308 | 0 |
 | this branch at the start of the third run (38b3dc3) | 42 of 145 | 116 of 308 | 0 |
+| this branch after the third run | 42 of 145 | 116 of 308 | 0 |
+
+The third run's changes withhold answers the old engine gave wrongly (none of them is in the production wordings) and
+add a No for relatives followed by "If yes, name them"; the benchmark's settled count is unchanged. Held-out accuracy:
+88 cases at main, 99 at 38b3dc3, 111 now; 0 wrong throughout on this branch; parity 48 of 48.
+
+## Owner decisions asked (third run)
+
+1. A group-scope "No" to prior employment ("X or any of its affiliates") rests on the families data knowing X's
+   corporate group; for an employer the data does not cover, a former employer's unknown subsidiary would be answered
+   "No". Keep (today's rule), or require that the posting's employer be in the verified data before a group-scope No
+   (fewer answers; every group-scope No in the production benchmark would go back to the person)?
+2. Relatives: the standing answer speaks of who works there now. Questions about relatives who worked there in the past,
+   or about friends, now go to the person per employer. Extend the standing answer to cover them (one more choice in
+   the same input), or keep them per employer?
+3. src/lib/questionnaire.ts (coordinator's) still files an age question other than 18 under `date_of_birth`; the owner's
+   rule is over 18 only, never a date of birth. For the coordinator.

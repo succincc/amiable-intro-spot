@@ -319,6 +319,17 @@ function twice(raw, company) {
  * released on them was parked again (and one pressed with the box empty). Answering them waits
  * for the applier side (agent RUN); deducePrior reads only the strict reader.
  */
+/** One capacity named for the work asked about ("as a seasonal employee", "in a temporary capacity"); a list that begins with plain employment ("as an employee, intern or contractor") is not one. */
+export const CAPACITY_QUALIFIER = /\b(?:as|in) (?:an? |any )?(?:[a-z]+ (?:or|and|and or) )*(?:seasonal|temporary|temp|part time|parttime|full time|contract|contingent|hourly|salaried|regular|permanent|per diem|casual|union|w 2|1099|intern|interns|co op|coop|student|apprentice|trainee|freelance)\b/;
+
+/** BROAD: another way of having worked there offered beside a capacity ("employed by, worked as a contractor, or otherwise provided services"). */
+const BROAD = /\b(employed|or otherwise|provided (?:any )?services|performed (?:any )?services|in any capacity|any capacity)\b/;
+/** Whether the question asks of one capacity only: named after the employer ("X as a seasonal employee"), or before it with no broader way offered. */
+export function capacityOnly(head = "", tail = "") {
+  // After the employer, only right after it ("X as a seasonal employee"); "X or engaged as a contractor", "X (including as an intern)" offer more, never less.
+  return CAPACITY_QUALIFIER.exec(String(tail).trim())?.index === 0 || (CAPACITY_QUALIFIER.test(head) && !BROAD.test(head.replace(CAPACITY_QUALIFIER, " ")));
+}
+
 export function priorEmployment(question, company = "") {
   return priorEmploymentStrict(question, company) ?? priorFamily(question, company);
 }
@@ -378,7 +389,9 @@ export function priorEmploymentStrict(question, company = "") {
   // "but not including as a contingent worker": which capacity counts is
   // not what a work history says.
   const excludes = /\b(not including|excluding|except)\b/.test(all);
-  const variant = current ? "current" : generic && !excludes ? "any" : "capacity";
+  // asr/rec3: "as a seasonal employee", "in a temporary capacity": one capacity a work history does not say; a "Yes"
+  // is then the person's (a "No", never there in any capacity, stands).
+  const variant = current ? "current" : generic && !excludes && !capacityOnly(head, tail) ? "any" : "capacity";
   return { names, group, variant, key: k, ...(core.followUp ? { followUp: true } : {}) };
 }
 

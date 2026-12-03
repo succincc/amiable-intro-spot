@@ -13533,5 +13533,20 @@ if (process.features?.typescript) {
   ], [null, null, null, "No", null, "Yes", "No", "No", null, null, "No", "Yes", true, false, false, true]);
 }
 
+{
+  // asr/rec3: one capacity named for the work asked about ("as a seasonal employee", "in a temporary capacity") is a
+  // capacity a work history does not say: a Yes is the person's; a list that offers more ("employed by, worked as a
+  // contractor, or otherwise", "or engaged as a contractor") is not one capacity. ("including as a contractor or intern"
+  // in brackets was a capacity question for the strict reader before this change, and stays one.)
+  const AP = await import("./answerpath.mjs");
+  const { priorFamily } = await import("./priorfamily.mjs");
+  const v = (q) => (AP.priorEmploymentStrict(q, "Acme Parts") ?? priorFamily(q, "Acme Parts"))?.variant ?? null;
+  check("prior employment: one capacity named is a capacity question; a list offering more is not", [
+    v("Have you ever worked for Acme Parts as a seasonal employee?"), v("Have you ever been employed by Acme Parts in a temporary capacity?"), v("Have you ever worked as a part-time employee for Acme Parts?"),
+    v("Have you ever been employed by Acme Parts?"), v("Have you previously worked for Acme Parts (including as a contractor or intern)?"), v("Have you previously been employed by Acme Parts or engaged as a contingent resource?"),
+    v("Have you ever been employed by, worked as a contingent worker, contractor, intern, or otherwise provided services to Acme Parts?"), v("Have you ever worked for Acme Parts in any capacity?"),
+  ], ["capacity", "capacity", "capacity", "any", "capacity", "any", "any", "any"]);
+}
+
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);
