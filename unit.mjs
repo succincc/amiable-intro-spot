@@ -13588,5 +13588,23 @@ if (process.features?.typescript) {
 }
 
 
+{
+  // asr/rec3 (owner's P0, item 3: one record): the confirmed answers the pass, the button and the round's own step
+  // use are the ones the applier's round uses (recordanswers.mjs; resolveall.mjs readRecord; answerback.mjs reads the
+  // record through readRecord): never an assumed or unsaid answer to a question only the person answers.
+  const RA = await import("./recordanswers.mjs");
+  const rows = [
+    { q_key: "a", question: "Are you comfortable lifting 50 pounds?", answer: "Yes", confirmed: true, generated: false, provenance: "rule" },
+    { q_key: "b", question: "Are you legally authorized to work in Canada?", answer: "Yes", confirmed: true, generated: true, provenance: null },
+    { q_key: "c", question: "Are you legally authorized to work in Canada?", answer: "No", confirmed: true, generated: true, provenance: "person" },
+    { q_key: "d", question: "Do you have any relatives currently employed by Acme Parts?", answer: "No", confirmed: true, generated: false, provenance: "rule" },
+    { q_key: "e", question: "Do you have any relatives currently employed by Acme Parts?", answer: "No", confirmed: true, generated: false, provenance: "person" },
+    { q_key: "f", question: "Are you comfortable lifting 50 pounds?", answer: "", confirmed: true, generated: false, provenance: "person" },
+    { q_key: "g", question: "Are you comfortable lifting 50 pounds?", answer: "Yes", confirmed: false, generated: false, provenance: "person" },
+  ];
+  check("one record: the usable confirmed answers are the applier's own (no assumed or unsaid answer to a person-only question, nothing blank or unconfirmed)",
+    RA.usableAnswers(rows, []).map((a) => a.q_key), ["a", "c", "e"]);
+}
+
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

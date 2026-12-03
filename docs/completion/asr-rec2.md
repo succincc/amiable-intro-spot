@@ -158,3 +158,9 @@ What is joined, read by hand: the same question said twice by a form's machinery
 "Will you now or in the future require sponsorship ... (e.g. H-1B visa)" with its plain writing, a US sponsorship
 "now" question asked of the employer with the same asked plainly, and the same experience questions with a field
 message after them. Never two employers, never two ways round, never another country.
+| H2 | One record for the round's step, the pass and the button | `answerback.mjs answerableBack` reads the person's record through `resolveall.mjs readRecord` (new `withJobs: false`: no second read of the postings) and decides from its context; a failed read puts nothing back; readRecord's confirmed answers are the applier's own (`recordanswers.mjs usableAnswers`: no assumed or unsaid answer to a question only the person answers), so the pass never releases on an answer the applier would not type. apply.mjs unchanged (its call still passes its own values, now unused unless `record: false`) | done (isolated) | unit "one record: the usable confirmed answers are the applier's own"; e2e answerpersist check 6 now calls answerableBack with nothing of the round's own; parity 48/48; accuracy 111, 0 wrong |
+
+Cost of H2: the round's step reads the profile, review marks, answers, work history, employer addresses and search
+settings once more per person per leading round (six reads; no posting read twice). It can lower releases only where
+the pass used an answer the applier never types (an assumed or unsaid answer to a person-only question); such a
+posting was parked again by the applier anyway.

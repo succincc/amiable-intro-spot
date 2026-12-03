@@ -86,8 +86,9 @@ try {
     psql("update public.jobs set status = 'needs_help', help_reason = 'incomplete', reoffered_for = null where status = 'queued' and last_error like 'Stopped before clicking: Are you comfortable%'");
   }
   check("held again for the round's own step", parked() === 1);
-  const moved = await answerableBack({ db, profile: rec.ctx.profile, rawProfile: rec.profileRow, roles: rec.ctx.roles, answers: roundAnswers, marks: rec.marks, search: rec.ctx.search, submitColumn: Boolean(rec.columns?.submitted_at), reofferColumn: Boolean(rec.columns?.reoffered_for), greenhouse: false });
-  check("one round's own step (answerableBack) puts the held posting back in the queue", moved === 1 && parked() === 0);
+  // asr/rec3: the round's step reads the one record itself (resolveall.mjs readRecord): nothing of the round's own is handed in.
+  const moved = await answerableBack({ db, submitColumn: Boolean(rec.columns?.submitted_at), reofferColumn: Boolean(rec.columns?.reoffered_for), greenhouse: false });
+  check("one round's own step (answerableBack, reading the one record itself) puts the held posting back in the queue", moved === 1 && parked() === 0);
 
   // 6. The resolve pass itself (resolveall.mjs resolvePass: what the panel's save now starts, and the button and the
   //    clock's resolve.yml run), with the person's own session: it re-reads the record, applies the newly confirmed
