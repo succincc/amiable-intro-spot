@@ -116,6 +116,8 @@ import { deducePrior, statementsWithTimes, writtenSound } from "./answerpath.mjs
 import { answerableBack } from "./answerback.mjs";
 import { applierAnswer, secondCondition } from "./resolveall.mjs";
 import { noteIntent, verifyForm, verifySummary } from "./formverify.mjs"; // closure REL: the form read back before every press
+import { asksInWords } from "./prosequestion.mjs"; // Assurance: a question in words is never answered from a word it holds
+import { unknownsToRecord, unknownKey, UNKNOWNS_A_SCREEN } from "./unknowncap.mjs"; // Assurance: a screen's unknown questions, each once, none dropped silently
 import { phoneCountryAsked, phoneCountryAnswer } from "./phonecountry.mjs"; // Assurance: a phone group's country list
 import { DECLINE_WORDS, preferDecline, mayDecline } from "./bannerchoice.mjs"; // Assurance: a banner's refusal first, where asked (off by default)
 import { screenShape, isEmptyShape, isChromeOnly, giveScreenTime, giveDoorTime, EMPTY_SCREEN_NOTE, HEADER_ONLY_NOTE } from "./blankscreen.mjs"; // closure REL: a screen drawn late
@@ -727,7 +729,7 @@ export function sameStopAgain(job, outcome) {
 export { sentPerhaps };
 const SENT_PERHAPS_MARK = "[Submit was pressed and the page then left the form: filed as sent and unconfirmed, never sent again]";
 // The files whose change is a reason to offer a parked posting again.
-const APPLYING_CODE = ["apply.mjs", "bannerchoice.mjs", "phonecountry.mjs", "humancheck.mjs", "resumeread.mjs", "sealed.mjs", "answers.mjs", "normalize.mjs", "tailor.mjs", "ats.mjs", "quality.mjs", "candidate.mjs", "fromprofile.mjs", "untrusted.mjs", "geo.mjs", "gone.mjs", "samejob.mjs", "school.mjs", "coverletter.mjs", "boardroute.mjs", "pageshape.mjs", "recovery.mjs", "refixed.mjs", "submitgate.mjs", "formkit.mjs", "agent.mjs", "answerpath.mjs", "answerback.mjs", "wording.mjs", "outbound.mjs", "leftafter.mjs", "signupwall.mjs", "syshandoff.mjs", "signinstep.mjs", "prose.mjs", "formverify.mjs", "priorapply.mjs", "blankscreen.mjs", "phasecap.mjs", "legalguard.mjs", "labeltail.mjs", "edublock.mjs", "fillerrors.mjs"];
+const APPLYING_CODE = ["apply.mjs", "bannerchoice.mjs", "phonecountry.mjs", "unknowncap.mjs", "prosequestion.mjs", "humancheck.mjs", "resumeread.mjs", "sealed.mjs", "answers.mjs", "normalize.mjs", "tailor.mjs", "ats.mjs", "quality.mjs", "candidate.mjs", "fromprofile.mjs", "untrusted.mjs", "geo.mjs", "gone.mjs", "samejob.mjs", "school.mjs", "coverletter.mjs", "boardroute.mjs", "pageshape.mjs", "recovery.mjs", "refixed.mjs", "submitgate.mjs", "formkit.mjs", "agent.mjs", "answerpath.mjs", "answerback.mjs", "wording.mjs", "outbound.mjs", "leftafter.mjs", "signupwall.mjs", "syshandoff.mjs", "signinstep.mjs", "prose.mjs", "formverify.mjs", "priorapply.mjs", "blankscreen.mjs", "phasecap.mjs", "legalguard.mjs", "labeltail.mjs", "edublock.mjs", "fillerrors.mjs"];
 
 /**
  * What shape each location field is in — never what it says.
@@ -1593,10 +1595,15 @@ function datePart(label, d) {
 }
 
 function fieldValue(label, p) {
-  if (has(label, "first name", "given name", "forename")) return p.first_name;
-  if (has(label, "last name", "surname", "family name")) return p.last_name;
-  if (has(label, "preferred name", "nickname")) return p.preferred_name || p.first_name;
-  if (has(label, "full name", "your name", "legal name")) return p.full_name;
+  // Assurance (prosequestion.mjs): a question asked in words is never answered from a word it happens to hold (an
+  // essay question naming "the central part of the state" was answered "New Jersey" and sent). `field` is `has`
+  // for a field's own label and matches nothing in such a question; the rules below that answer a QUESTION by
+  // its own wording (how heard, a start date, pay, notice, a signature, years) keep `has`.
+  const field = asksInWords(label) ? () => false : has;
+  if (field(label, "first name", "given name", "forename")) return p.first_name;
+  if (field(label, "last name", "surname", "family name")) return p.last_name;
+  if (field(label, "preferred name", "nickname")) return p.preferred_name || p.first_name;
+  if (field(label, "full name", "your name", "legal name")) return p.full_name;
   // Workday repeats a label into its own id, so a bare signature box reads
   // "name name name" and matched none of the rules above it.
   if (/^(name ?)+$/.test(String(label).trim())) return p.full_name;
@@ -1604,7 +1611,7 @@ function fieldValue(label, p) {
   // others; the box itself is the same, and says so in its id. Ten forms in
   // a row stopped with every other field filled and this one empty.
   if (/_systemfield_name\b/.test(String(label))) return p.full_name;
-  if (has(label, "email", "e-mail")) return p.email;
+  if (field(label, "email", "e-mail")) return p.email;
   // Before the generic phone rule, which matches on "phone" and would put the
   // phone NUMBER into a country-code box and an extension box alike. Workday
   // asks for all three next to each other, so this ordering is the difference
@@ -1612,7 +1619,7 @@ function fieldValue(label, p) {
   // Assurance (phonecountry.mjs; round 46983934974): a phone group's country list ("country country country phone":
   // the list's own names, then its group's legend) is asked for the country on record, never for the number.
   if (phoneCountryAsked(label)) return phoneCountryAnswer(p);
-  if (has(label, "country phone code", "phone code", "dial code", "country code")) {
+  if (field(label, "country phone code", "phone code", "dial code", "country code")) {
     // The option reads "United States of America (+1)", so "United States"
     // leaves two countries matching and nothing for Enter to accept. Spell it
     // the way the list spells it.
@@ -1626,19 +1633,19 @@ function fieldValue(label, p) {
     }
     return p.country || null;
   }
-  if (has(label, "extension")) return "";
+  if (field(label, "extension")) return "";
   // "Phone Device Type" on Workday: Mobile, Home, Work, Pager, Fax. The
   // number on file is a mobile for virtually everyone, and leaving it blank
   // stopped a Johnson & Johnson application dead.
-  if (has(label, "phone device type", "device type", "phone type")) return "Mobile";
-  if (has(label, "phone", "mobile", "telephone", "cell", "contact number")) return p.phone;
-  if (has(label, "linkedin")) return p.linkedin_url;
-  if (has(label, "github")) return p.github_url;
-  if (has(label, "portfolio", "website", "personal site")) return p.portfolio_url;
+  if (field(label, "phone device type", "device type", "phone type")) return "Mobile";
+  if (field(label, "phone", "mobile", "telephone", "cell", "contact number")) return p.phone;
+  if (field(label, "linkedin")) return p.linkedin_url;
+  if (field(label, "github")) return p.github_url;
+  if (field(label, "portfolio", "website", "personal site")) return p.portfolio_url;
   // Specific before general, always. "Address" matches a label that also
   // says postal code, and the generic rule sitting first meant a street
   // address went into the zip box.
-  if (has(label, "zip", "zipcode", "postal", "postalcode", "postcode")) return p.postal_code;
+  if (field(label, "zip", "zipcode", "postal", "postalcode", "postcode")) return p.postal_code;
   // The county the person's own town is in, from the list of towns kept
   // with this program (geo.mjs): a fact about the town, not about them, and
   // nothing where the town's name stands for more than one county. A form
@@ -1646,16 +1653,16 @@ function fieldValue(label, p) {
   if (/^\s*(home |residence |your )?county\b(?! of (birth|citizenship))/i.test(String(label)) && !has(label, "country")) {
     return p.county || countyOf(p.city ?? p.home_city, p.state ?? p.home_state) || null;
   }
-  if (has(label, "city", "town", "municipality")) return p.city;
-  if (has(label, "state", "province", "region", "countryregion") && !has(label, "united states")) {
+  if (field(label, "city", "town", "municipality")) return p.city;
+  if (field(label, "state", "province", "region", "countryregion") && !has(label, "united states")) {
     return stateOf(p);
   }
-  if (has(label, "street", "address line 1", "address 1", "addressline1")) return p.address;
-  if (has(label, "address") && !has(label, "email", "e-mail")) return p.address;
+  if (field(label, "street", "address line 1", "address 1", "addressline1")) return p.address;
+  if (field(label, "address") && !has(label, "email", "e-mail")) return p.address;
   // Not "Are you legally authorized to work in the country where this job
   // is located?": a question to be answered yes or no, which the country on
   // file is not an answer to.
-  if (has(label, "country") && !/^\s*(are|do|does|have|has|can|will|would|is|were)\b/i.test(String(label))) return p.country;
+  if (field(label, "country") && !/^\s*(are|do|does|have|has|can|will|would|is|were)\b/i.test(String(label))) return p.country;
   // "What annual salary do you expect for this role? Please answer using the
   // currency applicable to the role location." It ends in the word location,
   // and was answered with the applicant's town on three Live Nation forms.
@@ -1665,7 +1672,7 @@ function fieldValue(label, p) {
   ) {
     return p.salary_expectation != null ? String(p.salary_expectation) : null;
   }
-  if (has(label, "location") && !has(label, "relocate", "relocating", "salary", "compensation", "currency")) {
+  if (field(label, "location") && !has(label, "relocate", "relocating", "salary", "compensation", "currency")) {
     return [p.city, p.state].filter(Boolean).join(", ");
   }
   // "Where have you most recently worked?" is the same question in a
@@ -1696,10 +1703,10 @@ function fieldValue(label, p) {
   // employer: "To your knowledge, do you or a close relative work for a
   // current employer of ..." was handed the applicant's own employer's name.
   const asksYesNo = /^\s*(to (the best of )?your knowledge,?\s*)?(do|does|did|have|has|are|is|were|was|will|would|can|could)\b/i.test(String(label));
-  if (!asksYesNo && has(label, "current company", "current employer", "employer name", "company name")) {
+  if (!asksYesNo && field(label, "current company", "current employer", "employer name", "company name")) {
     return p.current_company;
   }
-  if (has(label, "current title", "current role", "job title", "position title")) return p.target_role;
+  if (field(label, "current title", "current role", "job title", "position title")) return p.target_role;
   // The years on file are years of all work: the answer to "How many years
   // of experience do you have?", never to "...of retail experience" or "Do
   // you have at least 5 years of experience?" (a yes or a no, which the
@@ -1708,10 +1715,10 @@ function fieldValue(label, p) {
   if (has(label, "years of experience", "years experience", "how many years")) {
     return !asksYesNo && GENERAL_YEARS.test(questionKey(label)) ? p.years_experience : null;
   }
-  if (has(label, "school", "university", "college")) return p.school;
+  if (field(label, "school", "university", "college")) return p.school;
   // "Have you completed a bachelor's degree?" wants a yes or a no, which the
   // yes/no rules give; only a question asking WHICH level gets the level.
-  if (has(label, "degree", "education level", "highest level") && !/^\s*(have|has|do|did|are|were) you\b/i.test(String(label))) return p.education_level;
+  if (field(label, "degree", "education level", "highest level") && !/^\s*(have|has|do|did|are|were) you\b/i.test(String(label))) return p.education_level;
   // "desired BASE salary" is not "desired salary": has() matches whole words
   // in order, so the employer's extra word made the rule miss and the field
   // was left empty on an otherwise complete questionnaire.
@@ -1862,16 +1869,39 @@ const readLabel = (el) => {
     if (t.length > 1 && t.length < 120) parts.push(t);
   }
   let probe = el.parentElement;
+  // Assurance: a question written as one long bare text beside its box (160 characters and more) was passed over
+  // here, and the box was read by its machine name alone ("q_7 q_7": the audit's "machine names in the label").
+  // Kept aside, and used below only where nothing else a person reads was found: a paragraph of instructions is
+  // then never pulled into a label that has its own words.
+  let longText = "";
   for (let d = 0; probe && d < 3; d++, probe = probe.parentElement) {
-    const t = Array.from(probe.childNodes)
+    const texts = Array.from(probe.childNodes)
       .filter((n) => n.nodeType === 3)
-      .map((n) => n.textContent.trim())
-      .filter((x) => x.length > 2 && x.length < 160)
-      .join(" ");
+      .map((n) => n.textContent.replace(/\s+/g, " ").trim());
+    const t = texts.filter((x) => x.length > 2 && x.length < 160).join(" ");
     if (t) {
       parts.push(t);
       break;
     }
+    // Only a text that asks (it holds a question mark), only beside this box alone, and never a page's worth.
+    if (!longText && probe.querySelectorAll("input:not([type=hidden]), select, textarea").length === 1) longText = texts.find((x) => x.length >= 160 && x.length <= 900 && x.includes("?")) || "";
+  }
+  const labelled = !!((el.id && document.querySelector('label[for="' + CSS.escape(el.id) + '"]')) || (el.closest && el.closest("label")) || (el.getAttribute && (el.getAttribute("aria-label") || el.getAttribute("aria-labelledby"))));
+  if (longText && !labelled && !parts.some((x) => /[a-z]{3,} [a-z]{2,}/i.test(String(x ?? "")))) {
+    // Up to its last question mark (what follows is instruction); where that is still longer than a question is
+    // kept (300), its last whole sentences that fit: the question itself is what a long text ends on.
+    let ask = longText.slice(0, longText.lastIndexOf("?") + 1);
+    if (ask.length > 300) {
+      const sentences = ask.split(/(?<=[.!?])\s+/);
+      let kept = "";
+      for (let i = sentences.length - 1; i >= 0; i--) {
+        const next = kept ? `${sentences[i]} ${kept}` : sentences[i];
+        if (next.length > 300) break;
+        kept = next;
+      }
+      ask = kept || ask.slice(-300);
+    }
+    parts.unshift(ask);
   }
   // fc-int2: a box whose every name above is a machine name ("application[process_information]",
   // "acceptTermsAndAgreements") is read from what a person sees around it: its group's legend, the
@@ -16704,9 +16734,15 @@ async function recordUnknowns(all) {
         JSON.stringify(unknowns.slice(0, 5).map((u) => String(u.question).slice(0, 44))),
     );
   }
-  for (const u of unknowns.slice(0, 12)) {
-    const key = String(u.question).toLowerCase()
-      .replace(/[^\w\s]/g, " ").replace(/\s+/g, " ").trim().slice(0, 200);
+  // Assurance (unknowncap.mjs): each question once, up to a screen's bound (it was the first 12 readings, the
+  // rest dropped without a word); what does not fit is counted and said.
+  const handed = unknownsToRecord(unknowns);
+  if (handed.left) {
+    used("unknown questions past a screen's bound, not handed to the person this visit", handed.left);
+    console.log(`    ${handed.left} more unknown question(s) on this screen than a visit hands over (${UNKNOWNS_A_SCREEN}); they are read again on the next visit`);
+  }
+  for (const u of handed.take) {
+    const key = unknownKey(u.question);
     if (key.length < 4) continue;
 
     const row = {

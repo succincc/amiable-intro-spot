@@ -12851,7 +12851,7 @@ if (process.features?.typescript) {
     ["country country country", "country", "phone", "phone phone phone phone", "country phone code", "phone country code", "country code", "country of residence phone", "what country is your phone registered in?", "country country country phone extension", ""].map(P.phoneCountryAsked),
     P.phoneCountryAnswer({ country: "United States", phone: "7325550100" }), P.phoneCountryAnswer({ country: " ", phone: "7325550100" }), P.phoneCountryAnswer({ phone: "7325550100" }), P.phoneCountryAnswer(null),
     // asked before the general phone rule, which would answer it with the number
-    (() => { const src = fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8"); const a = src.indexOf("if (phoneCountryAsked(label)) return phoneCountryAnswer(p);"); const b = src.indexOf('if (has(label, "phone", "mobile", "telephone", "cell", "contact number")) return p.phone;'); return a > 0 && b > a; })(),
+    (() => { const src = fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8"); const a = src.indexOf("if (phoneCountryAsked(label)) return phoneCountryAnswer(p);"); const b = src.indexOf('(label, "phone", "mobile", "telephone", "cell", "contact number")) return p.phone;'); return a > 0 && b > a; })(),
   ], [[true, true, true, true, true], [false, false, false, false, false, false, false, false, false, false, false], "United States", null, null, null, true]);
 
   // listStandIn runs in the page; here on stand-in objects with the page's own names.
@@ -12889,6 +12889,49 @@ if (process.features?.typescript) {
   ], ["greenhouse-phone-legend", "greenhouse-phone-legend", null, null, null, null, null, true]);
 }
 
+// Assurance (agent EXE, increment 3): a question asked in words is never answered from a word it holds; a screen's
+// unknown questions are each handed over once, none dropped without a word.
+{
+  const Q = await import("./prosequestion.mjs");
+  const U = await import("./unknowncap.mjs");
+  const fs = await import("node:fs");
+  const essay = "This role supports several client sites across the central part of the state and the schedule changes from week to week with little notice. In two or three sentences, tell us how you would plan your week when two sites ask for you on the same morning?";
+  check("prose question: sentences that ask are a question in words; a field's own label is not, however the reader repeats it or whatever machine names follow it", [
+    [essay, `${essay} q_7 q_7`, "Why do you want to work at our school, and what would you bring to the mobile team in your first ninety days here?",
+      "Please describe in a few sentences a time when you had to deliver difficult news to a customer in another city and state and how you went about it and what happened afterwards and what you learned from it overall"].map(Q.asksInWords),
+    ["state", "State State select one required address--countryRegion", "phone phone phone phone", "country country country phone", "What city do you live in?", "Where are you currently located? (City, State)",
+      "location (city) candidate-location location (city)", "What is your current city and state of residence?", "first name first name first_name",
+      // the same short question read twice with its widget's words is still one short question
+      "Will you now or in the future require sponsorship for employment visa status? question_39416324002 Will you now or in the future require sponsorship for employment visa status?",
+      "", null].map(Q.asksInWords),
+    Q.PROSE_WORDS_ASKED, Q.PROSE_WORDS_ANY,
+  ], [[true, true, true, true], [false, false, false, false, false, false, false, false, false, false, false, false], 14, 30]);
+  // In the applier: only the rules that take one word for a profile field are held back; the rules that answer a question by its own wording keep `has`.
+  const src = fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
+  const body = src.slice(src.indexOf("function fieldValue(label, p) {"), src.indexOf("\n}\n", src.indexOf("function fieldValue(label, p) {")));
+  check("prose question: every profile-field word rule of the applier is held back in a question in words, and the question rules are not", [
+    /const field = asksInWords\(label\) \? \(\) => false : has;/.test(body),
+    ["first name", "last name", "email", "phone", "linkedin", "zip", "city", "state", "street", "address", "country", "location", "current company", "current title", "school", "degree"].filter((w) => !new RegExp(`field\\(label, "${w}"`).test(body)),
+    // none of them still reads the label with `has` at the head of its rule
+    (body.match(/^ {2}if \((?:!asksYesNo && )?has\(label, "(first name|last name|preferred name|full name|email|phone|linkedin|github|portfolio|zip|city|state|street|address|country|location|current company|current title|school|degree)"/gm) ?? []).length,
+    ["how did you hear", "start date", "notice period", "signature", "years of experience", "desired salary"].filter((w) => !new RegExp(`has\\(label, "${w}"`).test(body)),
+  ], [true, [], 0, []]);
+
+  const q = (question, options) => ({ question, ...(options ? { options } : {}) });
+  const many = Array.from({ length: 70 }, (_, i) => q(`What is the fixture question number ${i}?`));
+  const twins = U.unknownsToRecord([q("will you now or in the future require sponsorship?"), q("Will you now or in the future require sponsorship?", ["Yes", "No"]), q("phone"), q("abc"), q("Have you ever been employed with us before?")]);
+  check("unknown questions: each handed over once (a twin reading is the same question, its options kept), up to a screen's bound, and what does not fit is counted, never dropped silently", [
+    U.UNKNOWNS_A_SCREEN, U.unknownsToRecord(many).take.length, U.unknownsToRecord(many).left, U.unknownsToRecord(many.slice(0, 20)).take.length, U.unknownsToRecord(many.slice(0, 20)).left,
+    twins.take.map((u) => [u.question.slice(0, 12), (u.options ?? []).length]), twins.repeats, twins.left,
+    U.unknownsToRecord(null).take.length, U.unknownsToRecord(many, 0).left,
+    // the applier hands over what this says, and says what is left
+    /const handed = unknownsToRecord\(unknowns\);/.test(src) && /for \(const u of handed\.take\) \{/.test(src) && /if \(handed\.left\) \{\s*used\(/.test(src) && !/unknowns\.slice\(0, 12\)/.test(src),
+  ], [60, 60, 10, 20, 0, [["Will you now", 2], ["phone", 0], ["Have you eve", 0]], 1, 0, 0, 70, true]);
+  // readLabel: the long bare text is used only where the box has no label of its own, and only one that asks.
+  check("label reader: a long bare text beside a box is its question only where the box has no label of its own, the text asks, and the box stands alone beside it", [
+    /if \(longText && !labelled && !parts\.some\(/.test(src), /x\.length >= 160 && x\.length <= 900 && x\.includes\("\?"\)/.test(src), /querySelectorAll\("input:not\(\[type=hidden\]\), select, textarea"\)\.length === 1\) longText = /.test(src),
+  ], [true, true, true]);
+}
 
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);
