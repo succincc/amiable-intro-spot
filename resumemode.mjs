@@ -11,6 +11,8 @@
 //                 hosted multi-person service (docs/completion/st-resume.md),
 //                 so C always falls back to B and says why.
 //   D  premium    the person's OWN OpenAI API key (sealed, user_keys.openai_key),
+//                 or, for a Claude model, their own Anthropic Console key
+//                 (sealed, user_keys.anthropic_key; airouter.mjs, NEXUS),
 //                 the model they chose, a monthly spending limit they set,
 //                 and a choice of every job or only the strongest. Off unless
 //                 all of key, limit and prices are set; strict limit checked
@@ -24,6 +26,7 @@ import { TAILOR_PROMPT, extractObject, checkAgainstSource, renderResume } from "
 import { FENCE_RULE, fenced, asInformation } from "./untrusted.mjs";
 import { resumeVersion, qualificationCoverage, analyzePosting } from "./resumerecord.mjs";
 import { deidentify, reidentify, personalFacts, PLACEHOLDER_RULE } from "./deident.mjs";
+import { externalAllowed, anthropicMessage } from "./airouter.mjs";
 
 export const MODES = { original: "A", smart: "B", connected: "C", premium: "D" };
 
@@ -39,6 +42,8 @@ export const RESUME_CHECK = { passed: 0, failed: 0, unchecked: 0, repaired: 0, o
 export function readSettings(profile = {}, keys = {}) {
   const mode = profile?.tailor_resumes === false ? "original" : (["smart", "connected", "premium"].includes(profile?.resume_mode) ? profile.resume_mode : "smart");
   const num = (v) => (Number.isFinite(Number(v)) && Number(v) >= 0 ? Number(v) : 0);
+  // A Claude model is written on the person's own Anthropic Console key; any other on their OpenAI key (NEXUS).
+  const provider = /^claude[-.]/i.test(String(profile?.premium_model ?? "").trim()) ? "anthropic" : "openai";
   return {
     mode,
     scope: profile?.premium_scope === "strongest" ? "strongest" : "every",
@@ -48,7 +53,8 @@ export function readSettings(profile = {}, keys = {}) {
     // without them a cap cannot be enforced, so nothing is spent.
     priceIn: num(profile?.premium_price_in),
     priceOut: num(profile?.premium_price_out),
-    hasKey: Boolean(keys?.openai),
+    hasKey: Boolean(provider === "anthropic" ? keys?.anthropic : keys?.openai),
+    provider,
   };
 }
 
@@ -167,23 +173,28 @@ export async function premiumTailor({ job, profile, roles = "", key, settings, b
   const estimate = maxCallCost({ inputChars: input.length, maxOutputTokens, priceIn: settings.priceIn, priceOut: settings.priceOut });
   const pick = chooseMode({ settings: { ...settings, hasKey: Boolean(key) }, job, bar, spent, estimate, ledger: Array.isArray(rows) && !LEDGER.broken });
   if (pick.mode !== "premium") return { text: null, mode: pick.mode, why: pick.why };
+  // airouter.mjs: the one policy every member-paid request passes (NEXUS).
+  const gate = externalAllowed({ workload: "tailor" });
+  if (!gate.ok) return { text: null, mode: "smart", why: gate.why };
   const record = async (usage, cost) => {
     // Recorded whatever came back: it was spent. A ledger that cannot be
     // written stops the premium writer for the rest of this run (fc/sec):
     // spending it cannot count is spending without a limit.
     try {
-      await db("resume_usage", { method: "POST", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ job_id: job.id ?? null, provider: "openai", model: settings.model, input_tokens: usage.inputTokens, output_tokens: usage.outputTokens, cost_usd: Math.round(cost * 1e6) / 1e6 }) });
+      await db("resume_usage", { method: "POST", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ job_id: job.id ?? null, provider: settings.provider === "anthropic" ? "anthropic" : "openai", model: settings.model, input_tokens: usage.inputTokens, output_tokens: usage.outputTokens, cost_usd: Math.round(cost * 1e6) / 1e6 }) });
     } catch {
       LEDGER.broken = true;
     }
   };
   let got;
   try {
-    got = await openaiResponse({ key, model: settings.model, input, maxOutputTokens, fetchImpl });
+    got = settings.provider === "anthropic"
+      ? await anthropicMessage({ key, model: settings.model, input, maxOutputTokens, fetchImpl })
+      : await openaiResponse({ key, model: settings.model, input, maxOutputTokens, fetchImpl });
   } catch (e) {
     // A refusal by status is not billed; a call cut off (timeout, dropped
     // line) may have been: the most it could have cost goes on the ledger.
-    if (!/^openai \d{3}$/.test(String(e?.message ?? ""))) await record({ inputTokens: 0, outputTokens: 0 }, estimate);
+    if (!/^(openai|anthropic) \d{3}$/.test(String(e?.message ?? ""))) await record({ inputTokens: 0, outputTokens: 0 }, estimate);
     return { text: null, mode: "smart", why: `the premium writer failed: ${String(e?.message ?? e).slice(0, 30)}` };
   }
   // No usage reported for an answer that came back: the most it could have cost.
@@ -245,6 +256,25 @@ export async function ownOpenAiKey(db) {
   return OPENAI_KEY;
 }
 
+let ANTHROPIC_KEY;
+/**
+ * The person's own Anthropic Console key, opened from user_keys.anthropic_key
+ * (sealed; migration 20261213100000). Held here only, never printed. Null
+ * where the column is not there yet or nothing is saved.
+ */
+export async function ownAnthropicKey(db) {
+  if (ANTHROPIC_KEY !== undefined) return ANTHROPIC_KEY;
+  try {
+    const { openOrNull } = await import("./sealed.mjs");
+    const rows = await db("user_keys?select=anthropic_key&limit=1");
+    const key = String((await openOrNull(rows?.[0]?.anthropic_key, "user_keys.anthropic_key")) ?? "").trim();
+    ANTHROPIC_KEY = /^sk-ant-[A-Za-z0-9_-]{20,250}$/.test(key) ? key : null;
+  } catch {
+    ANTHROPIC_KEY = null;
+  }
+  return ANTHROPIC_KEY;
+}
+
 /**
  * Mode D for one job, when the person has chosen it; null otherwise (and
  * then the free method runs exactly as before). Never throws.
@@ -252,8 +282,9 @@ export async function ownOpenAiKey(db) {
 export async function premiumIfChosen({ job, profile, roles = "", db, log = () => {} }) {
   if (profile?.tailor_resumes === false || profile?.resume_mode !== "premium" || process.env.PREMIUM_RESUMES === "off") return null;
   try {
-    const key = await ownOpenAiKey(db);
-    const settings = readSettings(profile, { openai: Boolean(key) });
+    const provider = readSettings(profile).provider;
+    const key = provider === "anthropic" ? await ownAnthropicKey(db) : await ownOpenAiKey(db);
+    const settings = readSettings(profile, { [provider]: Boolean(key) });
     const made = await premiumTailor({ job, profile, roles, key, settings, bar: PERSON.bar, db });
     if (!made.text) log(`    resume: the premium writer was not used (${made.why}); the free method instead`);
     return made.text ? made : null;

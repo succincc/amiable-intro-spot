@@ -44,3 +44,13 @@ export function validResumeSettings(d: {
     },
   };
 }
+
+/** Pure: the provider a premium model is written on — a Claude model on the person's Anthropic key, any other on their OpenAI key (resumemode.mjs readSettings). */
+export function premiumProvider(model: string | null | undefined): "anthropic" | "openai" {
+  return /^claude[-.]/i.test(String(model ?? "").trim()) ? "anthropic" : "openai";
+}
+
+/** Pure: whether a pasted key has the shape of an Anthropic Console (Developer API) key. */
+export function anthropicKeyShape(key: string): boolean {
+  return /^sk-ant-[A-Za-z0-9_-]{20,250}$/.test(String(key ?? "").trim());
+}

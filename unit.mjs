@@ -14587,5 +14587,136 @@ if (process.features?.typescript) {
   ], [false, false, true, false, false, false, true, false]);
 }
 
+{
+  // NEXUS (asr/nx2): one router for every model request (airouter.mjs) and validated, non-personal shared intelligence (sharedintel.mjs).
+  const R = await import("./airouter.mjs");
+  check("airouter: every guarded class is the record's or the person's, never a model's", [
+    "Will you now or in the future require sponsorship for employment visa status?", "Are you legally authorized to work in the United States?",
+    "Are you a U.S. citizen?", "Do you hold an active security clearance?", "Do you have a disability?", "Are you a protected veteran?",
+    "Have you ever been convicted of a felony?", "Have you ever worked for Acme Corp?", "Have you ever been terminated or asked to resign?",
+    "Do you have any conflict of interest with this role?", "Are you bound by a non-compete agreement?", "What is your social security number?",
+  ].map((q) => R.guardOf(q, "Acme Corp") !== null).concat([R.guardOf("Why do you want to work at Acme Corp?", "Acme Corp"), R.guardOf("Describe a project you led.", "")]),
+    [true, true, true, true, true, true, true, true, true, true, true, true, null, null]);
+  const OKEY = "sk-" + "a".repeat(40), AKEY = "sk-ant-" + "b".repeat(40), OKEY2 = "sk-" + "c".repeat(40);
+  const mkFetch = (reply) => { const seen = []; const f = async (url, init = {}) => { seen.push({ url: String(url), auth: init?.headers?.Authorization ?? init?.headers?.["x-api-key"] ?? "" }); return reply(String(url), init); }; f.seen = seen; return f; };
+  const okOpenai = (text, i = 100, o = 50) => async () => new Response(JSON.stringify({ output_text: text, usage: { input_tokens: i, output_tokens: o } }), { status: 200 });
+  const conn = { provider: "openai", key: OKEY, model: "gpt-x", limitUsd: 5, priceIn: 1, priceOut: 2 };
+  const src = "Led a team of 4 engineers at Example Co from 2019 to 2022.";
+  {
+    const f = mkFetch(okOpenai("I led a team of 4 engineers."));
+    const rows = [];
+    const r = R.makeRouter({ fetchImpl: f, record: async (m, row) => rows.push([m, row]) });
+    let freeAsked = 0;
+    const g = await r.route({ member: "m1", workload: "answer", question: "Will you require visa sponsorship?", source: src, input: "x" }, { free: async () => { freeAsked++; return "Yes"; } });
+    const g1 = await r.route({ member: "m1", workload: "answer", question: "Will you require visa sponsorship?" }, { record: async () => "No" });
+    r.connect("m1", conn);
+    const t2 = await r.route({ member: "m1", workload: "answer", question: "Describe a team you led.", source: src, input: "prompt" }, { free: async () => "I led a team of 4 engineers.", validate: (v) => v });
+    const t3 = await r.route({ member: "m1", workload: "answer", question: "Describe a team you led.", source: src, input: "prompt" }, { free: async () => { throw new Error("RATE_LIMIT"); }, validate: (v) => v });
+    const u = r.usageFor("m1");
+    check("airouter: guarded question goes to the person with no model asked (free not called, nothing sent); the record still answers it", [g.tier, g.value, freeAsked, g1.tier, g1.value], [4, null, 0, 1, "No"]);
+    check("airouter: order record -> free -> member: free answers first; the member's provider only when free cannot, counted privately", [t2.tier, t3.tier, t3.value, f.seen.length, u.calls, u.inputTokens, u.outputTokens, Math.round(u.costUsd * 1e6), rows.length, rows[0]?.[0], rows[0]?.[1]?.provider], [2, 3, "I led a team of 4 engineers.", 1, 1, 100, 50, 200, 1, "m1", "openai"]);
+    const pub = r.publicSummary();
+    check("airouter: the public line is counts only (no key, member, model, cost or text)", [/sk-|m1|gpt-x|\$|engineers/.test(pub), /record 1, free 1, member 1, left for the person 1 \(guarded 1\)/.test(pub)], [false, true]);
+  }
+  {
+    // Isolation: m2 never rides m1's connection.
+    const f = mkFetch(okOpenai("fine"));
+    const r = R.makeRouter({ fetchImpl: f });
+    r.connect("m1", conn);
+    const b = await r.route({ member: "m2", workload: "research", input: "about the employer", source: "fine" }, {});
+    r.connect("m2", { ...conn, key: OKEY2 });
+    const c = await r.route({ member: "m2", workload: "research", input: "about the employer", source: "fine" }, {});
+    check("airouter: per-member isolation: a member without a connection is left for the person; with their own, only their own key is sent", [b.tier, c.tier, f.seen.map((s) => s.auth === `Bearer ${OKEY2}`), r.usageFor("m1").calls], [4, 3, [true], 0]);
+  }
+  {
+    // Limits, revocation, invented facts, no validator, unknown or excluded workload, connect refusals.
+    const f401 = mkFetch(async () => new Response("{}", { status: 401 }));
+    const r = R.makeRouter({ fetchImpl: f401 });
+    r.connect("m1", conn);
+    const a = await r.route({ member: "m1", workload: "research", input: "q", source: "" }, {});
+    const b = await r.route({ member: "m1", workload: "research", input: "q", source: "" }, {});
+    const fInv = mkFetch(okOpenai("I led a team of 40 engineers and grew revenue 300%."));
+    const r2 = R.makeRouter({ fetchImpl: fInv });
+    r2.connect("m1", { ...conn, limitUsd: 0.0001 });
+    const lim = await r2.route({ member: "m1", workload: "answer", input: "x".repeat(4000), source: src }, { validate: (v) => v });
+    r2.connect("m1", conn);
+    const inv = await r2.route({ member: "m1", workload: "answer", input: "x", source: src }, { validate: (v) => v });
+    const noval = await r2.route({ member: "m1", workload: "cover", input: "x" }, {});
+    const pick = await r2.route({ member: "m1", workload: "pick", input: "x", source: src }, { validate: (v) => v });
+    const unk = await r2.route({ member: "m1", workload: "anything", input: "x" }, {});
+    check("airouter: a refused key is revoked (one call, then none); over the limit nothing is sent; an invented figure is never used; a consequential request without a validator, a form pick and an unknown workload never reach a paid provider", [a.tier, b.tier, f401.seen.length, lim.tier, inv.tier, noval.tier, pick.tier, unk.tier, fInv.seen.length, r2.counts().refused], [4, 4, 1, 4, 4, 4, 4, 4, 1, 1]);
+    check("airouter: connect refuses a wrong key shape, an unknown provider, no model, no limit or no prices", [
+      r2.connect("m3", { ...conn, key: "pk-123" }), r2.connect("m3", { ...conn, provider: "chatgpt-plan" }), r2.connect("m3", { ...conn, model: "" }),
+      r2.connect("m3", { ...conn, limitUsd: 0 }), r2.connect("m3", { ...conn, priceIn: 0 }), r2.connect("", conn), r2.connect("m3", conn),
+    ], [false, false, false, false, false, false, true]);
+  }
+  {
+    // Anthropic on the member's own Console key; model availability detection; errors carry no key.
+    const fa = mkFetch(async (url) => url.endsWith("/v1/models")
+      ? new Response(JSON.stringify({ data: [{ id: "claude-test-1" }] }), { status: 200 })
+      : new Response(JSON.stringify({ content: [{ type: "text", text: "fine" }], usage: { input_tokens: 10, output_tokens: 5 } }), { status: 200 }));
+    const r = R.makeRouter({ fetchImpl: fa });
+    r.connect("m1", { provider: "anthropic", key: AKEY, model: "claude-test-1", limitUsd: 1, priceIn: 3, priceOut: 15 });
+    const seen = await r.detect("m1", "anthropic");
+    const got = await r.route({ member: "m1", workload: "prep", input: "x", source: "fine" }, {});
+    r.connect("m2", { provider: "anthropic", key: AKEY, model: "claude-missing", limitUsd: 1, priceIn: 3, priceOut: 15 });
+    const missing = await r.detect("m2", "anthropic");
+    const gone = await r.route({ member: "m2", workload: "prep", input: "x", source: "fine" }, {});
+    let msg = "";
+    try { await R.anthropicMessage({ key: AKEY, model: "m", input: "x", fetchImpl: async () => new Response("{}", { status: 500 }) }); } catch (e) { msg = String(e.message); }
+    check("airouter: Anthropic (member's own Console key): model detected, called with x-api-key, usage counted; a model the key is not offered is never called; errors name the status only", [seen, got.tier, got.value, r.usageFor("m1").inputTokens, fa.seen.filter((s) => s.url.endsWith("/v1/messages")).every((s) => s.auth === AKEY), missing, gone.tier, msg, msg.includes("sk-")], [true, 3, "fine", 10, true, false, 4, "anthropic 500", false]);
+  }
+  check("airouter: noNewFacts refuses a new figure, address, link or placeholder and keeps a grounded reply", [
+    R.noNewFacts("I led 4 engineers from 2019 to 2022.", src), R.noNewFacts("I led 5 engineers.", src), R.noNewFacts("Write me at a@b.co", src),
+    R.noNewFacts("See https://evil.example/x", src), R.noNewFacts("I am [[NAME]].", src), R.noNewFacts("", src),
+  ], [true, false, false, false, false, false]);
+  check("airouter: mode D's gate (externalAllowed): tailoring may use the member's key; a guarded question or a form pick may not", [
+    R.externalAllowed({ workload: "tailor" }).ok, R.externalAllowed({ workload: "answer", question: "Are you authorized to work in the US?" }).ok, R.externalAllowed({ workload: "pick" }).ok,
+  ], [true, false, false]);
+  {
+    // Mode D on the member's own Anthropic key (a Claude model): same limit, same check, ledger row says anthropic.
+    const M = await import("./resumemode.mjs");
+    const L = (...x) => x.join("\n");
+    const prof = { full_name: "Avery Example", email: "person2@example.test", phone: "555-010-0102",
+      resume_text: L("Avery Example", "person2@example.test | 555-010-0102 | Edison, NJ", "Operations leader running distribution floors.", "Operations Manager", "Fictional Freight Co.", "Mar 2019 - Present",
+        "Ran daily operations for a 40-person distribution floor across two shifts.", "Cut late shipments by a third by rebuilding the dock schedule and pick sequence.", "Managed vendor relationships with 12 carriers and negotiated quarterly rate reviews.") };
+    const pjob = { id: "j9", title: "Operations Manager", company: "Example Logistics Group", score: 9, description: L("Example Logistics Group needs an Operations Manager.", "Requirements", "- 5+ years of operations management", "- Vendor management") + "\n" + "x".repeat(200) };
+    const body = JSON.stringify({ headline: "Operations Manager", summary: "Operations leader running distribution floors.", skills: { Tools: "Excel" }, experience: [{ company: "Fictional Freight Co.", title: "Operations Manager", dates: "Mar 2019 - Present", bullets: ["Ran daily operations for a 40-person distribution floor across two shifts.", "Cut late shipments by a third by rebuilding the dock schedule.", "Managed vendor relationships with 12 carriers."] }], education: [] });
+    const sC = M.readSettings({ resume_mode: "premium", premium_cap_usd: 10, premium_model: "claude-test-1", premium_price_in: 3, premium_price_out: 15 }, { anthropic: true });
+    const sO = M.readSettings({ resume_mode: "premium", premium_cap_usd: 10, premium_model: "claude-test-1", premium_price_in: 3, premium_price_out: 15 }, { openai: true });
+    const writes = [], urls = [];
+    const fakeDb = async (path, init) => { if (init?.method === "POST") { writes.push(JSON.parse(init.body)); return null; } return []; };
+    const fa = async (url, init) => { urls.push([String(url), init.headers["x-api-key"] === "sk-ant-test", Boolean(init.headers.Authorization)]); return new Response(JSON.stringify({ content: [{ type: "text", text: body }], usage: { input_tokens: 1000, output_tokens: 500 } }), { status: 200 }); };
+    const made = await M.premiumTailor({ job: pjob, profile: prof, key: "sk-ant-test", settings: sC, db: fakeDb, fetchImpl: fa, now: Date.UTC(2026, 11, 3) });
+    check("mode D on the member's own Anthropic key: a Claude model needs that key (an OpenAI key alone is no key for it); written there, held to the same check, its usage on the ledger as anthropic", [sC.provider, sC.hasKey, sO.hasKey, made.mode, Boolean(made.text), urls, writes.map((w) => [w.provider, w.model, w.input_tokens, w.cost_usd])], ["anthropic", true, false, "premium", true, [["https://api.anthropic.com/v1/messages", true, false]], [["anthropic", "claude-test-1", 1000, 0.0105]]]);
+  }
+  const S = await import("./sharedintel.mjs");
+  const facts = [{ value: "Jordan Fixture" }, { value: "555-0100" }];
+  check("sharedintel: only non-personal entries are shareable (no address, phone, date, answer, the person's facts; fields from the record's own names; employer facts read on the employer's own domain)", [
+    S.shareable({ kind: "field", key: "Given Name *", value: "first_name" }, facts), S.shareable({ kind: "field", key: "Given name", value: "jordan@x.co" }, facts),
+    S.shareable({ kind: "field", key: "Name (Jordan Fixture)", value: "full_name" }, facts), S.shareable({ kind: "field", key: "Nickname", value: "favourite_colour" }, facts),
+    S.shareable({ kind: "wording", key: "Will you require sponsorship now or later?", value: "will you now or in the future require sponsorship" }, facts),
+    S.shareable({ kind: "wording", key: "Do you need sponsorship?", value: "no" }, facts),
+    S.shareable({ kind: "employer", key: "acme.example", value: "careers_url=https://acme.example/careers", source: "https://jobs.acme.example/careers" }, facts)?.key,
+    S.shareable({ kind: "employer", key: "acme.example", value: "ats=greenhouse", source: "https://blog.other.example/acme" }, facts),
+  ], [{ kind: "field", key: "given name", value: "first_name" }, null, null, null,
+    { kind: "wording", key: "will you require sponsorship now or later", value: "will you now or in the future require sponsorship" }, null, "acme.example", null]);
+  {
+    const st = S.memoryStore();
+    const e = S.shareable({ kind: "field", key: "Given Name", value: "first_name" });
+    S.confirm(st, e, "src-a");
+    const one = S.reusable(st, "field", "given name");
+    S.confirm(st, e, "src-a");
+    const same = S.reusable(st, "field", "given name");
+    S.confirm(st, e, "src-b");
+    const two = S.reusable(st, "field", "Given Name");
+    S.confirm(st, S.shareable({ kind: "field", key: "Given Name", value: "last_name" }), "src-c");
+    const q = S.reusable(st, "field", "given name");
+    const emp = S.shareable({ kind: "employer", key: "acme.example", value: "ats=greenhouse", source: "https://acme.example/careers" });
+    S.confirm(st, emp, "page-1");
+    check("sharedintel: reused only after two independent sources agree (an employer fact: its own page); a disagreement quarantines the key", [one, same, two, q, S.reusable(st, "employer", "www.acme.example")], [null, null, "first_name", null, "ats=greenhouse"]);
+  }
+}
+
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);
