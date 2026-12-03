@@ -6,7 +6,8 @@
 #             verified record and left there: no button pressed (no Next, no
 #             Submit), nothing claimed, nothing recorded. Prints each form's
 #             fields masked: a topic and "filled from record" / "left for the
-#             person" / "protected" (cert/assess)
+#             person" / "protected" (cert/assess). Runs with autopilot off too
+#             (it can never press, record or send), as apply.mjs's rehearsal does
 #   on        complete what may be completed: an employer's screening
 #             questionnaire or eligibility/administrative form from verified
 #             facts; a test only where the employer or provider permits BOTH
