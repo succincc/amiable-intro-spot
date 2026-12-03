@@ -205,7 +205,7 @@ const TEXT_FIELDS: Array<[keyof Profile, string]> = [
   ["target_role", "target role"], ["years_experience", "years experience"], ["education_level", "education level"],
   ["earliest_start", "earliest start"],
   // Used only to work out an age for "are you over 18". Never typed into a form.
-  ["date_of_birth", "date of birth (MM/DD/YYYY)"],
+  ["date_of_birth", "Date of birth (MM/DD/YYYY), optional and private"],
 ];
 const SELECTS: Array<[keyof Profile, string, string[]]> = [
   ["work_authorized", "work authorized", ["Yes", "No"]],
@@ -272,7 +272,7 @@ export function ProfileBlock({ initial, contactOnly = false }: { initial: Profil
       ) : null}
       <div className="grid gap-3 sm:grid-cols-2">
         {TEXT_FIELDS.filter(([key]) => !contactOnly || ["full_name", "email", "phone"].includes(key)).map(([k, label]) => (
-          <Field key={k} label={label} {...(k === "date_of_birth" ? { note: "Used only to work out whether you are 18 or over. Never typed into an employer's form." } : {})}>
+          <Field key={k} label={label} {...(k === "date_of_birth" ? { note: "Used only to answer age questions, such as whether you are 18 or older. Never typed into an employer's form." } : {})}>
             {k === "city" ? (
               // The town is chosen from a list as it is typed, and brings its
               // state, country and postal code with it.
