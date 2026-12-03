@@ -170,6 +170,24 @@ export async function tellOwner(supabase: any, now = new Date()): Promise<{ told
       );
       queued = !notQueued;
     }
+    // cert/assess, "Never show me assessments" (profile.assess_never_show): an invitation to a test the member takes
+    // personally is set aside on its record (reopenable from Applications, "Set aside") and never told; a factual form
+    // queued above for the form engine is not told either. Anything else is told as before.
+    if (moment.kind === "assessment" && profile.assess_never_show === true) {
+      const { personalKindsFor, SET_ASIDE_WHY } = await import("@/lib/assesspolicy");
+      const { data: aside } = await supabase
+        .from("assessments")
+        .update({ status: "expired", closed_reason: "not_needed", executor: "person", executor_reason: SET_ASIDE_WHY, updated_at: new Date().toISOString() })
+        .eq("message_id", e.message_id)
+        .in("status", ["invited", "reminded"])
+        .is("submission", null)
+        .in("test_kind", personalKindsFor(profile))
+        .select("id");
+      if (aside?.length || queued) {
+        await done(moment.kind);
+        continue;
+      }
+    }
     const mayDraft =
       moment.kind === "assessment" && Boolean(moment.questions?.length) &&
       (moment.ai?.stance === "permitted" || (moment.type === "written_questions" && moment.ai?.stance !== "prohibited"));

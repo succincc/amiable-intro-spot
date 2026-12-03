@@ -367,6 +367,41 @@ export function planFor({ assessment = {}, snap = {}, facts = {}, model = false,
   return { ...base, method: "agent", reason: "both_permitted", answers, left };
 }
 
+/**
+ * cert/assess: what the record does with each field of a form, for the
+ * rehearsal's masked report and for filling it: [{ n, topic, outcome, why,
+ * field, value }]. outcome is "filled" (a verified fact answers it),
+ * "protected" (a sensitive or legal question: never answered here) or "left"
+ * (the person's: no verified fact, a written answer, no option that fits).
+ * Password and file fields are never touched.
+ */
+export function fieldOutcomes({ snap = {}, facts = {} } = {}) {
+  const out = [];
+  let n = 0;
+  for (const f of snap.fields ?? []) {
+    if (f.type === "password" || f.type === "file") continue;
+    n++;
+    const topic = topicOf(questionOf(f.label ?? "") || f.label);
+    if (topic === "sensitive") { out.push({ n, topic, outcome: "protected", why: "sensitive", field: f }); continue; }
+    if (WRITTEN.test(String(f.label ?? "")) && (f.tag === "textarea" || f.type === "text") && !topic) { out.push({ n, topic: "written", outcome: "left", why: "written_answer", field: f }); continue; }
+    const got = answerFact(f, facts);
+    if ("value" in got) out.push({ n, topic: got.topic ?? topic, outcome: "filled", why: "verified_fact", field: f, value: got.value });
+    else out.push({ n, topic: topic ?? "unknown", outcome: got.left === "sensitive" ? "protected" : "left", why: got.left ?? "no_fact", field: f });
+  }
+  return out;
+}
+
+/** The masked lines for one form: a topic and an outcome per field, never a label or a value. */
+export function outcomeLines(k, outcomes) {
+  const say = { filled: "filled from record", left: "left for the person", protected: "protected" };
+  const tally = { filled: 0, left: 0, protected: 0 };
+  for (const o of outcomes) tally[o.outcome]++;
+  return [
+    `  form #${k}: ${outcomes.length} field(s); filled from record ${tally.filled}, left for the person ${tally.left}, protected ${tally.protected}`,
+    ...outcomes.map((o) => `    field #${o.n} ${o.topic}: ${say[o.outcome]}${o.outcome === "filled" ? "" : ` (${o.why})`}`),
+  ];
+}
+
 /** Whether the page after Submit says it was received. */
 export function confirmedAfter(text) {
   const t = String(text ?? "");

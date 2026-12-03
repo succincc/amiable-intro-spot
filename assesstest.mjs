@@ -164,6 +164,32 @@ try {
     check(POSTS.length === 0 && db.gateCalls.length === 0 && c.filled === 5 && c.agent === 1, `rehearsal sends nothing, decides the same ${JSON.stringify(c.reasons)}`);
     await context.close();
   }
+  // cert/assess, the rehearsal's evidence: factual forms filled from the verified record and left unsent; each field's
+  // outcome printed masked (a topic and an outcome, never a label or a value); nothing recorded, claimed or pressed.
+  {
+    const db = fakeDb({ assessments, jobs });
+    const context = await browser.newContext();
+    const c = await runLane({ db, context, mode: "rehearse", limit: 20, profile: PROFILE, resume: RESUME, answer: model });
+    const lines = laneLines(c).join("\n");
+    for (const l of laneLines(c).filter((x) => /rehearsal|form #|field #/.test(x))) console.log(l);
+    check(c.rehearsed >= 5 && c.typed >= 5 && /filled from record/.test(lines) && /protected \(sensitive\)/.test(lines), `rehearsal fills from the record and reports per field (${c.rehearsed} forms, ${c.typed} fields)`);
+    const formLines = laneLines(c).filter((x) => /form #|field #/.test(x)).join("\n");
+    check(!/convict|sam|fixture|example|weekend|evening|diploma|two weeks|hourly|\$/i.test(formLines), "rehearsal report is masked: no label, no value");
+    const same = (m, list) => list.every((x) => JSON.stringify(m.get(x.id)) === JSON.stringify(x)) && m.size === list.length;
+    check(POSTS.length === 0 && db.gateCalls.length === 0 && same(db.A, assessments) && same(db.J, jobs), "rehearsal records, claims and presses nothing");
+    await context.close();
+  }
+  // cert/assess: STOP is read again at the press: switched off mid-run, nothing is sent.
+  {
+    const db = fakeDb({ assessments, jobs });
+    let reads = 0;
+    db.autopilot = async () => ++reads <= 2;
+    const context = await browser.newContext();
+    const before = POSTS.length;
+    const c = await runLane({ db, context, mode: "on", limit: 20, profile: PROFILE, resume: RESUME, answer: model });
+    check(c.stopped === 1 && POSTS.length === before && db.gateCalls.length === 0, `STOP switched on mid-run: nothing sent after it (considered ${c.considered})`);
+    await context.close();
+  }
 
   const db = fakeDb({ assessments, jobs });
   const context = await browser.newContext();
