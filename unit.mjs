@@ -10206,7 +10206,7 @@ if (process.features?.typescript) {
     const ap = fsx.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
     const mail = fsx.readFileSync(new URL("./.github/workflows/mail.yml", import.meta.url), "utf8");
     check("resilience: wiring (forusers guard and round verdict, the applier's suspend and claim gate, mail never green on a failed reading)",
-      [/\["--import", QUIET, \.\.\.\(GUARD_ENV\.AP_DB_GUARD === "1" \? \["--import", BUDGET\] : \[\]\), "--import", DBUSE, "--import", SESSION_MOD, script, \.\.\.args\]/.test(fu) && (fu.match(/NODE_ARGS\(script, args\)/g) ?? []).length === 2, /process\.exit\(roundEnd\(/.test(fu), /process\.exit\(SUSPENDED_EXIT\)/.test(fu),
+      [/\["--import", QUIET, \.\.\.\(GUARD_ENV\.AP_DB_GUARD === "1" \? \["--import", BUDGET\] : \[\]\), "--import", DBUSE, "--import", SESSION_MOD, script, \.\.\.args\]/.test(fu) && (fu.match(/NODE_ARGS\(script, args\)/g) ?? []).length === 2, (fu.match(/await exitFlushed\(roundEnd\(/g) ?? []).length === 2, /process\.exit\(SUSPENDED_EXIT\)/.test(fu),
         /await claimGate\(/.test(ap), /process\.exit\(SUSPENDED_EXIT\);\n\}\);/.test(ap), /jq -e '\(\.ok == true\)/.test(mail)],
       [true, true, true, true, true, true]);
   }
@@ -13737,6 +13737,35 @@ if (process.features?.typescript) {
   ], [["Do you have a forklift certification?"]]);
 }
 
+{
+  // asr/thru (flushexit.mjs): a round's last lines reach the log. Before: a process that printed more than the pipe holds
+  // (64 KiB here; a socket pair holds more, so 3 MB is written) and then called process.exit lost the rest (15 of 27 production lane logs of 3 Dec end at 65,536 bytes,
+  // without their verdict or the "round degraded" reason). The same child, read slowly, with and without the flush.
+  const { spawn } = await import("node:child_process");
+  const { fileURLToPath } = await import("node:url");
+  const fx = await import("./flushexit.mjs");
+  const mod = new URL("./flushexit.mjs", import.meta.url).href;
+  const run = (flush) => new Promise((resolve) => {
+    const code = `const big = Buffer.from(("x".repeat(99) + "\\n").repeat(30000)); process.stdout.write(big); console.log("LAST LINE");` +
+      (flush ? `import(${JSON.stringify(mod)}).then((m) => m.exitFlushed(3));` : `process.exit(3);`);
+    const child = spawn(process.execPath, ["--input-type=module", "-e", code], { stdio: ["ignore", "pipe", "ignore"], cwd: fileURLToPath(new URL(".", import.meta.url)) });
+    const parts = [];
+    child.stdout.pause();
+    setTimeout(() => child.stdout.resume(), 400);
+    child.stdout.on("data", (d) => parts.push(d));
+    child.on("close", (c) => { const out = Buffer.concat(parts).toString("utf8"); resolve([out.length, out.endsWith("LAST LINE\n"), c]); });
+  });
+  const before = await run(false);
+  const after = await run(true);
+  let waited = 0;
+  const fake = { writableLength: 10, destroyed: false };
+  const bounded = await fx.drained({ streams: [fake], maxMs: 50, stepMs: 10, sleep: async () => { waited++; } , now: (() => { let t = 0; return () => (t += 20); })() });
+  check("thru: the round's last lines reach the log before the exit (flushexit.mjs), exit code unchanged, the wait bounded", [
+    before[1], before[0] < 3000010, after, fx.pendingOutput([{ writableLength: 5 }, { writableLength: 7, destroyed: true }, null]), bounded, waited > 0,
+    await fx.exitFlushed(75, { exit: (c) => c, streams: [] }),
+  ], [false, true, [3000010, true, 3], 5, false, true, 75]);
+}
+
 // asr/exe (historyaddress.mjs): a previous employer's address control, by its machine id on any system, is the
 // program's to type from the record or research and hold; never a question for the person, never the home address.
 {
@@ -13881,7 +13910,7 @@ if (process.features?.typescript) {
   const fu = fs.readFileSync(new URL("./forusers.mjs", import.meta.url), "utf8");
   const ep = fs.readFileSync(new URL("./employerprep.mjs", import.meta.url), "utf8");
   check("employer research step: wheels only and bounded; a share a person; a start line and its own end", [
-    /timeout 120 python3 -m pip install -q --only-binary=:all: duckdb==1\.4\.1 \|\| timeout 120 python3 -m pip install -q --only-binary=:all: duckdb==1\.1\.3 \|\| echo /.test(wf),
+    /timeout 120 python3 -m pip install -q --only-binary=:all: duckdb==1\.4\.4 \|\| timeout 120 python3 -m pip install -q --only-binary=:all: duckdb==1\.4\.1 \|\| echo /.test(wf) && /actions\/setup-python@v5/.test(wf),
     /if \(script === "employerprep\.mjs" && rest\.length && !process\.env\.EMPLOYERPREP_SECONDS\) env\.EMPLOYERPREP_SECONDS = String\(Math\.max\(30, Math\.min\(150, Math\.floor\(360 \/ \(rest\.length \+ 1\)\)\)\)\);/.test(fu),
     /console\.log\(`employer history: research started, /.test(ep) && /setTimeout\(\(\) => \{[^\n]*process\.exit\(0\); \}, budgetMs \+ 25_000\)\.unref\(\);/.test(ep),
   ], [true, true, true]);
@@ -14063,6 +14092,92 @@ if (process.features?.typescript) {
     /redirect: "follow"/.test(prep), (prep.match(/fetchPublic\(/g) ?? []).length >= 2, /if \(!publicAddress\(url\)\) return null;/.test(find), /if \(got\.url && !publicAddress\(got\.url\)\) return null;/.test(find),
   ], [null, false, "https://www.chain-example.test/b", 200, false, true, true, true]);
 }
+
+{
+  // asr/thru (sightings.mjs): an employer's rest after three human checks in three days counts each check from the
+  // event log (when the posting was set out), not from updated_at, which a later write moves. Before: three checks
+  // met six days ago and written to yesterday rested the employer; after: they do not. A posting the log does not date,
+  // or a log that cannot be read, reads as before.
+  const S = await import("./sightings.mjs");
+  const fsx = await import("node:fs");
+  const now = Date.parse("2026-12-03T04:00:00Z");
+  const since = new Date(now - 3 * 86_400_000).toISOString().slice(0, 19) + "Z";
+  const row = (id, company) => ({ id, company, help_reason: "captcha", last_error: "human check: a challenge on the page", updated_at: "2026-12-02T20:00:00Z" });
+  const rows = [row("a1", "Acme Parts"), row("a2", "Acme Parts"), row("a3", "Acme Parts"), row("b1", "Beta Foods"), row("b2", "Beta Foods"), row("b3", "Beta Foods"), row("c1", "Cedar Works")];
+  // Acme's checks were set out six days ago (a later write moved updated_at); Beta's inside the window (b2 set out
+  // twice, the latest counts); Cedar's posting has no event at all (before the log began, or not visible): as before.
+  const events = [{ job_id: "a1", at: "2026-11-27T10:00:00Z" }, { job_id: "a2", at: "2026-11-27T11:00:00Z" }, { job_id: "a3", at: "2026-11-26T10:00:00Z" },
+    { job_id: "b1", at: "2026-12-02T10:00:00Z" }, { job_id: "b2", at: "2026-11-20T10:00:00Z" }, { job_id: "b2", at: "2026-12-01T10:00:00Z" }, { job_id: "b3", at: "2026-12-02T23:00:00Z" }];
+  const asked = [];
+  const get = async (path) => { asked.push(path); return events.filter((e) => path.includes(e.job_id)); };
+  const won = await S.sightingsInWindow(rows, since, get);
+  const failed = await S.sightingsInWindow(rows, since, async () => { throw new Error("read 404"); });
+  const ap = fsx.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
+  const pk = fsx.readFileSync(new URL("./peek.mjs", import.meta.url), "utf8");
+  check("thru: an employer's rest dates each human check by the event log; an unreadable log reads as before; wired in the claim and the peek", [
+    won.rows.map((r) => r.id), won.older, won.dated, failed.rows.length, failed.dated,
+    S.datedSightings(rows, null, since).length, S.datedSightings(rows, [], since).length, S.datedSightings(rows, [{ job_id: "a1", at: "2026-11-27T00:00:00Z" }], since).length,
+    S.idChunks([{ id: "x" }, { id: "x" }, { id: "bad id;" }, { id: 7 }], 1).map((c) => c.join()), asked.length === 1 && /kind=eq\.waiting&job_id=in\.\(/.test(asked[0]) && !/&at=/.test(asked[0]),
+    /const dated = await sightingsInWindow\(rows\.filter\(\(r\) => isSeen\(r\)\), since, \(p\) => db\(p\)\);\n[^\n]*\n    for \(const r of dated\.rows\)/.test(ap),
+    /select=id,company,help_reason,last_error&limit=1000/.test(ap), /await sightingsInWindow\(read\.filter\(\(r\) => isSeen\(r\)\)/.test(pk),
+  ], [["b1", "b2", "b3", "c1"], 3, true, 7, false, 7, 7, 6, ["x", "7"], true, true, true, true]);
+}
+
+{
+  // asr/thru (blockclass.mjs, owner's scope of 3 Dec): every block split into (a) genuine, (b) an ordinary failure filed
+  // as a check, (c) a session, (d) a technical error; (b)-(d) offered again automatically, bounded (attempts kept, below
+  // three, after twelve hours, never one pressed or held); (a) routed to the same vacancy open under another address.
+  const B = await import("./blockclass.mjs");
+  const fsx = await import("node:fs");
+  const now = Date.parse("2026-12-03T05:00:00Z");
+  const old = "2026-12-02T10:00:00Z", fresh = "2026-12-03T01:00:00Z";
+  const row = (id, help_reason, last_error, extra = {}) => ({ id, status: "needs_help", ats: "workday", help_reason, last_error, attempts: 1, updated_at: old, ...extra });
+  const rows = [
+    row("r1", "captcha", "human check: recaptcha picture challenge, on the page. Open the posting to finish it."),
+    row("r2", "captcha", "Bamboohr: handed to you unopened. Its Submit meets a human check for this browser."),
+    row("r3", "captcha", "The portal's first step ran its own invisible human check on the visit and refused the email twice"),
+    row("r4", "captcha", "This employer's portal asked for a human check on 2 applications in the last two weeks; set out unopened."),
+    row("r5", "captcha", "please try again later"),
+    row("r6", "login", "this portal's sign-in already refused an earlier job in this run; not trying it again"),
+    row("r7", "login", "ADP says an account already exists under this email, and takes applications from it only signed in."),
+    row("r8", "error", "page.goto: Timeout 30000ms exceeded."),
+    row("r9", "error", "frame.$$: Frame was detached"),
+    row("r10", "no_form", "Never reached an application form — the page has no fields on it at all."),
+    row("r11", "incomplete", "Filled 8 fields, then the portal refused to move past this screen over 2 question(s)"),
+    row("r12", "error", "page.goto: Timeout 30000ms exceeded.", { submitted_at: "2026-12-02T09:00:00Z" }),
+    row("r13", "captcha", "Filled 12 fields and pressed submit; the portal answered with a captcha challenge"),
+    row("r14", "error", "page.goto: Timeout 30000ms exceeded.", { attempts: 3 }),
+    row("r15", "error", "page.goto: Timeout 30000ms exceeded.", { updated_at: fresh }),
+    row("r16", "apply_yourself", "A job board takes this application only on its own site."),
+    row("r17", "login", "Could not get past the sign-in wall: the portal did not accept the saved sign-in."),
+    row("r18", "error", "The portal's first step refused the email twice and showed no human check (an invisible hcaptcha check's answer field was on the page, nothing to solve)"),
+    row("r19", "error", "No submit button found after filling 0 fields. The page offered: button//on/"),
+  ];
+  const cls = rows.map((r) => B.blockClass(r).cls);
+  const offers = B.recoverableOffers(rows, { now, mayOfferAgain: (r) => r.id !== "r9" }).map((o) => o.id);
+  const alt = B.alternativesFor(
+    [{ id: "g1", title: "Store Manager", company: "Acme Parts", location: "Springfield, IL", ats: "smartrecruiters", url: "u1" }, { id: "g2", title: "Clerk", company: "Beta Foods", location: "Springfield, IL", ats: "ashby", url: "u2" }, { id: "g3", title: "Driver", company: "Cedar Works", location: "Springfield, IL", ats: "ashby", url: "u3" }],
+    [{ id: "o1", title: "Store Manager", company: "Acme Parts Inc.", location: "Springfield, IL", ats: null, url: "u9", status: "queued" }, { id: "o2", title: "Clerk", company: "Beta Foods", location: "Springfield, IL", ats: "greenhouse", url: "u8", status: "applied" }],
+  );
+  const audit = B.blockAudit(rows, { now, all: [] });
+  const writes = [];
+  const fakeDb = async (path, init) => { if (init?.method === "PATCH") { writes.push([path, JSON.parse(init.body)]); return writes.length === 1 ? [] : [{ id: "x" }]; } return rows.filter((r) => ["captcha", "login", "error", "no_form"].includes(r.help_reason)).map((r) => ({ ...r, updated_at: old })); };
+  const quiet = () => {};
+  const sentNone = await B.requeueRecoverable(fakeDb, { dryRun: true, log: quiet });
+  const n = await B.requeueRecoverable(fakeDb, { log: quiet, sentPerhaps: () => false, mayOfferAgain: () => true });
+  const ap = fsx.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
+  check("thru: blocks classed a/b/c/d; b-d offered again bounded (attempts kept, below 3, after 12 h, never pressed); a routed to the same vacancy elsewhere", [
+    cls, offers, alt.routed.map((x) => `${x.id}>${x.to}`), alt.done, alt.handoff,
+    audit.byClass, audit.recoverableNow, sentNone, n, writes.length === 10 && writes.every(([p2, b]) => /status=eq\.needs_help/.test(p2) && /attempts=lt\.3/.test(p2) && /submitted_at=is\.null/.test(p2) && /confirmed_at=is\.null/.test(p2) && /send_hold=is\.null/.test(p2) && b.status === "queued" && !("attempts" in b)),
+    /if \(LEADS_THE_ROUND\) await requeueRecoverable\(db, \{ dryRun: DRY_RUN, sentPerhaps, mayOfferAgain,/.test(ap),
+  ], [
+    ["a", "a", "b", "b", "d", "c", "a", "d", "d", "d", "person", "pressed", "pressed", "d", "d", "a", "c", "b", "d"],
+    ["r3", "r4", "r5", "r6", "r8", "r10", "r18", "r19"], ["g1>o1"], ["g2"], ["g3"],
+    { a: 4, b: 3, c: 2, d: 7, person: 1, pressed: 2, other: 0 }, { b: 3, c: 1, d: 5 }, 0, 9, true, true,
+  ]);
+}
+
+
 
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);
