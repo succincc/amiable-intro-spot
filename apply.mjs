@@ -16694,7 +16694,7 @@ async function refreshAnswers(profile) {
       // asr/rec3 (REC's hunk; wordmask.mjs): a public log names no employer: each employer of a parked or stopped
       // posting is printed as its alias in the wording, in any case; a wording no stopped application names is not printed.
       const n0 = unblocks.get(row.id) ?? 0;
-      leftSaid.push({ n: n0, line: `${options.length ? `[${options.length}] ` : ""}${n0 ? maskWording(plain, await heldCompanies()).slice(0, 70) : "(a wording no stopped application names)"}` });
+      leftSaid.push({ n: n0, line: `${options.length ? `[${options.length}] ` : ""}${n0 ? maskWording(plain, await heldCompanies()).slice(0, 70) : "(a wording no stopped application names)"}`, ...(n0 >= 20 ? { whole: maskWording(plain, await heldCompanies()).replace(/\S+@\S+/g, "<email>").replace(/https?:\/\/\S+/g, "<url>").replace(/\d{3,}/g, "#").slice(0, 600), lines: options.map((o) => maskWording(String(o), [])).map((o) => o.slice(0, 80)).slice(0, 6) } : {}) });
       const kind = /disabilit|veteran|\brace\b|ethnic|hispanic|gender|\bsex\b|orientation/i.test(plain) ? "about the person, no decline offered"
         : /sponsorship|\bvisa\b|authori[sz]ed to work/i.test(plain) ? "work status"
         : /salary|compensation|pay\b|rate\b/i.test(plain) ? "pay"
@@ -16832,6 +16832,8 @@ async function refreshAnswers(profile) {
   console.log(`Answers page: of those left, ${blocking.length} are named in ${blocking.reduce((t, x) => t + x.n, 0)} stopped application(s)' notes; the rest stopped nothing on record.`);
   if (ANSWER_SAVES.refused) console.log(`Answers page: ${ANSWER_SAVES.refused} settled answer(s) the database did not keep (it refused or cancelled the save), ${ANSWER_SAVES.skipped} more not asked this round after that; they are settled again next round`);
   for (const x of leftSaid.slice(0, 70)) console.log(`    still waiting${x.n ? ` (stops ${x.n})` : ""}: ${x.line}`);
+  // coordinator, 3 Dec: the whole wording (masked) and the list's lines of each item holding 20 or more stopped applications, to fix it from its own text.
+  for (const x of leftSaid.filter((y) => y.whole).slice(0, 4)) console.log(`Answers page: whole wording of an item holding ${x.n} stopped application(s): ${JSON.stringify(x.whole)}; lines ${JSON.stringify(x.lines)}`);
   // A run made only to go through the answers follows a change — to the
   // profile, or to how forms are answered — and either is a reason to offer
   // the stalled applications again, whether or not this page gained an answer.
