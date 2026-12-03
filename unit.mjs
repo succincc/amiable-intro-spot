@@ -13276,7 +13276,7 @@ if (process.features?.typescript) {
   const cached = writes.filter((w) => w[1] === "employer_places").flatMap((w) => w[3]).map((r) => [r.employer_key, r.verified, r.sources.join("+"), r.site_host, r.licence]);
   check("employer research, the step: every role with no row is researched and saved as it is settled; an asked row is updated only while still asked; a confirmed or declined row and a remote role are never touched; the shared cache keeps a verified place with its page's host and the record's licence", [
     wanted, out.counts.resolved, out.counts.asked, out.counts.remote, out.counts.revisited, mine,
-    cached.filter((r) => r[1]), cached.some((r) => r[0] === "twin mart" || r[0] === "old mill"), EP.mayRevisit(stored[0], now), EP.mayRevisit({ status: "asked", reason: "researched 2026-12-01: no published address found" }, now), EP.mayRevisit(stored[1], now), EP.mayRevisit(stored[2], now),
+    cached.filter((r) => r[1]), cached.some((r) => r[0] === "twin mart" || r[0] === "old mill"), EP.mayRevisit(stored[0], now), EP.mayRevisit({ status: "asked", reason: "researched 2026-12-01 (2): no published address found" }, now), EP.mayRevisit(stored[1], now), EP.mayRevisit(stored[2], now),
   ], [
     [["st example school", "NJ", true], ["gearhouse", "NJ", false], ["corner drug", "NJ", false]], 3, 0, 1, 1,
     [["POST", false, "st example school", "resolved", "employer_site"], ["POST", false, "gearhouse", "resolved", "employer_site"], ["PATCH", true, "corner drug", "resolved", "business_record"]],
@@ -13683,6 +13683,40 @@ if (process.features?.typescript) {
     [fx.note.test("Filled 4 fields (each item below named whole), then the portal refused to move past this screen over: phone phone phone please enter a valid phone number, as (555) 555-5555"), fx.note.test("Stopped before clicking: Phone (the form refuses what it holds: Please enter a valid phone number, as (555) 555-5555)"), fx.note.test("then the portal refused to move past this screen over: phone please enter a valid phone number."), fx.note.test("Stopped before clicking: country country country phone")],
     /^import\s(?![^\n]*from "\.\/formverify\.mjs")/m.test(fs.readFileSync(new URL("./formrecover.mjs", import.meta.url), "utf8")),
   ], [true, true, true, [true, true, false, false], false]);
+}
+
+// asr/exe (employerfind.mjs, the coordinator's P0): a previous employer's workplace discovered from free public sources
+// and proven on the employer's own pages; the benchmark on made-up fixtures of the two shapes production failed on.
+{
+  const B = await import("./employerbench.mjs");
+  const F = await import("./employerfind.mjs");
+  const P = await import("./employerprep.mjs");
+  const b = await B.bench();
+  const osm = F.osmPlaces("St. Fixture Interparochial School", JSON.parse((await import("node:fs")).readFileSync(new URL("./loadtest/heldout/employer-addresses/school-nominatim.json", import.meta.url), "utf8")));
+  const asked = [];
+  let t = 0;
+  const pace = F.politeNominatim(async (url, headers) => { asked.push([url, headers["User-Agent"], t]); return [{ ok: 1 }]; }, { clock: () => t, sleep: async (ms) => { t += ms; } });
+  await pace("u1"); await pace("u2"); await pace("u1");
+  const day = new Date("2026-12-03T12:00:00Z");
+  check("employer addresses: the benchmark (a parish school's directions page found by its public record's website; a chain store on its own store locator) resolves both where the method before found neither; two stores in the town, a head office alone, a guessed domain naming another organisation and a public record alone are never resolved; no wrong address", [
+    [b.ok, b.total, b.wrong, b.before, b.after, b.resolvable],
+    b.lines.filter((l) => !l.startsWith("PASS")),
+  ], [[6, 6, 0, 0, 2, 2], []]);
+  check("employer addresses: the public record read for what it gives (the employer's own by name, a street only with its house number, the website without its tracking); Nominatim one request a second with an identifying agent and no personal data, each answer kept for the run; an asked row of the first method looked at again, one of this method after 30 days, never a confirmed or declined one", [
+    osm.map((p) => [p.name, p.street, p.city, p.state, p.zip, p.page]),
+    [asked.length, asked.map((a) => a[2]), asked.every((a) => /^ApplyNow-employer-address-lookup\/1\.0 \(\+https:\/\/applynow\.lol\)$/.test(a[1]))],
+    F.nominatimUrl("St. Fixture School", "Lakeview", "NJ"),
+    [F.townKey("Lakeview Township"), F.sameTown("Township of Lakeview", "lakeview"), F.brandDomain("Paperclip Depot Inc."), F.brandDomain("St. Fixture Interparochial School")],
+    F.withoutEchoes([{ street: "3140 Route 35", city: "Lakeview", state: "NJ", verified: true }, { street: "3140 NJ 35", city: "Lakeview Township", state: "NJ" }, { street: "88 Mill St", city: "Lakeview", state: "NJ" }]).map((p) => p.street),
+    [P.mayRevisit({ status: "asked", reason: "no published address found" }, day), P.mayRevisit({ status: "asked", reason: "researched 2026-12-02: no published address found" }, day), P.mayRevisit({ status: "asked", reason: "researched 2026-12-02 (2): no published address found" }, day), P.mayRevisit({ status: "asked", reason: "researched 2026-10-01 (2): x" }, day), P.mayRevisit({ status: "declined", reason: "x" }, day), P.mayRevisit({ status: "confirmed" }, day)],
+  ], [
+    [["St. Fixture Interparochial School", "", "Lakeview Township", "NJ", "07999", "https://www.stfixtureschool.test/"]],
+    [2, [0, 1100], true],
+    "https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&extratags=1&namedetails=1&limit=10&countrycodes=us&q=St.%20Fixture%20School%2C%20Lakeview%2C%20NJ",
+    ["lakeview", true, "paperclipdepot.com", ""],
+    ["3140 Route 35", "88 Mill St"],
+    [true, true, false, true, false, false],
+  ]);
 }
 
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);

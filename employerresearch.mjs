@@ -275,6 +275,6 @@ export function researchReason(ev) {
   try { const u = new URL(ev.url); where = `${u.hostname}${u.pathname === "/" ? "" : u.pathname}`.slice(0, 90); } catch { where = ""; }
   const text = ev.record
     ? `researched ${ev.at}: the only public record of this employer in ${ev.shows} (Overture Maps); its own page${where ? ` (${where})` : ""} no longer answers`
-    : `researched ${ev.at}: ${where}${ev.archived ? " (archived copy)" : ""} shows this street in ${ev.shows} (${ev.how}); the public record agrees`;
+    : `researched ${ev.at}: ${where}${ev.archived ? " (archived copy)" : ""} shows this street in ${ev.shows} (${ev.how})${ev.agreed === false ? "" : "; the public record agrees"}`;
   return text.slice(0, 200);
 }
