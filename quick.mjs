@@ -657,6 +657,8 @@ async function main() {
   console.log(`quick, by system: ${JSON.stringify(run.by)}`);
   console.log(`quick, employers by interval: ${JSON.stringify(run.tiers)}`);
   for (const p of people) console.log(`  ${p.label}: kept ${p.kept}, saved ${p.saved}${p.backSaved ? ` (${p.backSaved} from boards new to the catalogue)` : ""}`);
+  // asr/disc: titles let in only under another spelling of a wanted title (titlesyn.mjs); place, age and the rest still judged them.
+  console.log(`quick: titles wanted only under another spelling (abbreviation, acronym, synonym): ${(await import("./titlesyn.mjs")).SYNONYM_TALLY.kept}; set aside only by an exclusion's other spelling: ${(await import("./titlesyn.mjs")).SYNONYM_TALLY.excluded}`);
   return finish(state, dbFor(null), started, { ...summary, by: run.by, tiers: run.tiers, samples: run.samples });
 }
 

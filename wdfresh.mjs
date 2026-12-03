@@ -29,6 +29,8 @@ import { guardLogs, hideNames } from "./quiet.mjs";
 import { nearPattern, stateCode, BORDERS } from "./near.mjs";
 import { residency } from "./geo.mjs";
 import { jobKey } from "./samejob.mjs";
+// asr/disc: the person's own titles under another spelling (abbreviation, acronym, synonym); only ever adds a match.
+import { excludedSpelling, synonymWanted } from "./titlesyn.mjs";
 import fs from "node:fs";
 
 /** Another country named in a place, with no sign of the United States beside it. */
@@ -62,11 +64,13 @@ export function wantedTitle(title, titles, excludes) {
   const t = String(title ?? "").toLowerCase();
   if (!t) return false;
   if (excludes.some((x) => x && t.includes(String(x).toLowerCase()))) return false;
+  // asr/disc: an exclusion under another spelling ("Senior" is "Sr.") is the person's exclusion too.
+  if (excludedSpelling(title, excludes)) return false;
   if (!titles.length) return true;
   return titles.some((want) => {
     const words = String(want).toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 2);
     return words.length > 0 && words.filter((w) => t.includes(w)).length / words.length >= 0.5;
-  });
+  }) || synonymWanted(title, titles, excludes);
 }
 
 /**

@@ -13588,5 +13588,49 @@ if (process.features?.typescript) {
 }
 
 
+{
+  // asr/disc: the person's own titles under another spelling (titlesyn.mjs), on the recorded title fixture
+  // (loadtest/discover/titles-fixture.json, synthetic). Before = the plain half-the-words rule as it was.
+  process.env.WDFRESH_IMPORT_ONLY = "1";
+  const { wantedTitle } = await import("./wdfresh.mjs");
+  const S = await import("./titlesyn.mjs");
+  const fx = JSON.parse((await import("node:fs")).readFileSync("loadtest/discover/titles-fixture.json", "utf8"));
+  const plain = (title, titles, excludes) => {
+    const t = String(title).toLowerCase();
+    if (excludes.some((x) => x && t.includes(String(x).toLowerCase()))) return false;
+    return titles.some((w) => { const ws = String(w).toLowerCase().split(/[^a-z0-9]+/).filter((x) => x.length > 2); return ws.length > 0 && ws.filter((x) => t.includes(x)).length / ws.length >= 0.5; });
+  };
+  const got = {}, want = {};
+  for (const [name, p] of Object.entries(fx.people)) {
+    const before = fx.postings.filter((t) => plain(t, p.titles, p.excludes));
+    const after = fx.postings.filter((t) => wantedTitle(t, p.titles, p.excludes));
+    got[name] = {
+      lost: before.filter((t) => !after.includes(t)),
+      added_expected: (fx.expect_new[name] ?? []).filter((t) => after.includes(t) && !before.includes(t)).length,
+      forbidden: (fx.must_not[name] ?? []).filter((t) => after.includes(t) && !before.includes(t)),
+    };
+    want[name] = { lost: fx.expect_excluded?.[name] ?? [], added_expected: (fx.expect_new[name] ?? []).length, forbidden: [] };
+  }
+  check("titles: synonyms of the person's own titles add matches, lose none but their own exclusions' other spellings, never add a forbidden one", got, want);
+  check("titles: acronyms only in capitals; units weigh the person's own words; families guard a synonym match", [
+    S.canonical("Make it Happen Lead"), S.canonical("IT Lead"), S.units("Front Desk Associate"),
+    S.synonymWanted("Warehouse Associate", ["Front Desk Associate"], []), S.synonymWanted("Programmer Analyst", ["Software Developer"], []),
+    S.synonymWanted("Sr. Store Mgr", ["Store Manager"], ["Senior"]), S.excludedSpelling("Sr. Analyst", ["Senior"]), S.excludedSpelling("Analyst", []),
+  ], ["make it happen lead", "information technology lead", [{ text: "receptionist", weight: 2 }, { text: "associate", weight: 1 }], false, false, false, true, false]);
+  // feeds.mjs keeps its stricter rule (every word), under any spelling.
+  check("feeds: every word of a wanted title, under any of its spellings", [
+    feeds.wanted("Cust Svc Rep", ["Customer Service Representative"], []), feeds.wanted("Customer Care Manager", ["Customer Service Representative"], []),
+    feeds.wanted("Sr. Software Engineer", ["Software Engineer"], ["Senior"]), feeds.wanted("Registered Nurse", ["RN"], []),
+  ], [true, false, false, true]);
+  // Every approved person's titles, matched apart; a person with no titles or the owner's very titles adds nothing;
+  // errors are counted by source, never with the title that was asked.
+  const asked = [];
+  const src = [["one", async (titles, excludes, tally) => { asked.push(titles.join("|")); if (titles[0] === "Boom") { tally.errors.push("one \"Boom\": HTTP 500"); return []; } return titles.map((t) => ({ name: `Firm ${t}`, source: "one" })); }]];
+  const cfgs = { a: { titles: ["Owner Title"], exclude_titles: [] }, b: { titles: ["Nurse"], exclude_titles: ["Travel"] }, c: { titles: [] }, d: { titles: ["Boom"] }, e: { titles: ["Nurse"], exclude_titles: ["Travel"] } };
+  const r = await feeds.forOthers({ ids: ["a", "b", "c", "d", "e"], owner: { titles: ["Owner Title"], excludes: [] }, configOf: async (id) => cfgs[id], sources: src });
+  check("feeds: other people's own titles, each matched apart; errors without the title", [r.people, r.titled, asked, r.hits.map((h) => h.name), r.bySource, r.errors],
+    [5, 2, ["Nurse", "Boom"], ["Firm Nurse"], { one: 1 }, ["one: 1 error(s)"]]);
+}
+
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);
