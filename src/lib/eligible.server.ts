@@ -39,6 +39,7 @@ export type SetupRow = {
   roles?: EligibleRole[] | null;
   roles_fingerprint?: string | null;
   roles_generated_at?: string | null;
+  updated_at?: string | null;
 };
 
 export type EligibleState = {
@@ -123,11 +124,44 @@ async function syncTitles(
   return { targeted, effective, written: mode === "targeted" ? null : effective };
 }
 
-async function save(db: Db, fields: Record<string, unknown>) {
-  const { error } = await db
-    .from("member_setup")
-    .upsert({ ...fields, updated_at: new Date().toISOString() }, { onConflict: "user_id" });
+/**
+ * Save the person's row only if nobody changed it since it was read
+ * (compare-and-set on updated_at; insert when there was none): false when
+ * another save got there first, and the caller reads again and redoes its
+ * change, so an approval made meanwhile is never overwritten.
+ */
+async function save(
+  db: Db,
+  fields: Record<string, unknown>,
+  prev: SetupRow | null,
+): Promise<boolean> {
+  const stamp = new Date(
+    Math.max(Date.now(), Date.parse(String(prev?.updated_at ?? "")) + 1 || 0),
+  ).toISOString();
+  if (!prev) {
+    const { error } = await db.from("member_setup").insert({ ...fields, updated_at: stamp });
+    if (error?.code === "23505") return false;
+    if (error) throw new Error(error.message);
+    return true;
+  }
+  let q = db.from("member_setup").update({ ...fields, updated_at: stamp });
+  q = prev.updated_at ? q.eq("updated_at", prev.updated_at) : q.is("updated_at", null);
+  const { data, error } = await q.select("user_id");
   if (error) throw new Error(error.message);
+  return Array.isArray(data) && data.length > 0;
+}
+
+const CONFLICT = Symbol("conflict");
+
+/** Run a read-change-save up to three times while another save keeps getting there first. */
+async function retrying<T>(run: () => Promise<T | typeof CONFLICT>): Promise<T> {
+  for (let i = 0; i < 3; i++) {
+    const r = await run();
+    if (r !== CONFLICT) return r as T;
+  }
+  throw new Error(
+    "Your roles were changed somewhere else at the same moment; reload and try again.",
+  );
 }
 
 function stateOf(
@@ -171,7 +205,11 @@ const NOT_READY: EligibleState = {
  * catalog reads changed since (their approvals, exclusions and own roles kept).
  * `force` remakes it whatever the fingerprint.
  */
-export async function getEligible(db: Db, { force = false } = {}): Promise<EligibleState> {
+export function getEligible(db: Db, { force = false } = {}): Promise<EligibleState> {
+  return retrying(() => getEligibleOnce(db, force));
+}
+
+async function getEligibleOnce(db: Db, force: boolean): Promise<EligibleState | typeof CONFLICT> {
   const setup = await readSetup(db);
   if (!setup.ready) return NOT_READY;
   const person = await readPerson(db);
@@ -183,7 +221,7 @@ export async function getEligible(db: Db, { force = false } = {}): Promise<Eligi
   }
   const fp = fingerprint(person);
   const catalog = buildCatalog(person);
-  const fresh = force || !row || row.roles_fingerprint !== fp || !asRoles(row.roles).length;
+  const fresh = force || !row || row.roles_fingerprint !== fp;
   let roles = asRoles(row?.roles);
   let generatedAt = row?.roles_generated_at ?? null;
   if (fresh) {
@@ -200,7 +238,7 @@ export async function getEligible(db: Db, { force = false } = {}): Promise<Eligi
       const t = await syncTitles(db, mode, row, roles, person.titles);
       Object.assign(fields, { targeted_titles: t.targeted, written_titles: t.written });
     }
-    await save(db, fields);
+    if (!(await save(db, fields, row))) return CONFLICT;
   }
   return stateOf(mode, roles, {
     targeted,
@@ -219,17 +257,30 @@ export async function setMode(
   mode: SearchMode,
 ): Promise<{ ok: boolean; message?: string; effective?: string[] }> {
   if (!SEARCH_MODES.includes(mode)) return { ok: false, message: "Unknown search mode." };
-  const setup = await readSetup(db);
-  if (!setup.ready)
-    return { ok: false, message: "Eligible Roles are not set up on this database yet." };
-  const person = await readPerson(db);
-  const roles = asRoles(setup.row?.roles);
-  const t = await syncTitles(db, mode, setup.row, roles, person.titles);
-  await save(db, { search_mode: mode, targeted_titles: t.targeted, written_titles: t.written });
-  return { ok: true, effective: t.effective };
+  return retrying(async () => {
+    const setup = await readSetup(db);
+    if (!setup.ready)
+      return { ok: false, message: "Eligible Roles are not set up on this database yet." };
+    const person = await readPerson(db);
+    const roles = asRoles(setup.row?.roles);
+    const t = await syncTitles(db, mode, setup.row, roles, person.titles);
+    const fields = { search_mode: mode, targeted_titles: t.targeted, written_titles: t.written };
+    if (!(await save(db, fields, setup.row))) return CONFLICT;
+    return { ok: true, effective: t.effective };
+  });
 }
 
 async function changeRoles(
+  db: Db,
+  change: (
+    roles: EligibleRole[],
+    person: Awaited<ReturnType<typeof readPerson>>,
+  ) => EligibleRole[] | string,
+) {
+  return retrying(() => changeRolesOnce(db, change));
+}
+
+async function changeRolesOnce(
   db: Db,
   change: (
     roles: EligibleRole[],
@@ -250,13 +301,15 @@ async function changeRoles(
     Object.assign(fields, { targeted_titles: t.targeted, written_titles: t.written });
     effective = t.effective;
   }
-  await save(db, fields);
+  if (!(await save(db, fields, setup.row))) return CONFLICT;
   return { ok: true as const, roles: next, effective };
 }
 
 /** Approve, exclude or put back one role (by key or title); "all" approves every suggested role. */
 export function setRoleStatus(db: Db, key: string, status: "approved" | "excluded" | "suggested") {
   return changeRoles(db, (roles) => {
+    if (key === "all" && status !== "approved")
+      return "Only approving every suggested role at once is offered.";
     if (key === "all")
       return roles.map((r) =>
         r.status === "suggested" && status === "approved"

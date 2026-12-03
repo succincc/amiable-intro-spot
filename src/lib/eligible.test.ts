@@ -210,3 +210,73 @@ describe("approved Eligible Roles reach the engine's title list and the scorer",
     expect(db.writes).toEqual([]);
   });
 });
+
+describe("review fixes", () => {
+  it("a credential named for someone else, or still in progress, is not held", () => {
+    expect(heldCredentials("Reported vitals to the RN on shift").has("rn_license")).toBe(false);
+    expect(heldCredentials("Prepared files for the CPA each quarter").has("cpa")).toBe(false);
+    expect(
+      heldCredentials("Pursuing Bachelor of Science in Biology, expected 2027").has("bachelors"),
+    ).toBe(false);
+    expect(heldCredentials("", "Some college, working toward a bachelor's").has("bachelors")).toBe(
+      false,
+    );
+    expect(heldCredentials("Class A Commercial Driver License, clean record").has("cdl")).toBe(
+      true,
+    );
+  });
+  it("assistant, apprentice and technology titles do not need the profession's license", () => {
+    expect(requiredCredentials("Software Architect")).toEqual([]);
+    expect(requiredCredentials("Solutions Architect")).toEqual([]);
+    expect(requiredCredentials("Architect")).toContain("architect_license");
+    expect(requiredCredentials("Physician Assistant")).not.toContain("md_do");
+    expect(requiredCredentials("Teacher Assistant")).toEqual([]);
+    expect(requiredCredentials("Electrician Apprentice")).toEqual([]);
+    expect(requiredCredentials("Nurse Recruiter")).toEqual([]);
+  });
+  it("an approval made while another save was in flight is kept (compare-and-set, then redo)", async () => {
+    const f = fx("cashier-manager-owner-70k");
+    const db = fakeDb({
+      profile: { resume_text: f.resume, ...f.profile },
+      search: { titles: ["Store Manager"] },
+    });
+    await getEligible(db);
+    await setMode(db, "eligible");
+    // Another device approves between this save's read and its write.
+    const realFrom = db.from;
+    let once = true;
+    db.from = (t: string) => {
+      const q = realFrom(t);
+      if (t === "member_setup" && once) {
+        const update = q.update;
+        q.update = (v: Record<string, unknown>) => {
+          if (once) {
+            once = false;
+            const rolesNow = (db.tables.member_setup.roles as EligibleRole[]).map((r) =>
+              r.title === "Buyer" ? { ...r, status: "approved" as const } : r,
+            );
+            db.tables.member_setup = {
+              ...db.tables.member_setup,
+              roles: rolesNow,
+              updated_at: "2099-01-01T00:00:00.000Z",
+            };
+          }
+          return update(v);
+        };
+      }
+      return q;
+    };
+    await setRoleStatus(db, "Operations Manager", "approved");
+    const roles = db.tables.member_setup.roles as EligibleRole[];
+    expect(roles.find((r) => r.title === "Buyer")?.status).toBe("approved");
+    expect(roles.find((r) => r.title === "Operations Manager")?.status).toBe("approved");
+    expect(db.tables.search_config.titles).toEqual(["Operations Manager", "Buyer"]);
+  });
+  it("'all' only approves; any other status for all is refused", async () => {
+    const f = fx("clinical-rn");
+    const db = fakeDb({ profile: { resume_text: f.resume, ...f.profile }, search: { titles: [] } });
+    await getEligible(db);
+    expect((await setRoleStatus(db, "all", "excluded")).ok).toBe(false);
+    expect((await setRoleStatus(db, "all", "approved")).ok).toBe(true);
+  });
+});

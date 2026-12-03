@@ -83,6 +83,11 @@ has nothing approved yet, it searches the member's own titles, so nobody searche
 
 Changing a role's status in Eligible or Both mode rewrites the engine's list straight away.
 
+**Concurrent saves.** Every save of the member's row is a compare-and-set on `updated_at`. If
+another save landed first, the change is read again and redone, up to three times. An approval
+made on one device while a resume upload remakes the catalog on another is therefore never
+overwritten. This is tested in `eligible.test.ts`.
+
 **Reassessment.** The catalog stores a fingerprint of the resume text and the fields the gates read:
 education level, years, minimum pay, salary floor, remote-only and employment types.
 
@@ -225,6 +230,20 @@ It is registered in:
 
 `loadtest/member-setup.test.sql` checks own row only, the three-mode check and that anon is refused.
 It passed locally.
+
+## Review
+
+The diff went through `code-review` at medium effort. Its eight findings were fixed:
+
+- a credential named for someone else ("reported to the RN") or still in progress ("pursuing", "expected") is not held;
+- technology architect titles, Physician Assistant, Teacher Assistant, apprentice and helper titles, and Nurse Recruiter no longer need the profession's license;
+- "Commercial Driver License" is read;
+- the short path keeps the foundation step once reached;
+- role saves are compare-and-set;
+- an empty catalog with a matching fingerprint is not remade on every read;
+- "all" accepts only approve.
+
+Each fix has a test.
 
 ## Limitations (honest)
 

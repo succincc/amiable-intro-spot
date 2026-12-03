@@ -102,7 +102,7 @@ const HELD: Array<[Credential, RegExp]> = [
     "teaching_license",
     /\b(teaching (license|certificate|certification)|certified teacher|state teaching)\b/i,
   ],
-  ["cdl", /\bcommercial driver'?s licen[cs]e\b/i],
+  ["cdl", /\bcommercial driver'?s? licen[cs]e\b/i],
   ["cdl", /(^|[^A-Za-z])CDL(?![A-Za-z])/],
   [
     "electrician_license",
@@ -130,6 +130,12 @@ const HELD: Array<[Credential, RegExp]> = [
   ["bachelors", /(^|[^A-Za-z])(BSN|BBA|B\.S\.|B\.A\.|B\.Sc|BS in|BA in)(?![A-Za-z])/],
 ];
 
+/** A line that names a credential not (yet) the person's own: in progress, expected, or someone else's. */
+const NOT_HELD =
+  /\b(pursuing|expected|anticipated|candidate|in progress|working toward|currently enrolled|enrolled in|studying for|preparing for|eligible to sit|not yet)\b/i;
+const OTHERS =
+  /\b(assist\w*|report\w*|support\w*|help\w*|alongside|under|for|with|to) (the|a|an|our|my|each|licensed|supervising) (rn|lpn|cpa|nurses?|registered nurses?|attorneys?|physicians?|pharmacists?|engineers?|architects?|teachers?|electricians?|plumbers?|agents?)\b/i;
+
 /** The credentials a resume (and the record's education level) shows, with the line that shows each. */
 export function heldCredentials(
   resume: string,
@@ -142,10 +148,12 @@ export function heldCredentials(
     .filter(Boolean);
   for (const [cred, re] of HELD) {
     if (held.has(cred)) continue;
-    const line = lines.find((l) => re.test(l));
+    const line = lines.find((l) => re.test(l) && !NOT_HELD.test(l) && !OTHERS.test(l));
     if (line) held.set(cred, line.slice(0, 160));
   }
-  const edu = String(educationLevel ?? "").toLowerCase();
+  const said = String(educationLevel ?? "").toLowerCase();
+  // "Some college, working toward a bachelor's" is not a bachelor's.
+  const edu = /some|toward|pursuing|progress|expected|incomplete|current/.test(said) ? "" : said;
   if (/doctor|ph\.?d/.test(edu) && !held.has("doctorate"))
     held.set("doctorate", `Education on file: ${educationLevel}`);
   if (/master|doctor|ph\.?d/.test(edu) && !held.has("masters"))
@@ -180,12 +188,15 @@ const NEEDS: Array<[RegExp, Credential[]]> = [
   [/\bnurse practitioner\b/i, ["np_license"]],
   [/\b(registered nurse|charge nurse|director of nursing)\b/i, ["rn_license"]],
   [
-    /(?<!practical |vocational |nursing )\bnurse\b(?! practitioner| aide| assistant)/i,
+    /(?<!practical |vocational |nursing )\bnurse\b(?! practitioner| aide| assistant| recruiter)/i,
     ["rn_license"],
   ],
   [/\b(lpn|lvn|licensed practical nurse|licensed vocational nurse)\b/i, ["lpn_license"]],
   [/\b(certified nursing assistant|\bcna\b)/i, ["cna_cert"]],
-  [/\b(physician|surgeon|hospitalist|psychiatrist)\b/i, ["md_do"]],
+  [
+    /\b(physician|surgeon|hospitalist|psychiatrist)\b(?! assistant| associate| recruiter| liaison| relations| scheduler)/i,
+    ["md_do"],
+  ],
   [/\bpharmacist\b/i, ["pharmacist_license"]],
   [/\b(physical therapist|occupational therapist)\b/i, ["pt_ot_license"]],
   [/\bdental hygienist\b/i, ["dental_hygiene_license"]],
@@ -202,10 +213,13 @@ const NEEDS: Array<[RegExp, Credential[]]> = [
     ["pe_license", "bachelors"],
   ],
   [
-    /\b(architect)\b(?!.*\b(software|solutions|cloud|data|enterprise|systems|security|technical)\b)/i,
+    /^(?!.*\b(software|solutions|cloud|data|enterprise|systems|security|technical|network|application|it|salesforce|integration)\b).*\barchitect\b/i,
     ["architect_license"],
   ],
-  [/(?<!substitute )\b(teacher|classroom instructor)\b/i, ["teaching_license", "bachelors"]],
+  [
+    /(?<!substitute )\b(teacher|classroom instructor)\b(?! assistant| aide|'s aide|'s assistant)/i,
+    ["teaching_license", "bachelors"],
+  ],
   [/\bsubstitute teacher\b/i, ["bachelors"]],
   [/\b(cdl|truck driver|tractor[- ]trailer|class a driver|commercial driver)\b/i, ["cdl"]],
   [/\b(loan officer|mortgage loan originator)\b/i, ["nmls_license"]],
@@ -213,8 +227,8 @@ const NEEDS: Array<[RegExp, Credential[]]> = [
     /\b(controller|financial analyst|budget analyst|credit analyst|finance manager)\b/i,
     ["bachelors"],
   ],
-  [/\b(electrician)\b/i, ["electrician_license"]],
-  [/\b(plumber)\b/i, ["plumber_license"]],
+  [/\b(electrician)\b(?!'?s? (apprentice|helper|assistant))/i, ["electrician_license"]],
+  [/\b(plumber)\b(?!'?s? (apprentice|helper|assistant))/i, ["plumber_license"]],
   [/\b(hvac technician)\b/i, ["hvac_cert"]],
   [/\b(real estate agent|realtor|leasing agent \(licensed\))\b/i, ["real_estate_license"]],
   [/\b(insurance agent|insurance producer)\b/i, ["insurance_license"]],

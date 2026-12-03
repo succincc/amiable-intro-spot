@@ -122,7 +122,14 @@ async function where(db: Db, reviewDb: Db | null) {
     if (alreadySetUp({ resume, titles, name: !!String(f.profile?.["full_name"] ?? "").trim() }))
       path = "new_things";
   }
-  const steps = stepsFor(path, { foundationOpen: open.length });
+  // Once the short path has reached the foundation step it keeps it, even
+  // after the last open item is answered there.
+  const reached = [
+    row?.onboarding_step,
+    ...(row?.onboarding_done ?? []),
+    ...(row?.onboarding_skipped ?? []),
+  ].includes("foundation");
+  const steps = stepsFor(path, { foundationOpen: open.length || (reached ? 1 : 0) });
   return { row, f, open, path, steps, state: stateOf(row, path, steps) };
 }
 

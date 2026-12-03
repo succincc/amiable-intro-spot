@@ -158,3 +158,24 @@ describe("progress saved on every step (resumes on another device)", () => {
     expect(db.writes).toEqual([]);
   });
 });
+
+describe("the short path keeps the foundation step once reached", () => {
+  it("answering the last open item on the foundation step does not bounce the member back", async () => {
+    const db = fakeDb({
+      profile: { full_name: "Alex", resume_text: "x".repeat(300) },
+      search: { titles: ["Analyst"] },
+      row: {
+        onboarding_path: "new_things",
+        onboarding_step: "foundation",
+        onboarding_done: ["search_mode"],
+      },
+    });
+    // No review client here: no open items are read, as after the last is answered.
+    const f = await getFlow(db);
+    expect(f.steps.map((s) => s.id)).toEqual(["search_mode", "foundation", "enter"]);
+    expect(f.current).toBe("foundation");
+    const r = await saveStep(db, { step: "foundation", action: "continue" });
+    expect(r.ok).toBe(true);
+    expect(db.tables.member_setup.onboarding_step).toBe("enter");
+  });
+});
