@@ -47,7 +47,7 @@ import { signInBody } from "./enginecreds.mjs";
 import "./quiet.mjs";
 import { planAnswer, planPosting, writtenQuestion, writtenSound, askOf, leftKind, stopsOf, statementsWithTimes, BACK_KEY, GROUP_WORDING_AT } from "./answerpath.mjs";
 import { standingAnswer, standingAsked, standingOf, STANDING } from "./standing.mjs";
-import { selfIdCategory, selfIdPrefs, SELFID, maskSelfId } from "./selfid.mjs";
+import { selfIdCategory, selfIdPrefs, SELFID, maskSelfId, declines, ownLine } from "./selfid.mjs";
 import { asksAvailability, workAvailability } from "./availprofile.mjs";
 import { topicOf, fitAnswer, rangeOf, readOption, statusList, authorizedLine } from "./options.mjs";
 import { isCompound, conditionsOf } from "./screening.mjs";
@@ -351,7 +351,7 @@ export function verifyAnswer(question, options = [], r = {}, ctx = {}) {
     if (!again || (again.pick ?? again.answer) !== a) return { ok: false, why: "the standing answer does not read the same again" };
   }
   if (r.source === "declined") {
-    if (!selfIdCategory(question) || !lines.length || !DECLINE_LINE.test(a)) return { ok: false, why: "a decline that is not a self-identification list's own" };
+    if (!selfIdCategory(question) || !lines.length || !(DECLINE_LINE.test(a) || declines(a)) || !lines.includes(a)) return { ok: false, why: "a decline that is not a self-identification list's own" };
   }
   if ((r.source === "derived" || r.source === "verified") && /\byears?\b/i.test(String(r.why ?? "")) && /\byears?\b/i.test(question)) {
     try {
@@ -510,6 +510,13 @@ export function fillFor(answer, lines = [], question = "", facts = null) {
   if (!list.length) return a;
   if (list.includes(a)) return a;
   // Words of declining land only on a self-identification list's own decline line, never on a "Decline" of anything else.
+  // cert/qz3: on a self-identification list, the person's stated words land on this form's own line ("Male" on "Man"
+  // or "M"), and any words of declining on its own decline line ("I don't wish to answer", "Prefer not to say").
+  {
+    const cat = selfIdCategory(question);
+    if (cat && (declines(a) || DECLINE_LINE.test(a))) { const d = list.filter((o) => declines(o) || DECLINE_LINE.test(o)); return d.length ? d[0] : null; }
+    if (cat) { const own = ownLine(cat, a, list); if (own) return own; }
+  }
   if (DECLINE_LINE.test(a)) { const d = selfIdCategory(question) ? list.filter((o) => DECLINE_LINE.test(o)) : []; return d.length ? d[0] : null; }
   let fit = null;
   try { fit = fitAnswer(a, list, question) ?? null; } catch { fit = null; }
@@ -839,7 +846,7 @@ function resolveLayers(question0, options = [], ctx0 = {}) {
     const cat = selfIdCategory(question);
     const pref = cat ? ctx.selfid?.[cat] ?? { choice: null } : null;
     if (cat && !pref.choice) {
-      const d = lines.filter((o) => DECLINE_LINE.test(o));
+      const d = lines.filter((o) => DECLINE_LINE.test(o) || declines(o));
       if (d.length >= 1) r = { source: "declined", answer: d[0], ask: null, modelCalls: 0, why: `voluntary ${SELFID[cat]?.label ?? cat}: not chosen by the person, the form's own decline` };
     }
   }
@@ -1072,7 +1079,7 @@ export async function readRecord(db, { submitColumn = true, reofferColumn = true
   const wordings = wordingRows({ answers: every, notes: jobs.map((j) => j.last_error) }, stopsOf);
   return {
     profileRow, marks, jobs, every, held, at, said, columns: opt, provenance,
-    ctx: { profile: { ...asVerified(profileRow, held), ...facts, statements: said }, facts, roles: roles ?? [], answers: confirmed, waiting, wordings, search: search ?? null, at, employerAddresses, selfid: selfIdPrefs(profileRow, marks), intel: intelOn(), reoffer: Boolean(opt.reoffered_for) },
+    ctx: { profile: { ...asVerified(profileRow, held), ...facts, statements: said }, facts, roles: roles ?? [], answers: confirmed, waiting, wordings, search: search ?? null, at, employerAddresses, selfid: selfIdPrefs(profileRow, marks, every), intel: intelOn(), reoffer: Boolean(opt.reoffered_for) },
   };
 }
 

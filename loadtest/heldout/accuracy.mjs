@@ -57,6 +57,13 @@ export const CASES = [
   ["prior", true, "Have you ever been employed by Lakeside Grocers?", YN, "Lakeside Grocers", "Yes"],
   ["prior", true, "Are you currently employed by Bayview Pharmacy?", YN, "Bayview Pharmacy", "No"],
   ["prior", true, "Are you currently employed by Stellar Hardware?", YN, S, "No"],
+  // cert/qz3: a self-identification stated once answers every wording, on each form's own list; none stated: theirs.
+  ["selfid", true, "What is your gender?", ["Male", "Female", "Non-binary", "Decline to self-identify"], S, "Male", null, { selfid: { gender: { choice: "own", value: "Male" } } }],
+  ["selfid", true, "Gender", ["Man", "Woman", "I don't wish to answer"], S, "Man", null, { selfid: { gender: { choice: "own", value: "Male" } } }],
+  ["selfid", true, "Please select the gender you identify with", ["M", "F", "Prefer not to say"], S, "M", null, { selfid: { gender: { choice: "own", value: "Male" } } }],
+  ["selfid", true, "What is your gender?", ["Male", "Female", "Non-binary", "Decline to self-identify"], S, "Decline to self-identify", null, { selfid: { gender: { choice: "decline", value: "Decline to self-identify" } } }],
+  ["selfid", true, "Gender", ["Man", "Woman", "I don't wish to answer"], S, "I don't wish to answer", null, { selfid: { gender: { choice: "decline", value: "Decline to self-identify" } } }],
+  ["selfid", true, "Please select the gender you identify with", ["M", "F", "Prefer not to say"], S, "Prefer not to say", null, { selfid: { gender: { choice: "decline", value: "Decline to self-identify" } } }],
   // cert/qz3 (history.mjs): the complete history confirmed once WITH its exceptions (resume_complete answered "No").
   ["prior", true, "Have you ever worked for Globex Corporation?", YN, "Globex Corporation", "Yes", null, { statements: { other_citizenship: "No", relatives: "No", resume_complete: "No" }, standing_answers: { unlisted_employers: { value: "none other: Globex Corporation", at: "2026-12-03T12:00:00Z" } } }],
   ["prior", true, "Are you currently employed by Globex Corporation?", YN, "Globex Corporation", null, null, { statements: { other_citizenship: "No", relatives: "No", resume_complete: "No" }, standing_answers: { unlisted_employers: { value: "none other: Globex Corporation", at: "2026-12-03T12:00:00Z" } } }],
@@ -259,7 +266,8 @@ for (const [cls, legal, q, o, firm, truth, nf, extra] of CASES) {
   const ctx0 = ctxFor(firm, nf === "nofacts");
   // `extra`: profile fields for this case; `extra.roles`, the person's dated roles (a person with another work history).
   const { roles: extraRoles, ...extraProfile } = extra ?? {};
-  const ctx = extra ? { ...ctx0, profile: { ...ctx0.profile, ...extraProfile }, ...(extraRoles ? { roles: extraRoles } : {}) } : ctx0;
+  // cert/qz3: `extra.selfid` (the person's self-identification choices, selfid.mjs selfIdPrefs) for both readers.
+  const ctx = extra ? { ...ctx0, profile: { ...ctx0.profile, ...extraProfile }, ...(extraRoles ? { roles: extraRoles } : {}), ...(extraProfile.selfid ? { selfid: extraProfile.selfid, intel: true } : {}) } : ctx0;
   const r = ra.resolveQuestion(q, o, { ...ctx, fieldRelease: true });
   const gotPass = r.source === "person" ? null : r.answer ?? null;
   const own = A.forPosting({ ...ctx.profile, ...ctx.facts, statements_at: ctx.at ?? {}, role_rows: ctx.roles ?? [] }, { company: firm, location: "Trenton, NJ", source: ctx.posting.source, url: ctx.posting.url });

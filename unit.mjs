@@ -15323,5 +15323,51 @@ if (process.features?.typescript) {
   ], ["Yes/Yes", "No/No", "No/No", "Yes/Yes", "No/No", "person/person", "person/person", "person/person", "person/person", null, ["A Co", "B Co"]]);
 }
 
+{
+  // cert/qz3 (owner: applications must not stall while the person is away): the clock starts the whole Resolve All
+  // pass every 6 hours (watch.yml), a round holds it back 6 h at most (watch.yml and answers.yml), the same run first
+  // settles the Answers page's waiting rows with the applier's own ladder (rules, the record, assumed answers marked so,
+  // the free model's list pick), then the pass releases what it settles: no panel visit and no press needed.
+  const fs = await import("node:fs");
+  const watch = fs.readFileSync(new URL("./.github/workflows/watch.yml", import.meta.url), "utf8");
+  const ans = fs.readFileSync(new URL("./.github/workflows/answers.yml", import.meta.url), "utf8");
+  const ra = fs.readFileSync(new URL("./resolveall.mjs", import.meta.url), "utf8");
+  const step = (name) => { const i = ans.indexOf(`- name: ${name}`); const j = ans.indexOf("\n      - name:", i + 10); return i < 0 ? "" : ans.slice(i, j < 0 ? undefined : j); };
+  check("no stalling while away: the clock's pass every 6 h, never starved by rounds, sweeping the Answers page then releasing, with no panel", [
+    /^\s+answers\.yml\|6\|pass=true\s*$/m.test(watch),
+    /if \{ \[ "\$round_live" = "1" \] \|\| \[ "\$\{rounds:-1\}" != "0" \]; \} && \[ \$\(\( \$\(date \+%s\) - \$\(date -d "\$\{l:-now\}" \+%s\) \)\) -lt 21600 \]/.test(watch),
+    /"\$\{rounds:-1\}" != "0" \] && \[ "\$age" -lt 21600 \]/.test(ans),
+    /github\.event_name != 'workflow_dispatch' \|\| github\.event\.inputs\.clean == 'none'/.test(step("Go through the questions")) && /ANSWERS_ONLY: "true"/.test(step("Go through the questions")) && /GROQ_API_KEY/.test(step("Go through the questions")),
+    /github\.event\.inputs\.pass == 'true'/.test(step("Resolve All, for the panel's button")) && /node forusers\.mjs resolveall\.mjs pass/.test(step("Resolve All, for the panel's button")),
+    /resolvePass\(\{ db, ruleHeld: rules\?\.fixed \?\? null, keep: true, foundation: true/.test(ra) && !/dryRun: true[^\n]*keep: true, foundation/.test(ra),
+  ], [true, true, true, true, true, true]);
+}
+
+{
+  // cert/qz3 (owner: a fact answered once answers every wording): a self-identification stated once, in the person's
+  // own confirmed answer to any wording, answers every wording on each form's own list; never a guess.
+  process.env.RESOLVEALL_IMPORT_ONLY = "1";
+  const SI = await import("./selfid.mjs");
+  const ra = await import("./resolveall.mjs");
+  const own = (q, a, prov = "person") => ({ question: q, answer: a, confirmed: true, provenance: prov });
+  const prefs = (answers, profile = {}, marks = []) => SI.selfIdPrefs(profile, marks, answers).gender;
+  check("selfid: stated once in the person's own answer (any wording) is their choice; disagreeing answers, assumed answers, nothing: no choice; the review mark first", [
+    prefs([own("What is your gender?", "Male")]), prefs([own("Gender", "I don't wish to answer")])?.choice,
+    prefs([own("What is your gender?", "Male"), own("Gender", "Female")]).choice, prefs([own("Gender", "Male", "assumed")]).choice, prefs([]).choice,
+    prefs([own("Gender", "Male")], {}, [{ item: "selfid:gender", state: "confirmed", value: "decline" }]).choice,
+  ], [{ choice: "own", value: "Male" }, "decline", null, null, null, "decline"]);
+  const ctx = (selfid, declineUnchosen = false) => ({ profile: { statements: {} }, facts: {}, roles: [], answers: [], at: {}, selfid, intel: true, declineUnchosen });
+  const lists = [["What is your gender?", ["Male", "Female", "Non-binary", "Decline to self-identify"]], ["Gender", ["Man", "Woman", "I don't wish to answer"]], ["Please select the gender you identify with", ["M", "F", "Prefer not to say"]]];
+  const read = (c) => lists.map(([q, l]) => { const r = ra.resolveQuestion(q, l, c); return r.source === "person" ? null : r.answer; });
+  check("selfid: one stated gender on three forms' own lists; a decline on each form's decline line; none stated: never a guess (the person's, or only the decline line under the owner's switch)", [
+    read(ctx({ gender: { choice: "own", value: "Male" } })), read(ctx({ gender: { choice: "decline", value: "Decline to self-identify" } })),
+    read(ctx({ gender: { choice: null, value: null } })), read(ctx({ gender: { choice: null, value: null } }, true)),
+  ], [["Male", "Man", "M"], ["Decline to self-identify", "I don't wish to answer", "Prefer not to say"], [null, null, null], ["Decline to self-identify", "I don't wish to answer", "Prefer not to say"]]);
+  check("fillFor: a stated self-identification lands on the form's own line, a decline on its decline line, never a decline on another list", [
+    ra.fillFor("Male", ["M", "F", "Prefer not to say"], "Gender"), ra.fillFor("Decline to self-identify", ["Man", "Woman", "I don't wish to answer"], "Gender"),
+    ra.fillFor("Decline to self-identify", ["Yes", "No"], "Are you willing to relocate?"),
+  ], ["M", "I don't wish to answer", null]);
+}
+
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

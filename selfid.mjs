@@ -111,8 +111,20 @@ const blank = (v) => v === null || v === undefined || String(v).trim() === "";
  * made). `profile` is the row as it is on file (not the one held facts
  * are blanked in); `marks` the review's record.
  */
-export function selfIdPrefs(profile = {}, marks = []) {
+export function selfIdPrefs(profile = {}, marks = [], answers = []) {
   const out = {};
+  // cert/qz3 (owner, 3 Dec 2026): a self-identification the person stated once, in their own answer to any wording of
+  // it (provenance "person", confirmed), stands for every wording of that category, where every such answer of theirs
+  // agrees; their review choice and the profile's own column come first. Never a guess: only what they said.
+  const stated = {};
+  for (const a of answers ?? []) {
+    if (a?.confirmed !== true || a?.provenance !== "person") continue;
+    const v = String(a?.answer ?? "").trim();
+    let cat = null;
+    try { cat = selfIdCategory(String(a?.question ?? a?.q_key ?? "")); } catch { cat = null; }
+    if (!cat || !v) continue;
+    (stated[cat] ??= new Set()).add(declines(v) ? "\u0000decline" : v);
+  }
   const p = profile ?? {};
   for (const cat of SELFID_CATEGORIES) {
     const spec = SELFID[cat];
@@ -130,6 +142,8 @@ export function selfIdPrefs(profile = {}, marks = []) {
         continue;
       }
     }
+    const said1 = stated[cat] && stated[cat].size === 1 ? [...stated[cat]][0] : null;
+    if (said1) { out[cat] = said1 === "\u0000decline" ? { choice: "decline", value: spec.declined } : { choice: "own", value: said1 }; continue; }
     out[cat] = { choice: null, value: null };
   }
   // Hispanic or Latino, asked apart on most forms: the person's own answer
@@ -160,8 +174,8 @@ export function maskSelfId(profile = {}, prefs = {}) {
 
 const flat = (v) => String(v ?? "").toLowerCase().replace(/['’]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
 const SAME = [
-  [/^(man|male)$/, /^(man|male|cisgender man|cis man)$/],
-  [/^(woman|female)$/, /^(woman|female|cisgender woman|cis woman)$/],
+  [/^(man|male|m)$/, /^(man|male|cisgender man|cis man|m)$/],
+  [/^(woman|female|f)$/, /^(woman|female|cisgender woman|cis woman|f)$/],
   [/^(non binary|nonbinary)$/, /^(non binary|nonbinary|non binary third gender|nonbinary third gender)$/],
   [/^(heterosexual or straight|heterosexual|straight)$/, /^(heterosexual|straight|heterosexual or straight|straight or heterosexual|straight heterosexual|heterosexual straight)$/],
   [/^(gay or lesbian|gay|lesbian)$/, /^(gay or lesbian|lesbian or gay|gay lesbian|lesbian gay|homosexual)$/],

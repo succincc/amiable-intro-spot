@@ -37,7 +37,7 @@ for (const file of fs.readdirSync(dir).filter((f) => /^wordings-.*\.txt$/.test(f
     const options = YES_NO.test(q) ? ["Yes", "No"] : [];
     const f = F.factOf(q, FIRM, options);
     const read = (ctx) => { const r = ra.resolveQuestion(q, options, ctx); return r.source === "person" ? null : r.answer ?? null; };
-    rows.push({ line: i + 1, n: Number(m[2]), id: F.factId(f, "the employer"), family: f.key.split(".")[0], universal: F.universal(f), exp: expected.get(i + 1) ?? "C", stands: read(stands), universalGiven: read(universal), full: read(full) });
+    rows.push({ q, options, line: i + 1, n: Number(m[2]), id: F.factId(f, "the employer"), family: f.key.split(".")[0], universal: F.universal(f), exp: expected.get(i + 1) ?? "C", stands: read(stands), universalGiven: read(universal), full: read(full) });
   }
 }
 const sum = (xs) => xs.reduce((t, x) => t + x.n, 0);
@@ -48,6 +48,14 @@ console.log(`fact audit: wordings ${rows.length} on ${sum(rows)} postings; disti
 for (const [name, key] of [["as production stands", "stands"], ["universal facts given", "universalGiven"], ["the whole fixture", "full"]]) {
   const o = open(key);
   console.log(`  ${name}: settled ${rows.length - o.length} wordings (${sum(rows) - sum(o)} postings); open ${o.length} wordings on ${sum(o)} postings, ${facts(o)} distinct facts (for every employer ${facts(o.filter((r) => r.universal))}, about one employer ${facts(o.filter((r) => !r.universal))}); wrong ${wrong(key)}`);
+}
+// The educated-guess sweep's reach (the Answers page's ladder in the same resolve run: the free model's list pick,
+// non-protected only; qzero.mjs modelReachable): open wordings as production stands it could still reach. A model's
+// pick cannot be judged here (no model in isolation): this is the ceiling, not a measured gain.
+{
+  const Q = await import("../../qzero.mjs");
+  const reach = open("stands").filter((r) => { try { return Q.modelReachable({ question: r.q, options: r.options }, FIRM, true); } catch { return false; } });
+  console.log(`  educated-guess sweep's reach (non-protected list questions still open as production stands): ${reach.length} wordings on ${sum(reach)} postings; protected never`);
 }
 const fam = {};
 for (const r of rows) { const e = (fam[r.family] ??= { w: 0, stands: 0, universal: 0 }); e.w++; if (r.stands !== null) e.stands++; if (r.universalGiven !== null) e.universal++; }

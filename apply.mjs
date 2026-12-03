@@ -17553,7 +17553,7 @@ const main = async () => {
     // profile they set themselves; a column still at its default is no
     // choice. With CANDIDATE_INTEL on, a veteran status nobody chose is
     // theirs to choose there, not a held fact declined for them.
-    SELF.prefs = selfIdPrefs(profileRow, marks ?? []);
+    SELF.prefs = selfIdPrefs(profileRow, marks ?? [], ownAnswers); // cert/qz3 (QZERO's hunk): a self-identification stated once, in the person's own answer, for every wording
     if (INTEL) HOLD.held = HOLD.held.filter((f) => f !== "veteran_status");
     {
       const c = Object.entries(SELF.prefs).filter(([k]) => k !== "hispanic").reduce((t, [, v]) => { t[v?.choice ?? "none"] = (t[v?.choice ?? "none"] ?? 0) + 1; return t; }, {});
