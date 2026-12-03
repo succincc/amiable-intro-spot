@@ -205,6 +205,20 @@ export function unpack(gz) {
   return { header, tables, raw, sha256: sha256Hex(raw), rawBytes: raw.length };
 }
 
+/**
+ * The header a request carries when it reads a person's rows out of the database: x-act-as naming
+ * that person, for anybody but the signed-in login itself (asr/life2, migration 20261212110000).
+ * The functions that hand back whole rows (archive_rows, archive_rows2) answer only a caller acting
+ * for the person, so that the owner's ordinary session, which never sends this header, reads no
+ * member's rows through them. Sent with or without that migration: before it the header changes
+ * nothing in what they return. Pure.
+ */
+export function actingFor(name, body, me) {
+  const who = String(body?.p_user ?? "");
+  if (!/^archive_rows2?$/.test(String(name)) || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(who)) return {};
+  return who.toLowerCase() === String(me ?? "").toLowerCase() ? {} : { "x-act-as": who };
+}
+
 /** A written file and what was read back are the same file. */
 export function sameFile(written, back, digest) {
   const why = [];
@@ -886,7 +900,7 @@ async function main() {
   const auth = { apikey: ANON_KEY, Authorization: `Bearer ${session.access_token}` };
   const ACT_AS = process.env.AP_ACT_AS ? { "x-act-as": process.env.AP_ACT_AS } : {};
   const rpc = async (name, body = {}) => {
-    const res = await fetch(`${SUPABASE_URL}/rest/v1/rpc/${name}`, { method: "POST", headers: { ...auth, "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const res = await fetch(`${SUPABASE_URL}/rest/v1/rpc/${name}`, { method: "POST", headers: { ...auth, ...actingFor(name, body, me), "Content-Type": "application/json" }, body: JSON.stringify(body) });
     if (!res.ok) {
       const text = await res.text();
       let code = "";

@@ -14,6 +14,11 @@ insert into public.members (user_id, email, full_name, status) values
   ('00000000-0000-4000-8000-00000000000a', 'a@example.test', 'Person A', 'approved'),
   ('00000000-0000-4000-8000-00000000000b', 'b@example.test', 'Person B', 'approved');
 grant select, insert, update, delete on storage.objects to authenticated;
+-- As the archive job asks (archive.mjs, since 20261212110000): the owner's login acting for the
+-- person whose rows are read out (x-act-as), and for nobody afterwards.
+create function pg_temp.act_for(u uuid) returns void language sql as $$
+  select set_config('request.headers', case when u is null then '{}' else json_build_object('x-act-as', u)::text end, false)
+$$;
 
 -- 1. The levels, at their edges, and the policy's cutoffs.
 do $$
@@ -163,6 +168,7 @@ begin
   -- Quiet sent applications (1-4, 10; not 9 in an interview, not 5 too recent), the one left untried in the queue, not the one tried, not the one being applied to; their mail and events.
   if (d -> 'jobs' ->> 'rows')::int <> 6 or (d -> 'emails' ->> 'rows')::int <> 1 or (d -> 'job_events' ->> 'rows')::int <> 7 then raise exception 'FAIL: rows digest %', d; end if;
   -- The application's file carries the catalogue's whole text where its own copy was cut.
+  perform pg_temp.act_for(a);
   r := public.archive_rows2(a, p, 'rows', c, 'jobs', null, 100);
   if (select count(*) from jsonb_array_elements(r) e where e -> 'x' ? 'catalogue_text') <> 1
      or (select length(e -> 'x' ->> 'catalogue_text') from jsonb_array_elements(r) e where e -> 'r' ->> 'title' = 'Cashier 2') <> 2000 then
@@ -188,6 +194,7 @@ begin
   exception when raise_exception then if sqlerrm like 'FAIL%' then raise; end if;
   end;
   perform set_config('app.archive_db_bytes', '400000000', true);
+  perform pg_temp.act_for(null);
 end $$;
 set app.archive_db_bytes = '400000000';
 
@@ -289,7 +296,9 @@ declare
   r jsonb;
 begin
   d := public.archive_digest2(a, p, 'slim', c);
+  perform pg_temp.act_for(a);
   r := public.archive_rows2(a, p, 'slim', c, 'emails', null, 100);
+  perform pg_temp.act_for(null);
   if exists (select 1 from jsonb_array_elements(r) e where e -> 'k' ->> 'message_id' = 'm-reply-writing') then raise exception 'FAIL: a reply being written would be slimmed'; end if;
   if (select count(*) from jsonb_array_elements(r) e where e -> 'f' ->> 'body' = 'a body') <> (d -> 'emails' ->> 'rows')::int then raise exception 'FAIL: slim entries %', r; end if;
   insert into storage.objects (bucket_id, name, metadata) values ('archive', public.archive_object_path(a, 'slim', p, 1), '{"size": 50}');

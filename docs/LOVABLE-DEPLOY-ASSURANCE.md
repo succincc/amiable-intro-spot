@@ -157,3 +157,28 @@ reads policies alone will report them until it reads the triggers.
 Interface: one sentence changes. On the assessment card, after "I did it", show the function's own `said` text (it
 now reads "Marked done. The application that was waiting on it goes back in the queue once the employer's page or
 their mail shows the assessment complete."). If the card already shows `said`, nothing is needed.
+
+## Owner least privilege (3 Dec 2026): migration #28
+
+The owner's decision: equal functionality for every member, not equal authority; the owner administers accounts
+and does not read a member's private content. Independent of #26 and #27. **Apply only after `asr/life2` is on
+main** (the archive job then names the person it reads for; the hourly rounds do not use these functions).
+
+Prompt:
+
+> Apply the database migration in `supabase/migrations/20261212110000_owner_least_privilege.sql` exactly as written.
+> It replaces the functions `archive_rows` and `archive_rows2` with the same bodies and one added condition (the
+> caller must be acting for the person whose rows are asked for), and on `storage.objects` it drops the policy
+> "app owner manages artifacts" and creates the read-only policy "app owner reads artifacts". The policy "members
+> manage own artifacts" is not touched. No table, column or row changes; nothing is granted to anon. Do not apply
+> `20261201150000_urgent_notices_live`. Do not change any other file. Then publish.
+
+Verify (read only): "Run, not as a migration: `select (select count(*) from pg_proc where pronamespace = 'public'::regnamespace and proname in ('archive_rows', 'archive_rows2') and prosrc like '%not acting for this person%') as row_functions, (select count(*) from pg_policy where polrelid = 'storage.objects'::regclass and polname = 'app owner manages artifacts') as old_policy, (select count(*) from pg_policy where polrelid = 'storage.objects'::regclass and polname = 'app owner reads artifacts' and polcmd = 'r') as read_policy, (select count(*) from pg_policy where polrelid = 'storage.objects'::regclass and polname = 'members manage own artifacts') as own_folder;`" expect `2, 0, 1, 1` (today: `0, 1, 0, 1`).
+
+And that nothing of anybody's is open to a signed-in person but their own (read only): "Run, not as a migration: `select count(*) as person_tables, count(*) filter (where not c.relrowsecurity) as without_row_security from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind = 'r' and exists (select 1 from pg_attribute a where a.attrelid = c.oid and a.attname = 'user_id' and not a.attisdropped);`" expect `without_row_security = 0`.
+
+Rollback: "Run once: `drop policy if exists "app owner reads artifacts" on storage.objects; create policy "app owner manages artifacts" on storage.objects for all to authenticated using (bucket_id = 'artifacts' and public.is_app_owner()) with check (bucket_id = 'artifacts' and public.is_app_owner());`" and re-apply `archive_rows` from 20261129070000 and `archive_rows2` from 20261129100000. The engine works with or without #28.
+
+No interface change. The owner's page already shows accounts and counts only (`admin_overview`), and the panel
+sends no `x-act-as` (tested).
+
