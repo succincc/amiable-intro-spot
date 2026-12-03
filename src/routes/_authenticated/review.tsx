@@ -1,11 +1,11 @@
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 
 import { AvailabilityCard } from "@/components/mission-control/availability-card";
 import { EmployerAddressesCard } from "@/components/mission-control/employer-addresses-card";
-import { Cursor, ErrorLine } from "@/components/mission-control/async-state";
+import { Cursor } from "@/components/mission-control/async-state";
 import { ResolveAllCard } from "@/components/mission-control/resolve-all-card";
 import { ReviewCard } from "@/components/mission-control/review-card";
 import { StandingAnswersCard } from "@/components/mission-control/standing-answers-card";
@@ -14,8 +14,9 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { getStanding, setStanding } from "@/lib/resolveall.functions";
 import type { ResolveItem, StandingState } from "@/lib/resolveall.server";
-import { confirmShownFacts, listReview, saveReview } from "@/lib/review.functions";
+import { confirmShownFacts, listReview, saveReview, type ReviewResult } from "@/lib/review.functions";
 import type { ReviewItem } from "@/lib/review";
+import { workAuthState } from "@/lib/workauth.functions";
 
 export const Route = createFileRoute("/_authenticated/review")({
   head: () => ({
@@ -32,23 +33,70 @@ export const Route = createFileRoute("/_authenticated/review")({
 });
 
 type StandingQuestion = StandingState["questions"][number];
+type ItemStatus = "idle" | "saving" | "saved" | "failed";
+
+const QUERY_TIMEOUT_MS = 25_000;
+const SAVED_BADGE_MS = 3_000;
+const REVIEW_REFETCH_DEBOUNCE_MS = 2_000;
+
+function withTimeout<T>(promise: Promise<T>, ms = QUERY_TIMEOUT_MS): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const id = window.setTimeout(() => reject(new Error("This took too long. Retry.")), ms);
+    promise.then(
+      (value) => {
+        window.clearTimeout(id);
+        resolve(value);
+      },
+      (err) => {
+        window.clearTimeout(id);
+        reject(err);
+      },
+    );
+  });
+}
+
+function PartError({ error, onRetry }: { error: unknown; onRetry: () => void }) {
+  const msg = error instanceof Error ? error.message : String((error as { message?: string })?.message ?? error);
+  return (
+    <div role="alert" className="border border-destructive/50 px-3 py-2 text-sm text-destructive">
+      {msg}
+      <button type="button" onClick={onRetry} className="ml-3 underline">Retry</button>
+    </div>
+  );
+}
+
+function ItemStatusLine({ status, onRetry }: { status: ItemStatus; onRetry: () => void }) {
+  if (status === "saving") return <p role="status" className="text-xs text-muted-foreground">Saving…</p>;
+  if (status === "saved") return <p role="status" className="text-xs text-success">Saved</p>;
+  if (status === "failed") {
+    return (
+      <button type="button" onClick={onRetry} className="block text-left text-xs text-destructive underline">
+        Couldn't save — retry
+      </button>
+    );
+  }
+  return null;
+}
 
 function AnswerOnceFactRow({
   item,
   answer,
-  busy,
+  status,
   onAnswer,
   onSave,
   onSkip,
+  onRetry,
 }: {
   item: ReviewItem;
   answer: string;
-  busy: boolean;
+  status: ItemStatus;
   onAnswer: (answer: string) => void;
   onSave: () => void;
   onSkip: () => void;
+  onRetry: () => void;
 }) {
   const id = useId();
+  const busy = status === "saving";
   return (
     <div className="min-w-0 space-y-3 border border-border bg-background p-3" aria-labelledby={`${id}-question`}>
       <div className="space-y-2">
@@ -102,6 +150,7 @@ function AnswerOnceFactRow({
           Leave unanswered
         </button>
       ) : null}
+      <ItemStatusLine status={status} onRetry={onRetry} />
     </div>
   );
 }
@@ -109,17 +158,22 @@ function AnswerOnceFactRow({
 function AnswerOnceStandingRow({
   item,
   draft,
-  busy,
+  selected,
+  status,
   onDraft,
   onSave,
+  onRetry,
 }: {
   item: StandingQuestion;
   draft: string;
-  busy: boolean;
+  selected: string | null;
+  status: ItemStatus;
   onDraft: (answer: string) => void;
   onSave: (answer: string) => void;
+  onRetry: () => void;
 }) {
   const consent = item.key === "ai_screening" || item.key === "future_roles";
+  const busy = status === "saving";
   return (
     <div className="space-y-3 border border-border bg-background p-3">
       <div className="space-y-2">
@@ -150,15 +204,17 @@ function AnswerOnceStandingRow({
         </div>
       ) : (
         <div className="flex flex-wrap gap-2" role="group" aria-label={item.label}>
-          <Button type="button" variant="outline" className="min-h-11" disabled={busy} onClick={() => onSave("Yes")}>Yes</Button>
-          <Button type="button" variant="outline" className="min-h-11" disabled={busy} onClick={() => onSave("No")}>No</Button>
+          <Button type="button" variant={selected === "Yes" ? "default" : "outline"} aria-pressed={selected === "Yes"} className="min-h-11" disabled={busy} onClick={() => onSave("Yes")}>Yes</Button>
+          <Button type="button" variant={selected === "No" ? "default" : "outline"} aria-pressed={selected === "No"} className="min-h-11" disabled={busy} onClick={() => onSave("No")}>No</Button>
         </div>
       )}
+      <ItemStatusLine status={status} onRetry={onRetry} />
     </div>
   );
 }
 
 function AnswerOnceSection() {
+  const qc = useQueryClient();
   const loadReview = useServerFn(listReview);
   const loadStanding = useServerFn(getStanding);
   const saveOne = useServerFn(saveReview);
@@ -166,59 +222,122 @@ function AnswerOnceSection() {
   const saveStanding = useServerFn(setStanding);
   const reviewQ = useQuery({
     queryKey: ["review"],
-    queryFn: () => loadReview(),
+    queryFn: () => withTimeout(loadReview()),
+    retry: 1,
     refetchOnWindowFocus: false,
   });
   const standingQ = useQuery({
     queryKey: ["standing-answers"],
-    queryFn: () => loadStanding(),
+    queryFn: () => withTimeout(loadStanding()),
+    retry: 1,
     refetchOnWindowFocus: false,
   });
   const [answers, setAnswers] = useState<Record<string, string>>({});
+  const [savedFactAnswers, setSavedFactAnswers] = useState<Record<string, string>>({});
   const [standingDrafts, setStandingDrafts] = useState<Record<string, string>>({});
-  const [busy, setBusy] = useState<string | null>(null);
-  const [feedback, setFeedback] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [standingSelected, setStandingSelected] = useState<Record<string, string>>({});
+  const [factStatus, setFactStatus] = useState<Record<string, ItemStatus>>({});
+  const [standingStatus, setStandingStatus] = useState<Record<string, ItemStatus>>({});
+  const savedTimersRef = useRef<Record<string, number>>({});
+  const refetchTimerRef = useRef<number | null>(null);
+  const lastFactActionRef = useRef<Record<string, () => void>>({});
+  const lastStandingActionRef = useRef<Record<string, () => void>>({});
 
-  function messageFrom(cause: unknown) {
-    return cause instanceof Error ? cause.message : "Could not save your answer. Please try again.";
+  useEffect(() => {
+    return () => {
+      for (const id of Object.values(savedTimersRef.current)) window.clearTimeout(id);
+      if (refetchTimerRef.current !== null) window.clearTimeout(refetchTimerRef.current);
+    };
+  }, []);
+
+  function scheduleReviewRefetch() {
+    if (refetchTimerRef.current !== null) window.clearTimeout(refetchTimerRef.current);
+    refetchTimerRef.current = window.setTimeout(() => {
+      refetchTimerRef.current = null;
+      void reviewQ.refetch();
+    }, REVIEW_REFETCH_DEBOUNCE_MS);
   }
 
-  async function saveSensitive(item: ReviewItem) {
-    const answer = (answers[item.key] ?? "").trim();
-    if (!answer || busy) return;
-    setBusy(`review:${item.key}`);
-    setFeedback(null);
-    setError(null);
+  function setFactSaved(key: string) {
+    const timerKey = `fact:${key}`;
+    if (savedTimersRef.current[timerKey] !== undefined) window.clearTimeout(savedTimersRef.current[timerKey]);
+    setFactStatus((c) => ({ ...c, [key]: "saved" }));
+    savedTimersRef.current[timerKey] = window.setTimeout(() => {
+      delete savedTimersRef.current[timerKey];
+      setFactStatus((c) => (c[key] === "saved" ? { ...c, [key]: "idle" } : c));
+    }, SAVED_BADGE_MS);
+  }
+
+  function setStandingSaved(key: string) {
+    const timerKey = `standing:${key}`;
+    if (savedTimersRef.current[timerKey] !== undefined) window.clearTimeout(savedTimersRef.current[timerKey]);
+    setStandingStatus((c) => ({ ...c, [key]: "saved" }));
+    savedTimersRef.current[timerKey] = window.setTimeout(() => {
+      delete savedTimersRef.current[timerKey];
+      setStandingStatus((c) => (c[key] === "saved" ? { ...c, [key]: "idle" } : c));
+      setStandingSelected((c) => {
+        const next = { ...c };
+        delete next[key];
+        return next;
+      });
+    }, SAVED_BADGE_MS);
+  }
+
+  function patchReviewCache(updates: Record<string, string | null>, reconsidered: number) {
+    qc.setQueryData<ReviewResult>(["review"], (prev) => {
+      if (!prev) return prev;
+      return {
+        ...prev,
+        waitingPostings: Math.max(0, prev.waitingPostings - reconsidered),
+        items: prev.items.map((it) => (it.key in updates ? { ...it, onFile: updates[it.key] ?? it.onFile } : it)),
+      };
+    });
+  }
+
+  async function saveSensitive(item: ReviewItem, overrideAnswer?: string) {
+    const answer = (overrideAnswer ?? answers[item.key] ?? "").trim();
+    if (!answer || factStatus[item.key] === "saving") return;
+    lastFactActionRef.current[item.key] = () => void saveSensitive(item, answer);
+    setAnswers((c) => ({ ...c, [item.key]: answer }));
+    setFactStatus((c) => ({ ...c, [item.key]: "saving" }));
     try {
       const result = await saveOne({ data: { key: item.key, answer } });
       if (!result.ok) {
-        setError(result.message);
+        setAnswers((c) => {
+          const next = { ...c };
+          delete next[item.key];
+          return next;
+        });
+        setFactStatus((c) => ({ ...c, [item.key]: "failed" }));
         return;
       }
+      setSavedFactAnswers((c) => ({ ...c, [item.key]: answer }));
       setAnswers((current) => {
         const next = { ...current };
         delete next[item.key];
         return next;
       });
-      setFeedback(`${result.reconsidered} applications sent back to the queue`);
-      await reviewQ.refetch();
-    } catch (cause) {
-      setError(messageFrom(cause));
-    } finally {
-      setBusy(null);
+      patchReviewCache({ [item.key]: answer }, result.reconsidered);
+      setFactSaved(item.key);
+      scheduleReviewRefetch();
+    } catch {
+      setAnswers((c) => {
+        const next = { ...c };
+        delete next[item.key];
+        return next;
+      });
+      setFactStatus((c) => ({ ...c, [item.key]: "failed" }));
     }
   }
 
   async function skipItem(item: ReviewItem) {
-    if (busy) return;
-    setBusy(`review:${item.key}`);
-    setFeedback(null);
-    setError(null);
+    if (factStatus[item.key] === "saving") return;
+    lastFactActionRef.current[item.key] = () => void skipItem(item);
+    setFactStatus((c) => ({ ...c, [item.key]: "saving" }));
     try {
       const result = await saveOne({ data: { key: item.key, skip: true } });
       if (!result.ok) {
-        setError(result.message);
+        setFactStatus((c) => ({ ...c, [item.key]: "failed" }));
         return;
       }
       setAnswers((current) => {
@@ -226,52 +345,83 @@ function AnswerOnceSection() {
         delete next[item.key];
         return next;
       });
-      setFeedback(`${result.reconsidered} applications sent back to the queue`);
-      await reviewQ.refetch();
-    } catch (cause) {
-      setError(messageFrom(cause));
-    } finally {
-      setBusy(null);
+      patchReviewCache({ [item.key]: null }, result.reconsidered);
+      setFactSaved(item.key);
+      scheduleReviewRefetch();
+    } catch {
+      setFactStatus((c) => ({ ...c, [item.key]: "failed" }));
     }
   }
 
   async function confirmAnswered(items: ReviewItem[]) {
     const payload = items
-      .filter((item) => !item.sensitive && (answers[item.key] ?? "").trim())
+      .filter((item) => !item.sensitive && factStatus[item.key] !== "saving" && (answers[item.key] ?? "").trim())
       .map((item) => ({ key: item.key, answer: (answers[item.key] ?? "").trim() }));
-    if (!payload.length || busy) return;
-    setBusy("bulk");
-    setFeedback(null);
-    setError(null);
+    if (!payload.length) return;
+    for (const entry of payload) {
+      const found = items.find((i) => i.key === entry.key);
+      if (found) lastFactActionRef.current[entry.key] = () => void saveSensitive(found, entry.answer);
+    }
+    setFactStatus((c) => {
+      const next = { ...c };
+      for (const entry of payload) next[entry.key] = "saving";
+      return next;
+    });
     try {
       const result = await confirmFacts({ data: { items: payload } });
       if (!result.ok) {
-        setError(result.message);
+        setAnswers((c) => {
+          const next = { ...c };
+          for (const entry of payload) delete next[entry.key];
+          return next;
+        });
+        setFactStatus((c) => {
+          const next = { ...c };
+          for (const entry of payload) next[entry.key] = "failed";
+          return next;
+        });
         return;
       }
+      const updates: Record<string, string> = {};
+      for (const entry of payload) updates[entry.key] = entry.answer;
+      setSavedFactAnswers((c) => ({ ...c, ...updates }));
       setAnswers((current) => {
         const next = { ...current };
         for (const item of payload) delete next[item.key];
         return next;
       });
-      setFeedback(`${result.reconsidered} applications sent back to the queue`);
-      await reviewQ.refetch();
-    } catch (cause) {
-      setError(messageFrom(cause));
-    } finally {
-      setBusy(null);
+      patchReviewCache(updates, result.reconsidered);
+      for (const entry of payload) setFactSaved(entry.key);
+      scheduleReviewRefetch();
+    } catch {
+      setAnswers((c) => {
+        const next = { ...c };
+        for (const entry of payload) delete next[entry.key];
+        return next;
+      });
+      setFactStatus((c) => {
+        const next = { ...c };
+        for (const entry of payload) next[entry.key] = "failed";
+        return next;
+      });
     }
   }
 
   async function answerStanding(key: string, value: string) {
-    if (busy || !value.trim()) return;
-    setBusy(`standing:${key}`);
-    setFeedback(null);
-    setError(null);
+    const trimmed = value.trim();
+    if (standingStatus[key] === "saving" || !trimmed) return;
+    lastStandingActionRef.current[key] = () => void answerStanding(key, trimmed);
+    setStandingSelected((c) => ({ ...c, [key]: trimmed }));
+    setStandingStatus((c) => ({ ...c, [key]: "saving" }));
     try {
-      const result = await saveStanding({ data: { answers: { [key]: value } } });
+      const result = await saveStanding({ data: { answers: { [key]: trimmed } } });
       if (!result.ok) {
-        setError(result.error ?? "Could not save your answer. Please try again.");
+        setStandingSelected((c) => {
+          const next = { ...c };
+          delete next[key];
+          return next;
+        });
+        setStandingStatus((c) => ({ ...c, [key]: "failed" }));
         return;
       }
       setStandingDrafts((current) => {
@@ -279,79 +429,103 @@ function AnswerOnceSection() {
         delete next[key];
         return next;
       });
-      await standingQ.refetch();
-    } catch (cause) {
-      setError(messageFrom(cause));
-    } finally {
-      setBusy(null);
+      const at = new Date().toISOString();
+      qc.setQueryData<StandingState>(["standing-answers"], (prev) => {
+        if (!prev) return prev;
+        return {
+          ...prev,
+          questions: prev.questions.map((q) => (q.key === key ? { ...q, value: trimmed, at } : q)),
+        };
+      });
+      setStandingSaved(key);
+    } catch {
+      setStandingSelected((c) => {
+        const next = { ...c };
+        delete next[key];
+        return next;
+      });
+      setStandingStatus((c) => ({ ...c, [key]: "failed" }));
     }
   }
 
-  if (reviewQ.isPending || standingQ.isPending) {
-    return <section className="border border-border bg-card p-4"><h2 className="text-sm font-medium">Answer once</h2><Cursor /></section>;
-  }
-  if (reviewQ.error) {
-    return <section className="space-y-3 border border-border bg-card p-4"><h2 className="text-sm font-medium">Answer once</h2><ErrorLine error={reviewQ.error} onRetry={() => void reviewQ.refetch()} /></section>;
-  }
-  if (standingQ.error) {
-    return <section className="space-y-3 border border-border bg-card p-4"><h2 className="text-sm font-medium">Answer once</h2><ErrorLine error={standingQ.error} onRetry={() => void standingQ.refetch()} /></section>;
-  }
-  if (!reviewQ.data || !standingQ.data) return null;
+  const items = reviewQ.data
+    ? reviewQ.data.items
+        .filter((item) => item.source === "fact" || item.source === "statement")
+        .sort((a, b) => b.frees - a.frees || b.blocks - a.blocks)
+    : [];
+  const standingItems = standingQ.data
+    ? standingQ.data.questions
+        .filter((item) => {
+          const st = standingStatus[item.key] ?? "idle";
+          return item.value === null || st === "saving" || st === "saved" || st === "failed";
+        })
+        .sort((a, b) => {
+          const order = ["ai_screening", "future_roles"];
+          const rank = (key: string) => {
+            const index = order.indexOf(key);
+            return index === -1 ? order.length : index;
+          };
+          return rank(a.key) - rank(b.key);
+        })
+    : [];
 
-  const items = reviewQ.data.items
-    .filter((item) => item.source === "fact" || item.source === "statement")
-    .sort((a, b) => b.frees - a.frees || b.blocks - a.blocks);
-  const standingItems = standingQ.data.questions
-    .filter((item) => item.value === null)
-    .sort((a, b) => {
-      const order = ["ai_screening", "future_roles"];
-      const rank = (key: string) => {
-        const index = order.indexOf(key);
-        return index === -1 ? order.length : index;
-      };
-      return rank(a.key) - rank(b.key);
-    });
-  if (!items.length && !standingItems.length) return null;
+  const bothLoaded = Boolean(reviewQ.data) && Boolean(standingQ.data);
+  if (bothLoaded && !items.length && !standingItems.length) return null;
 
-  const isBusy = busy !== null;
-  const hasNonSensitiveAnswers = items.some((item) => !item.sensitive && (answers[item.key] ?? "").trim());
+  const hasNonSensitiveAnswers = items.some(
+    (item) => !item.sensitive && factStatus[item.key] !== "saving" && (answers[item.key] ?? "").trim(),
+  );
+  const bulkSaving = items.some((item) => !item.sensitive && factStatus[item.key] === "saving");
 
   return (
     <section className="space-y-4 border border-border bg-card p-4" aria-labelledby="answer-once-title">
       <h2 id="answer-once-title" className="text-sm font-medium">Answer once</h2>
-      <p className="break-words text-sm text-muted-foreground">
-        {reviewQ.data.waitingPostings} applications are waiting on your answers; {reviewQ.data.requiredToUnblock} answers would release them.
-      </p>
-      {feedback ? <p role="status" className="break-words text-sm text-success">{feedback}</p> : null}
-      {error ? <p role="alert" className="break-words text-sm text-destructive">{error}</p> : null}
-      <div className="space-y-3">
-        {items.map((item) => (
-          <AnswerOnceFactRow
-            key={item.key}
-            item={item}
-            answer={answers[item.key] ?? ""}
-            busy={isBusy}
-            onAnswer={(answer) => setAnswers((current) => ({ ...current, [item.key]: answer }))}
-            onSave={() => void saveSensitive(item)}
-            onSkip={() => void skipItem(item)}
-          />
-        ))}
-      </div>
-      {items.some((item) => !item.sensitive) ? (
-        <Button type="button" variant="outline" className="min-h-11" disabled={isBusy || !hasNonSensitiveAnswers} onClick={() => void confirmAnswered(items)}>
-          {busy === "bulk" ? "Confirming…" : "Confirm these"}
-        </Button>
+      {reviewQ.isPending ? (
+        <Cursor label="Loading questions…" />
+      ) : reviewQ.error ? (
+        <PartError error={reviewQ.error} onRetry={() => void reviewQ.refetch()} />
+      ) : reviewQ.data && items.length ? (
+        <div className="space-y-4">
+          <p className="break-words text-sm text-muted-foreground">
+            {reviewQ.data.waitingPostings} applications are waiting on your answers; {reviewQ.data.requiredToUnblock} answers would release them.
+          </p>
+          <div className="space-y-3">
+            {items.map((item) => (
+              <AnswerOnceFactRow
+                key={item.key}
+                item={item}
+                answer={answers[item.key] ?? savedFactAnswers[item.key] ?? ""}
+                status={factStatus[item.key] ?? "idle"}
+                onAnswer={(answer) => setAnswers((current) => ({ ...current, [item.key]: answer }))}
+                onSave={() => void saveSensitive(item)}
+                onSkip={() => void skipItem(item)}
+                onRetry={() => lastFactActionRef.current[item.key]?.()}
+              />
+            ))}
+          </div>
+          {items.some((item) => !item.sensitive) ? (
+            <Button type="button" variant="outline" className="min-h-11" disabled={bulkSaving || !hasNonSensitiveAnswers} onClick={() => void confirmAnswered(items)}>
+              {bulkSaving ? "Saving…" : "Confirm these"}
+            </Button>
+          ) : null}
+        </div>
       ) : null}
-      {standingItems.length ? (
+      {standingQ.isPending ? (
+        <Cursor label="Loading standing answers…" />
+      ) : standingQ.error ? (
+        <PartError error={standingQ.error} onRetry={() => void standingQ.refetch()} />
+      ) : standingItems.length ? (
         <div className="space-y-3">
           {standingItems.map((item) => (
             <AnswerOnceStandingRow
               key={item.key}
               item={item}
               draft={standingDrafts[item.key] ?? ""}
-              busy={isBusy}
+              selected={standingSelected[item.key] ?? null}
+              status={standingStatus[item.key] ?? "idle"}
               onDraft={(answer) => setStandingDrafts((current) => ({ ...current, [item.key]: answer }))}
               onSave={(answer) => void answerStanding(item.key, answer)}
+              onRetry={() => lastStandingActionRef.current[item.key]?.()}
             />
           ))}
         </div>
@@ -361,8 +535,14 @@ function AnswerOnceSection() {
 }
 
 function Review() {
+  const loadWorkAuth = useServerFn(workAuthState);
   const [standingFocus, setStandingFocus] = useState<string | null>(null);
   const [workAuthOpen, setWorkAuthOpen] = useState(false);
+  const workAuthQ = useQuery({
+    queryKey: ["work-auth-state"],
+    queryFn: () => loadWorkAuth(),
+    refetchOnWindowFocus: false,
+  });
 
   function openItem(item: ResolveItem) {
     if (item.ask.startsWith("standing:")) {
@@ -384,7 +564,12 @@ function Review() {
       <AnswerOnceSection />
       <ResolveAllCard onOpenItem={openItem} />
       <StandingAnswersCard focusKey={standingFocus} />
-      {workAuthOpen ? <WorkAuthQuestions /> : null}
+      {workAuthOpen ? (
+        <WorkAuthQuestions
+          currentAuthorized={workAuthQ.data?.authorized ?? null}
+          currentSponsorship={workAuthQ.data?.sponsorship ?? null}
+        />
+      ) : null}
       <AvailabilityCard />
       <div id="review-card-questions">
         <ReviewCard mode="questions" />

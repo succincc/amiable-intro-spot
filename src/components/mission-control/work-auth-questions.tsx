@@ -21,32 +21,53 @@ export function WorkAuthQuestions({
   const qc = useQueryClient();
   const confirmFn = useServerFn(confirmWorkAuthorization);
   const [busy, setBusy] = useState<"authorized" | "sponsorship" | null>(null);
+  const [pending, setPending] = useState<{ authorized?: "Yes" | "No"; sponsorship?: "Yes" | "No" }>({});
   const [error, setError] = useState<string | null>(null);
 
   async function answer(field: "authorized" | "sponsorship", value: "Yes" | "No") {
     setBusy(field);
+    setPending((c) => ({ ...c, [field]: value }));
     setError(null);
     try {
       const res = await confirmFn({ data: field === "authorized" ? { authorized: value } : { sponsorship: value } });
       if (!res.ok) {
+        setPending((c) => {
+          const next = { ...c };
+          delete next[field];
+          return next;
+        });
         setError(res.message);
         return;
       }
       await Promise.all([
         qc.refetchQueries({ queryKey: ["journey"], type: "active" }),
+        qc.invalidateQueries({ queryKey: ["work-auth-state"] }),
         qc.invalidateQueries({ queryKey: ["settings"] }),
         qc.invalidateQueries({ queryKey: ["sensitive-provenance"] }),
         qc.invalidateQueries({ queryKey: ["review"] }),
         qc.invalidateQueries({ queryKey: ["resolve-status"] }),
       ]);
     } catch (e) {
+      setPending((c) => {
+        const next = { ...c };
+        delete next[field];
+        return next;
+      });
       setError(e instanceof Error ? e.message : "Could not save your answer.");
     } finally {
+      setPending((c) => {
+        const next = { ...c };
+        delete next[field];
+        return next;
+      });
       setBusy(null);
     }
   }
 
   if (!showAuthorized && !showSponsorship) return null;
+
+  const displayedAuthorized = pending.authorized ?? currentAuthorized;
+  const displayedSponsorship = pending.sponsorship ?? currentSponsorship;
 
   return (
     <div id="work-auth-questions" className="space-y-3 border border-border bg-card p-3">
@@ -54,11 +75,11 @@ export function WorkAuthQuestions({
         <div className="space-y-1.5">
           <p className="text-sm">{US_WORK_AUTH_Q}</p>
           <div className="flex gap-2">
-            <Button type="button" size="sm" variant={currentAuthorized === "Yes" ? "default" : "outline"}
-              aria-pressed={currentAuthorized === "Yes"} disabled={busy !== null}
+            <Button type="button" size="sm" variant={displayedAuthorized === "Yes" ? "default" : "outline"}
+              aria-pressed={displayedAuthorized === "Yes"} disabled={busy !== null}
               onClick={() => void answer("authorized", "Yes")}>Yes</Button>
-            <Button type="button" size="sm" variant={currentAuthorized === "No" ? "default" : "outline"}
-              aria-pressed={currentAuthorized === "No"} disabled={busy !== null}
+            <Button type="button" size="sm" variant={displayedAuthorized === "No" ? "default" : "outline"}
+              aria-pressed={displayedAuthorized === "No"} disabled={busy !== null}
               onClick={() => void answer("authorized", "No")}>No</Button>
           </div>
         </div>
@@ -67,11 +88,11 @@ export function WorkAuthQuestions({
         <div className="space-y-1.5">
           <p className="text-sm">{US_SPONSORSHIP_Q}</p>
           <div className="flex gap-2">
-            <Button type="button" size="sm" variant={currentSponsorship === "Yes" ? "default" : "outline"}
-              aria-pressed={currentSponsorship === "Yes"} disabled={busy !== null}
+            <Button type="button" size="sm" variant={displayedSponsorship === "Yes" ? "default" : "outline"}
+              aria-pressed={displayedSponsorship === "Yes"} disabled={busy !== null}
               onClick={() => void answer("sponsorship", "Yes")}>Yes</Button>
-            <Button type="button" size="sm" variant={currentSponsorship === "No" ? "default" : "outline"}
-              aria-pressed={currentSponsorship === "No"} disabled={busy !== null}
+            <Button type="button" size="sm" variant={displayedSponsorship === "No" ? "default" : "outline"}
+              aria-pressed={displayedSponsorship === "No"} disabled={busy !== null}
               onClick={() => void answer("sponsorship", "No")}>No</Button>
           </div>
         </div>

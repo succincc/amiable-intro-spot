@@ -1,54 +1,29 @@
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { Button } from "@/components/ui/button";
 import { getResolveStatus, resolveAll } from "@/lib/resolveall.functions";
 import type { ResolveItem } from "@/lib/resolveall.server";
-import { relTime } from "@/hooks/use-mission-control";
+import { clockTime, relTime } from "@/hooks/use-mission-control";
 import { ErrorLine } from "./async-state";
 
-const POLL_MS = 10_000;
-const POLL_LIMIT_MS = 5 * 60 * 1000;
+const POLL_MS = 30_000;
 
 export function ResolveAllCard({ onOpenItem }: { onOpenItem: (item: ResolveItem) => void }) {
   const qc = useQueryClient();
   const load = useServerFn(getResolveStatus);
   const run = useServerFn(resolveAll);
-  const [pollUntil, setPollUntil] = useState<number>(0);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [notStarted, setNotStarted] = useState(false);
-  const startedPolling = useRef(false);
 
   const q = useQuery({
     queryKey: ["resolve-status"],
     queryFn: () => load(),
-    refetchOnWindowFocus: false,
+    refetchOnMount: "always",
+    refetchOnWindowFocus: true,
+    refetchInterval: (query) => (query.state.data?.pending ? POLL_MS : false),
   });
-
-  const isPendingPass = Boolean(q.data?.pending) && Date.now() < pollUntil;
-
-  useEffect(() => {
-    if (q.data?.pending && !startedPolling.current) {
-      startedPolling.current = true;
-      setPollUntil(Date.now() + POLL_LIMIT_MS);
-    }
-    if (q.data && !q.data.pending) {
-      startedPolling.current = false;
-    }
-  }, [q.data]);
-
-  useEffect(() => {
-    if (!isPendingPass) return;
-    const id = window.setInterval(() => {
-      if (Date.now() >= pollUntil) {
-        window.clearInterval(id);
-        return;
-      }
-      void q.refetch();
-    }, POLL_MS);
-    return () => window.clearInterval(id);
-  }, [isPendingPass, pollUntil, q]);
 
   async function onResolve() {
     setBusy(true);
@@ -57,10 +32,7 @@ export function ResolveAllCard({ onOpenItem }: { onOpenItem: (item: ResolveItem)
     try {
       const res = await run();
       qc.setQueryData(["resolve-status"], res);
-      if (res.pending) {
-        startedPolling.current = true;
-        setPollUntil(Date.now() + POLL_LIMIT_MS);
-      } else if (res.started === false) {
+      if (!res.pending && res.started === false) {
         setNotStarted(true);
       }
     } catch (e) {
@@ -88,6 +60,25 @@ export function ResolveAllCard({ onOpenItem }: { onOpenItem: (item: ResolveItem)
 
   const data = q.data;
   const last = data.last;
+  const finishedAfterRequest = Boolean(
+    last && (!data.requestedAt || Date.parse(last.at) >= Date.parse(data.requestedAt)),
+  );
+  const statusLine = data.pending
+    ? {
+        text: `Requested ${clockTime(data.requestedAt)}: waiting for its turn (application rounds go first)`,
+        tone: "text-primary",
+      }
+    : data.stalled === true
+      ? {
+          text: "No result after 30 minutes: press again",
+          tone: "text-warning",
+        }
+      : finishedAfterRequest && last
+        ? {
+            text: `Finished ${clockTime(last.at)}: ${last.resolved} answered, ${last.released} sent back`,
+            tone: "text-muted-foreground",
+          }
+        : null;
 
   return (
     <section className="space-y-4 border border-border bg-card p-4">
@@ -104,14 +95,11 @@ export function ResolveAllCard({ onOpenItem }: { onOpenItem: (item: ResolveItem)
       </div>
 
       {!data.ready ? <p className="text-xs text-warning">Not switched on yet</p> : null}
-      {data.pending ? <p role="status" className="text-xs text-primary">Working through your questions...</p> : null}
+      {statusLine ? <p role="status" className={`text-xs ${statusLine.tone}`}>{statusLine.text}</p> : null}
       {notStarted && !data.pending ? (
         <p role="status" className="text-xs text-muted-foreground">
           Could not start a pass just now. The same pass runs at the start of every round; your saved answers are used there.
         </p>
-      ) : null}
-      {data.stalled === true ? (
-        <p className="text-xs text-warning">The last pass you asked for did not finish. You can ask again.</p>
       ) : null}
       {err ? <p role="alert" className="text-xs text-destructive">{err}</p> : null}
 
