@@ -24,6 +24,7 @@ import {
   type Kind,
 } from "@/lib/questionnaire";
 import { reconsiderAfterSave } from "@/lib/answersaved.server";
+import { answerVersion, factVersion, statementVersion, waitingVersion } from "@/lib/questionspage";
 
 type Err = { message: string; code?: string } | null;
 export type OneClickDb = {
@@ -98,7 +99,7 @@ export async function confirmedState(
     return {
       ok: true,
       value,
-      version: versionOf([onFile, mark?.state ?? null, mark?.value ?? null, mark?.at ?? null]),
+      version: factVersion(onFile, mark),
       kind: spec.kind,
       options: spec.options,
       question: spec.label,
@@ -115,7 +116,7 @@ export async function confirmedState(
     return {
       ok: true,
       value,
-      version: versionOf([mark?.state ?? null, mark?.value ?? null, mark?.at ?? null]),
+      version: statementVersion(mark),
       kind: "yesno",
       options: ["Yes", "No"],
       question: label,
@@ -147,7 +148,7 @@ export async function confirmedState(
   return {
     ok: true,
     value,
-    version: versionOf([text(row.answer), row.provenance, row.provenance_at]),
+    version: answerVersion(text(row.answer), row.provenance, row.provenance_at),
     kind: kindOf(k.qKey, options, row.field_type),
     options,
     question: row.question ?? k.qKey,
@@ -166,7 +167,7 @@ export async function saveOneClick(db: OneClickDb, input: OneClickInput): Promis
   if (entry) {
     const clean = cleanAnswer(entry.kind, entry.options, input.answer);
     if (!clean.ok) return failed(clean.message);
-    const version = versionOf([entry.key, entry.onFile, entry.provenance, entry.conflicting]);
+    const version = waitingVersion(entry);
     const d = decide({
       current: null, // waiting: no value of the person's is on file for it
       version,

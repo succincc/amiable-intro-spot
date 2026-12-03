@@ -12,6 +12,7 @@ import { createClient } from "@supabase/supabase-js";
 import { beforeAll, describe, expect, it } from "vitest";
 
 import { saveOneClick, confirmedState, type OneClickDb } from "./oneclick.server";
+import { questionsPage } from "./questionspage.server";
 import { forUser } from "./scope.server";
 
 const REST = process.env["E2E_REST_URL"];
@@ -203,6 +204,40 @@ describe.skipIf(!REST || !DB || !SECRET)(
         "answer:how many years of python experience do you have",
       );
       expect(other.ok).toBe(false);
+    });
+
+    it("the Questions page lists the person's confirmed information with the versions a click compares", async () => {
+      const db = as(M);
+      const b = await questionsPage(db, { section: "B", limit: 50 });
+      expect(b.counts).toBeNull();
+      const keys = b.page.items.map((i) => i.key);
+      expect(keys).toEqual(
+        expect.arrayContaining([
+          "fact:work_authorized",
+          "fact:education_level",
+          "answer:how many years of python experience do you have",
+        ]),
+      );
+      const wa = b.page.items.find((i) => i.key === "fact:work_authorized");
+      const st = await confirmedState(db, "fact:work_authorized");
+      expect(st.ok && wa?.version).toBe(st.ok ? st.version : "");
+      expect(wa?.explicit).toBe("sensitive");
+      // The listed version is the one a click compares: a save with it goes through.
+      const edu = b.page.items.find((i) => i.key === "fact:education_level");
+      const r = await saveOneClick(db, {
+        key: "fact:education_level",
+        answer: "Associate degree",
+        seen: edu?.version ?? null,
+      });
+      expect(r.state).toBe("saved");
+      // Section A: the counts come back reconciled, and nothing of the owner's is listed for the member.
+      const a = await questionsPage(db, { section: "A" });
+      expect(a.counts).not.toBeNull();
+      expect(a.counts?.uniqueQuestions).toBe(a.counts ? a.counts.facts + a.counts.questions : -1);
+      const ownerPage = await questionsPage(as(owner), { section: "B", limit: 50 });
+      expect(
+        ownerPage.page.items.some((i) => i.key.startsWith("answer:how many years of python")),
+      ).toBe(false);
     });
   },
 );
