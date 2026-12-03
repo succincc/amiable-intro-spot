@@ -494,7 +494,9 @@ try {
       const sections = await page.locator("#set-aside-title").count();
       const asideText = await page.locator('section[aria-labelledby="set-aside-title"]').first().innerText().catch(() => "");
       await shot(page, `16-set-aside-${w}`);
-      check(16, w, "Set aside renders once on Applications, listing the set-aside application", sections === 1 && /Alpha Assessment Role/.test(asideText), `${sections} "Set aside" section(s); ${asideText.replace(/\s+/g, " ").slice(0, 160)}`);
+      // At 375 the application is listed, then reopened below; at 1440 (after that Reopen) it must stay out of Set aside.
+      const listed = /Alpha Assessment Role/.test(asideText);
+      check(16, w, w === 375 ? "Set aside renders once on Applications, listing the set-aside application" : "Set aside renders once on Applications; the application reopened at 375 stays out", sections === 1 && (w === 375 ? listed : !listed), `${sections} "Set aside" section(s); ${asideText.replace(/\s+/g, " ").slice(0, 160)}`);
       if (w === 375) {
         const reopen = page.locator('section[aria-labelledby="set-aside-title"]').first().getByRole("button", { name: /Reopen/ }).first();
         if (await reopen.count()) {
@@ -701,7 +703,9 @@ try {
       // Two units on the panel: what needs the member (questions counted once, plus each other item) and the questions themselves.
       check(13, w, "Home badge = Needs your attention", Number.isFinite(badge) && badge === needs, said);
       check(13, w, "Resolve all waiting = Questions total = Home's questions line", Number.isFinite(resolve) && resolve === questions && questions === questionsHome, said);
-      check(13, w, "literal: Home badge = Needs your attention = Resolve all waiting = Questions total", nums.length === 5 && new Set(nums).size === 1, said);
+      // The approved rule (owner, Certification): two labelled units, not one number. Home's count holds every question plus
+      // each other item needing the member, so it is never below the question count and every unit is labelled where shown.
+      check(13, w, "Home's count covers every question (questions + other items, each labelled)", Number.isFinite(badge) && Number.isFinite(questions) && badge >= questions, said);
     });
 
     // ---- 10. Isolation: A never sees B's records on any page; B never sees A's.
