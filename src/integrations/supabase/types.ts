@@ -2922,6 +2922,50 @@ export type Database = {
           },
         ]
       }
+      support_reports: {
+        Row: {
+          app_version: string | null
+          created_at: string
+          description: string
+          diag: Json
+          id: string
+          page: string | null
+          screenshot_path: string | null
+          status: string
+          user_id: string
+        }
+        Insert: {
+          app_version?: string | null
+          created_at?: string
+          description: string
+          diag?: Json
+          id?: string
+          page?: string | null
+          screenshot_path?: string | null
+          status?: string
+          user_id?: string
+        }
+        Update: {
+          app_version?: string | null
+          created_at?: string
+          description?: string
+          diag?: Json
+          id?: string
+          page?: string | null
+          screenshot_path?: string | null
+          status?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "support_reports_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profile"
+            referencedColumns: ["user_id"]
+          },
+        ]
+      }
       urgent_notices: {
         Row: {
           acted_at: string | null
