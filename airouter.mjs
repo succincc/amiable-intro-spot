@@ -253,7 +253,8 @@ export function makeRouter({ fetchImpl = fetch, record = async () => {}, enabled
           if (c.ledger) {
             const fresh = await c.ledger().catch(() => null);
             if (!(typeof fresh === "number" && fresh >= 0)) { c.ledgerBroken = true; return null; }
-            base = fresh;
+            // Never below what this run itself spent (a row still in flight or not written is not yet on the ledger).
+            base = Math.max(fresh, base);
           }
           if (base + estimate > c.limitUsd) return null;
           if (c.memberId !== req.member) { counts.isolation++; return null; }

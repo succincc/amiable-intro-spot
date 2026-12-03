@@ -507,7 +507,7 @@ employer fact; never a quarantined entry.
 
 ### 9.3 Production effect and baseline
 
-- Unit: main 1557 → 1564 (7 new checks).
+- Unit: main 1557 → 1565 (8 new checks).
 - Nothing paid runs for anyone until a member ticks a workload in the new UI, with key, model,
   prices and limit.
 - The boundary refuses at most the 27 protected wordings above, which pass the applier's list filter,

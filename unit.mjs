@@ -15098,6 +15098,21 @@ if (process.features?.typescript) {
   const noKey = await MA.useMemberAi(async (p) => { dbCalls.push(p); return [{}]; }, { ai_workloads: ["answers"], premium_model: "claude-test-1", premium_cap_usd: 5, premium_price_in: 1, premium_price_out: 2 });
   check("memberai: off for every member by default (no key even opened); a ticked workload without the member's own key for the chosen model stays off", [noConsent.on, noConsent.why, callsWithout, noKey.on, noKey.why, [...MA.consentOf({ ai_workloads: ["answers", "resume", "mail"] })], [...MA.consentOf({})]],
     [false, "no workload allowed", 0, false, "no key of their own saved for the chosen model", ["answers", "mail"], []]);
+  {
+    // The limit is never read below what the run itself spent; a ledger write that failed for another reason is not written twice.
+    const fO = async () => new Response(JSON.stringify({ output_text: "fine", usage: { input_tokens: 1_000_000, output_tokens: 0 } }), { status: 200 });
+    const rr = R.makeRouter({ fetchImpl: fO, record: async () => {} });
+    rr.connect("m9", { provider: "openai", key: OKEY, model: "gpt-x", limitUsd: 1.001, priceIn: 1, priceOut: 1, spentUsd: 0, ledger: async () => 0 });
+    const one = await rr.route({ member: "m9", workload: "research", input: "x", source: "fine" }, {});
+    const two = await rr.route({ member: "m9", workload: "research", input: "x", source: "fine" }, {});
+    const MA2 = await import("./memberai.mjs");
+    const posts = [];
+    let threw = false;
+    try { await MA2.ledgerWriter(async (path, init) => { posts.push(JSON.parse(init.body)); throw new Error("DB 503: busy"); })("m9", { workload: "answer", provider: "openai", model: "gpt-x", input_tokens: 1, output_tokens: 1, cost_usd: 0.1 }); } catch { threw = true; }
+    const old = [];
+    await MA2.ledgerWriter(async (path, init) => { const b = JSON.parse(init.body); old.push(Object.keys(b).includes("workload")); if ("workload" in b) throw new Error("DB 400: PGRST204 Could not find the 'workload' column"); return null; })("m9", { workload: "cover", provider: "anthropic", model: "claude-x", input_tokens: 1, output_tokens: 1, cost_usd: 0.1 });
+    check("member tier: a ledger that reads lower than the run's own spending never lets a call past the limit; a failed ledger write other than a missing column is not retried", [one.tier, two.tier, threw, posts.length, posts[0]?.workload, old], [3, 4, true, 1, "answers", [true, false]]);
+  }
   // Shared intelligence through the database's two functions only.
   const S = await import("./sharedintel.mjs");
   S.resetShared();

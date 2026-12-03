@@ -45,16 +45,7 @@ export async function useMemberAi(db, profile, { member = "member", fetchImpl = 
     };
     const spent = await ledger();
     if (spent === null) return { on: false, why: "the usage ledger cannot be read, so the limit could not be enforced", workloads: 0 };
-    const record = async (_m, row) => {
-      const consentName = { answer: "answers", cover: "letters", mail: "mail" }[row.workload] ?? null;
-      const base = { job_id: null, provider: row.provider, model: row.model, input_tokens: row.input_tokens, output_tokens: row.output_tokens, cost_usd: row.cost_usd };
-      try {
-        await db("resume_usage", { method: "POST", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ ...base, workload: consentName }) });
-      } catch {
-        // A database without the workload column (before 20261213120000): the row as before.
-        await db("resume_usage", { method: "POST", headers: { Prefer: "return=minimal" }, body: JSON.stringify(base) });
-      }
-    };
+    const record = ledgerWriter(db);
     const router = makeRouter({ fetchImpl, record });
     if (!router.connect(member, { provider, key, model: s.model, limitUsd: s.capUsd, priceIn: s.priceIn, priceOut: s.priceOut, spentUsd: spent, ledger })) {
       return { on: false, why: "model, prices or monthly limit not set", workloads: 0 };
@@ -65,4 +56,24 @@ export async function useMemberAi(db, profile, { member = "member", fetchImpl = 
     useMemberRouter(null);
     return { on: false, why: "could not be set up", workloads: 0 };
   }
+}
+
+/**
+ * The router's record hook: one usage row on the member's own ledger, with
+ * the workload where the database has the column. Only a missing column is
+ * retried without it; any other failure is thrown (the router then stops
+ * paid calls for the member: a row that may or may not be there is never
+ * written twice).
+ */
+export function ledgerWriter(db) {
+  return async (_m, row) => {
+    const consentName = { answer: "answers", cover: "letters", mail: "mail" }[row.workload] ?? null;
+    const base = { job_id: null, provider: row.provider, model: row.model, input_tokens: row.input_tokens, output_tokens: row.output_tokens, cost_usd: row.cost_usd };
+    try {
+      await db("resume_usage", { method: "POST", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ ...base, workload: consentName }) });
+    } catch (e) {
+      if (!/PGRST204|workload|column .* does not exist/i.test(String(e?.message ?? e))) throw e;
+      await db("resume_usage", { method: "POST", headers: { Prefer: "return=minimal" }, body: JSON.stringify(base) });
+    }
+  };
 }
