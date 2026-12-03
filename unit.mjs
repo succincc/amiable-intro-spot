@@ -14531,5 +14531,43 @@ if (process.features?.typescript) {
   ], [false, false, true, false, false, false, true, false]);
 }
 
+{
+  // asr/d2: the owner-adopted seed list of boards (seedboards.mjs, data/seedboards.json, MIT notices kept).
+  const SB = await import("./seedboards.mjs");
+  const fs = await import("node:fs");
+  const all = SB.loadSeed();
+  const sys = all.reduce((a, b) => ({ ...a, [b.ats]: (a[b.ats] ?? 0) + 1 }), {});
+  check("seed boards: the list as adopted (8,690 boards on systems read from companies; Recruitee left out), with its MIT notices", [
+    all.length, Object.fromEntries(Object.entries(sys).sort()), fs.readFileSync(new URL("./data/seedboards-NOTICE.txt", import.meta.url), "utf8").match(/MIT License/g)?.length, all.every((b) => b.ats !== "workday" || (b.pod && b.site)), SB.boardUrl({ ats: "workday", token: "acme", pod: "wd5", site: "Ext" }),
+  ], [8690, { ashby: 2487, greenhouse: 4548, lever: 1542, smartrecruiters: 84, workable: 2, workday: 27 }, 2, true, "https://acme.wd5.myworkdayjobs.com/Ext"]);
+  const seed = [
+    { ats: "greenhouse", token: "alpha", jobs: 5 }, { ats: "greenhouse", token: "beta", jobs: 50 }, { ats: "lever", token: "gamma", jobs: 9 }, { ats: "ashby", token: "Delta", jobs: 1 },
+    { ats: "workday", token: "eps", pod: "wd1", site: "Ext", jobs: 7 }, { ats: "workday", token: "zeta", pod: null, site: null, jobs: 99 }, { ats: "recruitee", token: "eta", jobs: 80 },
+  ].map((b) => ({ pod: null, site: null, name: b.token, ...b }));
+  const known = [{ ats: "greenhouse", token: "ALPHA", site: null }, { ats: "ashby", token: "delta", site: null, enabled: false }];
+  const plan = SB.seedPlan(seed, known, { cap: 2 });
+  check("seed boards: a board already listed (any letter case, switched off too) is never added again; most openings first; capped; Workday only with its site; unread systems left out", [
+    plan.by, plan.newTotal, plan.add.map((b) => b.token), SB.rowOf(plan.add[0])], [
+    { greenhouse: { listed: 2, known: 1, new: 1 }, lever: { listed: 1, known: 0, new: 1 }, ashby: { listed: 1, known: 1, new: 0 }, workday: { listed: 1, known: 0, new: 1 } }, 3, ["beta", "gamma"],
+    { ats: "greenhouse", token: "beta", pod: null, site: null, name: "beta", enabled: true, careers_url: "https://boards.greenhouse.io/beta", last_error: null }]);
+  const run = async (o) => {
+    const posts = [];
+    const lines = [];
+    const db = async (path, init = {}) => { if (init.method === "POST") { const rows = JSON.parse(init.body); if (o.refuse && rows.length > 1) throw new Error("DB 409"); if (o.refuse && rows[0].token === o.refuse) throw new Error("DB 409"); posts.push(...rows.map((r) => r.token)); } return null; };
+    const allRows = async () => known;
+    const r = await SB.seedBoards({ db, allRows, apply: o.apply, env: o.env ?? {}, seed, log: (l) => lines.push(l), now: Date.parse("2026-12-03T12:00:00Z") });
+    return [r.mode, r.added ?? null, r.failed ?? null, posts, lines.join(" ").replace(/\{.*\}/, "{...}")];
+  };
+  check("seed boards: report only writes nothing; saving adds up to the cap; one refused is only that one; off by SEED_BOARDS=false; never in a member's round; an unset cap is the default 200", [
+    await run({ apply: false }), await run({ apply: true, env: { SEED_BOARDS_CAP: "2" } }), await run({ apply: true, env: { SEED_BOARDS_CAP: "", SEED_BOARDS: "" }, refuse: "gamma" }),
+    await run({ apply: true, env: { SEED_BOARDS: "false" } }), await run({ apply: true, env: { AP_ACT_AS: "x" } }),
+  ], [
+    ["report", 0, 0, [], "seed boards (openapply list, MIT): by system {...}; new 3; report only: would add 3 (cap 200)"],
+    ["save", 2, 0, ["beta", "gamma"], "seed boards (openapply list, MIT): by system {...}; new 3; added 2 (cap 2) at 2026-12-03T12:00:00.000Z"],
+    ["save", 2, 1, ["beta", "eps"], "seed boards (openapply list, MIT): by system {...}; new 3; added 2 (cap 200), refused 1 at 2026-12-03T12:00:00.000Z"],
+    ["off", 0, 0, [], "seed boards (openapply list, MIT): by system {...}; new 3; switched off (SEED_BOARDS=false): would add 3"],
+    ["not the owner's round", null, null, [], ""]]);
+}
+
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

@@ -72,3 +72,18 @@ for each (unit 1505/1505).
 Official pages could not be fetched from this session (hosts outside the
 allowed network): quotes are marked as search-engine-indexed text, never
 as read pages.
+
+## Seed boards (owner adopted openapply's list, 3 Dec)
+
+| # | Item | Acceptance | Status | Evidence |
+|---|---|---|---|---|
+| 8 | Seed source from openapply data/boards.json | MIT notices kept; report-only overlap count by system; insertion behind a switch (default on), 200 a run; only systems our readers take; filters and samejob unchanged | tested (isolated) | `seedboards.mjs`, `data/seedboards.json` (8,690 boards), `data/seedboards-NOTICE.txt`; hooked at the end of `feeds.mjs` (owner's round, `memberActAs`); `feeds.yml` env `SEED_BOARDS`, `SEED_BOARDS_CAP`. unit: list as adopted, plan (known in any case and switched off never re-added, most openings first, cap, Workday only with its site, Recruitee left out), run (report writes nothing, save adds to the cap, one refused is only that one, off switch, member round skipped, unset cap = 200). unit 1508/1508 |
+
+Production slot (after merge; ref main): `feeds.yml` `apply=false`,
+about 3 min, reads the owner's `companies` (about 10,000 rows) as well as
+what it reads now, writes nothing. Read `seed boards (openapply list,
+MIT): by system {...}; new N; report only: would add 200`. The first
+scheduled feeds run after merge adds 200; then `quick.yml` scheduled runs
+print "quick: N board(s) new to the catalogue, read back" and their
+relevant/saved counts; `verify.yml` (coverage.mjs per system) shows found,
+tried, sent for greenhouse/lever/ashby over the following day.

@@ -127,27 +127,47 @@ read API is "not self-serve".
 | adlidev/cowork-job-scout | none | Dashboard in Claude Desktop (Cowork) searching Dice, Indeed, ZipRecruiter through Claude connectors on a scheduled Claude task | Excluded by the owner's rule (desktop Claude task) | Nothing |
 | tmargolis/career-navigator | Apache-2.0 | Claude Cowork plugin; "declares no MCP servers of its own"; every integration is a connector the user adds in Claude (Indeed via Claude Connectors, browser OAuth) | Excluded by the owner's rule (plugin and connectors in Claude) | Nothing |
 
-### The board list (openapply `data/boards.json`): proposal, not built
+### The board list (openapply `data/boards.json`): adopted by the owner, built
 
-- **What it is:** 8,712 employer boards on systems we already read.
-  Greenhouse, Lever and Ashby go to `quick.mjs`; SmartRecruiters to
-  `smartrecruiters.mjs`; Recruitee and Workday to their readers. The MIT
-  notice is to be kept with it.
-- **How it could enter:** as `company_candidates` rows for the resolver,
-  as `feeds.mjs` already adds employers (`status: pending`, capped per
-  run). The resolver confirms each board. Every filter and samejob then
-  apply as for any board.
-- **Why not built today:**
-  - It would multiply the boards the quick reader carries (about 900
-    employers per 2-hour cycle now), and Workday is already answered
-    "slow down" for 80% of its requests.
-  - The boards lean to US tech and remote work, so for a local,
-    non-tech person most would be filtered out.
-  - Measure first: a report-only pass counting how many of the 8,712 are
-    not already in `companies`, and how many of their open roles match
-    each person's titles and place.
-- **Owner decision needed:** adopt the list (with the MIT notice), and
-  the cap per run.
+The owner adopted the list on 3 Dec 2026; the decision is reversible. It
+is built as `seedboards.mjs` with `data/seedboards.json`; the MIT notices
+of openapply and Feashliaa/job-board-aggregator are kept in
+`data/seedboards-NOTICE.txt`.
+
+- **What is in it:** 8,690 boards on systems whose readers take boards
+  from `companies`:
+  - Greenhouse 4,548, Ashby 2,487, Lever 1,542 and Workday 27, read by
+    `quick.mjs`;
+  - SmartRecruiters 84, read by `smartrecruiters.mjs`;
+  - Workable 2, read by the sweep.
+  - Recruitee (49) is left out: its reader takes the shared list's notes,
+    not boards.
+- **Each `feeds.yml` run, owner's round only:** it prints `seed boards
+  (openapply list, MIT): by system {listed, known, new}; new N; …`. This
+  is the report-only overlap count, and a run started with `apply=false`
+  writes nothing.
+- **A saving run** (the scheduled ones) adds at most 200 new boards,
+  those with the most openings when checked first, as the owner's
+  `companies` rows.
+  - `catalogue_sync` copies them to every member's list.
+  - quick.mjs reads each new board back over the freshness window on its
+    first read: 200 is under its 400 back-read limit.
+  - A board already listed is never added again, in any letter case and
+    even if switched off.
+- **Switches:** repository variable `SEED_BOARDS=false` turns it off;
+  `SEED_BOARDS_CAP` sets the per-run cap (default 200, at most 1000).
+- **Filters:** every filter (title, exclusions, place, radius, age, type,
+  pay at application) and samejob apply unchanged, because these are
+  ordinary boards to every reader.
+- **To undo:**
+  1. set `SEED_BOARDS=false`;
+  2. remove the owner's `companies` rows whose system and board are in
+     `data/seedboards.json` and were created after the first saving run.
+     That run prints its time.
+- **Load:** the quick reader reads about 900 employers every 2 hours. The
+  seed adds up to 400 a day, almost all on Greenhouse, Lever and Ashby:
+  one conditional request per board, not Workday, which is the reader
+  answered "slow down".
 
 ### For agent UNLOCK (owns apply.mjs): Ashby, from openapply (MIT, `src/apply/adapters/ashby.ts`)
 

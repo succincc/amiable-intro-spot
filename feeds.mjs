@@ -687,4 +687,9 @@ if (process.env.FEEDS_IMPORT_ONLY !== "1") {
   } else if (fresh.length) {
     console.log(`report only: would add ${fresh.length} employer(s)`);
   }
+
+  // asr/d2: the owner-adopted list of boards on systems read here
+  // (seedboards.mjs): counted every run, added (200 a run) when saving.
+  const { seedBoards } = await import("./seedboards.mjs");
+  await seedBoards({ db, allRows, apply: APPLY }).catch((e) => console.log(`seed boards: stopped (${String(e?.message ?? e).slice(0, 60)})`));
 }
