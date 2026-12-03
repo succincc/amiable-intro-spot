@@ -13,7 +13,7 @@ import { SearchEssentials } from "./search-essentials";
 import { ProfileBlock } from "./settings-controls";
 import { ReviewCard } from "./review-card";
 import { GmailSettings } from "./gmail-settings";
-import { HomeDashboard, HomeFooter } from "./home-dashboard";
+import { HomeDashboard } from "./home-dashboard";
 import { FoundationCard } from "./foundation-card";
 import { US_SPONSORSHIP_Q, US_WORK_AUTH_Q, WorkAuthQuestions } from "./work-auth-questions";
 
@@ -38,10 +38,7 @@ export function JourneyHome({ gmailBanner = null }: { gmailBanner?: { ok: boolea
     {q.data.running || hasSent ? (
       <HomeDashboard journey={q.data} journeyPending={q.isPending} journeyError={q.isError} onRetryJourney={() => void q.refetch()} />
     ) : (
-      <>
-        <Onboarding journey={q.data} gmailBanner={gmailBanner} retry={() => void q.refetch()} />
-        <div className="mx-auto max-w-[28rem] px-4"><HomeFooter /></div>
-      </>
+      <Onboarding journey={q.data} gmailBanner={gmailBanner} retry={() => void q.refetch()} />
     )}
   </div>;
 }

@@ -10,9 +10,9 @@ import {
   ExternalLink,
   Mail,
   MailCheck,
-  Pause,
   Play,
   Send,
+  Square,
   TriangleAlert,
   X,
 } from "lucide-react";
@@ -29,15 +29,14 @@ import { relTime } from "@/hooks/use-mission-control";
 import { ErrorLine } from "./async-state";
 import { ReconsiderControl } from "./reconsider-control";
 import { ApplyYourselfCard } from "./apply-yourself-card";
-import { RejectionsCard } from "./rejections-card";
-import { HomeStatsSection } from "./home-stats";
+import { HomeTiles, ProgressCard, useHomeStats } from "./home-stats";
 
-// Home once ApplyNow has started (GENESIS, GEN-PANEL): START/STOP with the
-// status in words, setup readiness, what needs the person (the top three, then
-// the rest), the Applications / Interviews / Offers tiles and charts for a
-// chosen period (getHomeStats), interviews booked, assessments, offers, recent
-// activity in plain sentences, and the signature. Technical diagnostics are
-// the owner's, in Admin (getOwnerDiagnostics), never here.
+// Home once ApplyNow has started (GENESIS, GEN-PANEL), after the owner's
+// reference: the hero, one card with the status in words and a large
+// START/STOP, Applications / Interviews / Offers, "Your progress" (getHomeStats,
+// Today / 7 days / 30 days / All), then what needs the person (the top three)
+// and recent activity in plain sentences. The signature is the shell's footer.
+// Technical diagnostics are the owner's, in Admin (getOwnerDiagnostics).
 
 const ICONS = {
   sent: Send,
@@ -50,14 +49,10 @@ const ICONS = {
   interview: Calendar,
   offer: Award,
 };
-const BOOKED_KIND: Record<string, string> = {
-  in_person: "in person",
-  phone: "phone",
-  virtual: "video",
-};
 const TOP = 3;
+const RECENT = 5;
 
-/** An activity item as a sentence: "Applied to Data Analyst at Acme, confirmed by the employer". */
+/** An activity item as a sentence: "Applied to Data Analyst at Acme: confirmed by the employer". */
 export function activitySentence(item: FeedItem): string {
   const role = item.title
     .replace(/^(Applied|Applied by you|Already with the employer|Confirmed by the employer): /, "")
@@ -73,6 +68,12 @@ export function activitySentence(item: FeedItem): string {
     return `Applied to ${role}${at}: sent, awaiting confirmation`;
   }
   return item.employer ? `${item.title} (${item.employer})` : item.title;
+}
+
+/** The status in words, from loaded data only. */
+export function statusWords(j: Pick<JourneyResult, "running" | "canStart">): string {
+  if (j.running) return "Running: applying for you";
+  return j.canStart ? "Ready to start" : "Stopped: a few things are needed first";
 }
 
 export function HomeDashboard({
@@ -106,7 +107,8 @@ export function HomeDashboard({
     refetchOnWindowFocus: true,
   });
   const [range, setRange] = useState<Range>("7d");
-  const [limit, setLimit] = useState(10);
+  const stats = useHomeStats(range);
+  const [recent, setRecent] = useState(RECENT);
   const [showAllNeeds, setShowAllNeeds] = useState(false);
   const [confirmStop, setConfirmStop] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -177,82 +179,110 @@ export function HomeDashboard({
   const unmet = (loaded?.preconditions ?? []).filter((p) => !p.met);
   const toAdd = loaded?.stillToAdd ?? [];
   const needsCount = needsItems.length + openAssessments.length;
+  const shownNeeds = showAllNeeds ? needsItems : needsItems.slice(0, TOP);
+  const shownAssessments = showAllNeeds
+    ? openAssessments
+    : openAssessments.slice(0, Math.max(0, TOP - shownNeeds.length));
 
   return (
-    <div className="space-y-8">
-      {/* 1. START / STOP with the status in words. */}
+    <div className="mx-auto max-w-3xl space-y-6">
+      <header className="space-y-2 pt-2">
+        <h1 className="text-4xl font-semibold tracking-tight text-foreground sm:text-5xl">
+          Your career, elevated.
+        </h1>
+        <p className="text-base text-muted-foreground sm:text-lg">
+          Your next opportunity is closer than you think.
+        </p>
+      </header>
+
       <section
-        aria-labelledby="home-status"
-        className="rounded-2xl border bg-card p-5 text-card-foreground shadow-sm"
+        aria-label="ApplyNow status"
+        className="glass-card space-y-4 rounded-3xl border border-border p-5 sm:p-6"
       >
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="min-w-0 space-y-1">
-            <h2 id="home-status" className="text-sm font-medium text-muted-foreground">
-              ApplyNow
-            </h2>
-            {journeyPending ? (
-              <p className="text-xl font-semibold text-muted-foreground" aria-busy="true">
-                …
-              </p>
-            ) : journeyError || !loaded ? (
-              <button
-                type="button"
-                onClick={() => onRetryJourney?.()}
-                className="min-h-11 text-left text-base font-medium text-warning underline"
-              >
-                Status unknown — Retry
-              </button>
-            ) : loaded.running ? (
-              <p className="flex items-center gap-2 text-xl font-semibold text-foreground">
-                <span
-                  className="size-2.5 rounded-full bg-success motion-safe:animate-pulse"
-                  aria-hidden="true"
-                />
-                Running: applying for you
-              </p>
-            ) : (
-              <p className="flex items-center gap-2 text-xl font-semibold text-foreground">
-                <span className="size-2.5 rounded-full bg-muted-foreground" aria-hidden="true" />
-                Stopped: nothing is being sent
-              </p>
-            )}
-          </div>
-          {loaded ? (
-            loaded.running ? (
-              <Button
-                type="button"
-                variant="outline"
-                size="lg"
-                className="min-h-14 px-8 text-base"
-                onClick={() => setConfirmStop(true)}
-              >
-                <Pause className="size-5" aria-hidden="true" /> STOP
-              </Button>
-            ) : (
-              <Button
-                type="button"
-                size="lg"
-                className="min-h-14 px-8 text-base"
-                disabled={busy || !loaded.canStart}
-                onClick={() => void setOn(true)}
-              >
-                <Play className="size-5" aria-hidden="true" /> {busy ? "Starting…" : "START"}
-              </Button>
-            )
-          ) : null}
-        </div>
+        {journeyPending ? (
+          <p
+            className="flex min-h-6 items-center gap-2.5 text-base text-muted-foreground"
+            aria-busy="true"
+          >
+            <span className="size-2.5 rounded-full bg-muted-foreground" aria-hidden="true" />…
+          </p>
+        ) : journeyError || !loaded ? (
+          <button
+            type="button"
+            onClick={() => onRetryJourney?.()}
+            className="min-h-11 text-left text-base font-medium text-warning underline"
+          >
+            Status unknown — Retry
+          </button>
+        ) : (
+          <p
+            role="status"
+            className="flex items-center gap-2.5 text-base text-foreground sm:text-lg"
+          >
+            <span
+              className={`size-2.5 shrink-0 rounded-full ${loaded.running ? "bg-success motion-safe:animate-pulse" : loaded.canStart ? "bg-primary" : "bg-warning"}`}
+              aria-hidden="true"
+            />
+            {statusWords(loaded)}
+          </p>
+        )}
+        {loaded ? (
+          loaded.running ? (
+            <Button
+              type="button"
+              variant="outline"
+              className="h-16 w-full rounded-2xl text-lg font-semibold"
+              onClick={() => setConfirmStop(true)}
+            >
+              <Square className="size-5 fill-current" aria-hidden="true" /> Stop
+            </Button>
+          ) : (
+            <Button
+              type="button"
+              className="h-16 w-full rounded-2xl bg-gradient-to-b from-primary to-[var(--ocean,var(--primary))] text-lg font-semibold text-primary-foreground shadow-lg shadow-primary/20 hover:brightness-105 motion-reduce:transition-none"
+              disabled={busy || !loaded.canStart}
+              onClick={() => void setOn(true)}
+            >
+              <Play className="size-6 fill-current" aria-hidden="true" />{" "}
+              {busy ? "Starting…" : "Start"}
+            </Button>
+          )
+        ) : (
+          <div
+            className="h-16 w-full animate-pulse rounded-2xl bg-muted motion-reduce:animate-none"
+            aria-hidden="true"
+          />
+        )}
+        <p className="text-center text-sm text-muted-foreground">
+          We'll take care of the rest, wherever supported.
+        </p>
         {loaded && !loaded.running && unmet.length > 0 ? (
-          <ul className="mt-4 space-y-2 text-sm">
-            {unmet.map((p) => (
-              <li key={p.key} className="flex items-start gap-2">
-                <X aria-label="not ready" className="mt-0.5 size-4 shrink-0 text-warning" />
-                <span className="break-words">{p.why}</span>
-              </li>
-            ))}
-          </ul>
+          <div className="space-y-2 border-t border-border pt-3">
+            <ul className="space-y-1.5 text-sm">
+              {unmet.map((p) => (
+                <li key={p.key} className="flex items-start gap-2">
+                  <X aria-label="not ready" className="mt-0.5 size-4 shrink-0 text-warning" />
+                  <span className="break-words">{p.why}</span>
+                </li>
+              ))}
+            </ul>
+            <Button asChild variant="outline" className="min-h-11">
+              <Link to="/settings">Continue setup</Link>
+            </Button>
+          </div>
+        ) : loaded && toAdd.length > 0 ? (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3 text-sm">
+            <span className="min-w-0 flex-1 text-muted-foreground">
+              Almost there: add {toAdd.slice(0, 2).join(" and ")}
+              {toAdd.length > 2 ? ", and more" : ""}.
+            </span>
+            <Button asChild variant="outline" className="min-h-11">
+              <Link to="/settings">Continue</Link>
+            </Button>
+          </div>
         ) : null}
         {refusal ? (
-          <ul role="alert" className="mt-3 list-disc space-y-1 pl-5 text-sm text-destructive">
+          <ul role="alert" className="list-disc space-y-1 pl-5 text-sm text-destructive">
             {refusal.map((why) => (
               <li key={why}>{why}</li>
             ))}
@@ -278,50 +308,58 @@ export function HomeDashboard({
               disabled={busy}
               onClick={() => void setOn(false)}
             >
-              STOP
+              Stop
             </Button>
           </div>
         </DialogContent>
       </Dialog>
 
-      {/* 2. Setup readiness: one line and Continue. */}
-      {loaded && (toAdd.length > 0 || (!loaded.running && unmet.length > 0)) ? (
-        <section
-          aria-label="Setup"
-          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-muted/40 p-4"
-        >
-          <p className="min-w-0 flex-1 text-sm text-foreground">
-            {toAdd.length > 0
-              ? `Your setup is almost complete: add ${toAdd.slice(0, 2).join(" and ")}${toAdd.length > 2 ? ", and more" : ""}.`
-              : "A few things are needed before ApplyNow can start."}
-          </p>
-          <Button asChild className="min-h-11">
-            <Link to="/settings">Continue</Link>
-          </Button>
-        </section>
-      ) : null}
+      <HomeTiles stats={stats.data ?? null} />
+      <ProgressCard
+        stats={stats.data ?? null}
+        range={range}
+        onRange={setRange}
+        pending={stats.isPending}
+        error={stats.error}
+        onRetry={() => void stats.refetch()}
+      />
 
-      {/* 3. Needs your attention: the count and the top three. */}
       <section aria-labelledby="home-needs" className="space-y-3">
-        <h2 id="home-needs" className="text-lg font-semibold text-foreground">
-          Needs your attention{q.data ? ` (${needsCount})` : ""}
-        </h2>
+        <div className="flex items-baseline justify-between gap-2">
+          <h2 id="home-needs" className="text-lg font-semibold text-foreground">
+            Needs your attention{q.data ? ` (${needsCount})` : ""}
+          </h2>
+          {needsCount > TOP ? (
+            <Button
+              type="button"
+              variant="link"
+              className="min-h-11 px-0"
+              aria-expanded={showAllNeeds}
+              onClick={() => setShowAllNeeds((v) => !v)}
+            >
+              {showAllNeeds ? "Show fewer" : "See all"}
+            </Button>
+          ) : null}
+        </div>
         {q.isPending ? (
           <div aria-busy="true" className="space-y-2">
-            {[0, 1, 2].map((i) => (
-              <div key={i} className="h-16 animate-pulse rounded-xl bg-muted" />
+            {[0, 1].map((i) => (
+              <div
+                key={i}
+                className="h-16 animate-pulse rounded-2xl bg-muted motion-reduce:animate-none"
+              />
             ))}
           </div>
         ) : q.error ? (
           <ErrorLine error={q.error} onRetry={() => void q.refetch()} />
-        ) : needsItems.length === 0 && openAssessments.length === 0 ? (
-          <p className="rounded-xl border bg-card p-4 text-sm text-muted-foreground">
-            Nothing needs you. You will be told at once about an interview request, a link to pick a
-            time, a deadline, an assessment or an offer.
+        ) : needsCount === 0 ? (
+          <p className="glass-card rounded-2xl border border-border p-4 text-sm text-muted-foreground">
+            Nothing needs you right now. You'll be told at once about an interview, an assessment, a
+            deadline or an offer.
           </p>
         ) : (
           <div className="space-y-2">
-            {(showAllNeeds ? needsItems : needsItems.slice(0, TOP)).map((item, index) => (
+            {shownNeeds.map((item, index) => (
               <NeedsItemCard
                 key={`${item.kind}-${item.assessmentId ?? item.noticeId ?? item.jobId ?? index}`}
                 item={item}
@@ -329,109 +367,113 @@ export function HomeDashboard({
                 onNotice={actNotice}
               />
             ))}
-            {needsItems.length > TOP ? (
-              <Button
-                type="button"
-                variant="outline"
-                className="min-h-11"
-                aria-expanded={showAllNeeds}
-                onClick={() => setShowAllNeeds((v) => !v)}
+            {shownAssessments.map((row) => (
+              <article
+                key={row.id}
+                className="glass-card flex items-start gap-3 rounded-2xl border border-border p-4 text-sm"
               >
-                {showAllNeeds ? "Show fewer" : `Show all ${needsItems.length}`}
-              </Button>
-            ) : null}
+                <ClipboardList className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" />
+                <div className="min-w-0 flex-1 space-y-2">
+                  <div>
+                    <p className="break-words font-medium">
+                      Assessment: {row.job?.title ?? "from an employer"}
+                    </p>
+                    <p className="break-words text-xs text-muted-foreground">
+                      {[
+                        row.job?.company,
+                        row.due_text ? `due ${row.due_text}` : "no deadline given",
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {row.link && row.link.startsWith("https://") ? (
+                      <Button asChild className="min-h-11">
+                        <a href={row.link} target="_blank" rel="noopener noreferrer">
+                          Open
+                        </a>
+                      </Button>
+                    ) : null}
+                    <Button
+                      type="button"
+                      variant="outline"
+                      className="min-h-11"
+                      onClick={() => void finishAssessment(row.id, "done")}
+                    >
+                      I've done it
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      className="min-h-11"
+                      onClick={() => void finishAssessment(row.id, "not_needed")}
+                    >
+                      Not needed
+                    </Button>
+                  </div>
+                </div>
+              </article>
+            ))}
             {assessmentsQ.error ? (
               <ErrorLine error={assessmentsQ.error} onRetry={() => void assessmentsQ.refetch()} />
-            ) : null}
-            {openAssessments.length > 0 ? (
-              <div className="divide-y rounded-xl border bg-card">
-                {openAssessments.map((row) => (
-                  <div key={row.id} className="min-w-0 space-y-2 p-4 text-sm">
-                    <div className="flex items-start gap-3">
-                      <ClipboardList
-                        className="mt-0.5 size-4 shrink-0 text-primary"
-                        aria-hidden="true"
-                      />
-                      <div className="min-w-0 space-y-0.5">
-                        <p className="break-words font-medium">
-                          Assessment: {row.job?.title ?? "from an employer"}
-                        </p>
-                        {row.job?.company ? (
-                          <p className="break-words text-xs text-muted-foreground">
-                            {row.job.company}
-                          </p>
-                        ) : null}
-                        <p className="break-words text-xs text-muted-foreground">
-                          {row.due_text ? `Due ${row.due_text}` : "No deadline given"}. Yours to
-                          take.
-                        </p>
-                      </div>
-                    </div>
-                    <div className="flex flex-wrap gap-2 pl-7">
-                      {row.link && row.link.startsWith("https://") ? (
-                        <Button asChild className="min-h-11">
-                          <a href={row.link} target="_blank" rel="noopener noreferrer">
-                            Open
-                          </a>
-                        </Button>
-                      ) : null}
-                      <Button
-                        type="button"
-                        variant="outline"
-                        className="min-h-11"
-                        onClick={() => void finishAssessment(row.id, "done")}
-                      >
-                        I've done it
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        className="min-h-11"
-                        onClick={() => void finishAssessment(row.id, "not_needed")}
-                      >
-                        Not needed
-                      </Button>
-                    </div>
-                  </div>
-                ))}
-              </div>
             ) : null}
           </div>
         )}
       </section>
 
-      {/* 4 and 5. Tiles and charts for the chosen period. */}
-      <HomeStatsSection range={range} onRange={setRange} />
-
-      {q.data && q.data.booked.length > 0 ? (
-        <section aria-labelledby="home-booked" className="space-y-3">
-          <div className="flex items-center justify-between gap-2">
-            <h2 id="home-booked" className="text-lg font-semibold text-foreground">
-              Interviews booked
-            </h2>
-            <Button asChild variant="outline" className="min-h-11">
-              <Link to="/practice">Practise</Link>
-            </Button>
-          </div>
-          <div className="divide-y rounded-xl border bg-card">
-            {q.data.booked.map((b, i) => (
-              <div key={`${b.jobId ?? i}-${b.start}`} className="space-y-1 p-4 text-sm">
-                <p className="font-medium">
-                  {new Date(b.start).toLocaleString()}
-                  {b.kind ? ` · ${BOOKED_KIND[b.kind] ?? b.kind}` : ""}
-                </p>
-                {b.title ? <p className="break-words">{b.title}</p> : null}
-                {b.employer ? (
-                  <p className="break-words text-xs text-muted-foreground">{b.employer}</p>
-                ) : null}
-              </div>
-            ))}
-          </div>
-        </section>
-      ) : null}
+      <section aria-labelledby="home-activity" className="space-y-3">
+        <h2 id="home-activity" className="text-lg font-semibold text-foreground">
+          Recent activity
+        </h2>
+        {q.isPending || q.error ? null : activityItems.length === 0 ? (
+          <p className="text-sm text-muted-foreground">
+            {loaded?.running
+              ? "Nothing sent in the last 14 days yet. ApplyNow works every hour."
+              : "Nothing sent in the last 14 days."}
+          </p>
+        ) : (
+          <>
+            <ul className="glass-card divide-y divide-border rounded-2xl border border-border">
+              {activityItems.slice(0, recent).map((item, index) => {
+                const Icon = ICONS[item.kind];
+                return (
+                  <li
+                    key={`${item.kind}-${item.jobId ?? index}`}
+                    className="flex min-h-11 items-start gap-3 px-4 py-3"
+                  >
+                    <Icon
+                      className="mt-0.5 size-4 shrink-0 text-muted-foreground"
+                      aria-hidden="true"
+                    />
+                    <p className="min-w-0 flex-1 break-words text-sm text-foreground">
+                      {activitySentence(item)}
+                    </p>
+                    {item.at ? (
+                      <span className="shrink-0 text-xs text-muted-foreground">
+                        {relTime(item.at)} ago
+                      </span>
+                    ) : null}
+                  </li>
+                );
+              })}
+            </ul>
+            {activityItems.length > recent ? (
+              <Button
+                type="button"
+                variant="link"
+                className="min-h-11 px-0"
+                onClick={() => setRecent(recent + 20)}
+              >
+                Show more
+              </Button>
+            ) : null}
+          </>
+        )}
+      </section>
 
       {q.data && q.data.applyYourself > 0 ? (
-        <section className="space-y-3 rounded-xl border bg-card p-3">
+        <section className="glass-card space-y-3 rounded-2xl border border-border p-3">
           <Button
             type="button"
             variant="ghost"
@@ -450,78 +492,7 @@ export function HomeDashboard({
         </section>
       ) : null}
 
-      <RejectionsCard />
-
-      {/* 6. Recent activity, in plain sentences. */}
-      <section aria-labelledby="home-activity" className="space-y-3">
-        <h2 id="home-activity" className="text-lg font-semibold text-foreground">
-          Recent activity
-        </h2>
-        {q.isPending ? null : q.error ? null : activityItems.length === 0 ? (
-          <p className="text-sm text-muted-foreground">
-            {loaded?.running === true
-              ? "Nothing sent in the last 14 days yet. ApplyNow works every hour."
-              : loaded?.running === false
-                ? "Nothing sent in the last 14 days. ApplyNow is stopped."
-                : "Nothing sent in the last 14 days."}
-          </p>
-        ) : (
-          <>
-            <ul className="divide-y rounded-xl border bg-card">
-              {activityItems.slice(0, limit).map((item, index) => {
-                const Icon = ICONS[item.kind];
-                return (
-                  <li
-                    key={`${item.kind}-${item.jobId ?? index}`}
-                    className="flex min-h-11 items-start gap-3 p-3"
-                  >
-                    <Icon
-                      className="mt-0.5 size-4 shrink-0 text-muted-foreground"
-                      aria-hidden="true"
-                    />
-                    <div className="min-w-0 flex-1">
-                      <p className="break-words text-sm text-foreground">
-                        {activitySentence(item)}
-                      </p>
-                      {item.at ? (
-                        <p className="text-xs text-muted-foreground">{relTime(item.at)} ago</p>
-                      ) : null}
-                    </div>
-                  </li>
-                );
-              })}
-            </ul>
-            {activityItems.length > limit ? (
-              <Button
-                type="button"
-                variant="outline"
-                className="min-h-11"
-                onClick={() => setLimit(limit + 20)}
-              >
-                Show more
-              </Button>
-            ) : null}
-          </>
-        )}
-      </section>
-
-      {/* 7. The signature. */}
-      <HomeFooter />
     </div>
-  );
-}
-
-export function HomeFooter() {
-  return (
-    <footer className="flex flex-wrap items-center justify-between gap-2 border-t pt-4 text-xs text-muted-foreground">
-      <span>Powered by Powerhouse-grade technology.</span>
-      <a
-        href="/about"
-        className="inline-flex min-h-11 items-center underline-offset-4 hover:underline"
-      >
-        About ApplyNow
-      </a>
-    </footer>
   );
 }
 
@@ -551,7 +522,7 @@ function NeedsItemCard({
   );
   return (
     <article
-      className={`flex min-h-14 items-start gap-3 rounded-xl border bg-card p-4 ${urgent ? "border-l-4 border-l-primary" : ""}`}
+      className={`glass-card flex min-h-14 items-start gap-3 rounded-2xl border border-border p-4 ${urgent ? "border-l-4 border-l-primary" : ""}`}
     >
       <Icon className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" />
       <div className="min-w-0 flex-1 space-y-2">

@@ -4,7 +4,7 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 
 // ============================================================================
 // support.functions.ts: Beta "Report a Problem" (GENESIS, GEN-PANEL;
-// migration 20261213140000_support_reports, support.ts).
+// migration 20261213140500_support_reports, support.ts).
 //
 //   submitReport({ page, appVersion, description, screenshotPath?, diag? })
 //       any signed-in member: one report, stored as their own row (RLS,

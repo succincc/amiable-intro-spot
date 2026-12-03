@@ -12,7 +12,7 @@ production**. Nothing here is on main, published or proven in production yet.
 | A. NEXUS panel-side routing | `src/lib/airouter.ts`: the engine router's guard in TypeScript (`guardOf` = `legalguard.protectedAsk` + non-compete words + `deident.sensitiveQuestion`, `noNewFacts`, `WORKLOADS`, key shapes, `estimateCost`, `externalAllowed`), the Tier 3 consent rule (`memberTierAllowed`: `profile.ai_workloads` ticked, own key, model, prices, limit above zero, ledger readable, room under the limit) and the panel gate `panelGate`. `callGemini` and `callSecond`, the only two clients that send a generation request from the panel, now require a `workload` and pass the gate before anything leaves; a guarded question is never sent. Wired at every call site. | built, tested (isolated) |
 | B. Connected Intelligence | `getConnectedIntelligence`, `saveConnectedIntelligence`, `revokeConnection` (`connected.functions.ts`, pure view in `connected.ts`). One reader of the stored settings (`resumemode.server.ts readResumeModeStatus`, moved out of `resumeModeStatus`, which now calls it): no second store. Keys are still saved by the existing `saveAiKey`, `saveBackupKey`, `saveOpenAiKey`, `saveAnthropicKey`. | built, tested (isolated) |
 | C. Home dashboard data | `getHomeStats({ range, tzOffsetMinutes? })` (`homestats.functions.ts`, `homestats.server.ts`, pure `homestats.ts`), member's own session only. | built, tested (isolated, fixtures) |
-| D. Beta Report a Problem | Migration `20261213140000_support_reports.sql` (table + private `support` bucket), `submitReport`, `listMyReports`, `listReports` (owner), `setReportStatus` (owner) in `support.functions.ts`; sanitizer in `support.ts`. Owner told through the existing mail path (`gmail.server.ts sendToSelf` on the owner's own connected mailbox). | built, tested (isolated: vitest + local Postgres RLS test) |
+| D. Beta Report a Problem | Migration `20261213140500_support_reports.sql` (table + private `support` bucket), `submitReport`, `listMyReports`, `listReports` (owner), `setReportStatus` (owner) in `support.functions.ts`; sanitizer in `support.ts`. Owner told through the existing mail path (`gmail.server.ts sendToSelf` on the owner's own connected mailbox). | built, tested (isolated: vitest + local Postgres RLS test) |
 | E. Owner-only diagnostics | `getOwnerDiagnostics` (`ownerdiag.functions.ts`): `is_app_owner` checked on the server; a member gets `{ ok: false }`. | built, tested (tsc; logic is `shapeQueueWatch`, already tested) |
 
 ## UI (built in GitHub after the owner's change of 3 Dec, ~14:20 UTC)
@@ -99,7 +99,7 @@ Reads are paged (1,000 a page, at most 20,000 rows a list; a cut list is named i
 
 ## D. Report a Problem
 
-- **Migration `20261213140000_support_reports.sql`** (additive, idempotent; applied twice cleanly on local
+- **Migration `20261213140500_support_reports.sql`** (additive, idempotent; applied twice cleanly on local
   Postgres 16; grants before RLS; nothing to anon; no SECURITY DEFINER function). Table `support_reports` (id,
   user_id default `app_uid()` → `profile(user_id)` on delete cascade, created_at, page ≤300, app_version ≤80,
   description 1..2000, screenshot_path (own-folder shape only), diag jsonb object ≤16 KB, status

@@ -1,4 +1,4 @@
--- GENESIS (GEN-PANEL): support_reports (20261213140000) isolation, by
+-- GENESIS (GEN-PANEL): support_reports (20261213140500) isolation, by
 -- behaviour, with made-up people only. Member A adds and reads their own
 -- report; member B sees none of A's and cannot add one in A's name; neither
 -- changes a status or removes a row; anonymous sees nothing; the owner reads

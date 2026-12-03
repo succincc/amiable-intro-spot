@@ -418,7 +418,7 @@ jobs:
           # Trusted evidence (20261209100000, deep scan C2/C3): a member's own session through the API fabricates no
           # confirmation, outcome, send record, evidence or booking step; the engine, the service role and the manual controls work.
           psql -U postgres -d apn_seciso -v ON_ERROR_STOP=1 -qtA -f loadtest/trusted-evidence.test.sql
-          # Beta "Report a Problem" (20261213140000, GENESIS GEN-PANEL): a member's own reports only; the owner reads all; nothing to anon.
+          # Beta "Report a Problem" (20261213140500, GENESIS GEN-PANEL): a member's own reports only; the owner reads all; nothing to anon.
           psql -U postgres -d apn_seciso -v ON_ERROR_STOP=1 -qtA -f loadtest/support-reports.test.sql 2>&1 | grep -E "ok:|FAILED|support-reports"
       # Lovable Cloud applied the first five of the overnight migrations and stopped at the sixth (2 Dec 2026).
       # This builds exactly that state, then applies the remaining ones in the order docs/LOVABLE-OVERDRIVE.md
