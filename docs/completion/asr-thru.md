@@ -62,7 +62,7 @@ query and counting, through PostgREST:
 - Local: `node unit.mjs` all 1448 passed (new block "thru: the round's last lines reach the log...";
   the forusers wiring check now requires both round ends as `await exitFlushed(roundEnd(`);
   `npx tsc --noEmit -p .` clean; eslint (engine) clean; `node wfcheck.mjs` 55 files, 0 problems.
-- Final head 83077aa: checks 47039652996 (gate-env (20,1), (20,40), (22,1), applier, applier-node22, window, panel, fixtures: see hand-back); e2e 47039189404 on 8c58190 (the final head differs only in blockclass.mjs's write conditions and docs).
+- Final head 83077aa: checks 47039652996 (gate-env (20,1), (20,40), (22,1), applier, applier-node22, window, panel, fixtures): all success; e2e 47039189404 on 8c58190 (with migrations, sizes 2 and 10, stop-at-submit, cap-at-submit, uncertain-after-submit, fair-share, outage): success (the final head differs only in blockclass.mjs's write conditions and docs).
 - Earlier: checks 47036503765 on d2b8e39: all 8 jobs success. - checks 47034029131 on 606c0f7: gate-env (20,1), (20,40), (22,1) success; panel, applier-node22 success;
   remaining jobs: see hand-back.
 - e2e 47034215309 on 606c0f7 (with_migrations, sizes 2 and 10, stop-at-submit, cap-at-submit,
