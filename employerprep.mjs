@@ -21,7 +21,8 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { guardLogs } from "./quiet.mjs";
-import { rolesFrom, loadStored, findPublished, crossReference, resolveVerified, rowFor, employerKey, branchKey, missingTable, placesFromCache } from "./employerhistory.mjs";
+import { rolesFrom, loadStored, findPublished, crossReference, rowFor, employerKey, branchKey, missingTable, placesFromCache, dedupe } from "./employerhistory.mjs";
+import { aliasKeys, recordPlaces, verifyPlaces, resolveResearched, streetKey } from "./employerresearch.mjs";
 export { placesFromCache };
 import { vendorHost } from "./outbound.mjs";
 import { parseRobots, allowed as robotsAllow } from "./robots.mjs";
@@ -44,7 +45,7 @@ export function cacheRows(key, places, { siteHost = null, overtureIds = new Map(
 /** Overture's places for employers, by key ({ key: [place] }), from employerplaces.py; {} where it could not be read. */
 export function overturePlaces(want, { run = spawnSync, seconds = 200 } = {}) {
   if (!want.length) return { places: {}, note: "nothing to look up" };
-  const r = run("python3", ["-I", join(HERE, "employerplaces.py")], { input: JSON.stringify(want), encoding: "utf8", timeout: (seconds + 60) * 1000, env: { ...process.env, OVERTURE_SECONDS: String(seconds) } });
+  const r = run("python3", ["-I", join(HERE, "employerplaces.py")], { input: JSON.stringify(want), encoding: "utf8", timeout: (seconds + 20) * 1000, env: { ...process.env, OVERTURE_SECONDS: String(seconds) } });
   try {
     const j = JSON.parse(String(r.stdout ?? ""));
     return { places: j.places ?? {}, note: j.error ?? `release ${j.release ?? "?"}` };
@@ -52,6 +53,113 @@ export function overturePlaces(want, { run = spawnSync, seconds = 200 } = {}) {
     return { places: {}, note: `not read (${r.error?.code ?? `exit ${r.status}`})` };
   }
 }
+
+/** A stored row the research may look at again: asked, and not by this research within the last 30 days. Never one the person confirmed or declined, nor one resolved. */
+export function mayRevisit(row, now = new Date()) {
+  if (!row || row.status !== "asked") return false;
+  const m = String(row.reason ?? "").match(/^researched (\d{4}-\d{2}-\d{2})/);
+  return !m || now.getTime() - Date.parse(m[1]) > 30 * 86400_000;
+}
+
+/**
+ * One person's previous employers, researched within a time budget and saved as each is settled (asr/rec; the step
+ * timed out every round before anything was saved). In order, most useful first:
+ *   1. public records for the employers nothing is cached for (`overture(want)` -> { places: { key: [row] }, note });
+ *   2. each place in a role's own town checked against its own page (employerresearch.mjs verifyPlaces);
+ *   3. where time remains and a role is still open, the employer's own site from the catalogue (`siteOf(role)`);
+ *   4. each role resolved or asked (resolveResearched) and saved: a new row inserted, an "asked" row updated only
+ *      while it is still "asked" (never a row the person confirmed or declined, never one already resolved).
+ * A remote role is left as it is. `db(path, init)` as the engine's; counts only are returned.
+ */
+export async function prepare({ db, fetchText, overture, siteOf = async () => null, now = new Date(), budgetMs = 150_000, maxRoles = 24 }) {
+  const until = Date.now() + budgetMs;
+  const left = () => until - Date.now();
+  const counts = { roles: 0, remote: 0, todo: 0, revisited: 0, cached: 0, overtureFound: 0, pagesRead: 0, shown: 0, archived: 0, sitesRead: 0, cacheAdded: 0, resolved: 0, asked: 0, outOfTime: 0 };
+  const stored = await loadStored(db).catch(() => null);
+  if (stored === null) return { counts, note: "the private address tables are not there yet; nothing done" };
+  const roleRows = (await db("experience?select=company,title,location,start_date,end_date,details&limit=40").catch(() => [])) ?? [];
+  const roles = rolesFrom(roleRows, []);
+  counts.roles = roles.length;
+  const byId = new Map(stored.map((r) => [`${r.employer_key}#${r.branch_key ?? ""}`, r]));
+  const todo = [];
+  for (const r of roles) {
+    if (r.remote) { counts.remote++; continue; }
+    const row = byId.get(`${r.key}#${branchKey(r.city, r.state)}`) ?? byId.get(`${r.key}#`);
+    if (!row) todo.push({ role: r, row: null });
+    else if (mayRevisit(row, now)) { todo.push({ role: r, row }); counts.revisited++; }
+  }
+  counts.todo = todo.length;
+  if (!todo.length) return { counts, note: "nothing to research" };
+  const work = todo.slice(0, maxRoles);
+  const keys = [...new Set(work.map((t) => t.role.key))].slice(0, 12);
+  let cache = [];
+  try {
+    cache = (await db(`employer_places?employer_key=in.(${keys.map((k) => `"${k.replace(/"/g, "")}"`).join(",")})&select=*&limit=500`)) ?? [];
+  } catch (e) {
+    if (missingTable(e)) return { counts, note: "the shared place cache is not there yet; nothing done" };
+  }
+  const cachedKeys = new Set(cache.map((r) => r.employer_key));
+  counts.cached = cachedKeys.size;
+  // 1. Public records, once for every employer nothing is cached for (a role revisited is read again: its cache holds no page).
+  const fresh = keys.filter((k) => !cachedKeys.has(k) || work.some((t) => t.role.key === k && t.row));
+  let records = {};
+  let note = "nothing to look up";
+  if (fresh.length && left() > 45_000) {
+    const want = fresh.map((k) => { const mine = work.filter((t) => t.role.key === k).map((t) => t.role); return { key: k, name: mine[0].employer, aliases: aliasKeys(mine[0].employer), states: [...new Set(mine.filter((r) => r.state).map((r) => r.state))] }; });
+    const got = await Promise.resolve(overture(want, Math.max(20, Math.min(120, Math.floor((left() - 30_000) / 1000))))).catch(() => ({ places: {}, note: "not read" }));
+    records = got?.places ?? {};
+    note = got?.note ?? "read";
+  }
+  // 2 to 4. Role by role, saved as each is settled.
+  const ids = new Map();
+  for (const { role, row } of work) {
+    if (left() < 8_000) { counts.outOfTime++; continue; }
+    const rows = records[role.key] ?? [];
+    let places = recordPlaces(role.employer, rows);
+    for (const r of rows) if (r?.overture_id) ids.set(`${r.street}|${r.city}`, r.overture_id);
+    if (places.length) counts.overtureFound++;
+    const checked = await verifyPlaces(role, places, fetchText, { until: until - 5_000, now });
+    places = checked.places;
+    counts.pagesRead += checked.counts.pagesRead; counts.shown += checked.counts.shown; counts.archived += checked.counts.archived;
+    // What the shared cache already holds for this employer (verified by an earlier round) stands beside it.
+    const known = placesFromCache(cache.filter((r) => r.employer_key === role.key)).filter((c) => !places.some((p) => streetKey(p.street) === streetKey(c.street) && p.city.toLowerCase() === c.city.toLowerCase() && p.state === c.state));
+    places = [...places, ...known];
+    let res = resolveResearched(role, places, { now });
+    // 3. Still open and time remains: the employer's own site from the catalogue (its JSON-LD), cross-referenced.
+    if (res.status !== "resolved" && left() > 40_000) {
+      const host = await Promise.resolve(siteOf(role)).catch(() => null);
+      if (host) {
+        const got = await findPublished(host, fetchText, { max: 3, budgetMs: Math.min(20_000, left() - 15_000) });
+        if (got.read) counts.sitesRead++;
+        const crossed = crossReference(got.addresses, places.filter((p) => (p.sources ?? []).includes("overture")).map((p) => ({ ...p })), { siteCurrent: got.read > 0 });
+        places = dedupe([...places.filter((p) => p.verified), ...crossed.map((c) => ({ ...c, source: (c.sources ?? []).includes("employer_site") ? "employer_site" : "business_record" })), ...places.filter((p) => !p.verified)]);
+        res = resolveResearched(role, places, { now });
+      }
+    }
+    // The shared cache: what was read for this employer, once its pages were tried (so a place is never cached unverified before its page was asked).
+    const isNew = (p) => !cache.some((c) => c.employer_key === role.key && streetKey(c.street) === streetKey(p.street) && String(c.city).toLowerCase() === p.city.toLowerCase() && c.region === p.state);
+    const add = places.filter((p) => isNew(p) && (p.sources ?? []).some((x) => x === "employer_site" || x === "overture")).flatMap((p) => {
+      const sources = [...new Set(p.sources)].filter((x) => x === "employer_site" || x === "overture");
+      return cacheRows(role.key, [{ ...p, sources, verified: !!p.verified && sources.includes("employer_site") }], { siteHost: hostOf(p.evidence?.url ?? p.page ?? ""), overtureIds: ids });
+    });
+    if (add.length) {
+      await db("employer_places?on_conflict=employer_key,street,city,region", { method: "POST", headers: { Prefer: "resolution=ignore-duplicates,return=minimal" }, body: JSON.stringify(add) }).then(() => { counts.cacheAdded += add.length; cache.push(...add); }).catch(() => {});
+    }
+    // 4. The person's own row.
+    const next = rowFor(role, res.status === "resolved" ? res : { ...res, reason: `researched ${now.toISOString().slice(0, 10)}: ${res.reason}`.slice(0, 200) });
+    if (!row) {
+      await db("employer_addresses?on_conflict=user_id,employer_key,branch_key", { method: "POST", headers: { Prefer: "resolution=ignore-duplicates,return=minimal" }, body: JSON.stringify(next) }).catch(() => {});
+    } else {
+      // Only while it is still "asked": a row the person confirmed or declined since is never written over.
+      const { employer_key: _k, employer: _e, branch_key: _b, ...change } = next;
+      await db(`employer_addresses?employer_key=eq.${encodeURIComponent(row.employer_key)}&branch_key=eq.${encodeURIComponent(row.branch_key ?? "")}&status=eq.asked`, { method: "PATCH", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ ...change, updated_at: now.toISOString() }) }).catch(() => {});
+    }
+    counts[res.status === "resolved" ? "resolved" : "asked"]++;
+  }
+  return { counts, note };
+}
+
+const hostOf = (url) => { try { return new URL(url).hostname.slice(0, 120); } catch { return null; } };
 
 if (process.env.EMPLOYERPREP_IMPORT_ONLY !== "1") {
   const SUPABASE_URL = process.env.SUPABASE_URL;
@@ -67,24 +175,8 @@ if (process.env.EMPLOYERPREP_IMPORT_ONLY !== "1") {
     const t = await res.text();
     return t ? JSON.parse(t) : null;
   };
-  const stored = await loadStored(db).catch(() => null);
-  if (stored === null) { console.log("employer history: the private address tables are not there yet; nothing done"); process.exit(0); }
-  const roleRows = (await db("experience?select=company,title,location,start_date,end_date,details&limit=40").catch(() => [])) ?? [];
-  const roles = rolesFrom(roleRows, []);
-  const have = new Set(stored.map((r) => `${r.employer_key}#${r.branch_key ?? ""}`));
-  const todo = roles.filter((r) => !have.has(`${r.key}#${branchKey(r.city, r.state)}`) && !have.has(`${r.key}#`));
-  const counts = { roles: roles.length, todo: todo.length, cached: 0, sitesRead: 0, overtureFound: 0, cacheAdded: 0, resolved: 0, asked: 0 };
-  const keys = [...new Set(todo.map((r) => r.key))].slice(0, 12);
-  let cache = [];
-  try {
-    cache = keys.length ? ((await db(`employer_places?employer_key=in.(${keys.map((k) => `"${k.replace(/"/g, "")}"`).join(",")})&select=*&limit=500`)) ?? []) : [];
-  } catch (e) {
-    if (missingTable(e)) { console.log("employer history: the shared place cache is not there yet; nothing done"); process.exit(0); }
-  }
-  const cachedKeys = new Set(cache.map((r) => r.employer_key));
-  counts.cached = cachedKeys.size;
-  const fresh = keys.filter((k) => !cachedKeys.has(k));
-  // The employer's own site, from the catalogue (never a hiring system's host).
+  // A page read once and politely: its robots.txt kept to, bounded in time and size; the address it ended at is kept
+  // (a closed store's page sent on to the home page is not that store's page).
   const robots = new Map();
   const fetchText = async (url) => {
     const host = new URL(url).hostname;
@@ -92,44 +184,27 @@ if (process.env.EMPLOYERPREP_IMPORT_ONLY !== "1") {
       const r = await fetch(`https://${host}/robots.txt`, { signal: AbortSignal.timeout(5000) }).catch(() => null);
       robots.set(host, r && r.ok ? parseRobots(await r.text().catch(() => "")) : null);
     }
-    if (robots.get(host) && !robotsAllow(robots.get(host), url)) return { status: 0, text: "" };
-    const res = await fetch(url, { headers: { "User-Agent": "Mozilla/5.0 (compatible; ApplyNow employer-address lookup)", Accept: "text/html" }, redirect: "follow", signal: AbortSignal.timeout(8000) });
-    return { status: res.status, text: res.status === 200 ? (await res.text()).slice(0, 1_500_000) : "" };
+    if (robots.get(host) && !robotsAllow(robots.get(host), url)) return { status: 403, text: "" };
+    let res;
+    // A host that no longer exists is gone for certain; a timeout or a refusal says nothing.
+    try { res = await fetch(url, { headers: { "User-Agent": "Mozilla/5.0 (compatible; ApplyNow employer-address lookup)", Accept: "text/html" }, redirect: "follow", signal: AbortSignal.timeout(8000) }); } catch (e) { return { status: 0, text: "", gone: /ENOTFOUND|EAI_NONAME/.test(String(e?.cause?.code ?? e?.code ?? "")) }; }
+    return { status: res.status, url: res.url, text: res.status === 200 ? (await res.text()).slice(0, 1_500_000) : "" };
   };
-  const site = new Map();
-  for (const k of fresh) {
-    const role = todo.find((r) => r.key === k);
+  // The employer's own site, from the catalogue (never a hiring system's host).
+  const siteOf = async (role) => {
     const name = String(role.employer).replace(/[%*,()"]/g, " ").trim();
     const rows = (await db(`company_candidates?select=name,resolved_url,careers_url&name=ilike.${encodeURIComponent(name)}&limit=5`).catch(() => [])) ?? [];
-    let host = null;
     for (const r of rows) {
-      if (employerKey(r.name) !== k) continue;
-      for (const u of [r.careers_url, r.resolved_url]) { if (u && !vendorHost(u)) { try { host = new URL(u).hostname; } catch { /* none */ } } if (host) break; }
-      if (host) break;
+      if (employerKey(r.name) !== role.key) continue;
+      for (const u of [r.careers_url, r.resolved_url]) { if (u && !vendorHost(u)) { try { return new URL(u).hostname; } catch { /* none */ } } }
     }
-    const got = host ? await findPublished(host, fetchText) : { read: 0, addresses: [] };
-    if (got.read) counts.sitesRead++;
-    site.set(k, { host, addresses: got.addresses, current: got.read > 0 });
-  }
-  const ov = overturePlaces(fresh.map((k) => ({ key: k, name: todo.find((r) => r.key === k).employer, states: [...new Set(todo.filter((r) => r.key === k && r.state).map((r) => r.state))] })), { seconds: Number(process.env.OVERTURE_SECONDS || 200) });
-  console.log(`employer history: Overture ${ov.note}`);
-  for (const k of fresh) {
-    const s = site.get(k);
-    const o = (ov.places[k] ?? []).map((p) => ({ ...p, source: "business_record" }));
-    if (o.length) counts.overtureFound++;
-    const places = crossReference(s.addresses, o, { siteCurrent: s.current });
-    const rows = cacheRows(k, places, { siteHost: s.host, overtureIds: new Map(o.map((p) => [`${p.street}|${p.city}`, p.overture_id])) });
-    if (rows.length) {
-      await db("employer_places?on_conflict=employer_key,street,city,region", { method: "POST", headers: { Prefer: "resolution=ignore-duplicates,return=minimal" }, body: JSON.stringify(rows) }).then(() => { counts.cacheAdded += rows.length; }).catch(() => {});
-    }
-    cache.push(...rows);
-  }
-  for (const role of todo) {
-    const res = resolveVerified(role, placesFromCache(cache.filter((r) => r.employer_key === role.key)));
-    const row = rowFor(role, res);
-    await db("employer_addresses?on_conflict=user_id,employer_key,branch_key", { method: "POST", headers: { Prefer: "resolution=ignore-duplicates,return=minimal" }, body: JSON.stringify(row) }).catch(() => {});
-    counts[res.status === "resolved" ? "resolved" : "asked"]++;
-  }
+    return null;
+  };
+  // The step this runs in is given eight minutes for everybody (apply.yml): each person's share of it, never more than 150 seconds.
+  const budgetMs = Math.max(30, Math.min(150, Number(process.env.EMPLOYERPREP_SECONDS) || 100)) * 1000;
+  const overture = async (want, seconds) => overturePlaces(want, { seconds: Math.min(seconds, Number(process.env.OVERTURE_SECONDS || 200)) });
+  const { counts, note } = await prepare({ db, fetchText, overture, siteOf, budgetMs });
+  console.log(`employer history: public records ${note}`);
   console.log(`employer history: ${JSON.stringify(counts)}`);
   process.exit(0);
 }

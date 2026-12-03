@@ -685,7 +685,11 @@ function resolveLayers(question0, options = [], ctx0 = {}) {
     if (f) r = { source: "verified", answer: f.answer, ask: null, modelCalls: 0, why: f.why, ...(f.block ? { typedByApplier: true } : {}) };
   }
   // A previous employer's address box: settled where the applier types every block from the person's stored rows.
-  if (fieldRelease && (r.source === "person" || (r.source === "generated" && !r.answer)) && (workHistoryAddressAsked(question0) || workHistoryAddressAsked(question))) {
+  // asr/rec: on Paylocity the applier types every previous employer's block from the stored rows (selftest "paylocity:
+  // work history", confirmed and resolved rows alike), so there the box is settled without the field-release switch;
+  // on any other system the applier does not type these blocks yet, and the box stays the person's as before.
+  const typesHistory = [ctx.posting?.url, ctx.posting?.apply_url].some((u) => { try { return /(^|\.)paylocity\.com$/i.test(new URL(String(u)).hostname); } catch { return false; } });
+  if ((fieldRelease || typesHistory) && (r.source === "person" || (r.source === "generated" && !r.answer)) && (workHistoryAddressAsked(question0) || workHistoryAddressAsked(question))) {
     const h = historyAddressesReady(ctx.employerAddresses, ctx.roles, { addressFor, rolesFrom }, p.street || p.address ? { street: p.street ?? p.address, city: p.city, zip: p.postal_code } : null);
     if (h) r = { source: "verified", answer: "the previous employers' addresses on file", ask: null, modelCalls: 0, why: h.why, typedByApplier: true };
   }

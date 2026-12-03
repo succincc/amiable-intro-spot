@@ -114,7 +114,8 @@ export function rolesFrom(roleRows = [], resumeWork = []) {
     }
     if (seen.has(id)) return;
     seen.add(id);
-    out.push({ employer, key, title: clean(r.title, 120), start: clean(r.start, 20), end: clean(r.end, 20), city, state, given: given ?? null, text, source });
+    // A remote role: "Remote" stays its work location; no branch is looked for (employerprep.mjs), and a corporate address is resolved only where a form asks for one.
+    out.push({ employer, key, title: clean(r.title, 120), start: clean(r.start, 20), end: clean(r.end, 20), city, state, given: given ?? null, text, source, ...(/\bremote\b/i.test(String(r.location ?? "")) && !given ? { remote: true } : {}) });
   };
   for (const r of roleRows ?? []) add({ employer: r?.company, title: r?.title, start: r?.start_date, end: r?.end_date, location: r?.location, details: r?.details }, "settings");
   for (const w of resumeWork ?? []) add({ employer: w?.name ?? w?.company, title: w?.position ?? w?.title, start: w?.startDate ?? "", end: w?.endDate ?? "", location: w?.location, details: [].concat(w?.highlights ?? []).join(" ") }, "resume");

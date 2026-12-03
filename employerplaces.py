@@ -61,18 +61,31 @@ def main():
         release = overture_release()
         out["release"] = release
         src = f"s3://overturemaps-us-west-2/release/{release}/theme=places/type=place/*.parquet"
+    # One path or pattern, or a JSON list of files (a release's files by their https addresses, where s3:// is not reachable).
+    if src.lstrip().startswith("["):
+        src_sql = "[" + ", ".join("'" + str(x).replace("'", "") + "'" for x in json.loads(src)) + "]"
+    else:
+        src_sql = "'" + src.replace("'", "") + "'"
     states = sorted({s for w in want for s in (w.get("states") or []) if re.match(r"^[A-Z]{2}$", s)}) or ["NJ", "NY", "PA"]
     boxes = [BOX.get(s, US48) for s in states]
     xs = (min(b[0] for b in boxes), max(b[2] for b in boxes))
     ys = (min(b[1] for b in boxes), max(b[3] for b in boxes))
     keys = {w["key"]: w for w in want if w.get("key")}
-    # A first cut in SQL by the key's first word (a bound parameter list, never text put into the query), the exact key after.
-    firsts = sorted({k.split(" ")[0] for k in keys if k})
+    # Every way an employer's key may be written (employerresearch.mjs aliasKeys: "st" and "saint"), each to its own key.
+    alias = {}
+    for k, w in keys.items():
+        for a in [k] + [str(x) for x in (w.get("aliases") or [])]:
+            if a:
+                alias[a] = k
+    # A first cut in SQL by the first word of each (a bound parameter, never text put into the query), the name after.
+    firsts = sorted({a.split(" ")[0] for a in alias if a})
     pattern = "|".join(re.escape(f) for f in firsts)
+    cols = {r[0] for r in con.execute(f"describe select * from read_parquet({src_sql}) limit 0").fetchall()}
+    status = "operating_status" if "operating_status" in cols else "null"
     q = f"""
       select id, names.primary as name, addresses[1].freeform as address, addresses[1].locality as city,
-        addresses[1].region as region, addresses[1].postcode as postcode, websites[1] as website, confidence
-      from read_parquet('{src}')
+        addresses[1].region as region, addresses[1].postcode as postcode, websites[1] as website, confidence, {status} as operating_status
+      from read_parquet({src_sql})
       where bbox.xmin between {xs[0]} and {xs[1]} and bbox.ymin between {ys[0]} and {ys[1]}
         and addresses[1].country = 'US' and names.primary is not null
         and regexp_matches(lower(names.primary), ?)
@@ -86,18 +99,26 @@ def main():
         rows = []
     finally:
         timer.cancel()
-    for (oid, name, address, city, region, postcode, website, confidence) in rows:
+    for (oid, name, address, city, region, postcode, website, confidence, operating) in rows:
         k = key_of(name)
-        if k not in keys:
+        # The employer's own name, or its name with words after it or left off it ("rite aid pharmacy"): the caller
+        # decides which of these is the employer (employerresearch.mjs sameEmployer); another name is never kept.
+        own = alias.get(k) or next((alias[a] for a in alias if k.startswith(a + " ") or a.startswith(k + " ")), None)
+        if own is None:
             continue
         street = street_of(address)
-        st = str(region or "").upper()
+        # Overture writes a region as "US-NJ" (ISO 3166-2) since 2026; "NJ" before.
+        st = re.sub(r"^US[-_ ]", "", str(region or "").upper())
         if not street or not city or not re.match(r"^[A-Z]{2}$", st):
             continue
         z = re.match(r"^\d{5}(-\d{4})?", str(postcode or ""))
-        out["places"].setdefault(k, []).append({
+        got = out["places"].setdefault(own, [])
+        if len(got) >= 600:
+            continue
+        got.append({
             "street": street[:120], "city": str(city)[:60], "state": st, "zip": z.group(0) if z else "",
-            "name": str(name)[:80], "overture_id": str(oid)[:64], "website": str(website or "")[:200], "confidence": float(confidence) if confidence is not None else None,
+            "name": str(name)[:80], "overture_id": str(oid)[:64], "website": str(website or "")[:300], "confidence": float(confidence) if confidence is not None else None,
+            "operating_status": str(operating)[:20] if operating else None,
         })
     print(json.dumps(out))
 
