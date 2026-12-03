@@ -1355,7 +1355,7 @@ async function pass() {
     const { whatIf, historyComplete } = await import("./qzero.mjs");
     const said = r.ctx?.profile?.statements?.resume_complete ?? null;
     const w = whatIf(plans, r.ctx ?? {}, historyComplete, resolvePosting, mayRelease);
-    console.log(`question zero: employment history confirmed complete (statement:resume_complete) ${said ? `answered ${said}` : "not answered"}${r.ctx?.at?.resume_complete ? ` at ${String(r.ctx.at.resume_complete).slice(0, 10)}` : ""}; if confirmed Yes now: open items settled ${w.items}; waiting postings then wholly settled ${w.settled} of ${w.postings}, releasable under the guards ${w.releasable}`);
+    console.log(`question zero: employment history confirmed complete (statement:resume_complete) ${said ? `answered ${said}` : "not answered"}${r.ctx?.at?.resume_complete ? ` at ${String(r.ctx.at.resume_complete).slice(0, 10)}` : ""}; if confirmed Yes now: open items settled ${w.items}; waiting postings then wholly settled ${w.settled} of ${w.postings}${w.read < w.postings ? ` (only ${w.read} read within the time budget)` : ""}, releasable under the guards ${w.releasable}`);
   } catch (e) { console.log(`question zero: not measured (${String(e?.name ?? "error")})`); }
 }
 

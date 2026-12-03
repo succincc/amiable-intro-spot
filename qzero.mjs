@@ -207,17 +207,21 @@ export const aliasOf = (c) => aliasFor(c);
 
 /**
  * What one owner answer would settle, counted only (nothing is answered, kept or released): each waiting posting read
- * again with `patch(ctx)` in place of the record. { postings (waiting before), settled (every item then settled),
+ * again with `patch(ctx)` in place of the record, within `budgetMs`. { postings (waiting before), read, settled (every item then settled),
  * releasable (and its guards allow), items (open before, settled then) }. `resolvePosting` and `mayRelease` are the
  * pass's own. Pure.
  */
-export function whatIf(plans = [], ctx = {}, patch = (c) => c, resolvePosting, mayRelease) {
+export function whatIf(plans = [], ctx = {}, patch = (c) => c, resolvePosting, mayRelease, budgetMs = 90_000) {
   const c2 = patch(ctx);
-  const out = { postings: 0, settled: 0, releasable: 0, items: 0 };
+  const out = { postings: 0, read: 0, settled: 0, releasable: 0, items: 0 };
+  const t0 = Date.now();
   for (const { job, plan } of plans) {
     const open = (plan?.items ?? []).filter((i) => i.source === "person");
     if (!open.length) continue;
     out.postings++;
+    // A time budget (the job has ten minutes in all): what is not read is said, never guessed.
+    if (Date.now() - t0 > budgetMs) continue;
+    out.read++;
     let p2;
     try { p2 = resolvePosting(job, c2); } catch { continue; }
     const still = (p2?.items ?? []).filter((i) => i.source === "person").length;

@@ -14556,7 +14556,7 @@ if (process.features?.typescript) {
   const job = { id: 7, company: "Globex", status: "needs_help", help_reason: "incomplete", last_error: "Filled 9 fields, but 1 required items are still empty. Stopped before clicking: Have you previously worked for Globex?" };
   const plans = [{ job, plan: ra.resolvePosting(job, ctx) }];
   const w = Q.whatIf(plans, ctx, Q.historyComplete, ra.resolvePosting, ra.mayRelease);
-  check("qzero whatIf: the history statement settles a prior-employment stop (counted, never written); without it the posting waits", [plans[0].plan.answerable, w.postings, w.settled, w.releasable, w.items], [false, 1, 1, 1, 1]);
+  check("qzero whatIf: the history statement settles a prior-employment stop (counted, never written); without it the posting waits", [plans[0].plan.answerable, w.postings, w.settled, w.releasable, w.items, Q.whatIf(plans, ctx, Q.historyComplete, ra.resolvePosting, ra.mayRelease, -1).read], [false, 1, 1, 1, 1, 0]);
   const p = { country: "United States", city: "Trenton", state: "NJ" };
   check("fieldanswer: the person's own address parts; never a bare or a work history's address", [
     F.fieldAnswer("Legal Address - Country", [], p)?.answer ?? null, F.fieldAnswer("Home Address - City", [], p)?.answer ?? null,
