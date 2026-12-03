@@ -35,6 +35,7 @@ import { signInStepShape, readSignInStep } from "./signinstep.mjs";
 import { FIELD_SELECTOR, refusalNames, unanswered as unansweredOf, questionOf, confirmationAddress } from "./formkit.mjs";
 import { signInWithRetry, retrying, SUSPENDED_EXIT } from "./signinretry.mjs";
 import { exitFlushed } from "./flushexit.mjs"; // asr/thru
+import { sightingsInWindow } from "./sightings.mjs"; // asr/thru
 import { claimGate } from "./budget.mjs"; // fc-resilience: backpressure and the breaker at each claim
 import { secondPassAfterSignIn, secondPassOutcome, SECOND_PASS_WALL } from "./signinagain.mjs";
 import { discoveryOf, howHeardWant, sourcePrefsFor, cleanLabel, notApplicationField, termsAuthorized } from "./formintel.mjs";
@@ -17126,8 +17127,11 @@ const main = async () => {
   {
     const since = new Date(Date.now() - 3 * 24 * 3600_000).toISOString().slice(0, 19) + "Z";
     // fc-thru2: only a challenge seen on an opened posting counts (ruleheld.mjs isSeen); a rule's own set-outs are no evidence.
-    const rows = (await db(`jobs?help_reason=eq.captcha&updated_at=gte.%22${since}%22&select=company,help_reason,last_error&limit=1000`).catch(() => null)) ?? [];
-    for (const r of rows) {
+    const rows = (await db(`jobs?help_reason=eq.captcha&updated_at=gte.%22${since}%22&select=id,company,help_reason,last_error&limit=1000`).catch(() => null)) ?? [];
+    // asr/thru (sightings.mjs): each check dated by the event log, not by updated_at, which any later write moves.
+    const dated = await sightingsInWindow(rows.filter((r) => isSeen(r)), since, (p) => db(p));
+    if (dated.older) { console.log(`human checks met more than three days ago by the event log (a later write had moved their date), not counted for an employer's rest: ${dated.older}`); used("human check older than three days by the event log, not counted for a rest", dated.older); }
+    for (const r of dated.rows) {
       const k = String(r.company ?? "").toLowerCase().trim();
       if (k && isSeen(r)) CHECKED.set(k, (CHECKED.get(k) ?? 0) + 1);
     }

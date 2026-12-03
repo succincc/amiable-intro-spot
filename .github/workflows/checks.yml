@@ -113,7 +113,20 @@ jobs:
           for v in 1.4.1 1.4.4; do
             if python3 -m pip download -q --only-binary=:all: --no-deps -d "$RUNNER_TEMP/ddb-$v" "duckdb==$v" >/dev/null 2>&1; then echo "duckdb $v: a wheel for this Python"; else echo "duckdb $v: no wheel for this Python (pip would compile it)"; fi
           done
-          python3 -m pip install -q --only-binary=:all: duckdb==1.4.4 && python3 -I -c "import duckdb; print('duckdb', duckdb.__version__, 'installed and imported')"
+          # On this Python pip installs for the user only, which `python3 -I` never reads (3 Dec: "No module named 'duckdb'").
+          python3 -m pip install -q --only-binary=:all: duckdb==1.4.4 && python3 -I -c "import duckdb" 2>/dev/null && echo "runner's Python: duckdb imports under -I" || echo "runner's Python: duckdb does not import under -I"
+      # The step as apply.yml now runs it: Python 3.12 (as natcat.yml), wheels only, read under -I as employerplaces.py is.
+      - uses: actions/setup-python@v5
+        continue-on-error: true
+        with:
+          python-version: "3.12"
+      - name: duckdb as the address step installs it (Python 3.12, wheels only, read under -I)
+        continue-on-error: true
+        timeout-minutes: 5
+        run: |
+          python3 --version
+          python3 -m pip install -q --only-binary=:all: duckdb==1.4.4 || python3 -m pip install -q --only-binary=:all: duckdb==1.4.1
+          python3 -I -c "import duckdb; print('duckdb', duckdb.__version__, 'imports under -I')"
 
   # Certification runs what production runs (gateenv.mjs). A production round's
   # gate (apply.yml job "gate") parses every script and runs the unit checks on

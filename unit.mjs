@@ -13714,5 +13714,33 @@ if (process.features?.typescript) {
   ], [true, true, true, [true, true, false, false], false]);
 }
 
+{
+  // asr/thru (sightings.mjs): an employer's rest after three human checks in three days counts each check from the
+  // event log (when the posting was set out), not from updated_at, which a later write moves. Before: three checks
+  // met six days ago and written to yesterday rested the employer; after: they do not, and a log that cannot be read
+  // leaves the old reading in place.
+  const S = await import("./sightings.mjs");
+  const fsx = await import("node:fs");
+  const now = Date.parse("2026-12-03T04:00:00Z");
+  const since = new Date(now - 3 * 86_400_000).toISOString().slice(0, 19) + "Z";
+  const row = (id, company) => ({ id, company, help_reason: "captcha", last_error: "human check: a challenge on the page", updated_at: "2026-12-02T20:00:00Z" });
+  const rows = [row("a1", "Acme Parts"), row("a2", "Acme Parts"), row("a3", "Acme Parts"), row("b1", "Beta Foods"), row("b2", "Beta Foods"), row("b3", "Beta Foods")];
+  const events = [{ job_id: "b1", at: "2026-12-02T10:00:00Z" }, { job_id: "b2", at: "2026-12-01T10:00:00Z" }, { job_id: "b3", at: "2026-12-02T23:00:00Z" }];
+  const asked = [];
+  const get = async (path) => { asked.push(path); return events.filter((e) => path.includes(e.job_id)); };
+  const won = await S.sightingsInWindow(rows, since, get);
+  const failed = await S.sightingsInWindow(rows, since, async () => { throw new Error("read 404"); });
+  const ap = fsx.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
+  const pk = fsx.readFileSync(new URL("./peek.mjs", import.meta.url), "utf8");
+  check("thru: an employer's rest dates each human check by the event log; an unreadable log reads as before; wired in the claim and the peek", [
+    won.rows.map((r) => r.id), won.older, won.dated, failed.rows.length, failed.dated,
+    S.datedSightings(rows, null, since).length, S.datedSightings(rows, [{ job_id: "a1", at: "2026-11-27T00:00:00Z" }], since).length,
+    S.idChunks([{ id: "x" }, { id: "x" }, { id: "bad id;" }, { id: 7 }], 1).map((c) => c.join()), asked.length === 1 && /kind=eq\.waiting&job_id=in\.\(/.test(asked[0]),
+    /const dated = await sightingsInWindow\(rows\.filter\(\(r\) => isSeen\(r\)\), since, \(p\) => db\(p\)\);\n[^\n]*\n    for \(const r of dated\.rows\)/.test(ap),
+    /select=id,company,help_reason,last_error&limit=1000/.test(ap), /await sightingsInWindow\(read\.filter\(\(r\) => isSeen\(r\)\)/.test(pk),
+  ], [["b1", "b2", "b3"], 3, true, 6, false, 6, 0, ["x", "7"], true, true, true, true]);
+}
+
+
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

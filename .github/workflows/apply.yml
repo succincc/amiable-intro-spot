@@ -459,6 +459,16 @@ jobs:
       # where the person's own information establishes it, else asked once.
       # Does nothing until the employer_addresses migration is applied.
       # Counts only in the log.
+      # asr/thru: a Python with DuckDB's own wheel, as natcat.yml and natcold.yml
+      # (30 Nov). On the runner's own Python 3.14 duckdb 1.4.1 has no wheel, so pip
+      # compiled it and the step below ran out its 8 minutes in every round of 2-3
+      # Dec; and pip there installs for the user only, which `python3 -I` (how
+      # employerplaces.py is run) never reads (checks.yml shows both).
+      - uses: actions/setup-python@v5
+        if: ${{ steps.peek.outputs.run != 'false' && (matrix.lane == 'other' || github.event.inputs.ats == 'paylocity') }}
+        continue-on-error: true
+        with:
+          python-version: "3.12"
       - name: Previous employers' addresses (before the round)
         if: ${{ steps.peek.outputs.run != 'false' && (matrix.lane == 'other' || github.event.inputs.ats == 'paylocity') }}
         continue-on-error: true
@@ -471,11 +481,11 @@ jobs:
           ENGINE_EMAIL: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_EMAIL || '' }}
           ENGINE_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_PASSWORD || '' }}
           OVERTURE_SECONDS: "200"
-        # asr/thru: wheels only. duckdb 1.4.1 has no wheel for the runner's
-        # Python 3.14 (ubuntu-26.04), so pip compiled it from source: this
-        # step ran out its 8 minutes in every round of 3 Dec (47015143821,
-        # 47021696519, 47028313677), the lane started applying 8 minutes
-        # late, and no employer address was ever looked up. 1.4.4 has one.
+        # asr/thru: wheels only, never a build from source (the step above
+        # gives a Python they exist for; 1.4.4 also has one for 3.14).
+        # Before: 492-493 s, the step's whole limit, in 14 of 14 rounds read
+        # (2 Dec 08:22 to 3 Dec 04:06), no line of its own printed, and the
+        # lane started applying 8 minutes after every other lane.
         run: |
           python3 --version
           python3 -m pip install -q --only-binary=:all: duckdb==1.4.4 || python3 -m pip install -q --only-binary=:all: duckdb==1.4.1 || true
