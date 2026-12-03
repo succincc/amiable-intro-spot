@@ -48,6 +48,7 @@ export function submissionRow({ jobId, text, file = null, kind = "pdf", pages = 
       ...(kept?.all ? { all: kept.all } : {}),
       ...(kept?.read ? { read: { ok: kept.read.ok, words: kept.read.words, claims: kept.read.claims, reader: kept.read.reader } } : {}),
       ...(kept?.family ? { family: String(kept.family).slice(0, 40) } : {}),
+      ...(kept?.swap ? { swap: String(kept.swap).slice(0, 60) } : {}),
     },
     body: kind === "own" ? null : body.slice(0, 20000),
   };

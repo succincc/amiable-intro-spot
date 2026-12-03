@@ -14510,5 +14510,33 @@ if (process.features?.typescript) {
   check("qzero: the diagnostic counts postings by the hardest wait and prints masked items only", [d.waiting, d.postingCats[8], d.items.length, d.model.some, lines.some((l) => /acme/i.test(l)), lines.filter((l) => l.startsWith("question zero item")).length], [1, 1, 2, 1, false, 2]);
 }
 
+// Final Ascension (coordinator): resume provenance per submitted application, counts only; the last look's swap to
+// the person's own resume is kept with the submission's record and counted as own, with its reason.
+{
+  const RP = await import("./resumeprov.mjs");
+  const RS = await import("./resumesubmit.mjs");
+  const kept = { mode: "original", swap: "own: it named more of what was required", ess: [4, 5], read: { ok: true, words: 1, claims: 0, reader: "pdfjs" } };
+  const row = RS.submissionRow({ jobId: "j1", text: "x", kept });
+  const rows = [
+    { job_id: "j1", at: "2026-12-03T01:00:00Z", mode: row.mode, outcome: null, checks: row.checks, model_requests: 0 },
+    { job_id: "j2", at: "2026-12-03T01:00:00Z", mode: "smart-written", outcome: "chosen", checks: { ess: [5, 5], read: { ok: true } }, model_requests: 1 },
+    { job_id: "j2", at: "2026-12-03T00:00:00Z", mode: "smart-written", outcome: "chosen", checks: { ess: [1, 5] }, model_requests: 0 },
+    { job_id: "j3", at: "2026-12-03T01:00:00Z", mode: "smart-written", outcome: "chosen", checks: {}, model_requests: 0 },
+  ];
+  const jobs = [
+    { id: "j1", status: "applied", applied_at: "x", confirm_state: "confirmed" },
+    { id: "j2", status: "interview", applied_at: "x", confirm_state: "confirmed" },
+    { id: "j3", status: "queued", applied_at: null, confirm_state: null },
+  ];
+  const p = RP.provenance(rows, jobs);
+  const line = RP.provenanceLine(p);
+  check("resume provenance: the swap kept with the submission; one row a posting (the latest); tailored vs own; why own; counts only", [
+    row.checks.swap, row.mode, p.postings, [p.tailored.recorded, p.tailored.submitted, p.tailored.confirmed, p.tailored.interview, p.tailored.essShown, p.tailored.essTotal],
+    [p.own.recorded, p.own.submitted, p.own.confirmed], p.why, p.modelRequests, /Fixture|x@|resume text/i.test(line), /submitted tailored 50% of 2/.test(line),
+  ], [
+    "own: it named more of what was required", "original", 3, [2, 1, 1, 1, 5, 5], [1, 1, 1], { "own: it named more of what was required": 1 }, 1, false, true,
+  ]);
+}
+
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

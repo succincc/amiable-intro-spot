@@ -10347,6 +10347,9 @@ async function attachResumeOnly(context, page, form, profile, job) {
   // candidate's own material. A document that claims something of its own
   // is not sent; the candidate's resume as they wrote it goes instead.
   let finalText = aligned.text || resumeText;
+  // Final Ascension: why the last look sent the person's own resume instead, kept with the submission's record
+  // (resume_submissions.checks.swap; the person's own rows only), so tailored and original can be measured.
+  let lastLookSwap = null;
   const ownMaterial = [
     profile?.resume_text, ROLES, qualificationLines(CONFIRMED_QUALS),
     profile?.full_name, profile?.email, profile?.phone, profile?.address, profile?.city, profile?.state, profile?.postal_code, profile?.linkedin_url, profile?.website,
@@ -10364,6 +10367,7 @@ async function attachResumeOnly(context, page, form, profile, job) {
         console.log(`    the resume written for this posting carried ${claims.length} thing(s) not in the candidate's own material; their own resume goes instead`);
         finalText = plain;
         LAST_LOOK.ownInstead++;
+        lastLookSwap = "own: the written one claimed something of its own";
       }
     }
     // Measured on 120 real postings, the resume written for a posting named
@@ -10384,6 +10388,7 @@ async function attachResumeOnly(context, page, form, profile, job) {
         console.log(`    the written resume named ${a.covered} of ${a.total} required qualifications and the candidate's own names ${b.covered}; their own goes instead`);
         finalText = plain;
         LAST_LOOK.ownCovers = (LAST_LOOK.ownCovers ?? 0) + 1;
+        lastLookSwap = "own: it named more of what was required";
       }
     }
   } catch (e) {
@@ -10431,7 +10436,7 @@ async function attachResumeOnly(context, page, form, profile, job) {
     if (out.pdf !== pdf) { fs.copyFileSync(out.pdf, pdf); finalText = out.text; }
     const v = out.verification ?? {};
     console.log(`    resume read back (${v.extraction?.reader ?? "no reader"}): ${v.checked ? (v.ok ? "passes" : `${v.claims.length} claim(s), ${v.problems.length} problem(s)`) : "not checked"}; sent: ${out.outcome}${out.repairs ? `, ${out.repairs} repair(s)` : ""}`);
-    RESUME_RECORDS.set(job.id, resumeRecordOf({ text: finalText, outcome: out.outcome, verification: v, job, profile, record }));
+    RESUME_RECORDS.set(job.id, { ...resumeRecordOf({ text: finalText, outcome: out.outcome, verification: v, job, profile, record }), ...(lastLookSwap ? { mode: "original", swap: lastLookSwap } : {}) });
   } catch (e) {
     console.log(`    the resume read-back could not be taken: ${String(e?.message ?? e).slice(0, 60)}`);
   }

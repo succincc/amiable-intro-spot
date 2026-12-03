@@ -134,6 +134,19 @@ jobs:
           # ZB_FIELD_RELEASE=0. Unset or anything else: on.
           ZB_FIELD_RELEASE: ${{ vars.ZB_FIELD_RELEASE }}
         run: node forusers.mjs resolveall.mjs pass
+      # Final Ascension: resume provenance per submitted application (resumeprov.mjs), each person's own rows,
+      # counts only (tailored vs own, why own, essential shown, confirmed, interview). Read only; never fails the run.
+      - name: Resume provenance (counts only)
+        if: ${{ !cancelled() && github.event.action == 'resolve' }}
+        continue-on-error: true
+        env:
+          SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co
+          SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
+          APPLYPILOT_EMAIL: ${{ github.ref == 'refs/heads/main' && secrets.APPLYPILOT_EMAIL || '' }}
+          APPLYPILOT_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.APPLYPILOT_PASSWORD || '' }}
+          ENGINE_EMAIL: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_EMAIL || '' }}
+          ENGINE_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_PASSWORD || '' }}
+        run: node forusers.mjs resumeprov.mjs || echo "resume provenance not finished this time"
       # fc-int2: the question backlog cleaner, started by hand only (input "clean"); each approved person's own rows; counts only.
       - name: The question backlog, cleaned (by hand only)
         if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && (github.event.inputs.clean == 'report' || github.event.inputs.clean == 'apply') }}
