@@ -250,8 +250,9 @@ export function waitingWorkRows(waiting = [], jobs = [], resolve, legalTopic, ca
     let lt = null;
     try { lt = legalTopic(q, ""); } catch { lt = null; }
     if (lt !== "sponsorship" && lt !== "workauth") continue;
-    const head = q.toLowerCase().slice(0, 40);
-    const named = (jobs ?? []).filter((j) => String(j?.last_error ?? "").toLowerCase().replace(/\s+/g, " ").includes(head));
+    // As the Answers page counts its stops: the wording's words in the note's words, case, spacing and punctuation aside.
+    const head = questionKey(q).slice(0, 40);
+    const named = (jobs ?? []).filter((j) => questionKey(String(j?.last_error ?? "")).includes(head));
     if (!named.length) continue;
     const options = Array.isArray(row?.options) ? row.options.map(String).filter(Boolean) : [];
     let r = null;

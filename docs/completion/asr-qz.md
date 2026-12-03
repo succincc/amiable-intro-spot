@@ -167,7 +167,7 @@ questiongroups 172 of 172.
 
 > On the Questions page, above everything else, add a card titled "Confirm these once". Load it with
 > `getFoundation()` from `@/lib/foundation.functions` (no arguments). Show each item of `items` in the order given:
-> its `label`, and "releases N applications" with N = `releases` (when `measured` is false write "at least N").
+> its `label`, and "releases N applications" with N = `releases` (when `atLeast` is true write "at least N").
 > If `answeredSincePass` is true, show "Saved, applying on the next pass" instead of the answer controls. Answer
 > each with the save that already exists for its kind, keeping that control's own confirm step and wording:
 > `standing:<key>` with `setStanding` (as the standing answers section does), `statement:<id>` and `fact:<field>`
@@ -203,3 +203,13 @@ questiongroups 172 of 172.
 Local: unit 1543 of 1543; accuracy 163 cases, 0 wrong, pass and applier agree on 163; parity 48 of 48; held-out 200;
 defects 0 of 25; benchmark 44 of 145, 0 wrong; e2e answerpersist 10 of 10 and sponsorrows green (local Postgres 16,
 PostgREST, q5_ databases, ports 3460-3465); vitest labelagain, questionnaire, questiongroups, foundation 175 of 175.
+
+## Second production run (resolve 47102770440, main c5240f2a)
+
+Items left 416 -> 359; released 1 of 1 releasable; U.S. work: postings held 26, on nothing else 1. The foundation's
+lower count (142 / 60 / 58 against 264 / 103 / 99) is a budget artifact, not fewer postings: the 120 s is now shared
+between the items tried, so the first read fewer of its 352 postings. The line and the panel now say "AT LEAST (read
+R of P postings)" / `atLeast`. The "file, transfer" Answers-page row (stops 56) was not among the printed rows: the
+row list matched notes by raw text, the Answers page by words; it now matches by questionKey as the page does, so the
+next run prints that row's exact stored text. Every built shape of the family, through the applier's own calls
+(applierAnswer, applierPick, whyLeft) with a production-like profile, answers "No"; the stored text differs from all.

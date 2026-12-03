@@ -23,6 +23,7 @@ describe("foundation (Confirm these once)", () => {
       value: "Yes",
       releasable: 150,
       settled: 160,
+      partial: true,
     },
     {
       ask: "profile:citizenship",
@@ -39,10 +40,10 @@ describe("foundation (Confirm these once)", () => {
 
   it("lists one-time items only, most released first, measured where the pass tried an answer", () => {
     const items = foundationItems(kept, new Map(), "2026-12-03T10:00:00Z");
-    expect(items.map((i) => [i.ask, i.releases, i.measured])).toEqual([
-      ["statement:resume_complete", 150, true],
-      ["standing:drug_screen", 12, true],
-      ["profile:citizenship", 4, false],
+    expect(items.map((i) => [i.ask, i.releases, i.measured, i.atLeast])).toEqual([
+      ["statement:resume_complete", 150, true, true],
+      ["standing:drug_screen", 12, true, false],
+      ["profile:citizenship", 4, false, true],
     ]);
   });
 

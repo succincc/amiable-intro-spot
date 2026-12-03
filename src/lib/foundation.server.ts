@@ -24,6 +24,8 @@ export type FoundationItem = {
   releases: number;
   /** Whether `releases` was measured by trying an answer in the pass (true) or counted from what it alone holds. */
   measured: boolean;
+  /** The pass read only part of its postings within its time budget: `releases` is a floor ("at least"). */
+  atLeast: boolean;
   answeredSincePass: boolean;
 };
 
@@ -35,6 +37,7 @@ type KeptRow = {
   postings?: unknown;
   alone?: unknown;
   releasable?: unknown;
+  partial?: unknown;
 };
 
 /** Pure: the kept rows as the panel shows them, most released first. */
@@ -63,6 +66,7 @@ export function foundationItems(
         postings: Number(r.postings) || 0,
         releases: measured ? Number(r.releasable) || 0 : Number(r.alone) || 0,
         measured,
+        atLeast: !measured || r.partial === true,
         answeredSincePass: when !== undefined && (!Number.isFinite(at) || when > at),
       };
     })
