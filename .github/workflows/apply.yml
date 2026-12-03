@@ -130,6 +130,10 @@ concurrency:
 # repository variable (docs/RESILIENCE.md, "Thresholds"); unset: the defaults.
 env:
   AP_DB_LIMITS: ${{ vars.AP_DB_LIMITS }}
+  # Question Zero owner switches (off unless the repository variable is "1"): I-9 ability from both confirmed
+  # U.S. facts, and an employer slot the form left blank read as the posting's employer.
+  QZ_I9_ABILITY: ${{ vars.QZ_I9_ABILITY || '' }}
+  QZ_BLANK_FIRM: ${{ vars.QZ_BLANK_FIRM || '' }}
 
 jobs:
   # The shared check, once a round.
@@ -344,7 +348,9 @@ jobs:
           RADIUS_MILES: ${{ github.event.inputs.radius || '' }}
           RESPECT_AUTOPILOT: ${{ github.event_name == 'schedule' || github.event.inputs.as_scheduled == 'true' }}
           OWN_SITE_HOLD: ${{ (github.event_name == 'workflow_dispatch' && github.event.inputs.submit != 'true' && github.event.inputs.as_scheduled != 'true') && '0' || '1' }}
-          HOLD_SYSTEMS: "ashby,bamboohr,jazzhr"
+          HOLD_SYSTEMS: ${{ (github.event_name == 'workflow_dispatch' && github.event.inputs.submit != 'true' && github.event.inputs.as_scheduled != 'true') && '' || 'ashby,bamboohr,jazzhr' }}
+          HANDOFF_SYSTEMS: "ashby,bamboohr,jazzhr"
+          HANDOFF_MODE: "employer"
           FRESH_ONLY: ${{ github.event.inputs.fresh_only == 'true' }}
           FORUSERS_FAIR: ${{ vars.FORUSERS_FAIR || '' }}
           FORUSERS_BACKPRESSURE: ${{ vars.FORUSERS_BACKPRESSURE || '' }}
@@ -607,10 +613,24 @@ jobs:
           # answered with a captcha challenge", 0 sent; JazzHR 3 of 3
           # attempts stopped on a human check ("please verify." after the
           # press), 0 sent.
-          HOLD_SYSTEMS: "ashby,bamboohr,jazzhr"
+          # asr/un: a rehearsal started by hand (submit off) opens them too, to
+          # measure each employer's own form at Submit; nothing is ever pressed.
+          HOLD_SYSTEMS: ${{ (github.event_name == 'workflow_dispatch' && github.event.inputs.submit != 'true' && github.event.inputs.as_scheduled != 'true') && '' || 'ashby,bamboohr,jazzhr' }}
           # And handed to the person unopened (syshandoff.mjs): the person can
           # apply on their own device, where the check is theirs to answer.
           HANDOFF_SYSTEMS: "ashby,bamboohr,jazzhr"
+          # asr/un (empwall.mjs), owner 3 Dec: judged per employer. A posting
+          # is pressed only where no page of its application carries a human
+          # check of any kind (seen or invisible); otherwise handed over,
+          # nothing pressed. An employer whose form carried one is handed over
+          # unopened after. A check met after a press since
+          # HANDOFF_EMPLOYER_SINCE sends the system back to the whole-system
+          # hand-off. At most HANDOFF_EMPLOYER_MAX presses per system per lane
+          # run. The owner's switch back to the whole-system hand-off:
+          # HANDOFF_MODE: "system".
+          HANDOFF_MODE: "employer"
+          HANDOFF_EMPLOYER_SINCE: "2026-12-03T00:00:00Z"
+          HANDOFF_EMPLOYER_MAX: "5"
           # The fast lane alone (fastlane.mjs): a round the hand-on after
           # scoring started for fresh qualified postings.
           FRESH_ONLY: ${{ github.event.inputs.fresh_only == 'true' }}

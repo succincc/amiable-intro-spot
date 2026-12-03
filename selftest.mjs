@@ -1816,7 +1816,7 @@ Object.assign(process.env, {
 delete process.env.GEMINI_API_KEY; // the model-free writer has to manage alone
 
 const { chromium } = await import("playwright");
-const { applyToJob, sentPerhaps, answerQuestion, fieldValue, lastResort, forPosting, intelSwitch, parkedOnAsks, resetEmployerHistory, setDryRunForTests, reviewForTests } = await import("./apply.mjs");
+const { applyToJob, sentPerhaps, answerQuestion, fieldValue, lastResort, forPosting, intelSwitch, parkedOnAsks, resetEmployerHistory, setDryRunForTests, reviewForTests, setHandoffForTests } = await import("./apply.mjs");
 const { PAY_FLOOR_QUESTION } = await import("./pay.mjs");
 const { selfIdPrefs, maskSelfId, SELFID_ITEM } = await import("./selfid.mjs");
 const { noteWithAsks } = await import("./intel.mjs");
@@ -2186,6 +2186,32 @@ const cases = [
       : (gateAsked["selftest-signup"] ?? 0) !== 0 ? `the Submit gate was asked ${gateAsked["selftest-signup"]} time(s)`
       : o.status !== "needs_help" || o.help_reason !== "login" ? `it ended as ${o.status}/${o.help_reason}: ${String(o.note ?? "").slice(0, 120)}`
       : !/only from a signed-in account/.test(String(o.note ?? "")) ? `the note does not say whose wall it is: ${String(o.note ?? "").slice(0, 120)}`
+      : null,
+  },
+  {
+    // asr/un (empwall.mjs, HANDOFF_MODE=employer): an employer's Ashby form with no check of any kind is pressed once
+    // and sent under the ordinary gate.
+    name: "ashby per employer: a form with no human check of any kind is pressed once and sent",
+    job: { id: "selftest-ashby-clean", url: `${base}${ASHBY_PATH}/clean`, apply_url: `${base}${ASHBY_PATH}/clean`, title: "Compliance Analyst", company: "Clean Fixture Co", ats: "ashby", location: "Princeton, NJ", description: "Requirements: compliance reviews, vendor management and reporting." },
+    before: () => { setHandoffForTests("employer", "ashby,bamboohr,jazzhr"); },
+    after: () => { setHandoffForTests("system", ""); },
+    check: () => {
+      const got = ashbyGot.filter((g) => g.mode === "clean");
+      return got.length !== 1 ? `the form was sent ${got.length} time(s)` : (gateAsked["selftest-ashby-clean"] ?? 0) !== 1 ? `the Submit gate was asked ${gateAsked["selftest-ashby-clean"] ?? 0} time(s)` : null;
+    },
+  },
+  {
+    // asr/un: the same employer mode on a form carrying reCAPTCHA's invisible check (every Ashby form seen on 30 Nov):
+    // Submit is never pressed, nothing is sent, and it goes to the person as a check at Submit (not "perhaps sent").
+    name: "ashby per employer: a form carrying an invisible reCAPTCHA is not pressed and is handed to the person, nothing sent",
+    job: { id: "selftest-ashby-walled", url: `${base}${ASHBY_PATH}/check`, apply_url: `${base}${ASHBY_PATH}/check`, title: "Compliance Analyst", company: "Walled Fixture Co", ats: "ashby", location: "Princeton, NJ", description: "Requirements: compliance reviews, vendor management and reporting." },
+    before: () => { setHandoffForTests("employer", "ashby,bamboohr,jazzhr"); ashbyGot.length = 0; },
+    after: () => { setHandoffForTests("system", ""); },
+    expect: (o) =>
+      ashbyGot.some((g) => g.mode === "check") ? "the form was sent"
+      : o.status !== "needs_help" || o.help_reason !== "captcha" ? `it ended as ${o.status}/${o.help_reason}: ${String(o.note ?? "").slice(0, 160)}`
+      : !/^Ashby: handed to you at Submit\. This employer's own form carries a human check/.test(String(o.note ?? "")) || !/nothing was sent/.test(String(o.note ?? "")) ? `the note: ${String(o.note ?? "").slice(0, 200)}`
+      : (gateAsked["selftest-ashby-walled"] ?? 0) !== 0 ? `the database's Submit gate was asked ${gateAsked["selftest-ashby-walled"]} time(s)`
       : null,
   },
   {

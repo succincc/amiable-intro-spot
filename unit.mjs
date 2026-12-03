@@ -5486,7 +5486,7 @@ quiet.hideJob({ company: "ZQ" });
     /if \(OWN_SITE_HOLD && trialScope\(got\) === "own"\) \{ HELD_OWN\.add\(got\.id\); parked\.push\(got\); break; \}/.test(src),
     /\n\s+OWN_SITE_HOLD: \$\{\{ \(github\.event_name == 'workflow_dispatch' && github\.event\.inputs\.submit != 'true' && github\.event\.inputs\.as_scheduled != 'true'\) && '0' \|\| '1' \}\}\n/.test(wf),
     /if \(heldSystem\(row\)\) \{ HELD_OWN\.add\(row\.id\); continue; \}/.test(src) && /if \(heldSystem\(got\)\) \{ HELD_OWN\.add\(got\.id\); parked\.push\(got\); break; \}/.test(src),
-    /\n\s+HOLD_SYSTEMS: "ashby,bamboohr,jazzhr"\n/.test(wf),
+    /\n\s+HOLD_SYSTEMS: \$\{\{ \(github\.event_name == 'workflow_dispatch' && github\.event\.inputs\.submit != 'true' && github\.event\.inputs\.as_scheduled != 'true'\) && '' \|\| 'ashby,bamboohr,jazzhr' \}\}\n/.test(wf), // asr/un: timed rounds hold them; a rehearsal by hand opens them
   ], [true, true, true, true, true, true]);
 }
 
@@ -6108,7 +6108,7 @@ quiet.hideJob({ company: "ZQ" });
     /if \(OWN_SITE_HOLD && trialScope\(got\) === "own"\) \{ HELD_OWN\.add\(got\.id\); parked\.push\(got\); break; \}/.test(src),
     /\n\s+OWN_SITE_HOLD: \$\{\{ \(github\.event_name == 'workflow_dispatch' && github\.event\.inputs\.submit != 'true' && github\.event\.inputs\.as_scheduled != 'true'\) && '0' \|\| '1' \}\}\n/.test(wf),
     /if \(heldSystem\(row\)\) \{ HELD_OWN\.add\(row\.id\); continue; \}/.test(src) && /if \(heldSystem\(got\)\) \{ HELD_OWN\.add\(got\.id\); parked\.push\(got\); break; \}/.test(src),
-    /\n\s+HOLD_SYSTEMS: "ashby,bamboohr,jazzhr"\n/.test(wf),
+    /\n\s+HOLD_SYSTEMS: \$\{\{ \(github\.event_name == 'workflow_dispatch' && github\.event\.inputs\.submit != 'true' && github\.event\.inputs\.as_scheduled != 'true'\) && '' \|\| 'ashby,bamboohr,jazzhr' \}\}\n/.test(wf), // asr/un: timed rounds hold them; a rehearsal by hand opens them
   ], [true, true, true, true, true, true]);
 }
 {
@@ -6209,9 +6209,9 @@ quiet.hideJob({ company: "ZQ" });
   const fs = await import("node:fs");
   const src = fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
   check("apply: postings of a system in HANDOFF_SYSTEMS go to the person unopened only from the queue and never one pressed; handed-over ones come back only when the system is neither handed over nor held", [
-    /const handing = handoffSystems\(process\.env\.HANDOFF_SYSTEMS\);/.test(src),
+    /const handing = handoffSystems\(process\.env\.HANDOFF_SYSTEMS\)\.filter\(\(s\) => !perEmployer\(s\)\);/.test(src),
     /jobs\?status=eq\.queued&ats=eq\.\$\{encodeURIComponent\(sys\)\}&applied_at=is\.null\$\{SUBMIT\.column \? "&submitted_at=is\.null" : ""\}/.test(src),
-    /\.filter\(\(s\) => !handing\.includes\(s\) && !HOLD_SYSTEMS\.has\(s\)\)/.test(src),
+    /\.filter\(\(s\) => !HANDOFF_LIST\.includes\(s\) && !HOLD_SYSTEMS\.has\(s\)\)/.test(src),
     /help_reason=eq\.captcha&ats=eq\.\$\{sys\}&last_error=like\.\$\{encodeURIComponent\(prefix\)\}\*&applied_at=is\.null&confirm_state=is\.null\$\{SUBMIT\.column \? "&submitted_at=is\.null" : ""\}/.test(src),
   ], [true, true, true, true]);
 }
@@ -6411,7 +6411,7 @@ quiet.hideJob({ company: "ZQ" });
   const fs = await import("node:fs");
   const H = await import("./syshandoff.mjs");
   const wf = fs.readFileSync(new URL("./.github/workflows/apply.yml", import.meta.url), "utf8");
-  const held = (wf.match(/\n\s+HOLD_SYSTEMS: "([^"]*)"\n/) ?? [])[1];
+  const held = (wf.match(/\n\s+HOLD_SYSTEMS: \$\{\{ .* && '' \|\| '([^']*)' \}\}\n/) ?? [])[1]; // asr/un: the timed rounds' value
   const handed = (wf.match(/\n\s+HANDOFF_SYSTEMS: "([^"]*)"\n/) ?? [])[1];
   check("apply.yml: BambooHR and JazzHR are held by name and handed to the person unopened, as Ashby is", [H.handoffSystems(held), H.handoffSystems(handed)], [["ashby", "bamboohr", "jazzhr"], ["ashby", "bamboohr", "jazzhr"]]);
   const notes = ["bamboohr", "jazzhr"].map((s) => H.handoffNote(s));
@@ -6420,7 +6420,7 @@ quiet.hideJob({ company: "ZQ" });
     H.handedOver({ last_error: notes[0] }, "bamboohr"), H.handedOver({ last_error: notes[1] }, "jazzhr"), H.handedOver({ last_error: notes[1], applied_at: "2026-11-30T04:00:00Z" }, "jazzhr"), H.handedOver({ last_error: notes[0] }, "jazzhr"),
   ], [true, true, true, true, true, false, false]);
   const src = fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
-  check("apply: every system ever handed over comes back unopened once neither handed over nor held", [H.HANDED_BEFORE, /for \(const sys of HANDED_BEFORE\.filter\(\(s\) => !handing\.includes\(s\) && !HOLD_SYSTEMS\.has\(s\)\)\)/.test(src)], [["ashby", "bamboohr", "jazzhr"], true]);
+  check("apply: every system ever handed over comes back unopened once neither handed over nor held", [H.HANDED_BEFORE, /for \(const sys of HANDED_BEFORE\.filter\(\(s\) => !HANDOFF_LIST\.includes\(s\) && !HOLD_SYSTEMS\.has\(s\)\)\)/.test(src)], [["ashby", "bamboohr", "jazzhr"], true]);
 }
 {
   const P = await import("./placing.mjs");
@@ -7024,7 +7024,7 @@ if (process.features?.typescript) {
   const fs = await import("node:fs");
   const vy = fs.readFileSync(new URL("./.github/workflows/verify.yml", import.meta.url), "utf8");
   const ay = fs.readFileSync(new URL("./.github/workflows/apply.yml", import.meta.url), "utf8");
-  const held = (t) => (t.match(/HOLD_SYSTEMS: "([^"]*)"/) ?? [])[1];
+  const held = (t) => (t.match(/HOLD_SYSTEMS: "([^"]*)"/) ?? t.match(/HOLD_SYSTEMS: \$\{\{ .* && '' \|\| '([^']*)' \}\}/) ?? [])[1]; // asr/un: apply.yml's timed-round value
   check("latency: verify.yml's reporter runs under apply.yml's holds", [held(vy) === held(ay) && Boolean(held(ay)), /OWN_SITE_HOLD: "1"/.test(vy)], [true, true]);
 }
 {
@@ -14483,6 +14483,86 @@ if (process.features?.typescript) {
 }
 
 {
+  // asr/un: a handed-over system judged per employer (empwall.mjs); "system" (today) unless HANDOFF_MODE=employer.
+  const E = await import("./empwall.mjs");
+  const ashbyForm = { frames: ["https://www.google.com/recaptcha/api2/anchor?ar=1&k=x&size=invisible", "https://www.google.com/recaptcha/api2/bframe?hl=en"], fields: ["g-recaptcha-response-100000"] };
+  const clean = { frames: ["https://jobs.ashbyhq.com/x/application"], scripts: ["https://cdn.ashbyprd.com/app.js"], fields: ["_systemfield_name"] };
+  const shown = { widgets: [{ vendor: "hcaptcha", visible: true }] };
+  const [mA, mC, mS] = [E.formMarkers(ashbyForm), E.formMarkers(clean), E.formMarkers(shown)];
+  check("empwall: markers on a form (invisible reCAPTCHA, none, a shown hCaptcha)", [
+    [mA.none, mA.invisible, mA.visible, mA.vendors.join()], [mC.none, mC.invisible, mC.visible], [mS.none, mS.visible, mS.vendors.join()],
+  ], [[false, true, false, "recaptcha"], [true, false, false], [false, true, "hcaptcha"]]);
+  const H = ["ashby", "bamboohr", "jazzhr"];
+  const mN = E.formMarkers({ frames: ["https://www.google.com/recaptcha/api2/anchor?ar=1&k=x&size=normal"] });
+  check("empwall: a visible checkbox frame is shown, and any marker at all is never pressed", [mN.visible, E.atSubmit({ mode: "employer", system: "ashby", handoff: ["ashby"], markers: { vendors: ["x"], visible: false, invisible: false, none: false } }).press], [true, false]);
+  check("empwall: mode is today's unless said exactly", [E.handoffMode({}), E.handoffMode({ HANDOFF_MODE: "Employer" }), E.handoffMode({ HANDOFF_MODE: "employers" })], ["system", "employer", "system"]);
+  const row = { ats: "ashby", company: "Acme  Co" };
+  check("empwall: the claim holds the whole system in system mode, only walled employers in employer mode", [
+    E.heldUnopened(row, { mode: "system", hold: H, handoff: H }),
+    E.heldUnopened(row, { mode: "employer", hold: H, handoff: H }),
+    E.heldUnopened(row, { mode: "employer", hold: H, handoff: H, walledEmployers: new Set(["ashby:acme co"]) }),
+    E.heldUnopened({ ats: "greenhouse" }, { mode: "employer", hold: H, handoff: H }),
+    E.heldUnopened({ ats: "ashby" }, { mode: "employer", hold: H, handoff: [] }),
+  ], [true, false, true, false, true]);
+  check("empwall: at Submit, pressed only with no check of any kind; unread, invisible, shown or walled is handed over", [
+    E.atSubmit({ mode: "employer", system: "ashby", handoff: H, markers: mC }).press,
+    E.atSubmit({ mode: "employer", system: "ashby", handoff: H, markers: mA }).press,
+    E.atSubmit({ mode: "employer", system: "ashby", handoff: H, markers: mS }).press,
+    E.atSubmit({ mode: "employer", system: "ashby", handoff: H, markers: null }).press,
+    E.atSubmit({ mode: "employer", system: "ashby", handoff: H, markers: mC, walled: true }).press,
+    E.atSubmit({ mode: "system", system: "greenhouse", handoff: H, markers: mA }).press,
+  ], [true, false, false, false, false, true]);
+  const note = E.employerHandoffNote("ashby", mA);
+  check("empwall: the at-Submit note says nothing was sent and marks the employer walled", [
+    /nothing was sent/.test(note), E.employerWalledNote(note), E.employerWalledNote("Ashby: handed to you unopened. x"),
+    [...E.walledEmployers([{ ats: "ashby", company: "Acme Co", last_error: note }, { ats: "jazzhr", company: "B", help_reason: "captcha", submitted_at: "2026-11-30" }, { ats: "jazzhr", company: "C", help_reason: "captcha", last_error: "x" }])].sort(),
+  ], [true, true, false, ["ashby:acme co", "jazzhr:b"]]);
+  const sum = E.measureSummary([{ system: "ashby", employer: "e1", markers: mA }, { system: "ashby", employer: "e1", markers: mC }, { system: "ashby", employer: "e2", markers: mC }, { system: "jazzhr", employer: "e3", markers: mS }]);
+  check("empwall: a rehearsal's measurements by employer, the worst form deciding", [sum.ashby, sum.jazzhr], [{ employers: 2, none: 1, invisible: 1, visible: 0 }, { employers: 1, none: 0, invisible: 0, visible: 1 }]);
+  check("empwall: shares carry an interval, or too few to tell", [E.share(2, 3).note, E.share(0, 20).ci, E.share(10, 20).ci], ["too few to tell", [0, 16], [30, 70]]);
+}
+
+
+{
+  // asr/un: blocks by whose they are (owner, 3 Dec), the unclassified by fixed note families, and the same vacancy
+  // found where only the place is unsaid/remote on one side or the employer is named by its board's slug, and only when
+  // unambiguous.
+  const B = await import("./blockclass.mjs");
+  const { handoffNote } = await import("./syshandoff.mjs");
+  const r = (id, help_reason, last_error, x = {}) => ({ id, ats: "ashby", status: "needs_help", help_reason, last_error, attempts: 1, ...x });
+  const rows = [
+    r("s1", "captcha", handoffNote("ashby")),
+    r("s2", "captcha", "human check: recaptcha picture challenge, shown at Submit and not done. Not pressed."),
+    r("s3", "apply_yourself", "A job board takes this application only on its own site."),
+    r("s4", "error", "page.goto: Timeout 30000ms exceeded."),
+    r("s5", "error", "The portal's first step refused the email twice and showed no human check (an invisible hcaptcha check's answer field was on the page, nothing to solve)"),
+    r("s6", "incomplete", "a question only you answer"),
+    r("s7", "unconfirmed", "Submit was pressed"),
+    r("s8", "error", "Something odd happened with Acme's form"),
+  ];
+  check("blockclass: whose each block is (i external, ii own setting, iii incomplete integration, iv conservative)", [rows.map((x) => B.ownerClass(x).cls), B.ownerAudit(rows).by], [["ii", "i", "i", "iii", "iv", "person", "pressed", "iii"], { i: 2, ii: 1, iii: 2, iv: 1, person: 1, pressed: 1 }]);
+  const { ADP_SIGNIN_NOTE } = await import("./pageshape.mjs");
+  check("blockclass: ADP's own sign-in, not built yet, is an incomplete integration (iii), not an external restriction", [B.blockClass(r("adp", "login", ADP_SIGNIN_NOTE, { ats: "adp" })).cls, B.ownerClass(r("adp", "login", ADP_SIGNIN_NOTE, { ats: "adp" })).cls], ["a", "iii"]);
+  check("blockclass: an unclassified note is counted by a fixed family, never by its words", [B.otherFamily({ last_error: "No submit button found" }), B.otherFamily({ last_error: "Something odd happened with Acme's form" }), B.otherFamily({})], ["no submit button", "unrecognised wording", "no note"]);
+  check("blockclass: a hosted board's slug names the employer", [B.boardSlug("https://jobs.ashbyhq.com/acme-robotics/123"), B.boardSlug("https://acmerobotics.bamboohr.com/careers/9"), B.boardSlug("https://www.acme.com/jobs/1"), B.boardSlug("not a url")], ["acme robotics", "acmerobotics", null, null]);
+  const blocked = [
+    { id: "b1", title: "Compliance Analyst", company: "Acme Robotics", location: "Remote", ats: "ashby", url: "https://jobs.ashbyhq.com/acme-robotics/1" },
+    { id: "b2", title: "Compliance Analyst", company: "Beta Labs", location: "Princeton, NJ", ats: "ashby", url: "https://jobs.ashbyhq.com/beta/2" },
+    { id: "b3", title: "Compliance Analyst", company: "Gamma", location: "", ats: "ashby", url: "https://jobs.ashbyhq.com/gamma/3" },
+    { id: "b4", title: "Compliance Analyst", company: "Delta", location: "Trenton, NJ", ats: "ashby", url: "https://jobs.ashbyhq.com/delta/4" },
+  ];
+  const all = [
+    { id: "o1", title: "Compliance Analyst", company: "AcmeRobotics", location: "Princeton, NJ", ats: "greenhouse", url: "https://boards.greenhouse.io/acmerobotics/jobs/5", status: "queued" },
+    { id: "o2", title: "Compliance Analyst", company: "Beta Labs", location: "Newark, NJ", ats: "greenhouse", url: "g2", status: "queued" },
+    { id: "o3", title: "Compliance Analyst", company: "Gamma", location: "Princeton, NJ", ats: "lever", url: "l3", status: "queued" },
+    { id: "o4", title: "Compliance Analyst", company: "Gamma", location: "Trenton, NJ", ats: "lever", url: "l4", status: "queued" },
+    { id: "o5", title: "Compliance Analyst", company: "Delta", location: "", ats: "workday", url: "w5", status: "applied" },
+  ];
+  const alt = B.alternativesFor(blocked, all);
+  check("blockclass: the same vacancy, wider but never ambiguous: slug or name, one side's place unsaid; two candidates or a different town taken as none", [alt.routed.map((x) => `${x.id}>${x.to}`), alt.handoff, alt.done], [["b1>o1"], ["b2", "b3"], ["b4"]]);
+}
+
+{
   // asr/qz (qzero.mjs): Question Zero, the pass's diagnostic: eight categories, masked wordings, never a protected topic to a model.
   const Q = await import("./qzero.mjs");
   const ctx = { facts: { work_authorized: "Yes", needs_sponsorship: "No" }, profile: { city: "Austin" }, answers: [{ question: "Are you willing to work weekends at this location?", answer: "Yes" }] };
@@ -14510,6 +14590,83 @@ if (process.features?.typescript) {
   check("qzero: the diagnostic counts postings by the hardest wait and prints masked items only", [d.waiting, d.postingCats[8], d.items.length, d.model.some, lines.some((l) => /acme/i.test(l)), lines.filter((l) => l.startsWith("question zero item")).length], [1, 1, 2, 1, false, 2]);
 }
 
+// Final Ascension (coordinator): resume provenance per submitted application, counts only; the last look's swap to
+// the person's own resume is kept with the submission's record and counted as own, with its reason.
+{
+  const RP = await import("./resumeprov.mjs");
+  const RS = await import("./resumesubmit.mjs");
+  const kept = { mode: "original", swap: "own: it named more of what was required", ess: [4, 5], read: { ok: true, words: 1, claims: 0, reader: "pdfjs" } };
+  const row = RS.submissionRow({ jobId: "j1", text: "x", kept });
+  const rows = [
+    { job_id: "j1", at: "2026-12-03T01:00:00Z", mode: row.mode, outcome: null, checks: row.checks, model_requests: 0 },
+    { job_id: "j2", at: "2026-12-03T01:00:00Z", mode: "smart-written", outcome: "chosen", checks: { ess: [5, 5], read: { ok: true } }, model_requests: 1 },
+    { job_id: "j2", at: "2026-12-03T00:00:00Z", mode: "smart-written", outcome: "chosen", checks: { ess: [1, 5] }, model_requests: 0 },
+    { job_id: "j3", at: "2026-12-03T01:00:00Z", mode: "smart-written", outcome: "chosen", checks: {}, model_requests: 0 },
+  ];
+  const jobs = [
+    { id: "j1", status: "applied", applied_at: "x", confirm_state: "confirmed" },
+    { id: "j2", status: "interview", applied_at: "x", confirm_state: "confirmed" },
+    { id: "j3", status: "queued", applied_at: null, confirm_state: null },
+  ];
+  const p = RP.provenance(rows, jobs);
+  const line = RP.provenanceLine(p);
+  check("resume provenance: the swap kept with the submission; one row a posting (the latest); tailored vs own; why own; counts only", [
+    row.checks.swap, row.mode, p.postings, [p.tailored.recorded, p.tailored.submitted, p.tailored.confirmed, p.tailored.interview, p.tailored.essShown, p.tailored.essTotal],
+    [p.own.recorded, p.own.submitted, p.own.confirmed], p.why, p.modelRequests, /Fixture|x@|resume text/i.test(line), /submitted tailored 50% of 2/.test(line),
+  ], [
+    "own: it named more of what was required", "original", 3, [2, 1, 1, 1, 5, 5], [1, 1, 1], { "own: it named more of what was required": 1 }, 1, false, true,
+  ]);
+}
+
+{
+  // asr/d2: employer-direct discovery (empdirect.mjs), measured through discover.mjs's own round on twenty recorded
+  // "own page, no system recognised" employers (loadtest/empdirect), before (off) and after (on).
+  const E = await import("./empdirect.mjs");
+  const w = E.widgetsIn(`<iframe src="https://careers-acme.icims.com/jobs/search?in_iframe=1"></iframe><script src="https://boards.greenhouse.io/embed/job_board/js?for=acmeco"></script><script>window.leverJobsOptions = {accountName: "acme"};</script><script src="https://app.jazz.co/widgets/basic/create/acmeinc"></script><a href="https://acme.wd5.myworkdayjobs.com/en-US/External">x</a><a href="https://www.bamboohr.com/">Powered by</a><script src="https://scripts.teamtailor-cdn.com/w.js"></script>`);
+  check("empdirect: widgets of a hiring system embedded in a page, each as its board's own address (never the vendor's own site, never a widget with no board)", w.map((x) => [x.system, x.url, x.how]), [
+    ["icims", "https://careers-acme.icims.com/jobs/search?ss=1", "frame"], ["greenhouse", "https://boards.greenhouse.io/acmeco", "script"], ["jazzhr", "https://acmeinc.applytojob.com/apply", "script"],
+    ["lever", "https://jobs.lever.co/acme", "settings"], ["workday", "https://acme.wd5.myworkdayjobs.com/External", "link"]]);
+  const md = E.microdataPostings(`<div itemscope itemtype="https://schema.org/JobPosting"><h2 itemprop="title">Cashier</h2><meta itemprop="datePosted" content="2026-11-29"><div itemprop="hiringOrganization" itemscope><span itemprop="name">Acme</span></div><div itemprop="jobLocation" itemscope><span itemprop="addressLocality">Aurora</span><span itemprop="addressRegion">CO</span></div><div itemprop="description"><p>Count <b>the</b> drawer.</p></div><a href="/jobs/77">More</a></div><div itemscope itemtype="http://schema.org/JobPosting"><span itemprop="title">Clerk</span></div>`);
+  check("empdirect: schema.org JobPosting written as microdata, shaped as JSON-LD; each posting keeps its own link", md.map((p) => [p.title, p.datePosted, p.hiringOrganization?.name ?? null, p.jobLocation?.[0]?.address?.addressLocality ?? null, p.description.replace(/\s+/g, " "), p.url ?? null]), [["Cashier", "2026-11-29", "Acme", "Aurora", "Count the drawer.", "/jobs/77"], ["Clerk", null, null, null, "", null]]);
+  check("empdirect: the careers link is the employer's own (never a board, a forbidden host or another domain)", [
+    E.careerLink(`<a href="https://www.indeed.com/cmp/acme">Jobs</a><a href="https://other.test/careers">Careers</a><a href="/careers/">Careers</a>`, "https://www.acme.test/"),
+    E.careerLink(`<a href="https://jobs.acme.test/">Join our team</a>`, "https://www.acme.test/"), E.careerLink(`<a href="/about">About</a>`, "https://www.acme.test/")], ["https://www.acme.test/careers/", "https://jobs.acme.test/", null]);
+  check("empdirect: a posting's own application route: an ApplyAction, else the page's Apply link, on the employer's site or a known system only, never a board", [
+    E.applyRoute({ potentialAction: { "@type": "ApplyAction", target: "https://www.acme.test/apply/1" } }, "https://www.acme.test/jobs/1"),
+    E.applyRoute({}, "https://www.acme.test/jobs/1", `<a href="https://www.linkedin.com/jobs/1">Apply</a><a href="https://other.test/apply">Apply now</a><a href="https://acme.wd5.myworkdayjobs.com/x/job/1/apply">Apply now</a>`),
+    E.applyRoute({ url: "/jobs/1" }, "https://www.acme.test/jobs/1", `<a href="mailto:x@acme.test">Apply</a>`)],
+  [{ url: "https://www.acme.test/apply/1", how: "apply_action" }, { url: "https://acme.wd5.myworkdayjobs.com/x/job/1/apply", how: "apply_link" }, { url: "https://www.acme.test/jobs/1", how: "posting_page" }]);
+  const md2 = E.microdataPostings(`<main><div itemscope itemtype="https://schema.org/JobPosting"><div itemprop="hiringOrganization" itemscope><a itemprop="url" href="https://acme.test/">Acme</a><span itemprop="name">Acme</span></div><span itemprop="title">Cashier</span>
+    <div itemprop="jobLocation" itemscope><div itemprop="address" itemscope><span itemprop="addressLocality">Remote</span></div></div><div itemprop="jobLocation" itemscope><div itemprop="address" itemscope><span itemprop="addressLocality">Aurora</span><span itemprop="addressRegion">CO</span></div></div>
+    <div itemprop="baseSalary" itemscope><meta itemprop="currency" content="USD"><div itemprop="value" itemscope><span itemprop="minValue">$18.50</span><span itemprop="maxValue">22,000</span><span itemprop="unitText">HOUR</span></div></div></div></main>
+    <footer><a href="/privacy">Privacy</a><div itemscope itemtype="https://schema.org/Organization"><span itemprop="description">About us</span></div></footer>`);
+  check("empdirect: a microdata posting's own fields only (never its employer's url, the footer's links or text), each place's own region, pay written as text read as numbers", md2.map((p) => [p.url ?? null, p.description, p.hiringOrganization?.name, p.jobLocation.map((l) => [l.address.addressLocality, l.address.addressRegion]), p.baseSalary?.value?.minValue, p.baseSalary?.value?.maxValue]),
+    [[null, "", "Acme", [["Remote", null], ["Aurora", "CO"]], 18.5, 22000]]);
+  check("empdirect: a Workday link with a lower-case locale names the site, never the locale", E.widgetsIn(`<a href="https://acme.wd5.myworkdayjobs.com/en-us/External">x</a><a href="https://beta.wd1.myworkdayjobs.com/en-US">y</a>`).map((x) => x.url), ["https://acme.wd5.myworkdayjobs.com/External"]);
+  const { measure } = await import("./loadtest/empdirect/measure.mjs");
+  const m = await measure();
+  const sum = (o) => Object.values(o ?? {}).reduce((a, b) => a + b, 0);
+  check("empdirect: on 20 recorded 'own page, no system recognised' employers, the same round reads more and hands more on, every filter and rule kept", [
+    [m.before.postings_read, m.before.eligible, m.before.qualified, m.before.additional_eligible, m.before.handons.filter((h) => ["board", "note"].includes(h[1])).length],
+    [m.after.postings_read, m.after.eligible, m.after.qualified, m.after.additional_eligible, m.after.handons.filter((h) => ["board", "note"].includes(h[1])).length],
+    m.after.direct, m.after.via_additional_eligible, m.after.apply_route,
+    m.after.handons.filter((h) => !m.before.handons.some((b) => b[0] === h[0] && b[1] === h[1])),
+    [m.before.violations, m.after.violations, m.before.ua, m.after.ua, m.after.tansyAsked, sum(m.after.via_read) === m.after.postings_read],
+  ], [[3, 2, 2, 2, 5], [8, 6, 6, 6, 9],
+    { jsonld: 1, microdata: 1, career_link: 2, widget: 9, sitemap: 1, feed: 1 }, { jsonld: 1, microdata: 1, career_link: 3, sitemap: 1 }, { apply_action: 1, apply_link: 2 },
+    [["jazzhr", "note"], ["lever", "board"], ["recruitee", "note"], ["workable", "board"]],
+    [0, 0, true, true, ["/robots.txt"], true]]);
+  const JP = await import("./jobposting.mjs");
+  const robo = async (txt, status = 200) => { const f = async () => new Response(txt, { status, headers: { "content-type": "text/plain" } }); return f; };
+  check("jobposting: the browser lane and the plain reader ask robots.txt and terms first, as the identifying agent", [
+    await JP.mayRead("https://a1.example-d2.test/careers", await robo("User-agent: *\nDisallow: /careers\n")),
+    await JP.mayRead("https://a2.example-d2.test/careers", await robo("User-agent: applynow\nDisallow: /\nUser-agent: *\nAllow: /\n")),
+    await JP.mayRead("https://a3.example-d2.test/careers", await robo("", 404)), await JP.mayRead("https://a4.example-d2.test/careers", await robo("", 503)),
+    await JP.mayRead("https://www.governmentjobs.com/careers/x", await robo("", 404)), await JP.mayRead("https://www.indeed.com/viewjob?jk=1", await robo("", 404)),
+    JP.IDENT_UA.startsWith("ApplyNow/1.0 (applynow;"), /@|mailto/.test(JP.IDENT_UA),
+  ], [false, false, true, false, false, false, true, false]);
+}
+
 {
   // asr/qz: an empty employer slot (blankfirm.mjs, built OFF until the owner decides) and an internal-application notice after a prior-employment question.
   const B = await import("./blankfirm.mjs");
@@ -14528,7 +14685,6 @@ if (process.features?.typescript) {
     AP.coreQuestion("have you worked for Globex? if yes, please provide your dates and apply via the internal career site.", "Globex").text === "have you worked for Globex?",
   ], ["have you been employed by Globex?", "have you worked for Globex?", false]);
 }
-
 {
   // asr/qz (i9ability.mjs, built OFF until the owner decides): ability to provide I-9 verification, U.S., both facts confirmed.
   const I = await import("./i9ability.mjs");
@@ -14623,6 +14779,78 @@ if (process.features?.typescript) {
   ], [[["statement:resume_complete", 2, 1, "Yes", 1], ["standing:drug_screen", 2, 1, "Yes", 1]], {}, null,
     ["ask,label,postings,alone,in_order,value,releasable,settled", "ask,label,postings,alone,in_order,value,releasable,settled"], null, null]);
 }
+
+
+{
+  // asr/d2: the owner-adopted seed list of boards (seedboards.mjs, data/seedboards.json, MIT notices kept).
+  const SB = await import("./seedboards.mjs");
+  const fs = await import("node:fs");
+  const all = SB.loadSeed();
+  const sys = all.reduce((a, b) => ({ ...a, [b.ats]: (a[b.ats] ?? 0) + 1 }), {});
+  check("seed boards: the list as adopted (8,690 boards on systems read from companies; Recruitee left out), with its MIT notices", [
+    all.length, Object.fromEntries(Object.entries(sys).sort()), fs.readFileSync(new URL("./data/seedboards-NOTICE.txt", import.meta.url), "utf8").match(/MIT License/g)?.length, all.every((b) => b.ats !== "workday" || (b.pod && b.site)), SB.boardUrl({ ats: "workday", token: "acme", pod: "wd5", site: "Ext" }),
+  ], [8690, { ashby: 2487, greenhouse: 4548, lever: 1542, smartrecruiters: 84, workable: 2, workday: 27 }, 2, true, "https://acme.wd5.myworkdayjobs.com/Ext"]);
+  const seed = [
+    { ats: "greenhouse", token: "alpha", jobs: 5 }, { ats: "greenhouse", token: "beta", jobs: 50 }, { ats: "lever", token: "gamma", jobs: 9 }, { ats: "ashby", token: "Delta", jobs: 1 },
+    { ats: "workday", token: "eps", pod: "wd1", site: "Ext", jobs: 7 }, { ats: "workday", token: "zeta", pod: null, site: null, jobs: 99 }, { ats: "recruitee", token: "eta", jobs: 80 },
+  ].map((b) => ({ pod: null, site: null, name: b.token, ...b }));
+  const known = [{ ats: "greenhouse", token: "ALPHA", site: null }, { ats: "ashby", token: "delta", site: null, enabled: false }];
+  const plan = SB.seedPlan(seed, known, { cap: 2 });
+  check("seed boards: a board already listed (any letter case, switched off too) is never added again; most openings first; capped; Workday only with its site; unread systems left out", [
+    plan.by, plan.newTotal, plan.add.map((b) => b.token), SB.rowOf(plan.add[0])], [
+    { greenhouse: { listed: 2, known: 1, new: 1 }, lever: { listed: 1, known: 0, new: 1 }, ashby: { listed: 1, known: 1, new: 0 }, workday: { listed: 1, known: 0, new: 1 } }, 3, ["beta", "gamma"],
+    { ats: "greenhouse", token: "beta", pod: null, site: null, name: "beta", enabled: true, careers_url: "https://boards.greenhouse.io/beta#seed:openapply", last_error: null }]);
+  const run = async (o) => {
+    const posts = [];
+    const lines = [];
+    const db = async (path, init = {}) => { if (init.method === "POST") { const rows = JSON.parse(init.body); if (o.down) throw new Error("DB 403: refused"); if (o.refuse && rows.length > 1) throw new Error("DB 409"); if (o.refuse && rows[0].token === o.refuse) throw new Error("DB 409"); posts.push(...rows.map((r) => r.token)); } return null; };
+    const allRows = async () => known;
+    const r = await SB.seedBoards({ db, allRows, apply: o.apply, env: o.env ?? {}, seed, log: (l) => lines.push(l), now: Date.parse("2026-12-03T12:00:00Z") });
+    return [r.mode, r.added ?? null, r.failed ?? null, posts, lines.join(" ").replace(/\{.*\}/, "{...}")];
+  };
+  check("seed boards: report only writes nothing; saving adds up to the cap (at most quick's 400 back-read); one refused (409) is only that one, any other refusal stops; off by SEED_BOARDS=false, said so in a report run too; never in a member's round; an unset cap is the default 200; the list's own repeats counted once", [
+    await run({ apply: false }), await run({ apply: true, env: { SEED_BOARDS_CAP: "2" } }), await run({ apply: true, env: { SEED_BOARDS_CAP: "", SEED_BOARDS: "" }, refuse: "gamma" }),
+    await run({ apply: true, env: { SEED_BOARDS: "false" } }), await run({ apply: true, env: { AP_ACT_AS: "x" } }),
+    await run({ apply: false, env: { SEED_BOARDS: "false" } }), await run({ apply: true, down: true }), (await run({ apply: true, env: { SEED_BOARDS_CAP: "900" } }))[4].includes("(cap 400)"),
+    SB.seedPlan([{ ats: "lever", token: "Dup" }, { ats: "lever", token: "dup" }], []).by,
+  ], [
+    ["report", 0, 0, [], "seed boards (openapply list, MIT): by system {...}; new 3; report only: would add 3 (cap 200)"],
+    ["save", 2, 0, ["beta", "gamma"], "seed boards (openapply list, MIT): by system {...}; new 3; added 2 (cap 2) at 2026-12-03T12:00:00.000Z"],
+    ["save", 2, 1, ["beta", "eps"], "seed boards (openapply list, MIT): by system {...}; new 3; added 2 (cap 200), refused 1 at 2026-12-03T12:00:00.000Z"],
+    ["off", 0, 0, [], "seed boards (openapply list, MIT): by system {...}; new 3; switched off (SEED_BOARDS=false): would add 3"],
+    ["not the owner's round", null, null, [], ""],
+    ["off", 0, 0, [], "seed boards (openapply list, MIT): by system {...}; new 3; switched off (SEED_BOARDS=false): would add 3"],
+    ["save", 0, 0, [], "seed boards (openapply list, MIT): by system {...}; new 3; added 0 (cap 200); stopped: DB 403: refused at 2026-12-03T12:00:00.000Z"], true,
+    { lever: { listed: 1, known: 0, new: 1 } }]);
+}
+{
+  // asr/qz (qzero.mjs): Question Zero, the pass's diagnostic: eight categories, masked wordings, never a protected topic to a model.
+  const Q = await import("./qzero.mjs");
+  const ctx = { facts: { work_authorized: "Yes", needs_sponsorship: "No" }, profile: { city: "Austin" }, answers: [{ question: "Are you willing to work weekends at this location?", answer: "Yes" }] };
+  const item = (question, more = {}) => ({ question, source: "person", ask: `q:${question.toLowerCase()}`, options: [], ...more });
+  const cats = [
+    Q.categoryOf(item("Will you require Acme Widgets to file, transfer, and/or sponsor an immigration case for employment visa status in the United States?"), "Acme Widgets", ctx).cat,
+    Q.categoryOf(item("Have you ever worked for Acme Widgets?"), "Acme Widgets", ctx).cat,
+    Q.categoryOf(item("Are you willing to work weekends at this location?"), "Acme Widgets", ctx).cat,
+    Q.categoryOf(item("Why do you want to join our team?"), "Acme Widgets", ctx).cat,
+    Q.categoryOf(item("Anything", { withheld: "release", path: "pass:release-withheld" }), "Acme Widgets", ctx).cat,
+    Q.categoryOf(item("Have you ever been convicted of a felony?"), "Acme Widgets", ctx).cat,
+    Q.categoryOf(item("Do you have", { cut: true }), "Acme Widgets", ctx).cat,
+  ];
+  check("qzero: categories (sponsorship on record, prior employment, an equivalent on file, prose, withheld, criminal, cut)", cats, [1, 8, 3, 5, 6, 7, 2]);
+  const s = Q.scrubWording("Email jo@x.com about Acme Widgets job 12345 at https://acme.com/jobs/1 by 2026", ["Acme Widgets"]);
+  check("qzero: a public wording names no employer, e-mail, URL or number", [/acme/i.test(s), /@|https?:|\d/.test(s.replace(/employer-[a-z0-9]+/g, "")), /employer-/.test(s)], [false, false, true]);
+  check("qzero: a protected topic is never model-reachable; a plain list is", [
+    Q.modelReachable(item("Are you a veteran?", { options: ["Yes", "No"] }), "", true),
+    Q.modelReachable(item("Have you ever worked for Acme?", { options: ["Yes", "No"] }), "Acme", true),
+    Q.modelReachable(item("Which CRM tools have you used?", { options: ["Salesforce", "HubSpot"] }), "", true),
+  ], [null, null, "list pick"]);
+  const plans = [{ job: { id: 1, company: "Acme Widgets" }, plan: { items: [item("Have you ever worked for Acme Widgets?"), item("Which CRM tools have you used?", { options: ["A", "B"] }), { question: "x", source: "verified" }] } }];
+  const d = Q.diagnose(plans, ctx);
+  const lines = Q.diagnosticLines(d, ["Acme Widgets"]);
+  check("qzero: the diagnostic counts postings by the hardest wait and prints masked items only", [d.waiting, d.postingCats[8], d.items.length, d.model.some, lines.some((l) => /acme/i.test(l)), lines.filter((l) => l.startsWith("question zero item")).length], [1, 1, 2, 1, false, 2]);
+}
+
 
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

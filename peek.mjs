@@ -195,6 +195,8 @@ async function main() {
       rows = await get(peekQuery({ lane, radius, bar: cfg?.auto_apply_score ?? null, freshOnly: FRESH_ONLY, submitColumn: false, limit: LIMIT }));
     }
     const holdSystems = new Set(String(process.env.HOLD_SYSTEMS ?? "").toLowerCase().split(",").map((x) => x.trim()).filter(Boolean));
+    // asr/un (empwall.mjs): judged per employer, a handed-over system's postings may be opened: not passed over here (a superset of the claim).
+    if (String(process.env.HANDOFF_MODE ?? "").trim().toLowerCase() === "employer") for (const s of String(process.env.HANDOFF_SYSTEMS ?? "").toLowerCase().split(",").map((x) => x.trim())) holdSystems.delete(s);
     const v = verdict(rows, { holdSystems, ownSiteHold: process.env.OWN_SITE_HOLD === "1", shard: { i, n } }, LIMIT);
     const openRows = Array.isArray(rows) ? rows.filter((r) => !passedOver(r, { holdSystems, ownSiteHold: process.env.OWN_SITE_HOLD === "1", shard: { i, n } })) : [];
     const open = openRows.length;

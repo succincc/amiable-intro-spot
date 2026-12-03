@@ -507,7 +507,7 @@ export const PROFILE_FIELDS: Record<string, { label: string; kind: Kind; options
   needs_sponsorship: {
     label: "Will you need visa sponsorship to work?",
     kind: "yesno",
-    options: ["No", "Yes"],
+    options: ["Yes", "No"],
   },
   work_authorized: {
     label: "Are you authorized to work in the United States?",
@@ -525,7 +525,7 @@ export const PROFILE_FIELDS: Record<string, { label: string; kind: Kind; options
   willing_to_relocate: {
     label: "Are you willing to relocate?",
     kind: "yesno",
-    options: ["No", "Yes"],
+    options: ["Yes", "No"],
   },
   veteran_status: {
     label: "Veteran status",
@@ -844,10 +844,34 @@ export function parkedOnAnswer(j: WaitingJob): boolean {
   );
 }
 
+/**
+ * Yes before No, always (owner, 3 Dec): where a list holds options starting with the word "Yes" and options
+ * starting with "No", the Yes options take the first of those places and the No options the rest, each group in
+ * its own order. Every other option keeps its place. Display order only: saves send the option's own text.
+ */
+export function yesFirst(options: string[]): string[] {
+  const word = (o: string) => (/^\s*(yes|no)\b/i.exec(o)?.[1] ?? "").toLowerCase();
+  const slots: number[] = [];
+  const yes: string[] = [];
+  const no: string[] = [];
+  options.forEach((o, i) => {
+    const w = word(o);
+    if (w) {
+      slots.push(i);
+      (w === "yes" ? yes : no).push(o);
+    }
+  });
+  if (!yes.length || !no.length) return options;
+  const out = options.slice();
+  [...yes, ...no].forEach((o, k) => {
+    out[slots[k] as number] = o;
+  });
+  return out;
+}
+
 const optionsOf = (v: unknown): string[] =>
   Array.isArray(v)
-    ? v
-        .map((o) => String(o ?? "").trim())
+    ? yesFirst(v.map((o) => String(o ?? "").trim()))
         .filter(Boolean)
         .slice(0, 40)
     : [];
@@ -1129,7 +1153,7 @@ export function buildQuestionnaire(input: {
             label:
               STATEMENT_LABELS[g.statement] ?? MORE_STATEMENT_LABELS[g.statement] ?? top.question,
             kind: "yesno" as Kind,
-            options: ["No", "Yes"],
+            options: ["Yes", "No"],
           }
         : undefined;
     let options = spec

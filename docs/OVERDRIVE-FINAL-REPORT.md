@@ -221,3 +221,48 @@ The engine is safe and certified; safeguards are intact (STOP proven, never rese
     production gap. Fix from that exact text (agent REC, one rule).
   - Impact: U.S. work questions hold 34 postings; only 4 are held by nothing else.
 - **Owner autopilot:** ON in production (see §1). Nothing in tonight's work changed it.
+
+## 17. Final Ascension release candidate (11:35 UTC)
+
+**Release candidate** = main after merging QZ 690b0a3d, UN a53b757f and D2 0af7c152 (plus NEXUS 229a547 and resume
+provenance, already on main). Certified locally on the combined tree: unit 1,538/1,538; accuracy 154 cases, 0 wrong,
+pass and applier agree 154/154; employer address benchmark 11/11, 0 wrong; wfcheck, tsc, eslint, `node --check`
+clean. Each branch's checks.yml (gate-env, applier, panel, fixtures, window) is the merge gate.
+
+### Power report (measured only; M measured, P production, E expected, n/c no comparable measure)
+
+| Dimension | A. Original | B. Before Overdrive (2 Dec) | C. Release candidate (3 Dec) | D. Expected next |
+|---|---|---|---|---|
+| Review build (Dashboard, Questions) | n/c | 107,651 ms (M) | about 600 ms (M), about 180× | same |
+| Inbox payload | n/c | 729,542 bytes (M) | about 17 KB (M), about 43× | same |
+| Production answer benchmark (145 wordings) | 6/145 | 41/145, 0 wrong | 44/145, 0 wrong (M); answerable subset 101: 43.6% | 50/145 if the owner turns on blank-firm (6 differ from the hand labels) |
+| Held-out accuracy | n/c | 88 cases, 0 wrong | 154 cases, 0 wrong (M) | ≥154, 0 wrong |
+| 103 unresolved benchmark wordings | n/c | unclassified | (a) missing personal 44, (b) recognition 45, (c) researchable 13, (d) generation 1, (e) over-conservative 0 (M) | — |
+| Waiting on the person | n/c | 516 answer-blocked (P) | 614 postings classed by hardest item (P); 589 prior-employment instances behind ONE statement | released counts per fact printed by the next resolve pass (E) |
+| Sponsorship | n/c | 74 + 74 stops (P) | one wording cleared (P); "file, transfer" family settled No in tests (M) | released in production by the next pass (E) |
+| Resume tailoring | n/c | unmeasured | 14 submitted, 12 tailored (86%), employer-confirmed 12/12 (P); unsupported claims 16 → 0 on 68 pairs (M) | same |
+| Ashby / BambooHR / JazzHR | n/c | whole-system hand-off | per-employer execution, press only without a check (M: clean form pressed and sent; invisible check not pressed) | R1–R3 measure the share; the record says close to 0 for Ashby (8/8 presses met reCAPTCHA) |
+| Restricted 253 | n/c | one class | (i) 73, (ii) 180 + 1,480 queued + 159 own-site, (iii) 102, (iv) 114 (P, mapped) | audit prints per row |
+| Discovery lists read per run | n/c | 1–2 (P) | 4–5 (P) | + employer-direct pages and up to 200 seed boards per saving feeds run (E) |
+| Address research | none | always timed out (P) | 5/5 resolvable found, 0 wrong (M); 1 of 2 auto-resolved (P) | same |
+| Live sends | n/c | 0 on 2 Dec (P) | 10 by 03:52 UTC; 2 counted today at 11:11 UTC (P) | owner's START/STOP |
+| Operating cost | $0 | $0 | $0 | $0 |
+
+No overall multiplier is claimed. Throughput gains need a production day with autopilot on and the owner's one-time
+facts confirmed.
+
+### Throughput funnel
+
+The daily summary (summary.yml, about 12:07 UTC) gives unique qualified, executable, attempted, submitted and
+employer-confirmed per person. Until it runs, the measured production funnel for the owner is: 614 postings waiting
+on answers; 998 parked; 1,480 Ashby queued behind the hand-off; 2 sent today at 11:11 UTC; employer-confirmed 14 of
+14 resume-tracked submissions.
+
+### Recommendation: CONDITIONAL GO
+
+Safe to ship: STOP honoured at every stage (e2e), never resend, honest answers (0 wrong in 154), least privilege
+applied, employer names masked, $0 cost. Conditions:
+1. The owner's STOP/START decision (pause requested; production still on at 11:11 UTC).
+2. Production proof of Question Zero's release counts and the sponsorship family in the next resolve pass.
+3. Lovable step 7 for the "Confirm these once" card.
+4. The owner's one-time facts, which are the single largest lever (docs/OWNER-DECISIONS-2026-12-03.md).

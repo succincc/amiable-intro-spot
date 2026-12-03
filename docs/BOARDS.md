@@ -44,6 +44,32 @@ nothing here depends on a permission that was not found.
 | Monster | None (partner and employer APIs only) | Not permitted | None offered | Not permitted | Employer route where it can be found; otherwise hand-off |
 | Glassdoor | None | Not permitted (its applications are Indeed's) | None offered | Forbidden | Employer route where it can be found; otherwise hand-off |
 
+## Status per platform: native integration vs employer-direct alternative (3 Dec 2026)
+
+Two different things, kept in separate columns and never added together.
+**Native integration** is anything this program reads from, or does on,
+the board itself. **Employer-direct alternative** reaches the *same
+employers'* openings on the employers' own sites and hiring systems,
+without the board: it is not an integration with the board, finds only
+employers that publish their own openings, and is never counted as the
+board's coverage. Status words: built / tested (isolated) / on main / on in
+production / proven in production.
+
+| Platform | Native integration: what exists | Native: status | Employer-direct alternative: what exists | Alternative: status |
+|---|---|---|---|---|
+| Indeed | **None.** No candidate API or connector a third party may use; Indeed's own connector is for platforms Indeed selects (owner option below, not applied for). No account, page, search or Indeed Apply automation | None built; not permitted | (a) A board posting that reaches a person (alert, pasted link) is routed to the employer's own application where one can be found (`boardroute.mjs`: redirect, the employer's own feed, the employer's public list). (b) The employers themselves are read on their own sites and hiring systems, independent of any board: the ATS readers (`quick.mjs`, `adp.mjs`, `ukg.mjs`, `icims.mjs`, `oracle.mjs`, `successfactors.mjs`, `boards.mjs`, `smartrecruiters.mjs`), `discover.mjs` employer sites and `jobposting.mjs`, now with `empdirect.mjs` (embedded hiring-system widgets routed to those readers, microdata, the employer's own careers link, each posting's own application route: asr/d2) | (a) on main; its wider reading (`BOARD_WIDER`, `BOARD_TENANT_LOOKUP`) off (switches table below). (b) the ATS readers and discover are proven in production (they save postings every day); `empdirect.mjs` is tested (isolated) only (docs/DISCOVERY.md, "Employer-direct"). None of it is "Indeed coverage" |
+| LinkedIn | **None.** No candidate API; signing in, reading LinkedIn pages and Easy Apply are forbidden by its terms | None built; not permitted | The same (a) and (b) as Indeed | As Indeed |
+| ZipRecruiter | **Read-only search** through ZipRecruiter's published assistant endpoint (`zipmcp.mjs`, tool `search_jobs`, no account, no key): employers' names only, for the resolver. No apply tool exists; nothing is applied on ZipRecruiter | Built, on main, **off in production** ("ziprecruiter: no key set or switched off, skipped", `feeds.yml` 47008182854): needs the repository variable `ZIPRECRUITER=on` and the person's own source tick (docs/FEEDS-ENABLE.md). GitHub's runners were refused (HTTP 403) on both tries in Nov; not tried since | The same (a) and (b) as Indeed | As Indeed |
+| Monster | **None.** Its APIs are for partners and employers only | None built; not permitted | The same (a) and (b) as Indeed | As Indeed |
+
+What the alternative cannot do: a posting that exists only on the board
+(the employer publishes it nowhere else, or only through the board's own
+apply) is not found by it, and is handed to the person to apply
+themselves. How many board postings reach the employer's own application
+was measured on 50 postings in November (section "Reaching the employer
+more often": 9 to 26 of 50, depending on the switches); not measured in
+production since.
+
 ## LinkedIn
 
 - **Candidate API or connector:** none. LinkedIn's job APIs are partner

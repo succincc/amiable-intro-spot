@@ -2,6 +2,9 @@
 
 Paste the steps in order. Each step is self-contained. Never apply `20261201150000_urgent_notices_live`.
 
+**Status (11:35 UTC, 3 Dec):** steps 1–6 are DONE and verified (Lovable bab3aa72: #29 and #26 identical to the repository
+files; the header shows only loaded state). **Step 7 is the only open Lovable step.** Step 8 is publish.
+
 The exact text of steps 2 to 5 lives in `docs/completion/asr-life3-lovable.md` (agent LIFE3). Lovable can read
 that file from the repository. Steps 1 and 6 are below in full.
 
@@ -13,6 +16,8 @@ that file from the repository. Steps 1 and 6 are below in full.
 | 4 | Questions page: reconciled counts; safe edits of confirmed information | interface |
 | 5 | Inbox and Settings: fewer, smaller requests | interface |
 | 6 | The header's status never says "Stopped" when it does not know | interface |
+| 7 | "Confirm these once": foundational facts with release counts (Questions page and onboarding) | interface |
+| 8 | Publish the latest main again (after step 7) | publish |
 
 Already done tonight:
 - migration #28 `20261212100000_employer_address_evidence` (applied; verification all true);
@@ -43,3 +48,30 @@ rounds were sending.
 > 280). Never show "Stopped" unless the loaded journey says autopilot is off.
 >
 > No server file changes. Then publish.
+
+## Step 7. "Confirm these once" (Question Zero, 3 Dec)
+
+Why: one owner statement (employment history complete) alone holds 589 prior-employment answers. Every member should
+confirm such one-time facts once, seeing how many applications each one releases. The server side is on main
+(`src/lib/foundation.functions.ts getFoundation`, `foundation.test.ts`).
+
+> On the Questions page, above everything else, add a card titled "Confirm these once". Load it with
+> `getFoundation()` from `@/lib/foundation.functions` (no arguments). Show each item of `items` in the order given:
+> its `label`, and "releases N applications" with N = `releases` (when `measured` is false write "at least N").
+> If `answeredSincePass` is true, show "Saved, applying on the next pass" instead of the answer controls. Answer
+> each with the save that already exists for its kind, keeping that control's own confirm step and wording:
+> `standing:<key>` with `setStanding` (as the standing answers section does), `statement:<id>` and `fact:<field>`
+> with the review confirm used on the Review page (consents and legal statements keep their explicit confirm, never
+> pre-selected), `availability:profile` with `setWorkAvailability`, `profile:<field>` by linking to the profile field.
+> Never pre-fill an answer. Hide the card when `items` is empty. In onboarding, before the START step, show the same
+> card (same function, same saves) so a new member confirms these facts once before applying begins. Do not change
+> any other page, server function or table. Then publish.
+
+Verification: the card lists items with counts for the owner after the next resolve pass; saving one shows "Saved,
+applying on the next pass".
+
+## Not a Lovable step (noted for completeness)
+
+- Seed boards undo, only if the owner asks: `delete from public.companies where careers_url like '%#seed:openapply';`
+- The panel's sweep reads at most 1,000 enabled employers per run, least recently read first, and stamps each one it
+  reads; successive runs rotate through all rows, so no change is needed.
