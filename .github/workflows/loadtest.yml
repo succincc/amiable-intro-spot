@@ -482,6 +482,7 @@ jobs:
           psql -U postgres -d apn_day -q -v ON_ERROR_STOP=1 -f supabase/migrations/20261210100000_person_day.sql
           psql -U postgres -q -c "drop database if exists apn_ce" -c "create database apn_ce template apn_day"
           psql -U postgres -q -c "drop database if exists apn_scan" -c "create database apn_scan template apn_day"
+          psql -U postgres -q -c "drop database if exists apn_olp" -c "create database apn_olp template apn_day"
           psql -U postgres -d apn_day -v ON_ERROR_STOP=1 -qtA -f loadtest/person-day.test.sql 2>&1 | grep -E "ok:|FAIL"
           # The owner and a member are served the same under trusted evidence (20261209100000): the manual controls
           # and the engine's work alike; a member's own session does none of the engine's steps. The owner's own
@@ -502,6 +503,8 @@ jobs:
           for m in $(ls supabase/migrations | awk '$0 >= "20261128060000" && $0 < "20261211110000"'); do
             psql -U postgres -d apn_scan_before -q -v ON_ERROR_STOP=1 -f "supabase/migrations/$m"
           done
+          # The same structure, kept for the next step before anything is run on it.
+          psql -U postgres -q -c "drop database if exists apn_olp_before" -c "create database apn_olp_before template apn_scan_before"
           if psql -U postgres -d apn_scan_before -v ON_ERROR_STOP=1 -qtA -f loadtest/scan-closure.test.sql > "$RUNNER_TEMP/scan-before.txt" 2>&1; then
             echo "FAILED: the scan-closure test passes without migration 20261211110000 (it proves nothing)"; exit 1
           fi
@@ -510,3 +513,23 @@ jobs:
           # The migration once more (twice in all), then the test.
           psql -U postgres -d apn_scan -q -v ON_ERROR_STOP=1 -f supabase/migrations/20261211110000_scan_closure.sql
           psql -U postgres -d apn_scan -v ON_ERROR_STOP=1 -qtA -f loadtest/scan-closure.test.sql 2>&1 | grep -E "ok:|FAILED|ERROR|evidence:|scan-closure"
+      # asr/life2, last so nothing above moves: equal functionality, not equal authority (20261212110000). The owner's
+      # own panel session (no x-act-as) reads 0 rows of a member's private content, by table, view, function and file,
+      # and still administers (the list, approve, revoke, the overview, reset); a member reaches no admin function.
+      # Proven to bite: the same test must FAIL on the structure without that one migration, and pass with it. The
+      # engine's path (the owner's login acting for a person) is asserted to keep working, and reported as the gap.
+      - name: Owner least privilege - the owner's panel session reads no member's private content and still administers; a member reaches no admin function; the test fails without its migration
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          for m in $(ls supabase/migrations | awk '$0 >= "20261211110000" && $0 < "20261212110000"'); do
+            psql -U postgres -d apn_olp_before -q -v ON_ERROR_STOP=1 -f "supabase/migrations/$m"
+          done
+          if psql -U postgres -d apn_olp_before -v ON_ERROR_STOP=1 -qtA -f loadtest/owner-least-privilege.test.sql > "$RUNNER_TEMP/olp-before.txt" 2>&1; then
+            echo "FAILED: the owner-least-privilege test passes without migration 20261212110000 (it proves nothing)"; exit 1
+          fi
+          grep -E "FAILED: a session reached another person's private content" "$RUNNER_TEMP/olp-before.txt" | cut -c1-500
+          echo "ok: without the migration the test fails, as it must"
+          # The migration once more (twice in all), then the test.
+          psql -U postgres -d apn_olp -q -v ON_ERROR_STOP=1 -f supabase/migrations/20261212110000_owner_least_privilege.sql
+          psql -U postgres -d apn_olp -v ON_ERROR_STOP=1 -qtA -f loadtest/owner-least-privilege.test.sql 2>&1 | grep -E "ok:|FAILED|ERROR|owner-least-privilege"

@@ -43,7 +43,10 @@ const lit = (v) => {
 /** The engine's rpc, as the owner, through psql instead of the REST API. */
 const rpc = async (name, body = {}) => {
   const args = Object.entries(body).map(([k, v]) => `${k} := ${lit(v)}`).join(", ");
-  return JSON.parse(psql(`select to_jsonb(public.${name}(${args}))`, OWNER));
+  // As archive.mjs sends it (actingFor): the owner's login acting for the person whose rows are read out.
+  const named = ar.actingFor(name, body, OWNER)["x-act-as"];
+  const act = named ? `set request.headers = '{"x-act-as":"${named}"}'; ` : "";
+  return JSON.parse(psql(`${act}select to_jsonb(public.${name}(${args}))`, OWNER));
 };
 
 function memoryStore({ corrupt = false } = {}) {
