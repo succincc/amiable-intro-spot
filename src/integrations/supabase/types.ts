@@ -2927,18 +2927,19 @@ export type Database = {
           app_version: string | null
           created_at: string
           description: string
-          diag: Json
+          diag: NonNullable<Json>
           id: string
           page: string | null
           screenshot_path: string | null
           status: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           app_version?: string | null
           created_at?: string
           description: string
-          diag?: Json
+          diag?: NonNullable<Json>
           id?: string
           page?: string | null
           screenshot_path?: string | null
@@ -2949,7 +2950,7 @@ export type Database = {
           app_version?: string | null
           created_at?: string
           description?: string
-          diag?: Json
+          diag?: NonNullable<Json>
           id?: string
           page?: string | null
           screenshot_path?: string | null
