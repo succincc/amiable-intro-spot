@@ -149,7 +149,7 @@ export function questionZeroAnswer(field, qzAnswers) {
   const targetKey = questionKey(q);
   const targetWords = norm(q).split(" ").filter((w) => w.length > 2);
   const entries = Array.isArray(qzAnswers)
-    ? qzAnswers.map((r) => ({ k: questionKey(r?.question ?? r?.key ?? ""), q: String(r?.question ?? r?.key ?? ""), a: r?.answer ?? r?.value }))
+    ? qzAnswers.map((r) => ({ k: questionKey(r?.question ?? r?.question_key ?? r?.key ?? ""), q: String(r?.question ?? r?.question_key ?? r?.key ?? ""), a: r?.answer ?? r?.value }))
     : Object.entries(qzAnswers).map(([k, a]) => ({ k: questionKey(k), q: k, a }));
   let matched = entries.find((e) => e.a !== null && e.a !== undefined && String(e.a).trim() !== "" && e.k && e.k === targetKey);
   if (!matched && targetWords.length >= 2) {

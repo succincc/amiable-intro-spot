@@ -33,13 +33,30 @@
 // ============================================================================
 import { signInBody } from "./enginecreds.mjs";
 import "./quiet.mjs";
-import { beforeOpening, planFor, confirmedAfter, completionPatch, factsFrom, deidentify, laneMode, evidenceFrom, mergeEvidence, delegationAuthorized, fieldOutcomes, outcomeLines } from "./assessexec.mjs";
+import {
+  beforeOpening,
+  planFor,
+  confirmedAfter,
+  completionPatch,
+  factsFrom,
+  deidentify,
+  laneMode,
+  evidenceFrom,
+  mergeEvidence,
+  delegationAuthorized,
+  fieldOutcomes,
+  outcomeLines,
+  runMultiPageSteps,
+  discoverAssessmentDestination,
+  findReusableAssessmentResult,
+  assessmentProgress,
+} from "./assessexec.mjs";
 import { protectContext, beforePress, heldPress, outboundForget } from "./outbound.mjs";
 import { visibleCaptcha } from "./humancheck.mjs";
 import { verifyForm } from "./formverify.mjs"; // closure REL: read back before the press
 import { fenceRefuses, holdToFixtures, fenceFor } from "./testfence.mjs";
 
-const COUNTS = () => ({ rehearsed: 0, typed: 0, forms: [], open: 0, considered: 0, unopened: 0, opened: 0, filled: 0, agent: 0, sent: 0, confirmed: 0, unconfirmed: 0, handoff: 0, resumed: 0, stopped: 0, gate: {}, reasons: {}, kinds: {} });
+const COUNTS = () => ({ rehearsed: 0, typed: 0, forms: [], open: 0, considered: 0, unopened: 0, opened: 0, filled: 0, agent: 0, sent: 0, confirmed: 0, unconfirmed: 0, handoff: 0, resumed: 0, stopped: 0, reused: 0, multiPage: 0, progress: [], gate: {}, reasons: {}, kinds: {} });
 const bump = (o, k) => { o[k] = (o[k] ?? 0) + 1; };
 
 /** The page's shape, read in the page: visible text, the fields with their labels and options, a password box, a camera asked for. */
@@ -127,7 +144,7 @@ async function submitControl(page) {
  * given: the database (db), a browser context (context), the person's
  * profile, marks and resume, and a model (answer) or none.
  */
-export async function runLane({ db, context, mode = "off", limit = 3, profile = null, marks = [], resume = "", answer = null, now = () => new Date(), log = () => {} }) {
+export async function runLane({ db, context, mode = "off", limit = 3, profile = null, marks = [], qzAnswers = null, completedAssessments = null, resume = "", answer = null, now = () => new Date(), log = () => {} }) {
   const c = COUNTS();
   mode = laneMode(mode);
   if (mode === "off") return { ...c, mode };
@@ -140,18 +157,36 @@ export async function runLane({ db, context, mode = "off", limit = 3, profile = 
   // gen/assess: delegated completion only with the member's own explicit authorization (default OFF).
   const authorized = delegationAuthorized(profile);
   const open = (await db.openAssessments()).filter((a) => !a.submission);
+  const completed = Array.isArray(completedAssessments)
+    ? completedAssessments
+    : (typeof db.completedAssessments === "function" ? await db.completedAssessments().catch(() => []) : []);
+  const resolvedQz = qzAnswers ?? (typeof db.questionZeroAnswers === "function" ? await db.questionZeroAnswers().catch(() => null) : null);
   c.open = open.length;
   const guard = await protectContext(context, { count: (what) => log(what) });
   for (const a of open.slice(0, Math.max(0, limit))) {
     // cert/assess: STOP is read again before every item, not only once per run.
     if (mode !== "rehearse" && (await db.autopilot()) !== true) { c.stopped++; break; }
     c.considered++;
+    // Check for a verified reusable completion on supported providers before opening.
+    const reusable = findReusableAssessmentResult(a, completed, now().getTime());
+    if (reusable.reusable) {
+      c.reused++;
+      bump(c.reasons, "reused_result");
+      c.progress.push(assessmentProgress({ assessment: a, pagesCompleted: 0, totalFieldsAnswered: 0, retries: 0, now: now().getTime() }));
+      if (mode === "on") {
+        await db.complete(a, { status: "completed", completed_at: now().toISOString(), completed_by: "provider_page" });
+        if (await db.resume(a)) c.resumed++;
+      }
+      continue;
+    }
     const first = beforeOpening(a, { authorized });
     if (!first.open) { c.unopened++; c.handoff++; bump(c.reasons, first.reason); bump(c.kinds, a.test_kind ?? "unknown"); continue; }
+    const dest = discoverAssessmentDestination(a.link);
+    const targetUrl = dest.resolvedUrl || a.link;
     // The window is held to the link's own sites before anything loads; nothing is claimed until there is something to send.
     // A test account opens assessments on the test sites only (testfence.mjs).
-    if (fenceRefuses(a.link, "assessment")) { bump(c.reasons, "test_account_off_fixture"); c.handoff++; continue; }
-    const job = { id: `assess:${a.id}`, url: a.link, apply_url: a.link };
+    if (fenceRefuses(targetUrl, "assessment")) { bump(c.reasons, "test_account_off_fixture"); c.handoff++; continue; }
+    const job = { id: `assess:${a.id}`, url: targetUrl, apply_url: targetUrl };
     guard.begin(job, profile ?? {}, {});
     const page = await context.newPage();
     let task = null;
@@ -162,12 +197,12 @@ export async function runLane({ db, context, mode = "off", limit = 3, profile = 
         const md = navigator.mediaDevices;
         if (md) md.getUserMedia = () => { window.__askedCamera = true; return Promise.reject(new DOMException("refused", "NotAllowedError")); };
       });
-      const resp = await page.goto(a.link, { waitUntil: "domcontentloaded", timeout: 30000 }).catch(() => null);
+      const resp = await page.goto(targetUrl, { waitUntil: "domcontentloaded", timeout: 30000 }).catch(() => null);
       await page.waitForTimeout(400);
       c.opened++;
       const snap = await snapshot(page);
       if (!resp && !snap.text) { bump(c.reasons, "would_not_open"); c.handoff++; continue; }
-      const plan = planFor({ assessment: a, snap, facts, model: Boolean(answer), authorized });
+      const plan = planFor({ assessment: a, snap, facts, qzAnswers: resolvedQz, model: Boolean(answer), authorized });
       bump(c.kinds, plan.kind ?? a.test_kind ?? "unknown");
       // cert/assess, the rehearsal: a factual questionnaire or form is filled from the verified record and left there,
       // unsent (nothing is pressed, nothing claimed or recorded); each field's outcome is printed masked.
@@ -200,18 +235,78 @@ export async function runLane({ db, context, mode = "off", limit = 3, profile = 
       // The assessment's own job row, claimed: the gate's record of this send (once only, across runs and lanes).
       task = await db.taskJob(a);
       if (!task || !(await db.claim(task.id))) { task = null; bump(c.reasons, "claimed_elsewhere"); continue; }
-      const typed = await fillAnswers(page, plan.answers);
-      if (typed < plan.answers.length) { c.handoff++; bump(c.reasons, "could_not_fill"); await giveBack(); task = null; await db.handOff(a, { ...plan, reason: "could_not_fill" }); continue; }
-      plan.method === "agent" ? c.agent++ : c.filled++;
-      const control = await submitControl(page);
-      if (!control) { c.handoff++; bump(c.reasons, "no_submit"); await giveBack(); task = null; await db.handOff(a, { ...plan, reason: "no_submit" }); continue; }
-      // One page, one Submit: a Next or Begin would be pressed into a page not yet read, so a form of several steps is the person's.
-      const words = String((await control.innerText().catch(() => "")) || (await control.getAttribute("value").catch(() => "")) || "");
-      if (/\b(next|continue|begin|start|proceed)\b/i.test(words) && !/\b(submit|send|finish|complete)\b/i.test(words)) { c.handoff++; bump(c.reasons, "several_steps"); await giveBack(); task = null; await db.handOff(a, { ...plan, reason: "several_steps" }); continue; }
+      // Multi-page execution wired through assessexec.mjs runMultiPageSteps:
+      // re-checks STOP, walls, sensitive questions, verified facts / Question Zero 2.0,
+      // readback, and loop detection on every step, stopping before the final Submit press.
+      const classifyControl = async () => {
+        const ctrl = await submitControl(page);
+        if (!ctrl) return { ctrl: null, actionKind: "none" };
+        const words = String((await ctrl.innerText().catch(() => "")) || (await ctrl.getAttribute("value").catch(() => "")) || "");
+        const isNext = /\b(next|continue|begin|start|proceed)\b/i.test(words) && !/\b(submit|send|finish|complete)\b/i.test(words);
+        return { ctrl, actionKind: isNext ? "next" : "submit" };
+      };
+      let lastCtrl = null;
+      let firstStepSnap = snap;
+      const multi = await runMultiPageSteps({
+        assessment: a,
+        facts,
+        qzAnswers: resolvedQz,
+        model: Boolean(answer),
+        authorized,
+        maxPages: 8,
+        maxRetries: 2,
+        autopilot: () => db.autopilot(),
+        readStep: async (stepIdx) => {
+          const curSnap = stepIdx === 0 ? firstStepSnap : await snapshot(page);
+          const { ctrl, actionKind } = await classifyControl();
+          lastCtrl = ctrl;
+          return { snap: curSnap, actionKind };
+        },
+        fillStep: async (answers) => {
+          for (const ans of answers.filter((x) => x.by === "model" && x.value === undefined)) {
+            const got = answer
+              ? await answer({ question: deidentify(ans.field.label, profile ?? {}), options: ans.field.options ?? [], resume: deidentify(resume, profile ?? {}), written: ans.written }).catch(() => null)
+              : null;
+            if (got !== null && got !== undefined && got !== "" && (!ans.field.options?.length || ans.field.options.includes(got))) {
+              ans.value = got;
+            }
+          }
+          if (answers.some((x) => x.value === undefined)) return -1;
+          return fillAnswers(page, answers);
+        },
+        verifyStep: () => verifyForm(page),
+        pressNext: async () => {
+          if (!lastCtrl) throw new Error("missing_next_control");
+          await lastCtrl.click({ timeout: 10000 });
+          await page.waitForLoadState("domcontentloaded", { timeout: 15000 }).catch(() => {});
+          await page.waitForTimeout(400);
+        },
+      });
+      c.progress.push(assessmentProgress({ assessment: a, pagesCompleted: multi.pagesCompleted, totalFieldsAnswered: multi.totalFieldsAnswered, retries: multi.retries, now: now().getTime() }));
+      if (multi.pagesCompleted > 1) c.multiPage++;
+      if (multi.outcome === "stopped") { c.stopped++; await giveBack(); task = null; break; }
+      if (multi.outcome === "done") {
+        bump(c.reasons, multi.reason);
+        await giveBack(); task = null;
+        await db.complete(a, { status: "completed", completed_at: now().toISOString(), completed_by: "provider_page" });
+        if (await db.resume(a)) c.resumed++;
+        continue;
+      }
+      if (multi.outcome !== "ready_to_submit") {
+        c.handoff++; bump(c.reasons, multi.reason || "could_not_fill");
+        await giveBack(); task = null;
+        await db.handOff(a, { ...(multi.lastPlan ?? plan), reason: multi.reason || "could_not_fill" });
+        continue;
+      }
+      const finalPlan = multi.lastPlan ?? plan;
+      const finalSnap = multi.lastSnap ?? snap;
+      finalPlan.method === "agent" ? c.agent++ : c.filled++;
+      const control = lastCtrl ?? (await submitControl(page));
+      if (!control) { c.handoff++; bump(c.reasons, "no_submit"); await giveBack(); task = null; await db.handOff(a, { ...finalPlan, reason: "no_submit" }); continue; }
       const off = await beforePress(job);
-      if (off) { heldPress(job, off); c.handoff++; bump(c.reasons, "outbound_held"); await giveBack(); task = null; await db.handOff(a, { ...plan, reason: "outbound_held" }); continue; }
+      if (off) { heldPress(job, off); c.handoff++; bump(c.reasons, "outbound_held"); await giveBack(); task = null; await db.handOff(a, { ...finalPlan, reason: "outbound_held" }); continue; }
       // closure REL (formverify.mjs): the page read back before the gate; a required field still empty is the person's, never pressed.
-      if (!(await verifyForm(page)).ok) { c.handoff++; bump(c.reasons, "readback_held"); await giveBack(); task = null; await db.handOff(a, { ...plan, reason: "could_not_fill" }); continue; }
+      if (!(await verifyForm(page)).ok) { c.handoff++; bump(c.reasons, "readback_held"); await giveBack(); task = null; await db.handOff(a, { ...finalPlan, reason: "could_not_fill" }); continue; }
       // cert/assess: STOP read again at the press itself (begin_submit reads it in the database as well).
       if ((await db.autopilot()) !== true) { c.stopped++; await giveBack(); task = null; break; }
       const verdict = await db.beginSubmit(task.id);
@@ -223,16 +318,16 @@ export async function runLane({ db, context, mode = "off", limit = 3, profile = 
       await page.waitForTimeout(600);
       const after = await page.evaluate(() => document.body?.innerText?.slice(0, 8000) ?? "").catch(() => "");
       // Thanks the page already said before Submit is not a confirmation.
-      const confirmed = confirmedAfter(after) && !confirmedAfter(snap.text);
+      const confirmed = confirmedAfter(after) && !confirmedAfter(finalSnap.text);
       confirmed ? c.confirmed++ : c.unconfirmed++;
       const at = now().toISOString();
       // The written permission the completion rests on: the invitation's, kept on the record, and the page's own words, hashed.
       let host = null;
-      try { host = new URL(snap.url).hostname; } catch { host = null; }
-      const evidence = plan.method === "agent" ? mergeEvidence(a.permission_evidence, await evidenceFrom(snap.text, "provider_page", host, now())) : [];
+      try { host = new URL(finalSnap.url).hostname; } catch { host = null; }
+      const evidence = finalPlan.method === "agent" ? mergeEvidence(a.permission_evidence, await evidenceFrom(finalSnap.text, "provider_page", host, now())) : [];
       await db.finishJob(task.id, confirmed);
       task = null;
-      await db.complete(a, { ...completionPatch({ plan, evidence, at, confirmed, method: plan.method }), ...(plan.method === "agent" ? { permission_evidence: evidence } : {}) }, plan);
+      await db.complete(a, { ...completionPatch({ plan: finalPlan, evidence, at, confirmed, method: finalPlan.method }), ...(finalPlan.method === "agent" ? { permission_evidence: evidence } : {}) }, finalPlan);
       if (confirmed && (await db.resume(a))) c.resumed++;
     } finally {
       await giveBack();
@@ -319,6 +414,8 @@ export async function restDb(env = process.env, fetchImpl = fetch) {
       await patch(`assessments?id=eq.${a.id}`, { resumed_at: new Date().toISOString() });
       return true;
     },
+    completedAssessments: async () => (await req("assessments?select=id,provider_key,test_kind,status,completed_at&status=eq.completed&limit=100")).rows ?? [],
+    questionZeroAnswers: async () => (await req("answers?select=question_key,answer&limit=500")).rows ?? [],
   };
 }
 

@@ -43,6 +43,9 @@ export const SYSTEMS = {
   eightfold: /^([a-z0-9-]+)\.eightfold\.ai$/i,
   breezy: /^([a-z0-9-]+)\.breezy\.hr$/i,
   personio: /^([a-z0-9-]+)\.jobs\.personio\.(?:de|com)$/i,
+  icims: /^(?:careers-|jobs-)?([a-z0-9-]+)\.icims\.com$/i,
+  avature: /^([a-z0-9-]+)\.avature\.net$/i,
+  cornerstone: /^([a-z0-9-]+)\.csod\.com$/i,
 };
 
 /**
@@ -62,6 +65,19 @@ export function pathBoardOf(url) {
   if (m) return { ats: "paylocity", sub: m[1].toLowerCase(), host: `recruiting.paylocity.com/${m[1].toLowerCase()}` };
   m = u.match(/ats\.rippling\.com\/([a-z0-9][a-z0-9_-]{1,60})\/jobs(?=[/?#]|$)/i);
   if (m && !/^(api|v1|v2|board|static|assets)$/i.test(m[1])) return { ats: "rippling", sub: m[1].toLowerCase(), host: `ats.rippling.com/${m[1].toLowerCase()}` };
+  m = u.match(/workforcenow\.adp\.com\/mascsr\/default\/mdf\/recruitment\/recruitment\.html\?[^#]*cid=([0-9a-f-]{36})/i);
+  if (m) {
+    const cc = u.match(/ccId=([a-z0-9_-]+)/i)?.[1] ?? null;
+    return { ats: "adp", sub: m[1].toLowerCase(), site: cc, host: `workforcenow.adp.com/${m[1].toLowerCase()}` };
+  }
+  m = u.match(/recruiting\d*\.ultipro\.com\/([a-z0-9]+)\/JobBoard\/([0-9a-f-]{36})/i);
+  if (m) return { ats: "ukg", sub: m[1], site: m[2].toLowerCase(), host: `recruiting.ultipro.com/${m[1]}` };
+  m = u.match(/jobs\.dayforcehcm\.com\/(?:en-[a-z]{2}\/)?([a-z0-9_-]+)\/([a-z0-9_-]+)/i);
+  if (m) return { ats: "dayforce", sub: m[1].toLowerCase(), site: m[2], host: `jobs.dayforcehcm.com/${m[1].toLowerCase()}/${m[2]}` };
+  m = u.match(/([a-z0-9-]+\.taleo\.net)\/([^?#\s]+)/i);
+  if (m) return { ats: "taleo", sub: m[1].toLowerCase(), site: m[2], host: m[1].toLowerCase() };
+  m = u.match(/sjobs\.brassring\.com\/TGnewUI\/Search\/[^#]*partnerid=(\d+)[^#]*siteid=(\d+)/i);
+  if (m) return { ats: "brassring", sub: m[1], site: m[2], host: `sjobs.brassring.com/${m[1]}/${m[2]}` };
   return null;
 }
 
@@ -179,6 +195,195 @@ export function readPaylocity(html) {
       remote: j.IsRemote === true || /\bremote\b/i.test(`${j.JobTitle} ${j.LocationName ?? ""}`),
       country: loc.Country ?? loc.CountryCode ?? null,
       posted_at: isoOr(j.PublishedDate),
+    };
+  });
+}
+
+/** iCIMS: public careers search HTML / JSON-LD (`https://{host}/jobs/search?in_iframe=1`). */
+export function readIcims(htmlOrJson, host) {
+  const out = [];
+  if (htmlOrJson && typeof htmlOrJson === "object") {
+    const list = Array.isArray(htmlOrJson.jobs) ? htmlOrJson.jobs : Array.isArray(htmlOrJson) ? htmlOrJson : [];
+    for (const j of list) {
+      const title = String(j?.title ?? j?.Title ?? "").trim();
+      const id = String(j?.id ?? j?.jobId ?? "").trim();
+      const url = j?.url ?? (id ? `https://${host}/jobs/${encodeURIComponent(id)}/job` : null);
+      if (!title || !url) continue;
+      const loc = String(j?.location ?? j?.Location ?? "").trim() || null;
+      out.push({ id: id || url, url, title, location: loc, remote: /\bremote\b/i.test(`${title} ${loc ?? ""}`), country: null, posted_at: isoOr(j?.postedDate ?? j?.posted_at) });
+    }
+    return out;
+  }
+  const text = String(htmlOrJson ?? "");
+  const seen = new Set();
+  const re = /href="([^"]*\/jobs\/(\d+)\/[^"]*)"[^>]*>([\s\S]*?)<\/a>/gi;
+  for (const m of text.matchAll(re)) {
+    const id = m[2];
+    const title = plain(m[3]).replace(/^Job Title\s*/i, "").trim();
+    if (!title || title.length < 3 || seen.has(id)) continue;
+    seen.add(id);
+    const rawHref = m[1].replace(/&amp;/g, "&");
+    const url = /^https?:\/\//i.test(rawHref) ? rawHref : `https://${host}${rawHref.startsWith("/") ? "" : "/"}${rawHref}`;
+    out.push({ id, url, title, location: null, remote: /\bremote\b/i.test(title), country: null, posted_at: null });
+  }
+  return out;
+}
+
+/** ADP WorkforceNow: public career center requisitions JSON (`jobRequisitions`). */
+export function readAdp(json, cid, ccId = "19000101_000001") {
+  const rows = Array.isArray(json?.jobRequisitions) ? json.jobRequisitions : [];
+  return rows.filter((r) => r && r.requisitionTitle).map((r) => {
+    const id = String(r.clientRequisitionID ?? r.itemID ?? "").trim();
+    const locObj = Array.isArray(r.requisitionLocations) ? r.requisitionLocations[0] : null;
+    const addr = locObj?.address ?? {};
+    const location = place(addr.cityName, addr.countrySubdivisionLevel1?.codeValue) || String(locObj?.nameCode?.shortName ?? "").trim() || null;
+    const url = `https://workforcenow.adp.com/mascsr/default/mdf/recruitment/recruitment.html?cid=${encodeURIComponent(String(cid))}&ccId=${encodeURIComponent(String(ccId))}&jobId=${encodeURIComponent(id)}&lang=en_US`;
+    const title = String(r.requisitionTitle).trim();
+    return {
+      id: id || title,
+      url,
+      title,
+      location,
+      remote: /\bremote\b/i.test(`${title} ${location ?? ""}`),
+      country: addr.countryCode ?? null,
+      posted_at: isoOr(r.postDate),
+    };
+  });
+}
+
+/** UKG / UltiPro: public OpportunitySearch JSON (`opportunities`). */
+export function readUkg(json, host, boardId) {
+  const rows = Array.isArray(json?.opportunities) ? json.opportunities : [];
+  return rows.filter((r) => r && r.Id && r.Title).map((r) => {
+    const locObj = Array.isArray(r.Locations) ? r.Locations[0] : null;
+    const addr = locObj?.Address ?? {};
+    const location = place(addr.City, addr.State?.Code) || String(locObj?.LocalizedDescription ?? "").trim() || null;
+    const title = String(r.Title).trim();
+    return {
+      id: String(r.Id),
+      url: `https://${host}/JobBoard/${encodeURIComponent(String(boardId))}/OpportunityDetail?opportunityId=${encodeURIComponent(String(r.Id))}`,
+      title,
+      location,
+      remote: /\bremote\b/i.test(`${title} ${location ?? ""}`),
+      country: addr.Country?.Code ?? null,
+      posted_at: isoOr(r.PostedDate),
+    };
+  });
+}
+
+/** Dayforce HCM: public CandidatePortal JSON (`Data` / `Postings`) or HTML links. */
+export function readDayforce(input, host) {
+  if (input && typeof input === "object") {
+    const rows = Array.isArray(input.Data) ? input.Data : Array.isArray(input.Postings) ? input.Postings : Array.isArray(input) ? input : [];
+    return rows.filter((r) => r && (r.JobTitle || r.Title)).map((r) => {
+      const id = String(r.JobPostingId ?? r.Id ?? r.RequisitionId ?? "").trim();
+      const title = String(r.JobTitle ?? r.Title).trim();
+      const location = String(r.Location ?? r.PrimaryLocation ?? "").trim() || null;
+      const url = r.ApplyUrl ?? r.Url ?? `https://jobs.dayforcehcm.com/${host}/Posting/View/${encodeURIComponent(id)}`;
+      return {
+        id: id || url,
+        url,
+        title,
+        location,
+        remote: r.IsRemote === true || /\bremote\b/i.test(`${title} ${location ?? ""}`),
+        country: r.Country ?? null,
+        posted_at: isoOr(r.DatePosted ?? r.PostedDate),
+      };
+    });
+  }
+  const out = [];
+  const seen = new Set();
+  for (const m of String(input ?? "").matchAll(/href="([^"]*\/Posting\/View\/(\d+)[^"]*)"[^>]*>([\s\S]*?)<\/a>/gi)) {
+    const id = m[2];
+    const title = plain(m[3]);
+    if (!title || seen.has(id)) continue;
+    seen.add(id);
+    const url = /^https?:\/\//i.test(m[1]) ? m[1] : `https://jobs.dayforcehcm.com${m[1].startsWith("/") ? "" : "/"}${m[1]}`;
+    out.push({ id, url, title, location: null, remote: /\bremote\b/i.test(title), country: null, posted_at: null });
+  }
+  return out;
+}
+
+/** Taleo (Business Edition & Enterprise): public requisition list JSON or HTML. */
+export function readTaleo(input, host) {
+  if (input && typeof input === "object") {
+    const rows = Array.isArray(input.requisitionList) ? input.requisitionList : Array.isArray(input.jobs) ? input.jobs : [];
+    return rows.filter((r) => r && (r.column?.[0] || r.title)).map((r) => {
+      const id = String(r.contestNo ?? r.jobId ?? r.id ?? "").trim();
+      const title = String(r.title ?? r.column?.[0] ?? "").trim();
+      const location = String(r.location ?? r.column?.[1] ?? "").trim() || null;
+      const url = r.url ?? `https://${host}/careersection/jobdetail.ftl?job=${encodeURIComponent(id)}`;
+      return { id: id || url, url, title, location, remote: /\bremote\b/i.test(`${title} ${location ?? ""}`), country: null, posted_at: isoOr(r.postedDate) };
+    });
+  }
+  const out = [];
+  const seen = new Set();
+  for (const m of String(input ?? "").matchAll(/href="([^"]*(?:jobdetail\.ftl|viewRequisition)[^"]*rid=(\d+)[^"]*)"[^>]*>([\s\S]*?)<\/a>/gi)) {
+    const id = m[2];
+    const title = plain(m[3]);
+    if (!title || seen.has(id)) continue;
+    seen.add(id);
+    const rawHref = m[1].replace(/&amp;/g, "&");
+    const url = /^https?:\/\//i.test(rawHref) ? rawHref : `https://${host}${rawHref.startsWith("/") ? "" : "/"}${rawHref}`;
+    out.push({ id, url, title, location: null, remote: /\bremote\b/i.test(title), country: null, posted_at: null });
+  }
+  return out;
+}
+
+/** Avature: public `/careers/SearchJobs` HTML postings. */
+export function readAvature(html, host) {
+  const out = [];
+  const seen = new Set();
+  for (const m of String(html ?? "").matchAll(/href="([^"]*\/careers\/JobDetail\/[^"]*\/(\d+)[^"]*)"[^>]*>([\s\S]*?)<\/a>/gi)) {
+    const id = m[2];
+    const title = plain(m[3]);
+    if (!title || title.length < 3 || seen.has(id)) continue;
+    seen.add(id);
+    const rawHref = m[1].replace(/&amp;/g, "&");
+    const url = /^https?:\/\//i.test(rawHref) ? rawHref : `https://${host}${rawHref.startsWith("/") ? "" : "/"}${rawHref}`;
+    out.push({ id, url, title, location: null, remote: /\bremote\b/i.test(title), country: null, posted_at: null });
+  }
+  return out;
+}
+
+/** BrassRing / Kenexa: public `ProcessSortAndShowMoreJobs` JSON (`Jobs.Job`). */
+export function readBrassRing(json) {
+  const rows = Array.isArray(json?.Jobs?.Job) ? json.Jobs.Job : Array.isArray(json?.jobs) ? json.jobs : [];
+  return rows.map((r) => {
+    const qMap = new Map((r.Questions ?? []).map((q) => [String(q.QuestionName ?? "").toLowerCase(), String(q.Value ?? "").trim()]));
+    const title = qMap.get("jobtitle") ?? r.Title ?? "";
+    const url = String(r.Link ?? r.url ?? "").trim();
+    if (!title || !url) return null;
+    const location = qMap.get("location") ?? qMap.get("city") ?? null;
+    return {
+      id: String(qMap.get("reqid") ?? r.Id ?? url),
+      url,
+      title,
+      location,
+      remote: /\bremote\b/i.test(`${title} ${location ?? ""}`),
+      country: qMap.get("country") ?? null,
+      posted_at: isoOr(qMap.get("lastupdated") ?? r.PostedDate),
+    };
+  }).filter(Boolean);
+}
+
+/** Cornerstone OnDemand (CSOD): public career site JSON (`Data.Requisitions`). */
+export function readCornerstone(json, host) {
+  const rows = Array.isArray(json?.Data?.Requisitions) ? json.Data.Requisitions : Array.isArray(json?.requisitions) ? json.requisitions : [];
+  return rows.filter((r) => r && (r.Title || r.displayJobTitle)).map((r) => {
+    const id = String(r.RequisitionId ?? r.id ?? "").trim();
+    const title = String(r.Title ?? r.displayJobTitle).trim();
+    const locObj = Array.isArray(r.Locations) ? r.Locations[0] : null;
+    const location = place(locObj?.City, locObj?.State) || String(r.Location ?? "").trim() || null;
+    const url = r.ApplyUrl ?? `https://${host}/ux/ats/careersite/1/home/requisition/${encodeURIComponent(id)}`;
+    return {
+      id: id || url,
+      url,
+      title,
+      location,
+      remote: r.IsRemote === true || /\bremote\b/i.test(`${title} ${location ?? ""}`),
+      country: locObj?.Country ?? null,
+      posted_at: isoOr(r.PostingDate ?? r.PostedDate),
     };
   });
 }

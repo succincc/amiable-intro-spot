@@ -34,7 +34,7 @@ export const validateExternalAccount = createServerFn({ method: "POST" })
   })
   .handler(async ({ context, data }) => {
     const { refreshMemberTokenIfNeeded } = await import("@/lib/external-accounts.server");
-    return refreshMemberTokenIfNeeded(context.supabase, data.provider);
+    return refreshMemberTokenIfNeeded(context.userId, data.provider);
   });
 
 export const disconnectExternalAccount = createServerFn({ method: "POST" })
@@ -45,7 +45,7 @@ export const disconnectExternalAccount = createServerFn({ method: "POST" })
   })
   .handler(async ({ context, data }) => {
     const { revokeMemberConnection } = await import("@/lib/external-accounts.server");
-    return revokeMemberConnection(context.supabase, data.provider);
+    return revokeMemberConnection(context.userId, data.provider);
   });
 
 export const setExternalAccountPrefs = createServerFn({ method: "POST" })
@@ -61,18 +61,9 @@ export const setExternalAccountPrefs = createServerFn({ method: "POST" })
     },
   )
   .handler(async ({ context, data }) => {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const db = context.supabase as any;
-    const patch: Record<string, unknown> = {
-      updated_at: new Date().toISOString(),
-      apply_enabled: false, // never enabled until provider authorization is verified
-    };
-    if (typeof data.search_enabled === "boolean") patch["search_enabled"] = data.search_enabled;
-    if (typeof data.respect_autopilot === "boolean") patch["respect_autopilot"] = data.respect_autopilot;
-    const { error } = await db
-      .from("external_account_connections")
-      .update(patch)
-      .eq("provider", data.provider);
-    if (error) throw new Error(error.message);
-    return { ok: true };
+    const { updateMemberExternalAccountPrefs } = await import("@/lib/external-accounts.server");
+    return updateMemberExternalAccountPrefs(context.userId, data.provider, {
+      ...(typeof data.search_enabled === "boolean" ? { search_enabled: data.search_enabled } : {}),
+      ...(typeof data.respect_autopilot === "boolean" ? { respect_autopilot: data.respect_autopilot } : {}),
+    });
   });

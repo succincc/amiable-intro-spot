@@ -234,14 +234,22 @@ export async function exchangeOAuthCode(
   };
 }
 
+async function adminClient(): Promise<any> {
+  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  return supabaseAdmin;
+}
+
 export async function refreshMemberTokenIfNeeded(
-  supabase: any,
+  userId: string,
   provider: ExternalProviderId,
   fetchImpl: typeof fetch = fetch,
+  dbOverride?: any,
 ): Promise<{ ok: boolean; refreshed: boolean; status: ExternalAccountStatus; error?: string }> {
-  const { data: row } = await supabase
+  const db = dbOverride ?? (await adminClient());
+  const { data: row } = await db
     .from("external_account_connections")
     .select("status,access_token,refresh_token,token_expires_at,scopes")
+    .eq("user_id", userId)
     .eq("provider", provider)
     .maybeSingle();
   if (!row || row.status !== "connected") {
@@ -249,17 +257,19 @@ export async function refreshMemberTokenIfNeeded(
   }
   const nowIso = new Date().toISOString();
   if (!needsTokenRefresh(row.token_expires_at)) {
-    await supabase
+    await db
       .from("external_account_connections")
       .update({ last_validated_at: nowIso, last_error: null, updated_at: nowIso })
+      .eq("user_id", userId)
       .eq("provider", provider);
     return { ok: true, refreshed: false, status: "connected" };
   }
   const cfg = providerRuntimeConfig(provider);
   if (!row.refresh_token || !cfg.tokenEndpoint || !cfg.clientId) {
-    await supabase
+    await db
       .from("external_account_connections")
       .update({ status: "expired", last_error: "Token expired and cannot be refreshed automatically.", updated_at: nowIso })
+      .eq("user_id", userId)
       .eq("provider", provider);
     return { ok: false, refreshed: false, status: "expired", error: "Token expired" };
   }
@@ -278,16 +288,17 @@ export async function refreshMemberTokenIfNeeded(
   const json: any = await res.json().catch(() => ({}));
   if (!res.ok || !json?.access_token) {
     const msg = String(json?.error_description ?? json?.error ?? `Refresh HTTP ${res.status}`).slice(0, 180);
-    await supabase
+    await db
       .from("external_account_connections")
       .update({ status: "expired", last_error: msg, updated_at: nowIso })
+      .eq("user_id", userId)
       .eq("provider", provider);
     return { ok: false, refreshed: false, status: "expired", error: msg };
   }
   const expiresAt = Number.isFinite(Number(json.expires_in))
     ? new Date(Date.now() + Number(json.expires_in) * 1000).toISOString()
     : null;
-  await supabase
+  await db
     .from("external_account_connections")
     .update({
       status: "connected",
@@ -300,18 +311,88 @@ export async function refreshMemberTokenIfNeeded(
       last_error: null,
       updated_at: nowIso,
     })
+    .eq("user_id", userId)
     .eq("provider", provider);
   return { ok: true, refreshed: true, status: "connected" };
 }
 
+/**
+ * Server-only helper to resolve a member's unsealed OAuth bearer token for a
+ * supported discovery adapter. Enforces status === "connected", search_enabled,
+ * and START/STOP autopilot when respect_autopilot is true.
+ */
+export async function getMemberExternalBearerToken(
+  userId: string,
+  provider: ExternalProviderId,
+  { autopilotOn = true, fetchImpl = fetch, dbOverride }: { autopilotOn?: boolean; fetchImpl?: typeof fetch; dbOverride?: any } = {},
+): Promise<{ ok: boolean; token: string | null; reason: string; scopes: string[] }> {
+  const db = dbOverride ?? (await adminClient());
+  const { data: row } = await db
+    .from("external_account_connections")
+    .select("status,access_token,refresh_token,token_expires_at,scopes,search_enabled,respect_autopilot")
+    .eq("user_id", userId)
+    .eq("provider", provider)
+    .maybeSingle();
+  if (!row || row.status !== "connected") {
+    return { ok: false, token: null, reason: row?.status ?? "disconnected", scopes: [] };
+  }
+  if (row.respect_autopilot !== false && !autopilotOn) {
+    return { ok: false, token: null, reason: "autopilot_stopped", scopes: [] };
+  }
+  if (!row.search_enabled) {
+    return { ok: false, token: null, reason: "search_disabled", scopes: [] };
+  }
+  if (needsTokenRefresh(row.token_expires_at)) {
+    const ref = await refreshMemberTokenIfNeeded(userId, provider, fetchImpl, db);
+    if (!ref.ok) return { ok: false, token: null, reason: ref.status, scopes: [] };
+    const { data: updated } = await db
+      .from("external_account_connections")
+      .select("access_token,scopes")
+      .eq("user_id", userId)
+      .eq("provider", provider)
+      .maybeSingle();
+    if (!updated?.access_token) return { ok: false, token: null, reason: "missing_token", scopes: [] };
+    const plain = await unsealSecret(updated.access_token, `external_account_connections.${provider}.access_token`);
+    return { ok: true, token: plain, reason: "refreshed", scopes: Array.isArray(updated.scopes) ? updated.scopes : [] };
+  }
+  if (!row.access_token) return { ok: false, token: null, reason: "missing_token", scopes: [] };
+  const plain = await unsealSecret(row.access_token, `external_account_connections.${provider}.access_token`);
+  return { ok: true, token: plain, reason: "connected", scopes: Array.isArray(row.scopes) ? row.scopes : [] };
+}
+
+export async function updateMemberExternalAccountPrefs(
+  userId: string,
+  provider: ExternalProviderId,
+  prefs: { search_enabled?: boolean; respect_autopilot?: boolean },
+  dbOverride?: any,
+): Promise<{ ok: boolean }> {
+  const db = dbOverride ?? (await adminClient());
+  const patch: Record<string, unknown> = {
+    updated_at: new Date().toISOString(),
+    apply_enabled: false, // server-enforced: never enabled without verified provider authorization
+  };
+  if (typeof prefs.search_enabled === "boolean") patch["search_enabled"] = prefs.search_enabled;
+  if (typeof prefs.respect_autopilot === "boolean") patch["respect_autopilot"] = prefs.respect_autopilot;
+  const { error } = await db
+    .from("external_account_connections")
+    .update(patch)
+    .eq("user_id", userId)
+    .eq("provider", provider);
+  if (error) throw new Error(error.message);
+  return { ok: true };
+}
+
 export async function revokeMemberConnection(
-  supabase: any,
+  userId: string,
   provider: ExternalProviderId,
   fetchImpl: typeof fetch = fetch,
+  dbOverride?: any,
 ): Promise<{ ok: boolean }> {
-  const { data: row } = await supabase
+  const db = dbOverride ?? (await adminClient());
+  const { data: row } = await db
     .from("external_account_connections")
     .select("access_token,refresh_token")
+    .eq("user_id", userId)
     .eq("provider", provider)
     .maybeSingle();
   const cfg = providerRuntimeConfig(provider);
@@ -333,8 +414,9 @@ export async function revokeMemberConnection(
     }
   }
   const nowIso = new Date().toISOString();
-  await supabase.from("external_account_connections").upsert(
+  await db.from("external_account_connections").upsert(
     {
+      user_id: userId,
       provider,
       status: "revoked",
       access_token: null,

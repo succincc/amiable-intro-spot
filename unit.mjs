@@ -14788,9 +14788,9 @@ if (process.features?.typescript) {
   const fs = await import("node:fs");
   const all = SB.loadSeed();
   const sys = all.reduce((a, b) => ({ ...a, [b.ats]: (a[b.ats] ?? 0) + 1 }), {});
-  check("seed boards: the list as adopted (28,096 deduplicated boards on systems read from companies; Recruitee left out), with its MIT notices", [
-    all.length, Object.fromEntries(Object.entries(sys).sort()), fs.readFileSync(new URL("./data/seedboards-NOTICE.txt", import.meta.url), "utf8").match(/MIT License/g)?.length, all.every((b) => b.ats !== "workday" || (b.pod && b.site)), SB.boardUrl({ ats: "workday", token: "acme", pod: "wd5", site: "Ext" }),
-  ], [28096, { ashby: 3433, greenhouse: 8403, lever: 4384, smartrecruiters: 84, workable: 2, workday: 11790 }, 2, true, "https://acme.wd5.myworkdayjobs.com/Ext"]);
+  check("seed boards: the list as adopted (115,437 deduplicated boards across 24 ATS platforms), with its MIT notices", [
+    all.length, Object.keys(sys).length, fs.readFileSync(new URL("./data/seedboards-NOTICE.txt", import.meta.url), "utf8").match(/MIT License/g)?.length, all.every((b) => b.ats !== "workday" || (b.pod && b.site)), SB.boardUrl({ ats: "workday", token: "acme", pod: "wd5", site: "Ext" }),
+  ], [115437, 24, 4, true, "https://acme.wd5.myworkdayjobs.com/Ext"]);
   const seed = [
     { ats: "greenhouse", token: "alpha", jobs: 5 }, { ats: "greenhouse", token: "beta", jobs: 50 }, { ats: "lever", token: "gamma", jobs: 9 }, { ats: "ashby", token: "Delta", jobs: 1 },
     { ats: "workday", token: "eps", pod: "wd1", site: "Ext", jobs: 7 }, { ats: "workday", token: "zeta", pod: null, site: null, jobs: 99 }, { ats: "recruitee", token: "eta", jobs: 80 },

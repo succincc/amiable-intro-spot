@@ -918,6 +918,13 @@
       "when": 1796335988786,
       "tag": "0130_external_account_connections",
       "breakpoints": true
+    },
+    {
+      "idx": 131,
+      "version": "7",
+      "when": 1796336998219,
+      "tag": "0131_external_account_security",
+      "breakpoints": true
     }
   ]
 }

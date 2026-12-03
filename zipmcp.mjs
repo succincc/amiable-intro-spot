@@ -377,7 +377,7 @@ export function searchTool(tools) {
  * not answer; a refusal (401, 403) and a limit (429, 503) are never asked
  * a second time here, and a line that dropped is asked once more.
  */
-export async function open(fetchImpl = fetch, { timeoutMs = 30_000, pause = (ms) => new Promise((r) => setTimeout(r, ms)) } = {}) {
+export async function open(fetchImpl = fetch, { timeoutMs = 30_000, pause = (ms) => new Promise((r) => setTimeout(r, ms)), bearerToken = null } = {}) {
   let session = null;
   let version = null;
   let id = 0;
@@ -392,6 +392,7 @@ export async function open(fetchImpl = fetch, { timeoutMs = 30_000, pause = (ms)
           "Content-Type": "application/json",
           Accept: "application/json, text/event-stream",
           "User-Agent": "ApplyNow",
+          ...(bearerToken ? { Authorization: `Bearer ${bearerToken}` } : {}),
           ...(session ? { "Mcp-Session-Id": session } : {}),
           ...(version ? { "MCP-Protocol-Version": version } : {}),
         },
@@ -464,9 +465,9 @@ export async function open(fetchImpl = fetch, { timeoutMs = 30_000, pause = (ms)
  * pause between calls; the first refusal or limit ends it (whatever was
  * read before it is kept, and the ending is the refusal's).
  */
-export async function runSearch({ titles = [], where = "", radius = 40, days = 30, employmentType = null, remote = null, salaryMin = null, pages = [0, 5], perPage = 5, maxCalls = 12, fetchImpl = fetch, pause = (ms) => new Promise((r) => setTimeout(r, ms)), pauseMs = 1200, timeoutMs = 30_000, onSchema = null } = {}) {
+export async function runSearch({ titles = [], where = "", radius = 40, days = 30, employmentType = null, remote = null, salaryMin = null, pages = [0, 5], perPage = 5, maxCalls = 12, bearerToken = null, fetchImpl = fetch, pause = (ms) => new Promise((r) => setTimeout(r, ms)), pauseMs = 1200, timeoutMs = 30_000, onSchema = null } = {}) {
   const t0 = Date.now();
-  const out = { outcome: "answered", http_status: 200, calls: 0, postings: 0, hits: [], ms: 0, tool: null, tools: [], said: null };
+  const out = { outcome: "answered", http_status: 200, calls: 0, postings: 0, hits: [], ms: 0, tool: null, tools: [], said: null, auth_mode: bearerToken ? "member_oauth" : "unauthenticated" };
   const end = (e) => {
     out.outcome = e instanceof ZipStop ? e.outcome : "error";
     out.http_status = e instanceof ZipStop ? e.status : 0;
@@ -474,7 +475,7 @@ export async function runSearch({ titles = [], where = "", radius = 40, days = 3
   };
   let mcp = null;
   try {
-    mcp = await open(fetchImpl, { timeoutMs, pause });
+    mcp = await open(fetchImpl, { timeoutMs, pause, bearerToken });
     out.tool = mcp.tool?.name ?? null;
     out.tools = mcp.tools;
     if (!mcp.tool) throw new ZipStop("no search tool offered", { status: 200, outcome: "no_tool" });

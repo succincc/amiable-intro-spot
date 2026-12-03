@@ -34,6 +34,12 @@ import fs from "node:fs";
 import { memberActAs } from "./enginecreds.mjs";
 
 export const SUPPORTED = ["workday", "greenhouse", "lever", "ashby", "smartrecruiters", "workable"];
+export const ALL_SUPPORTED = [
+  ...SUPPORTED,
+  "bamboohr", "paylocity", "icims", "adp", "ukg", "dayforce", "taleo",
+  "avature", "brassring", "cornerstone", "rippling", "breezy", "personio",
+  "jazzhr", "jobvite", "recruitee", "pinpoint", "teamtailor", "eightfold",
+];
 export const CAP = 200;
 /** quick.mjs reads new boards back over the freshness window only up to this many at once (BACKFILL_MAX). */
 export const MAX_CAP = 400;
@@ -58,6 +64,25 @@ export function boardUrl(b) {
     case "smartrecruiters": return `https://jobs.smartrecruiters.com/${t}`;
     case "workable": return `https://apply.workable.com/${t}/`;
     case "workday": return `https://${b.token}.${b.pod}.myworkdayjobs.com/${b.site}`;
+    case "bamboohr": return `https://${t}.bamboohr.com/careers`;
+    case "paylocity": return `https://recruiting.paylocity.com/Recruiting/Jobs/All/${t}`;
+    case "rippling": return `https://ats.rippling.com/${t}/jobs`;
+    case "breezy": return `https://${t}.breezy.hr/`;
+    case "personio": return `https://${t}.jobs.personio.${b.pod || "com"}/`;
+    case "jazzhr": return `https://${t}.applytojob.com/apply`;
+    case "jobvite": return `https://jobs.jobvite.com/${t}`;
+    case "recruitee": return `https://${t}.recruitee.com/`;
+    case "pinpoint": return `https://${t}.pinpointhq.com/`;
+    case "teamtailor": return `https://${t}.teamtailor.com/jobs`;
+    case "eightfold": return `https://${t}.eightfold.ai/careers`;
+    case "icims": return `https://${b.pod || `careers-${b.token}.icims.com`}/jobs/search`;
+    case "adp": return `https://workforcenow.adp.com/mascsr/default/mdf/recruitment/recruitment.html?cid=${t}${b.site ? `&ccId=${encodeURIComponent(b.site)}` : ""}`;
+    case "ukg": return `https://${b.pod || "recruiting.ultipro.com"}/${t}/JobBoard/${encodeURIComponent(b.site || "")}`;
+    case "dayforce": return `https://jobs.dayforcehcm.com/${t}/${encodeURIComponent(b.site || "CANDIDATEPORTAL")}`;
+    case "taleo": return `https://${b.pod || "taleo.net"}${b.token.startsWith("/") ? b.token : `/${b.token}`}`;
+    case "avature": return `https://${b.pod || `${b.token}.avature.net`}/careers`;
+    case "cornerstone": return `https://${b.pod || `${b.token}.csod.com`}/ux/ats/careersite/1/home`;
+    case "brassring": return `https://sjobs.brassring.com/TGnewUI/Search/Home/Home?partnerid=${t}&siteid=${encodeURIComponent(b.site || "")}`;
     default: return null;
   }
 }

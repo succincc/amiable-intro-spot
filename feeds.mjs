@@ -486,6 +486,12 @@ export async function zipSearch({ titles, excludes, where, tally, sources, confi
   const turn = Math.floor(Date.now() / (12 * 3_600_000));
   const startAt = titles.length ? (turn * 6) % titles.length : 0;
   const singleEmp = Array.isArray(config?.employment_types) && config.employment_types.length === 1 ? config.employment_types[0] : null;
+  // Optional per-member connected ZipRecruiter OAuth token (never confuses connection status with functional discovery).
+  let bearerToken = null;
+  if (typeof io.readExternalAuth === "function") {
+    const ext = await io.readExternalAuth("ziprecruiter").catch(() => null);
+    if (ext?.ok && ext.token) bearerToken = ext.token;
+  }
   const got = await io.search({
     titles: [...titles.slice(startAt), ...titles.slice(0, startAt)].slice(0, 6), where,
     radius: Number.isFinite(Number(config?.radius_miles)) ? Number(config.radius_miles) : 40,
@@ -493,6 +499,7 @@ export async function zipSearch({ titles, excludes, where, tally, sources, confi
     salaryMin: Number(config?.salary_floor) > 0 ? Number(config.salary_floor) : null,
     employmentType: singleEmp,
     maxCalls,
+    ...(bearerToken ? { bearerToken } : {}),
     // What the tool takes and what an answer is made of, by name and kind; never what is put in it.
     onSchema: (tool, result, rows) => {
       const props = tool.inputSchema?.properties ?? {};
