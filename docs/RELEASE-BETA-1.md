@@ -6,7 +6,7 @@ FULL GO for a controlled beta of 3–5 members. The evidence is in docs/genesis/
 
 | Part | Version | Where |
 |---|---|---|
-| Git tag | `beta-1-certified` → 70121677 | the permanent rollback point; branch `release/beta-1` starts at the same commit |
+| Rollback point | branch `release/beta-1` → 70121677 (pushed); tag `beta-1-certified` on the same commit (owner creates it: GitHub → Releases → Draft a new release → tag `beta-1-certified`, target `release/beta-1`; this session's proxy cannot create tags) | the certified tree |
 | Frontend (panel) | release marker `2026-12-03-a98ca2a65a89` | published by Lovable at 20:00 UTC from 4d178739 (marker commit fe577126). The panel sources at the tag are byte-identical: the marker is a hash of them |
 | Backend (panel server functions) | same tree as the frontend | `src/lib/*.functions.ts`, deployed with the panel |
 | Database | 133 migrations, the last `20261213141500_assess_never_show.sql` | all applied in production (prodcheck 43/43); rollout list docs/LOVABLE-ACTIVATION.md rows 1–34 |
@@ -31,12 +31,12 @@ and documents: nothing a member or the engine runs.
 3. **Database changes stay additive and idempotent** (no drop, rename or type change of a certified column). That keeps a
    rollback of code safe without a database rollback.
 4. Hotfixes to the beta go on `release/beta-1` first, then merge to `main`.
-5. Owner step (needs repository admin; Settings → Rules → Rulesets): protect tags matching `beta-*` from deletion and
-   update. Optional: require the `checks` workflow on `main`.
+5. Owner step (needs repository admin; Settings → Rules → Rulesets): protect `release/*` branches and `beta-*` tags from
+   deletion and force-push. Optional: require the `checks` workflow on `main`.
 
 ## Rollback procedure
 1. **Panel**: in Lovable, restore the version published at 20:00 UTC on 3 Dec 2026, or put the tag's tree back on `main`:
-   `git checkout main && git rm -r -q . && git checkout beta-1-certified -- . && git commit -m "Roll back to beta-1" && git push`
+   `git checkout main && git rm -r -q . && git checkout release/beta-1 -- . && git commit -m "Roll back to beta-1" && git push`
    (the `git rm` also removes files added after the tag),
    then ask Lovable to publish. Confirm: `prodcheck` (Actions → prodcheck → Run, saves=1) shows the live marker
    `2026-12-03-a98ca2a65a89` and 43/43.
