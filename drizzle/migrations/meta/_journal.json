@@ -890,6 +890,13 @@
       "when": 1796304805618,
       "tag": "0126_20261213120000_ai_consent_shared_intel",
       "breakpoints": true
+    },
+    {
+      "idx": 127,
+      "version": "7",
+      "when": 1796316622366,
+      "tag": "0127_20261213140000_member_setup",
+      "breakpoints": true
     }
   ]
 }
