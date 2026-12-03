@@ -14364,11 +14364,11 @@ if (process.features?.typescript) {
     [EP.RESEARCH_VERSION, EP.RESEARCH_MARK, EP.researchVersion(asked("no published address found")), EP.researchVersion(asked("researched 2026-12-02: x")), EP.researchVersion(asked("researched 2026-12-02 (2): x")), EP.researchVersion(asked(`researched 2026-12-02 ${EP.RESEARCH_MARK}: x`))],
     [EP.mayRevisit(asked("researched 2026-12-03 (2): no published address found"), day), EP.mayRevisit(asked(`researched 2026-12-03 ${EP.RESEARCH_MARK}: no published address found`), day), EP.mayRevisit(asked(`researched 2026-10-01 ${EP.RESEARCH_MARK}: x`), day),
       EP.mayRevisit({ status: "declined", reason: "researched 2026-12-03 (2): x" }, day), EP.mayRevisit({ status: "confirmed", reason: "researched 2026-12-03 (2): x" }, day), EP.mayRevisit({ status: "resolved", reason: "researched 2026-12-03 (2): x" }, day)],
-    [first.counts.todo, first.counts.revisited, first.counts.asked, /^researched 2026-12-03 \(3\): /.test(markAfter), writes.filter((w) => w[0] === "PATCH").map((w) => w[1])],
+    [first.counts.todo, first.counts.revisited, first.counts.asked, /^researched 2026-12-03 \(4\): /.test(markAfter), writes.filter((w) => w[0] === "PATCH").map((w) => w[1])],
     [second.counts.todo, second.counts.revisited, second.note],
     [stored[1].status, stored[1].reason, stored[2].status, stored[2].street],
   ], [
-    [3, "(3)", 1, 1, 2, 3],
+    [4, "(4)", 1, 1, 2, 4],
     [true, false, true, false, false, false],
     [1, 1, 1, true, [key("Nowhere Works")]],
     [0, 0, "nothing to research"],

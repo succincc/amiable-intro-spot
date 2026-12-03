@@ -63,7 +63,8 @@ export function overturePlaces(want, { run = spawnSync, seconds = 200 } = {}) {
 //          2  discovery (employerfind.mjs), as first released (asr/exe, 84f5376)
 //          3  the reason codes and the fixes of rehearsal 47040530190 (asr/exe4: address pages, a 403 home's locator,
 //             one place in its spellings)
-export const RESEARCH_VERSION = 3;
+//          4  one address in the town resolved however many candidates share it; apostrophes folded (asr/exe6)
+export const RESEARCH_VERSION = 4;
 export const RESEARCH_MARK = `(${RESEARCH_VERSION})`;
 
 /** The method version a row was asked by: 1 for a row with no mark (or no research), its mark otherwise. */
