@@ -3,7 +3,7 @@
 Paste the steps in order. Each step is self-contained. Never apply `20261201150000_urgent_notices_live`.
 
 **Status (11:35 UTC, 3 Dec):** steps 1–6 are DONE and verified (Lovable bab3aa72: #29 and #26 identical to the repository
-files; the header shows only loaded state). **Step 7 is the only open Lovable step.** Step 8 is publish.
+files; the header shows only loaded state). **All Lovable steps (1–10) are DONE** (bab3aa72, 884a882a, 11833b4d). No Lovable step is open.
 
 The exact text of steps 2 to 5 lives in `docs/completion/asr-life3-lovable.md` (agent LIFE3). Lovable can read
 that file from the repository. Steps 1 and 6 are below in full.
@@ -19,7 +19,7 @@ that file from the repository. Steps 1 and 6 are below in full.
 | 7 | "Confirm these once": foundational facts with release counts (Questions page and onboarding) | interface |
 | 8 | Publish the latest main again (after step 7) | publish |
 | 9 | Member's own Anthropic key: migration + Resumes card field (DONE, 884a882a) | database + interface |
-| 10 | Per-workload consent for the member's own key + shared intelligence: migration 20261213120000 + Resumes card checkboxes | database + interface |
+| 10 | Per-workload consent for the member's own key + shared intelligence: migration 20261213120000 + Resumes card checkboxes (DONE, 11833b4d) | database + interface |
 
 Already done tonight:
 - migration #28 `20261212100000_employer_address_evidence` (applied; verification all true);

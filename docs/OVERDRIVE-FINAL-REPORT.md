@@ -316,3 +316,5 @@ The binding constraint is the owner's answers (resume_complete alone holds 191+)
 2. The owner's START when ready.
 
 **Open by design (separate, not blocking):** NEXUS 3 wires the router system-wide and persists shared intelligence. It is behaviour-preserving, and paid use stays off by default.
+
+**Certified (13:50 UTC):** main CI green on every job for the final engine head 8e0ab919 (47114547815) and db66536a (47112012409). NEXUS 3 (a71dc529) merged; Lovable step 10 (11833b4d) published. Final Ascension is closed.
