@@ -69,6 +69,7 @@ export function formMarkers(snap = {}) {
     vendors.add(v);
     // reCAPTCHA's anchor at size=invisible and its challenge frame loaded unseen: a check that decides at the press.
     if (/size=invisible|\/bframe/i.test(String(u))) invisible = true;
+    else visible = true; // any other check frame (a checkbox at size=normal, a widget): taken as shown
   }
   for (const s of snap.scripts ?? []) { const v = name(s); if (v) { vendors.add(v); invisible = true; } }
   for (const f of snap.fields ?? []) { const v = name(f); if (v) { vendors.add(v); invisible = true; } }
@@ -109,6 +110,7 @@ export function atSubmit({ mode = "system", system = "", handoff = [], markers =
   if (!markers) return { press: false, why: "the form could not be read for checks: not pressed" };
   if (markers.visible) return { press: false, why: `a check is shown on the form (${markers.vendors.join("/")})` };
   if (markers.invisible) return { press: false, why: `the form carries a check that decides at the press (${markers.vendors.join("/")}, invisible)` };
+  if (!markers.none) return { press: false, why: `the form carries a check (${markers.vendors.join("/")})` };
   return { press: true, why: "no check of any kind on this employer's form" };
 }
 

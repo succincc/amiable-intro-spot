@@ -14493,6 +14493,8 @@ if (process.features?.typescript) {
     [mA.none, mA.invisible, mA.visible, mA.vendors.join()], [mC.none, mC.invisible, mC.visible], [mS.none, mS.visible, mS.vendors.join()],
   ], [[false, true, false, "recaptcha"], [true, false, false], [false, true, "hcaptcha"]]);
   const H = ["ashby", "bamboohr", "jazzhr"];
+  const mN = E.formMarkers({ frames: ["https://www.google.com/recaptcha/api2/anchor?ar=1&k=x&size=normal"] });
+  check("empwall: a visible checkbox frame is shown, and any marker at all is never pressed", [mN.visible, E.atSubmit({ mode: "employer", system: "ashby", handoff: ["ashby"], markers: { vendors: ["x"], visible: false, invisible: false, none: false } }).press], [true, false]);
   check("empwall: mode is today's unless said exactly", [E.handoffMode({}), E.handoffMode({ HANDOFF_MODE: "Employer" }), E.handoffMode({ HANDOFF_MODE: "employers" })], ["system", "employer", "system"]);
   const row = { ats: "ashby", company: "Acme  Co" };
   check("empwall: the claim holds the whole system in system mode, only walled employers in employer mode", [
