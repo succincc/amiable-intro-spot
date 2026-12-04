@@ -28,40 +28,15 @@
  */
 
 import { execFileSync } from "node:child_process";
-import { requirementTerms, coverage, isNamedTerm, showsTerm } from "./ats.mjs";
+import { requirementTerms, coverage, isNamedTerm, showsTerm, segmentPosting, dropBoilerplate } from "./ats.mjs";
 
 // ---------------------------------------------------------------------------
 // The posting, by what each part of it asks
 // ---------------------------------------------------------------------------
 
-const HEADINGS = [
-  ["required", /^(minimum |basic |required |essential |must[- ]have )?(qualifications?|requirements?|skills( and experience)?|experience)( required)?$|^what (you('|’)ll|you will|we('|’)re|you) (need|bring|looking for|have)|^who you are|^you (have|are|bring)|^must[- ]haves?|^requirements?|^minimum qualifications?|^basic qualifications?|^required (skills|experience|qualifications?)/i],
-  ["preferred", /^(preferred|desired|bonus|additional|nice[- ]to[- ]have|plus)( qualifications?| skills?| experience| points)?$|^nice to haves?|^bonus points|^(it('|’)s|it is) a plus|^preferred qualifications?|^extra credit|^even better if/i],
-  ["responsibilities", /^(key |core |primary |main )?(responsibilities|duties|accountabilities)|^what you('|’)ll do|^what you will do|^the role|^your (role|impact|day)|^in this role|^about the (role|job|position)/i],
-  ["excluded", /^(benefits|perks|compensation|salary|pay|what we offer|why (join|work)|about (us|the company|the team)|our (mission|values|story)|equal opportunity|eeo|how to apply|additional information)/i],
-];
-
-/**
- * A posting cut into its parts by its own headings. A posting with none is
- * one "body" part, and is then treated as required throughout: there is no
- * telling a must-have from a nice-to-have that the employer did not mark.
- */
-export function segmentPosting(posting) {
-  const parts = { required: "", preferred: "", responsibilities: "", body: "", excluded: "" };
-  let kind = "body";
-  let marked = false;
-  for (const raw of String(posting ?? "").replace(/\r/g, "").split("\n")) {
-    const line = raw.replace(/^[\s#*•·\-–—]+|[\s*:：]+$/g, "").trim();
-    // A heading is a short line on its own; a sentence that happens to
-    // contain "requirements" does not re-label what follows it.
-    if (line && line.length <= 60 && !/[.!?]$/.test(line)) {
-      const hit = HEADINGS.find(([, re]) => re.test(line));
-      if (hit) { kind = hit[0]; marked = true; continue; }
-    }
-    parts[kind] += raw + "\n";
-  }
-  return { ...parts, marked };
-}
+// The posting's headings and segmentPosting live in ats.mjs, so that the
+// ATS match reads the same parts (re-exported here, where they were).
+export { segmentPosting };
 
 /**
  * How the document covers what the posting REQUIRES, apart from what it
@@ -70,9 +45,12 @@ export function segmentPosting(posting) {
  */
 export function requirementReport(resumeText, posting, company = "") {
   const seg = segmentPosting(posting);
-  const mustText = seg.marked && seg.required.trim() ? seg.required : `${seg.required}\n${seg.responsibilities}\n${seg.body}`;
+  // Without the sentences that screen no one (ats.mjs dropBoilerplate): an
+  // equal-opportunity statement or a pay range under the last requirement,
+  // with no heading of its own, was counted as a requirement.
+  const mustText = dropBoilerplate(seg.marked && seg.required.trim() ? seg.required : `${seg.required}\n${seg.responsibilities}\n${seg.body}`);
   const must = requirementTerms(mustText, 30, company);
-  const nice = seg.preferred.trim() ? requirementTerms(seg.preferred, 20, company).filter((t) => !must.some((m) => keyOf(m) === keyOf(t))) : [];
+  const nice = seg.preferred.trim() ? requirementTerms(dropBoilerplate(seg.preferred), 20, company).filter((t) => !must.some((m) => keyOf(m) === keyOf(t))) : [];
   const read = (terms) => {
     if (!terms.length) return { total: 0, covered: 0, missing: [] };
     const c = coverage(resumeText, terms);

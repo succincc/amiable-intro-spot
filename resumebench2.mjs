@@ -19,6 +19,7 @@ import { verifyExtracted, extractPdfText, readability } from "./resumeverify.mjs
 import { arrangedResume, standardResume } from "./tailor.mjs";
 import { requirementReport } from "./quality.mjs";
 import { craftResume, alignment, summarySpecificity, resetCraftCaches } from "./resumecraft.mjs";
+import { alignToPosting } from "./ats.mjs";
 
 const J = (id, title, company, resp, req, pref) => ({
   id, title, company, score: 7,
@@ -88,6 +89,131 @@ export const POSTINGS = {
   ],
 };
 
+// What a Greenhouse posting carries besides the job: the employer on itself, its cities, benefits, pay range and the
+// equal-opportunity statement (fictional, the shape of the 4 Dec 2026 canary's posting). The same postings with this
+// around them should measure the same: none of it is a requirement.
+export const withBoilerplate = (job) => ({
+  ...job,
+  description: [
+    `About ${job.company}`,
+    `${job.company} is trusted by thousands of customers and backed by leading investors. Our mission is to build a place where people do their best work, with offices in Denver, Austin and Toronto.`,
+    "",
+    job.description,
+    "",
+    "Benefits and Perks",
+    "- Competitive salary and an annual bonus",
+    "- Medical, dental and vision insurance for you and your dependents",
+    "- 401(k) with company match",
+    "- Paid parental leave and flexible time off",
+    "",
+    "The base salary range for this position is $55,000 - $70,000 per year. Actual compensation is based on skills, experience and location.",
+    `${job.company} is an equal opportunity employer. All qualified applicants will receive consideration for employment without regard to race, color, religion, sex, sexual orientation, gender identity, national origin, disability, protected veteran status, or any other characteristic protected by law. If you need a reasonable accommodation during the application process, please contact us.`,
+  ].join("\n"),
+});
+
+const L = (...x) => x.join("\n");
+/**
+ * The canary's shape, fictional: a Partner Account Manager posting laid out as Greenhouse lays one out, a retail
+ * store manager's record (the owner's kind of background) and, for the ceiling, a record that genuinely fits it.
+ */
+export const CANARY = {
+  job: {
+    id: "canary-pam", title: "Partner Account Manager", company: "Example Commerce Platform", score: 6,
+    description: L(
+      "About Example Commerce Platform", "",
+      "Example Commerce Platform is the commerce platform trusted by more than 40,000 independent retailers and brands. Our mission is to help every merchant grow, with point of sale, inventory and payments in one place. We are backed by leading investors and our people work from hubs in Austin, Denver and Toronto.", "",
+      "About the Role", "",
+      "We are looking for a Partner Account Manager to join our Partnerships team. You will own a portfolio of reseller and referral partners, grow revenue through them and make sure every partner has what they need to sell to retailers.", "",
+      "What You'll Do",
+      "- Manage a portfolio of 30+ reseller and referral partners and grow partner-sourced revenue",
+      "- Build quarterly business plans with each partner and track pipeline in Salesforce",
+      "- Train partner sales teams on our products, pricing and onboarding",
+      "- Work with Sales, Marketing and Customer Success to resolve partner escalations",
+      "- Report on partner performance, forecasts and KPIs to the Head of Partnerships",
+      "- Negotiate renewals and commercial terms with partners", "",
+      "What You'll Bring",
+      "- 3+ years of account management, partner management or B2B sales experience",
+      "- A track record of meeting or exceeding revenue targets",
+      "- Experience with Salesforce or another CRM",
+      "- Strong communication and presentation skills",
+      "- Ability to manage multiple stakeholders and priorities",
+      "- Experience in retail, point of sale or SaaS is a plus", "",
+      "Nice to Have",
+      "- Experience in channel sales or reseller programs",
+      "- Familiarity with HubSpot or PartnerStack", "",
+      "Benefits and Perks",
+      "- Competitive salary, equity and an annual bonus",
+      "- Medical, dental and vision insurance for you and your dependents",
+      "- 401(k) with company match",
+      "- Flexible time off and 12 paid holidays",
+      "- Paid parental leave",
+      "- Home office stipend and learning and development budget", "",
+      "The base salary range for this position is $75,000 - $95,000 per year plus variable compensation. Actual compensation will be based on skills, experience and location.", "",
+      "Example Commerce Platform is an equal opportunity employer. We celebrate diversity and are committed to creating an inclusive environment for all employees. All qualified applicants will receive consideration for employment without regard to race, color, religion, sex, sexual orientation, gender identity, national origin, disability, protected veteran status, or any other characteristic protected by law. If you need a reasonable accommodation during the application process, please contact us.", "",
+      "By applying, you acknowledge that your personal data will be processed in accordance with our Applicant Privacy Notice.",
+    ),
+  },
+  people: [
+    {
+      key: "retail",
+      profile: {
+        full_name: "Rowan Shelfwright", email: "person9@example.test", phone: "555-010-0109", city: "Austin", state: "TX", target_role: "Store Manager",
+        resume_text: L(
+          "Rowan Shelfwright", "person9@example.test | 555-010-0109 | Austin, TX",
+          "Retail store manager with eight years running high-volume stores: leading teams, hitting sales targets, managing vendor relationships and inventory, and training new associates.",
+          "Store Manager", "Austin, TX", "Example Home Goods", "Apr 2020 - Present",
+          "Led a team of 22 associates and grew store sales 14% year over year, beating the annual revenue target three years running.",
+          "Managed relationships with 15 local vendors and negotiated seasonal pricing and delivery terms.",
+          "Trained and onboarded 30+ new associates on the point of sale system, products and customer service standards.",
+          "Built weekly Excel reports on sales, labor and shrink KPIs for the district manager.",
+          "Resolved escalated customer complaints and worked with the regional merchandising and marketing teams on promotions.",
+          "Assistant Store Manager", "Round Rock, TX", "Sample Outfitters", "Jun 2016 - Mar 2020",
+          "Scheduled 18 associates across three shifts and controlled inventory with weekly cycle counts.",
+          "Presented monthly results and forecasts to the store manager and district team.",
+          "Bachelor of Business Administration", "San Marcos, TX", "Example State University", "2012 - 2016",
+          "Team leadership", "Inventory management", "Vendor management", "Excel", "Point of sale",
+        ),
+      },
+      bank: [],
+    },
+    {
+      key: "fit",
+      profile: {
+        full_name: "Sam Channelby", email: "person10@example.test", phone: "555-010-0110", city: "Austin", state: "TX", target_role: "Partner Account Manager",
+        resume_text: L(
+          "Sam Channelby", "person10@example.test | 555-010-0110 | Austin, TX",
+          "Partner account manager with six years in B2B SaaS channel sales, managing reseller and referral partner portfolios for point of sale and payments software, tracking pipeline in Salesforce CRM and consistently exceeding revenue targets.",
+          "Partner Account Manager", "Austin, TX", "Example POS Software", "Mar 2021 - Present",
+          "Managed a portfolio of 35 reseller and referral partners and grew partner-sourced revenue 40% in two years.",
+          "Built quarterly business plans with each partner and tracked pipeline and forecasts in Salesforce.",
+          "Trained partner sales teams on products, pricing and onboarding for retailers.",
+          "Worked with Sales, Marketing and Customer Success to resolve partner escalations.",
+          "Reported partner performance, forecasts and KPIs to the Head of Partnerships; negotiated renewals and commercial terms.",
+          "Account Manager", "Austin, TX", "Sample SaaS Inc.", "Jun 2018 - Feb 2021",
+          "Account management for 60 B2B SaaS merchant accounts; met or exceeded revenue targets eight quarters running.",
+          "Presented quarterly business reviews to stakeholders; strong communication with partners and retailers.",
+          "Bachelor of Business Administration", "Austin, TX", "Example State University", "2014 - 2018",
+          "Salesforce", "HubSpot", "PartnerStack", "Channel sales", "Account management", "Partner management", "Communication",
+        ),
+      },
+      bank: [],
+    },
+  ],
+};
+
+/**
+ * The applier's last look on one page, as apply.mjs takes it (in-house first: strict): the ATS match before and after
+ * the employer's wording is added, on the posting and on the same posting with boilerplate around it, and the claims
+ * the page carries after it.
+ */
+export function lastLook(text, { record, job, profile }) {
+  const a = alignToPosting(text, job.description, job.company, [], { strict: true, title: job.title });
+  const b = alignToPosting(text, withBoilerplate(job).description, job.company, [], { strict: true, title: job.title });
+  const after = a.text || text;
+  const v = verifyExtracted({ got: { reader: "text", lines: after.split("\n"), text: after, pages: null }, expected: after, record, job, profile });
+  return { page: after, before: a.before ?? 0, after: a.after ?? 0, boiler: b.after ?? 0, added: a.added, claims: v.claims.length, claimList: v.claims, frequent: requirementReport(after, job.description, job.company).required };
+}
+
 const ms = (t0) => Number(process.hrtime.bigint() - t0) / 1e6;
 
 async function measure({ label, text, genMs, record, job, profile, print }) {
@@ -101,7 +227,7 @@ async function measure({ label, text, genMs, record, job, profile, print }) {
   const cov = qualificationCoverage(got.text, analyzePosting(job), record);
   return {
     label, genMs, claims: v.claims.length, claimList: v.claims, problems: v.problems, ok: v.ok, words: v.extraction?.wordShare ?? 0, pages: got.pages ?? null,
-    ess: cov.essential, pref: cov.preferred, named: requirementReport(got.text, job.description, job.company).named,
+    ess: cov.essential, pref: cov.preferred, named: requirementReport(got.text, job.description, job.company).named, last: lastLook(got.text, { record, job, profile }),
     align: alignment(got.text, record, job), spec: summarySpecificity(text, job), read: readability(text), text,
   };
 }
@@ -175,7 +301,7 @@ async function main() {
   const mean = (xs, f) => Math.round((10 * sum(xs, f)) / Math.max(1, xs.length)) / 10;
   const p95 = (xs) => { const s = [...xs].sort((a, b) => a - b); return Math.round(10 * s[Math.min(s.length - 1, Math.floor(0.95 * s.length))]) / 10; };
   console.log(`resume benchmark 2: ${rows.length} fictional postings (5 people x 10 in their family) x 4 versions, ${Date.now() - t0} ms; reader ${rows[0]?.out[0]?.words ? (print ? "pdfjs" : "text") : "?"}`);
-  console.log("version | unsupported claims | essential terms shown | preferred terms shown | named quals (quality.mjs) | essential lines met | preferred lines met | semantic alignment (mean) | essential terms in top third | summary lines met (mean) | distinct summaries | pages (max) | words read back (min) | passes read-back | Flesch | mean bullet words | gen ms mean / p95 | model calls");
+  console.log("version | unsupported claims | essential terms shown | preferred terms shown | named quals (quality.mjs) | essential lines met | preferred lines met | semantic alignment (mean) | essential terms in top third | summary lines met (mean) | distinct summaries | pages (max) | words read back (min) | passes read-back | Flesch | mean bullet words | gen ms mean / p95 | model calls | ATS match before -> after the last look (mean, min) | same, posting with about-us/benefits/EEO | frequent terms (document check) | claims after the last look");
   for (const [label, xs] of Object.entries(by)) {
     const S = (f) => sum(xs, f);
     console.log([
@@ -186,11 +312,30 @@ async function main() {
       mean(xs, (x) => x.spec.lines), `${new Set(xs.map((x) => x.spec.summary)).size}/${xs.length}`,
       print ? Math.max(...xs.map((x) => x.pages ?? 0)) : "n/a", `${Math.min(...xs.map((x) => x.words))}%`, `${xs.filter((x) => x.ok).length}/${xs.length}`,
       mean(xs, (x) => x.read.flesch), mean(xs, (x) => x.read.meanBulletWords), `${mean(xs, (x) => x.genMs)} / ${p95(xs.map((x) => x.genMs))}`, 0,
+      `${mean(xs, (x) => x.last.before)}% -> ${mean(xs, (x) => x.last.after)}% (min ${Math.min(...xs.map((x) => x.last.after))}%)`, `${mean(xs, (x) => x.last.boiler)}%`,
+      pct(S((x) => x.last.frequent.covered), S((x) => x.last.frequent.total)), S((x) => x.last.claims),
     ].join(" | "));
+  }
+  // The canary's shape (fictional): what a retail record and a genuinely fitting one score on the same posting.
+  for (const person of CANARY.people) {
+    resetRecordCaches();
+    resetCraftCaches();
+    const record = buildRecord(person.profile, person.bank, []);
+    const job = CANARY.job;
+    const original = standardResume(person.profile.resume_text, person.profile);
+    const v2 = craftResume(record, job, person.profile)?.text ?? original;
+    const cells = [["original", original], ["v2", v2]].map(([label, text]) => {
+      const l = lastLook(text, { record, job, profile: person.profile });
+      const q = qualificationCoverage(l.page, analyzePosting(job), record);
+      const n = requirementReport(text, job.description, job.company).named;
+      return `${label}: ATS match ${l.before}% -> ${l.after}%, named quals ${n.covered}/${n.total}, record-supported terms shown ${q.all.shown}/${q.all.total}, claims ${l.claims}${l.added.length ? `, added ${l.added.join(" · ")}` : ""}`;
+    });
+    console.log(`canary shape (fictional Partner Account Manager posting, Greenhouse layout), ${person.key} record: ${cells.join("; ")}`);
   }
   console.log(`v2 cache hit (same record version and posting): mean ${mean(rows, (r) => r.hitMs)} ms`);
   console.log("model-written (free provider): not run here, no provider key in this session; premium: not run, no owner-authorised key, nothing spent");
   for (const r of rows) for (const o of r.out) if (o.claims || o.problems.length) console.log(`  ${r.job} ${o.label}: ${[...o.claimList, ...o.problems].join("; ")}`);
+  for (const r of rows) for (const o of r.out) if (o.last.claims) console.log(`  ${r.job} ${o.label} after the last look: ${o.last.claimList.join("; ")}`);
   if (process.env.RESUMEBENCH_SHOW) for (const r of rows) if (r.job === process.env.RESUMEBENCH_SHOW) for (const o of r.out) console.log(`----- ${o.label}\n${o.text}`);
 }
 

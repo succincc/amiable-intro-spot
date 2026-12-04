@@ -15604,5 +15604,123 @@ if (process.features?.typescript) {
 }
 
 
+{
+  // Beta acceptance (Greenhouse canary of 4 Dec 2026: "ATS match 33% -> 35%", "frequent terms 37% of 30"): the metric, the
+  // fit or the tailoring? On the canary's shape (fictional, resumebench2.mjs CANARY: a Partner Account Manager posting laid
+  // out as Greenhouse lays one out, a retail record, and a record that genuinely fits it). The match was taken over every
+  // frequent word of the whole posting (about-us, cities, benefits, pay range, EEO statement), and its requirement lines
+  // never counted three times (requirementTerms flattens the text before cutting it at line breaks).
+  const { readFileSync } = await import("node:fs");
+  const A = await import("./ats.mjs");
+  const B = await import("./resumebench2.mjs");
+  const { BENCH_PEOPLE } = await import("./resumebench.mjs");
+  const { standardResume } = await import("./tailor.mjs");
+  const job = B.CANARY.job;
+  const [retail, fit] = B.CANARY.people;
+  const page = (p) => standardResume(p.profile.resume_text, p.profile);
+  // The match as it was taken before this change: requirementTerms over the whole posting, each term matched as written.
+  const before = (text, j) => { const terms = A.requirementTerms(j.description, 40, j.company); const t = text.toLowerCase(); let h = 0, n = 0; for (const x of terms) { n += x.weight; if (t.includes(x.term.toLowerCase())) h += x.weight; } return Math.round((100 * h) / n); };
+  const after = (text, j) => A.alignToPosting(text, j.description, j.company, [], { strict: true, title: j.title }).before;
+  const screened = A.screeningText(job.description).text.toLowerCase();
+  const ops = B.POSTINGS.ops[0];
+  const avery = page(BENCH_PEOPLE[0]);
+  check("ATS match reads only what the posting screens on: a record meeting every requirement 86% -> 92%; the retail record 34% -> 34% (its gap is fit, not the metric); about-us/benefits/EEO around a posting moved it 70% -> 47%, now 82% either way", [
+    before(page(fit), job), after(page(fit), job), before(page(retail), job), after(page(retail), job),
+    ["investors", "toronto", "protected", "401(k)", "parental", "$75,000", "equal opportunity"].filter((w) => screened.includes(w)),
+    ["salesforce", "account management", "reseller", "negotiate renewals"].every((w) => screened.includes(w)),
+    before(avery, ops), before(avery, B.withBoilerplate(ops)), after(avery, ops), after(avery, B.withBoilerplate(ops)),
+  ], [86, 92, 34, 34, [], true, 70, 47, 82, 82]);
+  const mini = "About Us\nWe are a team backed by investors in Denver and Toronto.\n\nResponsibilities\n- Keep the CRM current for every account the team manages each week\n\nRequirements\n- SQL for the weekly and monthly reports to the regional director\n";
+  const w = (terms, t) => terms.find((x) => x.term === t)?.weight ?? 0;
+  const health = "Example Billing Partners is hiring.\nRequirements\n- Medical billing experience\n- Payment posting and reconciliation\n- ICD-10 coding\n- HIPAA\nAbout Example Billing Partners\nWe are trusted by investors.\nAbout the Role\nPost payments daily.\nAbout You\nYou are organised.";
+  const seg = A.segmentPosting(health);
+  const eeo = "Requirements\n- 3 years of payroll experience\n- Excel\nAll qualified applicants will receive consideration for employment without regard to race, color, religion, sex, sexual orientation, gender identity, national origin, disability or protected veteran status.";
+  const Q = await import("./quality.mjs");
+  check("posting parts: requirement lines count three times (SQL 6 -> 18, CRM in the duties 6 -> 6), the employer on itself not at all (investors 1 -> 0); a bullet is never a heading ('Payment posting' had ended the requirements); any 'About <employer>' is left out, 'About the Role' and 'About You' are not; an unheaded EEO paragraph is no requirement (20 terms -> 2); a requirement about benefits or accommodations is kept", [
+    [w(A.requirementTerms(mini, 40, "X"), "sql"), w(A.requirementTerms(mini, 40, "X"), "crm"), w(A.requirementTerms(mini, 40, "X"), "investors")], [w(A.screeningTerms(mini, 40, "X"), "sql"), w(A.screeningTerms(mini, 40, "X"), "crm"), w(A.screeningTerms(mini, 40, "X"), "investors")],
+    /HIPAA/.test(seg.required), /investors/.test(seg.excluded), /Post payments/.test(seg.responsibilities), /organised/.test(seg.required),
+    A.requirementTerms(A.segmentPosting(eeo).required, 30, "X").length, Q.requirementReport("Ran payroll for 3 years in Excel.", eeo, "X").required.total,
+    A.dropBoilerplate("Administer 401(k) and benefits enrollment.\nProcess reasonable accommodation requests.\nWe are an equal opportunity employer. Lead the payroll team.\nThe base salary range for this position is $55,000 - $70,000."),
+    Q.segmentPosting === A.segmentPosting,
+  ], [[6, 6, 1], [18, 6, 0], true, true, true, true, 20, 2, "Administer 401(k) and benefits enrollment.\nProcess reasonable accommodation requests.\nLead the payroll team.\n", true]);
+  check("ATS match: a frequent word is found in the person's own form of it ('trained' for 'training'); a named skill only as written, so the employer's wording for it is still what is added", [
+    A.coverage("Trained new hires and presented results", [{ term: "training", weight: 1 }, { term: "presentation", weight: 1 }, { term: "inventory management", weight: 3 }]),
+    A.alignToPosting("EXPERIENCE\nExample Depot - Lead (2020 - 2024)\n- Managed the store inventory and trained new hires.\n", "Requirements: inventory management and training for new hires on the floor.", "X", [], { strict: true }).added,
+  ], [{ percent: 40, missing: ["inventory management"] }, ["inventory management"]]);
+
+  // The tailoring: every term of this posting the retail record supports is on its page (4 of 4); the seven it lacks
+  // are the fit gap. But the tailored summary names the role it was written for ("... to the Partner Account Manager
+  // role"), and the last look took the title's "Account Manager" as proof and put "account management" in as a
+  // competency; the read-back let it through, because the posting's title counted as the person's source.
+  const R = await import("./resumerecord.mjs");
+  const C = await import("./resumecraft.mjs");
+  const V = await import("./resumeverify.mjs");
+  const record = R.buildRecord(retail.profile, [], []);
+  const crafted = C.craftResume(record, job, retail.profile).text;
+  const blind = A.alignToPosting(crafted, job.description, job.company, [], { strict: true });
+  const seen = A.alignToPosting(crafted, job.description, job.company, [], { strict: true, title: job.title });
+  const got = (t) => ({ reader: "text", lines: t.split("\n"), text: t });
+  const ev = R.evidenceFor(record, R.analyzePosting(job));
+  check("canary shape: the posting's own title on the page is no proof of a skill ('account management' was added from 'Partner Account Manager'), the read-back now refuses such a claim, naming the role still claims nothing; the tailored page shows every term the record supports (4/4) and the gap is the record's (7 unsupported)", [
+    /Partner Account Manager role/.test(crafted), blind.added.includes("account management"), seen.added.includes("account management"),
+    V.verifyExtracted({ got: got(blind.text), expected: blind.text, record, job, profile: retail.profile }).claims,
+    V.verifyExtracted({ got: got(crafted), expected: crafted, record, job, profile: retail.profile }).claims,
+    V.verifyExtracted({ got: got(seen.text), expected: seen.text, record, job, profile: retail.profile }).claims,
+    A.withoutPostingNames("Brings sales to the Partner Account Manager role at Example Commerce Platform.", { title: job.title, company: job.company }).replace(/\s+/g, " ").trim(),
+    R.qualificationCoverage(seen.text, R.analyzePosting(job), record).all.shown, ev.supported.length, ev.unsupported.map((t) => t.term),
+    [/title: job\.title \?\? ""/.test(readFileSync(new URL("./apply.mjs", import.meta.url), "utf8").match(/const aligned = alignToPosting\([^\n]*/)?.[0] ?? "")],
+  ], [true, true, false, ["skill: account management"], [], [], "Brings sales to the role at .", 4, 4, ["partner", "crm", "account management", "b2b", "saas", "reseller", "partners"], [true]]);
+  // The 50 fictional postings, four versions each, through the applier's last look: no claim after it, and boilerplate around every posting changes nothing.
+  const rows = await B.runBench2({});
+  const by = {};
+  for (const r of rows) for (const o of r.out) (by[o.label] ??= []).push(o);
+  check("resume benchmark 2 through the last look: 0 claims after it in every version, the match the same with about-us/benefits/EEO around each posting", Object.entries(by).map(([k, xs]) => [k, xs.length, xs.reduce((a, x) => a + x.claims + x.last.claims, 0), xs.every((x) => x.last.after === x.last.boiler)]), [["original", 50, 0, true], ["existing", 50, 0, true], ["enhanced", 50, 0, true], ["v2", 50, 0, true]]);
+}
+{
+  // Mode D end to end (premiumIfChosen, no network): the key is the member's own, read through their own database
+  // session (user_keys under RLS: user_id = app_uid(), the member named by x-act-as), never the owner's or a shared
+  // key from the environment; with no key of their own nothing paid is called, environment keys or not; what comes back
+  // is held to checkAgainstSource and then, as every page, to the read-back (apply.mjs attaches job.tailored_resume
+  // through verifiedResume). The provider recorded is the key's ("openai" had been written for a Claude model).
+  const { readFileSync } = await import("node:fs");
+  const B = await import("./resumebench2.mjs");
+  const R = await import("./resumerecord.mjs");
+  const V = await import("./resumeverify.mjs");
+  const job = { ...B.CANARY.job, score: 9 };
+  const retail = B.CANARY.people[0];
+  const profile = { ...retail.profile, resume_mode: "premium", premium_model: "claude-test-1", premium_cap_usd: 10, premium_price_in: 3, premium_price_out: 15 };
+  const ownKey = `sk-ant-${"m".repeat(32)}`;
+  const env = { a: process.env.ANTHROPIC_API_KEY, o: process.env.OPENAI_API_KEY };
+  process.env.ANTHROPIC_API_KEY = `sk-ant-${"o".repeat(32)}`;
+  process.env.OPENAI_API_KEY = `sk-${"o".repeat(40)}`;
+  const realFetch = globalThis.fetch;
+  const sent = [];
+  // The stub model: the person's own lines, and three things the record does not hold (Salesforce, account management, a B2B bullet).
+  const reply = JSON.stringify({ headline: "Store Manager", summary: "Retail store manager with eight years running high-volume stores.", skills: { "Relevant to this role": "Salesforce, Account management, Vendor management" },
+    experience: [{ company: "Example Home Goods", title: "Store Manager", dates: "Apr 2020 - Present", bullets: ["Led a team of 22 associates and grew store sales 14% year over year, beating the annual revenue target three years running.", "Managed relationships with 15 local vendors and negotiated seasonal pricing and delivery terms.", "Owned account management for 40 B2B reseller partners in Salesforce.", "Built weekly Excel reports on sales, labor and shrink KPIs for the district manager."] }], education: [] });
+  globalThis.fetch = async (url, init) => { sent.push([String(url), init?.headers?.["x-api-key"] ?? null, init?.headers?.Authorization ?? null]); return new Response(JSON.stringify({ content: [{ type: "text", text: reply }], usage: { input_tokens: 1200, output_tokens: 600 } }), { status: 200 }); };
+  const reads = [];
+  const memberDb = (keyRow) => async (path, init) => { if (init?.method === "POST") return null; reads.push(path.split("?")[0]); return path.startsWith("user_keys") ? keyRow : []; };
+  let made = null, none = null, without = -1;
+  try {
+    // Fresh module instances: the opened key is held per run (one member per process: AP_ACT_AS).
+    made = await (await import("./resumemode.mjs?member-own-key")).premiumIfChosen({ job, profile, db: memberDb([{ anthropic_key: ownKey }]) });
+    const n = sent.length;
+    none = await (await import("./resumemode.mjs?member-no-key")).premiumIfChosen({ job, profile, db: memberDb([]) });
+    without = sent.length - n;
+  } finally {
+    globalThis.fetch = realFetch;
+    for (const [k, v] of [["ANTHROPIC_API_KEY", env.a], ["OPENAI_API_KEY", env.o]]) if (v === undefined) delete process.env[k]; else process.env[k] = v;
+  }
+  const record = R.buildRecord(retail.profile, [], []);
+  const src = readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
+  check("mode D: the member's own key from their own row (never an environment or owner key); none of their own, nothing paid is called; the page held to the same checks and read-back; the provider recorded is the key's", [
+    made?.mode, made?.provider, sent.map(([u, k, a]) => [u, k === ownKey, a]), reads, none, without,
+    /salesforce|account management|reseller|b2b/i.test(made?.text ?? ""), V.verifyExtracted({ got: { reader: "text", lines: made.text.split("\n"), text: made.text }, expected: made.text, record, job, profile: retail.profile }).claims,
+    /job\.tailored_resume = premium\.text;/.test(src) && /resume_provider: premium\.provider \?\? "openai"/.test(src) && /const resumeText = \(ownOnly \? null : job\.tailored_resume\) \|\| standardResume/.test(src) && /const out = await verifiedResume\(\{/.test(src),
+  ], ["premium", "anthropic", [["https://api.anthropic.com/v1/messages", true, null]], ["user_keys", "resume_usage", "user_keys", "resume_usage"], null, 0, false, [], true]);
+}
+
+
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

@@ -205,7 +205,7 @@ export async function premiumTailor({ job, profile, roles = "", key, settings, b
   if (!checked) return { text: null, mode: "smart", why: "what the premium writer returned could not be used", usage: got.usage, cost };
   const bullets = checked.data.experience.reduce((n, e) => n + e.bullets.length, 0);
   if (bullets < 3) return { text: null, mode: "smart", why: "too little survived the check against the source", usage: got.usage, cost };
-  return { text: renderResume(checked.data, profile), mode: "premium", usage: got.usage, cost, removed: checked.removed, unsupported: checked.unsupported };
+  return { text: renderResume(checked.data, profile), mode: "premium", provider: settings.provider === "anthropic" ? "anthropic" : "openai", usage: got.usage, cost, removed: checked.removed, unsupported: checked.unsupported };
 }
 
 /**
