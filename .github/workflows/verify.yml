@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       only:
-        description: "Empty: the audits below. qzreplay: only the read-only Question Zero replay (qzreplay.mjs: main against the code of the branch run, counts only)"
+        description: "Empty: the audits below. qzreplay: only the read-only Question Zero replay (qzreplay.mjs: main against the code of the branch run, counts only). tailorbench: only the résumé tailoring benchmark on the owner's real postings (tailorbench.mjs: in-house, no model, counts only)"
         required: false
         default: ""
 
@@ -699,3 +699,44 @@ jobs:
           # Production's own I-9 setting for main's reading (the reconciled readings set their own).
           QZ_I9_ABILITY: ${{ vars.QZ_I9_ABILITY }}
         run: node forusers.mjs qzreplay.mjs
+
+  # Beta acceptance, item 8: the résumé tailoring benchmark on the owner's own real postings (tailorbench.mjs): the
+  # original against the version the applier sends first, by the applier's own checks. In-house only: no model, nothing
+  # spent. Read-only on every ref (budget.mjs readOnlyRefusal); counts only; never beside a production round.
+  tailorbench:
+    if: ${{ github.event.inputs.only == 'tailorbench' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      AP_PROD_FROM_BRANCH: ${{ github.ref != 'refs/heads/main' && '1' || '' }}
+      AP_PROD_READONLY: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: No production round running
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          busy=0
+          for wf in apply.yml measure.yml quick.yml sweep.yml natcat.yml resolve.yml answers.yml; do
+            n=$(gh api "repos/$REPO/actions/workflows/$wf/runs?per_page=10" --jq '[.workflow_runs[] | select(.status == "in_progress" or .status == "queued" or .status == "waiting" or .status == "pending")] | length' 2>/dev/null || echo 999)
+            busy=$((busy + ${n:-999}))
+          done
+          if [ "$busy" -gt 0 ]; then
+            echo "held: ${busy} production run(s) in progress or queued (999: GitHub could not say). Start it again once they have finished."
+            echo "::error title=held::the benchmark never runs beside a production round"
+            exit 75
+          fi
+          echo "no production round running or queued; the benchmark may read"
+      - name: Résumé tailoring benchmark, the owner's real postings (counts)
+        env:
+          SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co
+          SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
+          APPLYPILOT_EMAIL: ${{ secrets.APPLYPILOT_EMAIL }}
+          APPLYPILOT_PASSWORD: ${{ secrets.APPLYPILOT_PASSWORD }}
+          ENGINE_EMAIL: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_EMAIL || '' }}
+          ENGINE_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_PASSWORD || '' }}
+        run: node tailorbench.mjs
