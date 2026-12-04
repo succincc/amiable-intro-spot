@@ -65,5 +65,23 @@
 - **Not established:** live ChatGPT/Claude connectivity. External clients need an OAuth authorization flow to obtain
   a member token.
 
-## Certification runs
-See the final report. Each row: run id, class, result.
+## Certification runs (final head `8060025a`)
+| Gate | Where / run | Class | Result |
+|---|---|---|---|
+| checks (panel, fixtures, applier on Node 20 and 22, gate-env ×3, window) | CI 47276210479 | UNIT | 8/8 jobs green |
+| loadtest (every migration on real Postgres, 30-member isolation, the vanguard tables) | CI 47276210508 | LOCAL-DB | green |
+| e2e (mail pipeline, assessments, applier against fixture sites) | CI 47276210416 | LOCAL-DB + SIM | green |
+| Earlier heads | CI 47252498806 / 47252498871, 47267489206 / 47267489220 | UNIT, LOCAL-DB | green |
+| vitest | local | UNIT | 1,411 passed |
+| unit.mjs | local | UNIT | 1,586/1,586 |
+| tsc / vite build | local | — | 0 errors / OK |
+| accuracy.mjs | local | UNIT | 195 cases, 0 wrong |
+| Production-wordings held-out corpus | local | SIM | 46 of 145 settled (was 44), 0 wrong |
+| assesstest | local | BROWSER (fixture site) | 31/31 |
+| vanguard-tables.test.sql | local Postgres | LOCAL-DB | 16/16 |
+| smoke-ui / startcert | local stack, `f05381a9` | BROWSER | 459/459, 18/18 |
+| Anonymous schema probe | production | PROD-RO | both new tables absent until Lovable applies the migrations |
+
+- **Known and not caused by this branch:** e2e prints `FAILED` lines for owner-least-privilege `archive_rows`/`archive_rows2`. These are non-fatal and appear identically on main (runs 47191228167, 47260192015). Check migration #29 (`20261212110000`) with Lovable's verification query; the expected result is `2, 0, 1, 1`.
+- **Fixed:** the e2e HireVue test hard-coded "December 3". It became stale after that date and failed on main too. It now uses a relative date.
+- **Merge:** not done. The fast-forward of main (`be1b9932` → `8060025a`, 31 commits) is ready, but pushing to main was refused by this session's permission rules. It is left to the owner.
