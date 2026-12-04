@@ -15814,6 +15814,21 @@ if (process.features?.typescript) {
   ], ["premium", "anthropic", [["https://api.anthropic.com/v1/messages", true, null]], ["user_keys", "resume_usage", "user_keys", "resume_usage"], null, 0, false, [], true]);
 }
 
+{
+  // Beta acceptance (real-postings benchmark, 4 Dec 2026): a tailored page never shows fewer of the posting's
+  // qualifications than the person's own (tailorpick.mjs), and the applier chooses through it.
+  const { keepsCoverage, pickTailored } = await import("./tailorpick.mjs");
+  const job = { title: "Inventory Lead", company: "Example", description: "Requirements\n- Inventory control\n- Forklift certification\n- Excel\nPreferred\n- Lean" };
+  const base = "Inventory control lead. Forklift certification. Excel reports. Lean projects.";
+  const less = "Inventory control lead. Excel reports.";
+  const src = (await import("node:fs")).readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
+  check("tailoring never shows less than the person's own page; the applier picks through it", [
+    keepsCoverage(base, base, null, job), keepsCoverage(less, base, null, job), keepsCoverage(null, base, null, job),
+    pickTailored([{ text: less, how: "a" }, { text: base, how: "b" }], base, null, job)?.how, pickTailored([{ text: less }], base, null, job),
+    /const arranged = pickTailored\(\[crafted, arrangedOnly\(\), smartOnly\(\)\], base, pickRecord, job\);/.test(src),
+  ], [true, false, false, "b", null, true]);
+}
+
 
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

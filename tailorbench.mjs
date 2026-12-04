@@ -13,6 +13,7 @@ import { verifyExtracted } from "./resumeverify.mjs";
 import { arrangedResume, standardResume } from "./tailor.mjs";
 import { requirementReport } from "./quality.mjs";
 import { craftResume, alignment, resetCraftCaches } from "./resumecraft.mjs";
+import { pickTailored } from "./tailorpick.mjs";
 
 guardLogs();
 const LIMIT = Math.max(100, Math.min(300, Number(process.env.TAILORBENCH_LIMIT ?? 150) || 150));
@@ -24,16 +25,16 @@ export function measureText(text, { record, job, profile }) {
   const cov = qualificationCoverage(text, analyzePosting(job), record);
   const named = requirementReport(text, job.description, job.company).named;
   const al = alignment(text, record, job);
-  return { claims: v.claims.length, ess: cov.essential, pref: cov.preferred, named, align: al.score, essLines: al.essentialLines };
+  return { claims: v.claims.length, claimList: v.claims, ess: cov.essential, pref: cov.preferred, named, align: al.score, essLines: al.essentialLines };
 }
 
-/** The version the applier sends first for this posting, as apply.mjs makes it (no model). */
+/** The version the applier sends, as apply.mjs chooses it (no model): the first tailored version that loses nothing. */
 export function tailoredFor(record, job, profile, roles) {
-  try { const r = craftResume(record, job, profile); if (r?.text) return { how: "crafted", text: r.text }; } catch { /* next */ }
-  const a = arrangedResume(profile, job, roles);
-  if (a?.text) return { how: "arranged", text: a.text };
-  const s = smartTailor(record, job, profile, { bankRows: roles });
-  return s?.text ? { how: "smart", text: s.text } : null;
+  const base = standardResume(profile.resume_text, profile);
+  const crafted = (() => { try { const r = craftResume(record, job, profile); return r?.text ? { how: "crafted", text: r.text } : null; } catch { return null; } })();
+  const arranged = (() => { const a = arrangedResume(profile, job, roles); return a?.text ? { how: "arranged", text: a.text } : null; })();
+  const smart = (() => { const s = smartTailor(record, job, profile, { bankRows: roles }); return s?.text ? { how: "smart", text: s.text } : null; })();
+  return pickTailored([crafted, arranged, smart], base, record, job) ?? { how: "original (no tailored version lost nothing)", text: base };
 }
 
 async function main() {
@@ -63,6 +64,13 @@ async function main() {
   console.log(`tailorbench: ${out.length} real postings measured (of ${rows.length} read; ${jobs.length} with a description of 400+ characters); tailored by ${JSON.stringify(how)}; no model, nothing spent, nothing written`);
   for (const [label, k] of [["original", "o"], ["tailored", "t"]]) {
     console.log(`${label}: unsupported claims ${sum((x) => x[k].claims)}; essential qualifications shown ${pct(sum((x) => x[k].ess.shown), sum((x) => x[k].ess.total))}; preferred shown ${pct(sum((x) => x[k].pref.shown), sum((x) => x[k].pref.total))}; named qualifications ${pct(sum((x) => x[k].named.covered), sum((x) => x[k].named.total))}; essential lines met ${pct(sum((x) => x[k].essLines[0]), sum((x) => x[k].essLines[1]))}; alignment mean ${mean((x) => x[k].align)}, median ${median((x) => x[k].align)}`);
+  }
+  // What the read-back called unsupported, by kind (a posting's skill word is the posting's, not the person's; the nets
+  // strike out anything of the person's own).
+  for (const [label, k] of [["original", "o"], ["tailored", "t"]]) {
+    const kinds = {};
+    for (const x of out) for (const c of x[k].claimList ?? []) { const kind = /^skill: /.test(c) ? c.slice(0, 40) : c.split(":")[0]; kinds[kind] = (kinds[kind] ?? 0) + 1; }
+    console.log(`${label}: unsupported, by kind ${JSON.stringify(kinds)}`);
   }
   const better = out.filter((x) => x.t.align > x.o.align).length;
   const same = out.filter((x) => x.t.align === x.o.align).length;

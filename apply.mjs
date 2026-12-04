@@ -78,6 +78,7 @@ import { selfIdPrefs, maskSelfId, declines as declinesToSay } from "./selfid.mjs
 import { readRequirements } from "./requirements.mjs";
 import { alignToPosting, composeAnswer } from "./ats.mjs";
 import { tailorResume, rolesText, standardResume, arrangedResume, structureResume } from "./tailor.mjs";
+import { pickTailored } from "./tailorpick.mjs";
 import { buildRecord, smartTailor } from "./resumerecord.mjs";
 import { craftResume } from "./resumecraft.mjs";
 import { inHouseFirstOn, tailorFirst, INHOUSE } from "./inhousefirst.mjs";
@@ -11776,7 +11777,14 @@ async function ensureTailored(job, profile) {
     // In-house tailoring v2 (resumecraft.mjs) first: a summary, headline, skills and bullet order composed for
     // this posting from the verified record only; RESUME_CRAFT=off returns to the arrangement below.
     const crafted = process.env.RESUME_CRAFT === "off" ? null : (() => { try { const r = craftResume(buildRecord(profile, ROLE_ROWS, CONFIRMED_QUALS), job, profile); return r ? { text: r.text, moved: r.moved, dropped: r.trimmed, leftOff: r.leftOff, crafted: true } : null; } catch { return null; } })();
-    const arranged = crafted ?? arrangedResume(profile, job, ROLE_ROWS) ?? (() => { try { const r = smartTailor(buildRecord(profile, ROLE_ROWS, CONFIRMED_QUALS), job, profile, { bankRows: ROLE_ROWS }); return r ? { text: r.text, moved: r.moved, dropped: 0, leftOff: r.leftOff } : null; } catch { return null; } })();
+    // Never less than the person's own page (tailorpick.mjs): the first of the tailored versions that shows every essential
+    // and preferred qualification the original shows; none, and the resume on file is used.
+    const arrangedOnly = () => { try { return arrangedResume(profile, job, ROLE_ROWS) ?? null; } catch { return null; } };
+    const smartOnly = () => { try { const r = smartTailor(buildRecord(profile, ROLE_ROWS, CONFIRMED_QUALS), job, profile, { bankRows: ROLE_ROWS }); return r ? { text: r.text, moved: r.moved, dropped: 0, leftOff: r.leftOff } : null; } catch { return null; } };
+    const base = (() => { try { return standardResume(profile.resume_text, profile); } catch { return ""; } })();
+    const pickRecord = (() => { try { return buildRecord(profile, ROLE_ROWS, CONFIRMED_QUALS); } catch { return null; } })();
+    const arranged = pickTailored([crafted, arrangedOnly(), smartOnly()], base, pickRecord, job);
+    if (!arranged && (crafted || base)) used("tailored resume set aside: it showed fewer of the posting's qualifications than the person's own");
     if (arranged) {
       job.tailored_resume = arranged.text;
       job.resume_arranged = true;
