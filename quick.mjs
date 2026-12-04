@@ -135,6 +135,44 @@ const BACKFILL_SAVE_PER_PERSON = Number(process.env.QUICK_BACKFILL_SAVE || 100);
 const SAMPLES = 400;
 
 /** One employer's key: its system and its board, the same for everyone who reads it. */
+/**
+ * Beta acceptance (START, new and returning members): whether a person is catching up, and from when. A person
+ * not read in the last run (new, or back after STOP) was left out of every read in between: a board only they read
+ * was not read, and a board others read marked its postings "seen" for everyone. Until each of their boards has
+ * been read once, what those boards list inside the freshness window is judged again for them alone.
+ *   kept     their state from earlier runs (state.people[tag]), or undefined
+ *   boards   their boards now
+ * Answers { since, left } (left: the boards still to read for them) or null. Pure.
+ */
+export function catchUpOf(kept, boards, now, gapMs = CATCH_GAP_MS) {
+  if (kept?.catch && Array.isArray(kept.catch.left)) {
+    const left = kept.catch.left.filter((k) => boards.includes(k));
+    return left.length ? { since: kept.catch.since, left } : null;
+  }
+  const last = kept?.last ?? kept?.at;
+  if (Number.isFinite(last) && now - last < gapMs) return null;
+  const floor = now - FRESH_DAYS * DAY;
+  return { since: Math.max(floor, Number.isFinite(last) ? last - DAY : floor), left: [...boards] };
+}
+export const CATCH_GAP_MS = 3 * HOUR;
+
+/**
+ * The postings of one read to judge for a person catching up: what is new to the reader, and, from the whole list,
+ * every posting with a known date inside the window (since, and the freshness rule), seen or not. The database's
+ * own unique (person, address) and the person's held list keep anything already theirs from being saved twice. Pure.
+ */
+export function catchUpPostings(fresh, all, since, now) {
+  const out = [...(fresh ?? [])];
+  const have = new Set(out.map((p) => p.id));
+  for (const p of all ?? []) {
+    if (have.has(p.id) || !Number.isFinite(p.posted)) continue;
+    if (p.posted < since || now - p.posted > FRESH_DAYS * DAY) continue;
+    have.add(p.id);
+    out.push(p);
+  }
+  return out;
+}
+
 export function boardKey(c) {
   return c.ats === "workday" ? `workday|${c.token}|${c.site}` : `${c.ats}|${c.token}`;
 }
@@ -368,7 +406,7 @@ const tallyOf = () => ({ employers: 0, requests: 0, conditional: 0, not_modified
  *              the number saved, or { saved, retry: [ids not saved] }
  *   budget     requests this run may spend; parallel: employers at once
  */
-export async function sweepDue({ employers, state, client, now = Date.now(), relevant = () => true, onFresh = async () => {}, onFull = null, budget = 1500, parallel = 6, deadline = Infinity, night, k, backBudget = Infinity }) {
+export async function sweepDue({ employers, state, client, now = Date.now(), relevant = () => true, onFresh = async () => {}, onFull = null, budget = 1500, parallel = 6, deadline = Infinity, night, k, backBudget = Infinity, catchUpFor = () => false }) {
   const byKey = new Map(employers.map((c) => [c.key, c]));
   const planned = plan([...byKey.keys()], state, now, { budget, night, k, backBudget });
   const by = {};
@@ -392,8 +430,9 @@ export async function sweepDue({ employers, state, client, now = Date.now(), rel
       t.new += after.fresh.length;
       t.relevant += after.fresh.filter((p) => relevant(c, p)).length;
       for (const s of after.samples) if (samples.length < SAMPLES) samples.push(s);
-      if (after.fresh.length) {
-        const got = await onFresh(c, after.fresh, view, { back: !!e?.back });
+      const catching = result.status === 200 && catchUpFor(c.key);
+      if (after.fresh.length || catching) {
+        const got = await onFresh(c, after.fresh, view, { back: !!e?.back, all: catching ? result.postings ?? [] : [], read: result.status === 200 });
         t.saved += typeof got === "number" ? got : got?.saved ?? 0;
         // What could not be saved is found again next run.
         // (and its list is asked for whole, not "if changed", so that it is).
@@ -515,12 +554,20 @@ async function main() {
         listedNow.push(key);
         state.k[key] = started;
       }
-      state.people[tag] = { at: started, last: started, count: Number.isFinite(count) ? count : rows.length, sources: sources.join(","), boards };
+      state.people[tag] = { at: started, last: started, count: Number.isFinite(count) ? count : rows.length, sources: sources.join(","), boards, ...(kept?.catch ? { catch: kept.catch } : {}) };
     }
+    // Beta acceptance: new, or back after STOP: their boards' freshness window is judged again for them (catchUpOf).
+    const catchUp = catchUpOf(kept, boards, started);
+    if (catchUp) {
+      if (!kept?.catch) for (const k of catchUp.left) if (!state.e[k]?.back) state.e[k] = markBack(state.e[k], k);
+      state.people[tag].catch = { since: catchUp.since, left: catchUp.left };
+      console.log(`${label}: catching up since ${new Date(catchUp.since).toISOString().slice(0, 10)}: ${catchUp.left.length} of ${boards.length} board(s) still to read for them.`);
+    } else if (state.people[tag]) delete state.people[tag].catch;
     people.push({
       db, label, tag, state: me?.home_state || me?.state || "", boards: new Set(boards),
       titles: (cfg?.titles ?? []).filter(Boolean), excludes: (cfg?.exclude_titles ?? []).filter(Boolean),
       held: null, heldFor: new Map(), saved: 0, kept: 0, backSaved: 0, delisted: 0,
+      catchUp: catchUp ? { since: catchUp.since, left: new Set(catchUp.left) } : null,
     });
   }
   // A person out of the line for three days (gone, or their autopilot off)
@@ -598,12 +645,15 @@ async function main() {
   // What is new is saved for each person who would keep it. A posting that
   // could not be saved for someone (the save failed, or their share of this
   // run was used up) is not counted as seen, so the next run finds it again.
-  const onFresh = async (c, postings, view = client, { back = false } = {}) => {
+  const onFresh = async (c, postings0, view = client, { back = false, all = [], read = false } = {}) => {
     let saved = 0;
     let details = 0;
     const retry = new Set();
     for (const person of people) {
       if (!person.boards.has(c.key)) continue;
+      const catching = read && person.catchUp?.left.has(c.key);
+      const postings = catching ? catchUpPostings(postings0, all, person.catchUp.since, started) : postings0;
+      const retryBefore = retry.size;
       // Each posting's share: one a back-read found that is older than a
       // cold start would take is the back-read's; anything newer is the
       // hour's own, wherever it was found.
@@ -640,6 +690,8 @@ async function main() {
         if (which === "back") person.backSaved += rows.length;
         saved += rows.length;
       }
+      // Read whole and nothing left over for them: this board is caught up for this person.
+      if (catching && retry.size === retryBefore) person.catchUp.left.delete(c.key);
     }
     return { saved, retry: [...retry] };
   };
@@ -674,7 +726,16 @@ async function main() {
     // relevant posting every week or two is read every two hours, not three
     // (Workday's wait was median 3.0 h, p90 4.0 h on 30 Nov).
     k: cadenceK(process.env.QUICK_CADENCE_K),
+    catchUpFor: (key) => people.some((person) => person.catchUp?.left.has(key)),
   });
+  // Beta acceptance: what each person catching up still has to be read for them, kept for the next run.
+  for (const person of people) {
+    if (!person.catchUp || !state.people[person.tag]) continue;
+    const left = [...person.catchUp.left];
+    if (left.length) state.people[person.tag].catch = { since: person.catchUp.since, left };
+    else delete state.people[person.tag].catch;
+    console.log(`${person.label}: ${left.length ? `still catching up: ${left.length} board(s) to read for them next run` : "caught up: every board of theirs read back over the time they were away"}.`);
+  }
   const summary = {
     people: people.length, employers: employers.length, due: run.due, read: run.planned, deferred: run.deferred,
     requests: client.counts.requests, conditional: client.counts.conditional, not_modified: client.counts.notModified,

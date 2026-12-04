@@ -15497,6 +15497,36 @@ if (process.features?.typescript) {
   ], ["No", "Yes", null]);
 }
 
+{
+  // Beta acceptance (START): a new member, or one back after STOP, has every board of theirs read back over the
+  // freshness window for them alone (quick.mjs catchUpOf / catchUpPostings), so a 14-day stop is recovered, not
+  // just its last three days; a member read in the last run is not caught up again.
+  const Q = await import("./quick.mjs");
+  const { FRESH_DAYS } = await import("./fresh.mjs");
+  const D = 86_400_000, now = Date.parse("2026-12-20T12:00:00Z");
+  const boards = ["greenhouse|acme", "lever|beta"];
+  const fresh = Q.catchUpOf(undefined, boards, now);
+  const back14 = Q.catchUpOf({ last: now - 14 * D, boards }, boards, now);
+  const present = Q.catchUpOf({ last: now - 50 * 60_000, boards }, boards, now);
+  const going = Q.catchUpOf({ last: now - 50 * 60_000, boards, catch: { since: now - 15 * D, left: ["lever|beta", "gone|x"] } }, boards, now);
+  const done = Q.catchUpOf({ last: now - 50 * 60_000, boards, catch: { since: now - 15 * D, left: [] } }, boards, now);
+  const listed = [
+    { id: "a", posted: now - 10 * D }, { id: "b", posted: now - 2 * D }, { id: "c", posted: now - 40 * D },
+    { id: "d", posted: null }, { id: "e", posted: now - 16 * D },
+  ];
+  const picked = (f, since) => Q.catchUpPostings(f, listed, since, now).map((p) => p.id).sort().join(",");
+  check("START catch-up: new member back FRESH_DAYS; back after 14 days from a day before they left; read last run: none; carried over until each board is read", [
+    fresh && (now - fresh.since) / D, fresh?.left.length, back14 && Math.round((now - back14.since) / D), present, going?.left, done,
+    picked([], now - 15 * D), picked([{ id: "d" }], now - 15 * D), picked([], now - FRESH_DAYS * D),
+  ], [FRESH_DAYS, 2, 15, null, ["lever|beta"], null, "a,b", "a,b,d", "a,b,e"]);
+  const src = (await import("node:fs")).readFileSync(new URL("./quick.mjs", import.meta.url), "utf8");
+  check("START catch-up is wired: the read hands its whole list for a board being caught up, judged for that person only, done once saved whole", [
+    /catchUpFor\(c\.key\)/.test(src) && /all: catching \? result\.postings/.test(src),
+    /const postings = catching \? catchUpPostings\(postings0, all, person\.catchUp\.since, started\) : postings0;/.test(src),
+    /if \(catching && retry\.size === retryBefore\) person\.catchUp\.left\.delete\(c\.key\);/.test(src),
+  ], [true, true, true]);
+}
+
 
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);
