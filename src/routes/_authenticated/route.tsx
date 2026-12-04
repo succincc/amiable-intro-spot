@@ -13,7 +13,7 @@ import { standing, standingMessage } from "@/lib/access";
 // the answer instead of three Supabase round trips before every page shows.
 // Signing out, or another person signing in, never reuses it; the database's
 // row-level security answers every read whatever this says.
-const ADMITTED_FOR = 2 * 60_000;
+const ADMITTED_FOR = 30_000;
 let admitted: { userId: string; until: number; context: Admitted } | null = null;
 type Admitted = {
   user: NonNullable<Awaited<ReturnType<typeof supabase.auth.getUser>>["data"]["user"]>;
