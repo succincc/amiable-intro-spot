@@ -15587,6 +15587,21 @@ if (process.features?.typescript) {
   ], [true, true, true, true, true]);
 }
 
+{
+  // Beta acceptance (Greenhouse canary of 4 Dec 2026): "location (city)" left empty because the record's "X Township"
+  // is listed as "Township of X, <state>, United States". The same place in the person's state, or nothing.
+  const { cityOption } = await import("./normalize.mjs");
+  const lines = ["West Hamilton, United States", "East Hamilton, United States", "Township of Hamilton, United States", "Township of Hamilton, New Jersey, United States", "Township of Upper Hamilton, United States"];
+  const src = (await import("node:fs")).readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
+  check("city picker: the same place in the person's state; never another state, a neighbour, or a guess", [
+    cityOption(lines, "Hamilton Township", "NJ"), cityOption(lines, "Hamilton Township", "New Jersey"), cityOption(lines, "Hamilton Township", "PA"), cityOption(lines, "Hamilton Township", ""),
+    cityOption(["Princeton, New Jersey, United States", "Princeton, Texas, United States"], "Princeton", "NJ"), cityOption(["Princeton, United States"], "Princeton", "NJ"),
+    cityOption(["Township of Hamilton, Ohio, United States", "Township of Hamilton, Pennsylvania, United States"], "Hamilton Township", "NJ"), cityOption(["West Windsor, NJ, USA"], "Windsor", "NJ"),
+    cityOption(["Hamilton Borough, NJ", "Hamilton Township, NJ"], "Hamilton Twp", "NJ"),
+    /const i = cityOption\(offered\.map\(\(o\) => o\.text\), want, HOME_PLACE\.state\);/.test(src) && /HOME_PLACE\.state = String\(profileRow\?\.state \?\? ""\);/.test(src),
+  ], [3, 3, -1, -1, 0, 0, -1, -1, 1, true]);
+}
+
 
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

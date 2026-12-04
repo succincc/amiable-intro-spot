@@ -127,6 +127,46 @@ export function placeOption(options, place) {
 }
 
 /**
+ * A city against a location picker's own lines (beta acceptance, Greenhouse canary of 4 Dec 2026): the record says
+ * "Hamilton Township" and the picker lists "West Hamilton, United States", "Township of Hamilton, United States",
+ * "Township of Hamilton, New Jersey, United States". The line whose place is the same place ("X Township" is
+ * "Township of X", as for borough, city, village and town; "West X" is another place), in the person's state where
+ * any line names a state, of the same kind where several are left; else the only line naming the place where no line
+ * names a state; else -1. Never the nearest-sounding one. The index, or -1. Pure.
+ */
+export function cityOption(options, city, state = "") {
+  const KIND = "township|twp|borough|boro|city|village|town";
+  const core = (t) => {
+    let x = flat(t);
+    let kind = "";
+    const pre = x.match(new RegExp(`^(${KIND}) of (.+)$`));
+    const post = x.match(new RegExp(`^(.+?) (${KIND})$`));
+    if (pre) [kind, x] = [pre[1], pre[2]];
+    else if (post) [x, kind] = [post[1], post[2]];
+    kind = { twp: "township", boro: "borough" }[kind] ?? kind;
+    return { name: x.trim(), kind };
+  };
+  const want = core(city);
+  if (want.name.length < 3) return -1;
+  const code = Object.keys(STATES).find((c) => c === String(state ?? "").trim().toUpperCase() || flat(STATES[c]) === flat(state));
+  const namesState = (t, c) => t.split(",").slice(1).some((seg) => flat(seg) === flat(STATES[c]) || seg.trim().toUpperCase() === c);
+  const anyState = (t) => Object.keys(STATES).find((c) => namesState(t, c));
+  const texts = (options ?? []).map((o) => String(o ?? ""));
+  const same = texts.map((t, i) => ({ t, i, c: core(t.split(",")[0]) })).filter((o) => o.c.name === want.name);
+  if (!same.length) return -1;
+  let pool = same;
+  if (same.some((o) => anyState(o.t))) {
+    if (!code) return -1;
+    pool = same.filter((o) => namesState(o.t, code));
+  }
+  if (pool.length > 1 && want.kind) {
+    const kinded = pool.filter((o) => o.c.kind === want.kind);
+    if (kinded.length) pool = kinded;
+  }
+  return pool.length === 1 ? pool[0].i : -1;
+}
+
+/**
  * Being eighteen, against a list of ages: "16 years old", "17 years old",
  * "18 years old or older". The answer on file is a yes to "are you at least
  * 18"; the list asks the same thing and wants it said as one of its own

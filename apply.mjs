@@ -120,7 +120,7 @@ import { claimPages, stableOrder, pageWindow, passTally, nothingTriedTail } from
 import { frameGoneOutcome } from "./framegone.mjs";
 import { unseenCheckRefusal } from "./stoprecovery.mjs";
 import { isBlocked, BLOCKED_REASON } from "./blocked.mjs";
-import { sameAnswer, optionMeaning, placeOption, ageOption, answerIndex, groupWaiting, withRemembered, questionKey } from "./normalize.mjs";
+import { sameAnswer, optionMeaning, placeOption, cityOption, ageOption, answerIndex, groupWaiting, withRemembered, questionKey } from "./normalize.mjs";
 import { DOB_FIELD } from "./factkeys.mjs"; // cert/qz2 (QZERO): the never-typed date-of-birth rule
 import { confirmedQualifications, qualificationLines } from "./candidate.mjs";
 import { GONE_RE, portalDown, PORTAL_DOWN_NOTE } from "./gone.mjs";
@@ -8305,6 +8305,8 @@ function lastResort(label, p, job) {
 
 /** The option to click: an exact answer if the list has one, else the first
  *  wording the employer offers that means the same thing. */
+/** The person's home state, for a city picker's lines (cityOption); set when the profile is read. */
+const HOME_PLACE = { state: "" };
 function bestOption(offered, want, label) {
   const texts = offered.map((o) => norm(o.text));
   const target = norm(want);
@@ -8317,6 +8319,12 @@ function bestOption(offered, want, label) {
   // One answer under its several spellings, on every portal (normalize.mjs).
   {
     const i = optionMeaning(offered.map((o) => o.text), want, label);
+    if (i >= 0) { used("answer recognised under another spelling"); return offered[i]; }
+  }
+  // A city against a location picker's own lines ("Hamilton Township" listed as "Township of Hamilton, New Jersey,
+  // United States"): the same place, in the person's state (cityOption).
+  if (!/,/.test(String(want ?? "")) && /\b(location|city|town|where do you live|current(ly)? (located|reside))\b/i.test(String(label ?? ""))) {
+    const i = cityOption(offered.map((o) => o.text), want, HOME_PLACE.state);
     if (i >= 0) { used("answer recognised under another spelling"); return offered[i]; }
   }
   // A place against a list of areas: "Which metro area are you located in?"
@@ -17016,6 +17024,7 @@ const main = async () => {
     guardLogs(profileRow);
   }
   if (profileRow) console.log(`profile shape: ${JSON.stringify(profileShape(profileRow))}`);
+  HOME_PLACE.state = String(profileRow?.state ?? "");
   if (!profileRow?.email || !profileRow?.full_name) {
     console.error("Profile incomplete — set your name and email in the panel.");
     process.exit(1);
