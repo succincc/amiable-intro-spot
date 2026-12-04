@@ -803,6 +803,16 @@ async function fromZipRecruiter(titles, excludes, where, tally, sources, config 
   });
 }
 
+/** A board's own MCP search (boardmcp.mjs): the employers it names for these titles, or null where switched off. */
+async function fromBoardMcp(board, titles, excludes, where, tally) {
+  const { boardSearch } = await import("./boardmcp.mjs");
+  const r = await boardSearch(board, { titles, where, titleOk: (t) => wanted(t, titles, excludes) });
+  if (r === null) return null;
+  console.log(`${board}: ${r.calls} search(es), ${r.listings} listing(s), ${r.employers.length} employer(s); ${r.outcome}`);
+  if (!/^answered$/.test(r.outcome)) tally.errors.push(`${board}: ${r.outcome.slice(0, 40)}`);
+  return r.employers;
+}
+
 /** The public feeds that need no key and no place: asked again (from the answers kept above) for each person's titles. */
 const PUBLIC_SOURCES = [
   ["remotive", fromRemotive], ["jobicy", fromJobicy], ["remoteok", fromRemoteOk],
@@ -877,6 +887,10 @@ if (process.env.FEEDS_IMPORT_ONLY !== "1") {
     ["adzuna", () => fromAdzuna(titles, excludes, where, tally)],
     ["jooble", () => fromJooble(titles, excludes, where, tally)],
     ["ziprecruiter", () => fromZipRecruiter(titles, excludes, where, tally, cfg?.sources, { ...cfg, state: prof?.state ?? null })],
+    // Beta acceptance (MCP addendum): Dice and JobGet/Snagajob's own MCP search, employer names only (boardmcp.mjs);
+    // off unless DICE=on / JOBGET=on.
+    ["dice", () => fromBoardMcp("dice", titles, excludes, where, tally)],
+    ["jobget", () => fromBoardMcp("jobget", titles, excludes, where, tally)],
   ]) {
     const got = await run().catch((e) => {
       tally.errors.push(`${label}: ${String(e?.message ?? e).slice(0, 40)}`);

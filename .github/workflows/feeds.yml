@@ -76,6 +76,9 @@ jobs:
           # applies on ZipRecruiter, and a refusal from this runner is recorded
           # and not asked again for a week (docs/BOARDS.md).
           ZIPRECRUITER: ${{ vars.ZIPRECRUITER }}
+          # Dice's and JobGet/Snagajob's own MCP search (boardmcp.mjs): "on" to allow each; unset is off.
+          DICE: ${{ vars.DICE }}
+          JOBGET: ${{ vars.JOBGET }}
           # The owner-adopted seed list of boards (seedboards.mjs): on unless
           # the repository variable SEED_BOARDS is "false"; at most
           # SEED_BOARDS_CAP (default 200) new boards a saving run.

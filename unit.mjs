@@ -15527,6 +15527,32 @@ if (process.features?.typescript) {
   ], [true, true, true]);
 }
 
+{
+  // MCP addendum: Dice and JobGet's own MCP search as employer discovery (boardmcp.mjs): off unless switched on;
+  // employer names only, wanted titles, fresh, one each; bounded; a refusal stops that board; arguments as each
+  // board's schema asks (Dice: no radius without its unit; JobGet: a place required).
+  const B = await import("./boardmcp.mjs");
+  const now = Date.parse("2026-12-04T12:00:00Z");
+  const listings = [
+    { title: "Customer Service Representative", company: "Acme Parts", posted: "2026-12-03T00:00:00Z" },
+    { title: "Customer Service Rep", company: "acme parts", posted: "2026-12-02T00:00:00Z" },
+    { title: "Forklift Operator", company: "Beta Foods", posted: "2026-12-03T00:00:00Z" },
+    { title: "Customer Service Representative", company: "Old Co", posted: "2026-11-01T00:00:00Z" },
+    { title: "Customer Service Representative", company: "", posted: null },
+  ];
+  const calls = [];
+  const fake = (fail) => async () => ({ call: async (a) => { calls.push(a); if (fail) throw new Error("HTTP 429"); return { structuredContent: { jobs: listings } }; } });
+  const off = await B.boardSearch("dice", { titles: ["customer service"], where: "Trenton, NJ", env: {}, openImpl: fake(false), now });
+  const on = await B.boardSearch("dice", { titles: ["customer service", "customer service", "call center", "a", "b", "c", "d", "e"], where: "Trenton, NJ", env: { DICE: "on" }, titleOk: (t) => /customer service/i.test(t), openImpl: fake(false), now });
+  const stopped = await B.boardSearch("jobget", { titles: ["x", "y"], where: "Trenton, NJ", env: { JOBGET: "on" }, openImpl: fake(true), now });
+  const noPlace = await B.boardSearch("jobget", { titles: ["x"], where: "", env: { JOBGET: "on" }, openImpl: fake(false), now });
+  check("board MCP discovery: off by default; employer names of wanted, fresh listings once each; at most 6 searches; a refusal stops the board; schema-shaped arguments", [
+    off, on.employers, on.calls, stopped.outcome.startsWith("stopped"), stopped.calls, noPlace.outcome,
+    B.BOARDS.dice.args({ title: "t", where: "Trenton, NJ", radius: 40 }), B.BOARDS.jobget.args({ title: "t", where: "Trenton, NJ", radius: 40 }),
+  ], [null, [{ name: "Acme Parts", source: "dice" }], 6, true, 1, "no place to search near",
+    { keyword: "t", location: "Trenton, NJ", jobs_per_page: 50 }, { query: "t", location: "Trenton, NJ", radius_miles: 40, limit: 50 }]);
+}
+
 
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);
