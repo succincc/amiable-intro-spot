@@ -81,7 +81,19 @@ describe("the panel never hands the owner's session another person's rows", () =
     // GENESIS (GEN-PANEL): a problem report's screenshot, uploaded to the member's own folder of the "support" bucket.
     // Vanguard reconciliation: the representative attaches the person's own uploaded resume, read with the server's
     // key from the person's own profile row and only inside their own folder (proven below).
-    expect(uses).toEqual(["components/mission-control/report-problem.tsx", "components/mission-control/resume-upload.tsx", "lib/memberpurge.server.ts", "lib/representative.server.ts", "lib/support.functions.ts"]);
+    // The exact resume file that went with one of the person's applications (sentfile.server.ts): the person's own
+    // session (never the server's key), a path derived from their own row and only inside their own folder (proven below).
+    expect(uses).toEqual(["components/mission-control/report-problem.tsx", "components/mission-control/resume-upload.tsx", "lib/memberpurge.server.ts", "lib/representative.server.ts", "lib/sentfile.server.ts", "lib/support.functions.ts"]);
+    const sent = noComments(all.find((f) => f.path === "lib/sentfile.server.ts")!.text);
+    expect(sent).not.toMatch(/client\.server|service_role|SERVICE_ROLE|x-act-as/);
+    expect([...sent.matchAll(/storage\s*\.\s*from\(([^)]*)\)\s*\.\s*(\w+)/g)].map((m) => `${m[1]}.${m[2]}`).sort()).toEqual(['"artifacts".createSignedUrl', '"artifacts".download', '"artifacts".list']);
+    expect(sent).toMatch(/const me = String\(ownerOf\(db\) \?\? ""\)\.toLowerCase\(\);/);
+    expect(sent).toMatch(/const candidates = candidatePaths\(me, jobId, row\.file_sha256, row\.file_kind\);/);
+    expect(sent.indexOf('String(row.user_id ?? "").toLowerCase() !== me')).toBeGreaterThan(-1);
+    expect(sent.indexOf('String(row.user_id ?? "").toLowerCase() !== me')).toBeLessThan(sent.indexOf("db.storage"));
+    const sentPaths = noComments(all.find((f) => f.path === "lib/sentfile.ts")!.text);
+    expect(sentPaths).toMatch(/return `u\/\$\{p\}\/sent\/\$\{j\}\/\$\{s\}\.\$\{e\}`;/);
+    expect(sentPaths).toMatch(/out\.push\(split\(`u\/\$\{p\}\/resume\/\$\{s\}\.\$\{ext\}`, ext\)\)/);
     const rep = noComments(all.find((f) => f.path === "lib/representative.server.ts")!.text);
     expect([...rep.matchAll(/\.storage\s*\.\s*from\(([^)]*)\)\s*\.\s*(\w+)/g)].map((m) => `${m[1]}.${m[2]}`)).toEqual(['"artifacts".download']);
     expect(rep).toMatch(/!path\.startsWith\(`u\/\$\{owner\}\/resume\/`\)/);

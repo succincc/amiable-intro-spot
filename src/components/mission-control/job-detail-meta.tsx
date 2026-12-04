@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { applicationEvidence } from "@/lib/appevidence.functions";
 import { getApplicationStage } from "@/lib/lifecycle-stage.functions";
 import { resumeSent } from "@/lib/resumesent.functions";
+import { submittedResumeFile } from "@/lib/sentfile.functions";
 import type { StageName } from "@/lib/mailstage";
 
 const STAGE_LABELS: Record<StageName, string> = {
@@ -31,7 +32,10 @@ export function JobDetailMeta({ jobId }: { jobId: string }) {
   const loadStage = useServerFn(getApplicationStage);
   const loadResume = useServerFn(resumeSent);
   const loadEvidence = useServerFn(applicationEvidence);
+  const loadFile = useServerFn(submittedResumeFile);
   const [showText, setShowText] = useState(false);
+  const [fileSaid, setFileSaid] = useState<string | null>(null);
+  const [fileBusy, setFileBusy] = useState(false);
 
   const stageQ = useQuery({
     queryKey: ["stage", jobId],
@@ -54,6 +58,46 @@ export function JobDetailMeta({ jobId }: { jobId: string }) {
   const stage = stageQ.data?.ok ? stageQ.data.stage : null;
   const resumeData = resumeQ.data && resumeQ.data.ok && resumeQ.data.recorded ? resumeQ.data : null;
   const lastVersion = resumeData ? resumeData.versions[resumeData.versions.length - 1] : null;
+
+  // The exact file that went (sentfile.server.ts): whether it was kept; a link only when asked, made then.
+  const fileQ = useQuery({
+    queryKey: ["resume-file", jobId],
+    queryFn: () => loadFile({ data: { jobId, open: "check" } }),
+    enabled: Boolean(lastVersion),
+    refetchOnWindowFocus: false,
+  });
+  const kept = fileQ.data && fileQ.data.ok && fileQ.data.available ? fileQ.data : null;
+  const notKept = fileQ.data && fileQ.data.ok && !fileQ.data.available;
+
+  async function openFile(how: "view" | "download") {
+    setFileSaid(null);
+    setFileBusy(true);
+    // Opened now, while the click still counts, so the browser does not block it; pointed at the file once the link is made.
+    const tab = how === "view" ? window.open("", "_blank") : null;
+    try {
+      const r = await loadFile({ data: { jobId, open: how } });
+      if (r.ok && r.available && r.url) {
+        if (tab) {
+          tab.opener = null;
+          tab.location.href = r.url;
+        } else window.location.assign(r.url);
+        return;
+      }
+      tab?.close();
+      setFileSaid(
+        !r.ok
+          ? r.message
+          : !r.available && r.reason === "not_matching"
+            ? "The file kept for this application does not match the one recorded when it was sent, so it is not offered."
+            : "The exact file was not kept for this application.",
+      );
+    } catch {
+      tab?.close();
+      setFileSaid("The file could not be opened just now. Try again.");
+    } finally {
+      setFileBusy(false);
+    }
+  }
   const evidence = evidenceQ.data && (!evidenceQ.data.ok || evidenceQ.data.recorded) ? evidenceQ.data : null;
   const presses = evidence && evidence.ok && evidence.recorded ? [...evidence.presses].reverse() : [];
 
@@ -107,10 +151,26 @@ export function JobDetailMeta({ jobId }: { jobId: string }) {
             </span>
             {resumeData?.text != null ? (
               <Button type="button" size="sm" variant="outline" className="min-h-11 px-3 text-xs md:min-h-8" onClick={() => setShowText((v) => !v)}>
-                {showText ? "Hide" : "View"}
+                {showText ? "Hide text" : "View text"}
+              </Button>
+            ) : null}
+            {kept && kept.ext === "pdf" ? (
+              <Button type="button" size="sm" variant="outline" className="min-h-11 px-3 text-xs md:min-h-8" disabled={fileBusy} onClick={() => void openFile("view")}>
+                View submitted file
+              </Button>
+            ) : null}
+            {kept ? (
+              <Button type="button" size="sm" variant="outline" className="min-h-11 px-3 text-xs md:min-h-8" disabled={fileBusy} onClick={() => void openFile("download")}>
+                Download{kept.ext === "docx" ? " (.docx)" : ""}
               </Button>
             ) : null}
           </div>
+          {notKept ? (
+            <p className="text-muted-foreground">
+              The exact file was not kept for this application{resumeData?.text != null ? "; View text shows exactly what it said" : ""}.
+            </p>
+          ) : null}
+          {fileSaid ? <p className="text-muted-foreground" role="status">{fileSaid}</p> : null}
           {showText && resumeData?.text != null ? (
             <pre className="max-h-64 overflow-auto whitespace-pre-wrap border border-border bg-background p-2 font-mono text-[11px]">
               {resumeData.text}

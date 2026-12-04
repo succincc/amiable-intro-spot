@@ -15604,5 +15604,98 @@ if (process.features?.typescript) {
 }
 
 
+{
+  // The exact resume file that went with an application, kept unchanged (resumesubmit.mjs keepSentFile, migration
+  // 20261215100000, held for the owner's approval): one path from the person, the application and the file's own
+  // hash; INSERT only; refused until the rule is applied, counted, and never holding an application back.
+  const fs = await import("node:fs");
+  const os = await import("node:os");
+  const RS = await import("./resumesubmit.mjs");
+  const me = "0000000a-0000-4000-8000-000000000001";
+  const job = "0000000c-0000-4000-8000-000000000003";
+  const dir = fs.mkdtempSync(`${os.tmpdir()}/sent-unit-`);
+  const pdf = `${dir}/r.pdf`;
+  fs.writeFileSync(pdf, "%PDF-1.4 fictional");
+  const docx = `${dir}/Own Resume.DOCX`;
+  fs.writeFileSync(docx, "PK fictional");
+  const doc = `${dir}/old.doc`;
+  fs.writeFileSync(doc, "fictional");
+  const sha = RS.sha256(fs.readFileSync(pdf));
+  const tok = (sub) => `x.${Buffer.from(JSON.stringify({ sub })).toString("base64url")}.y`;
+  check("sent file: the path is the person, the application and the file's hash; the person is x-act-as, else the token's own; nothing else is a path", [
+    RS.sentFilePath({ personId: me, jobId: job, sha, ext: "pdf" }), RS.sentFilePath({ personId: me.toUpperCase(), jobId: job, sha: sha.toUpperCase(), ext: "DOCX" }),
+    RS.sentFilePath({ personId: "../x", jobId: job, sha, ext: "pdf" }), RS.sentFilePath({ personId: me, jobId: "j1", sha, ext: "pdf" }), RS.sentFilePath({ personId: me, jobId: job, sha: "abc", ext: "pdf" }), RS.sentFilePath({ personId: me, jobId: job, sha, ext: "doc" }), RS.sentFilePath({ personId: me, jobId: job, sha, ext: "constructor" }),
+    RS.sentFileExt(pdf), RS.sentFileExt(docx), RS.sentFileExt(doc), RS.sentFileExt(null),
+    RS.roundPerson(me.toUpperCase(), tok("0000000d-0000-4000-8000-000000000004")), RS.roundPerson("", tok(me)), RS.roundPerson(undefined, tok(me)), RS.roundPerson("everybody", tok(me)), RS.roundPerson("", "not a token"), RS.roundPerson("", tok("engine")),
+  ], [
+    `u/${me}/sent/${job}/${sha}.pdf`, `u/${me}/sent/${job}/${sha}.docx`, null, null, null, null, null,
+    "pdf", "docx", null, null,
+    me, me, me, null, null, null,
+  ]);
+  check("sent file: the storage service's answers in three words: kept, already there (a duplicate is the same bytes), refused (no rule yet); anything else failed", [
+    RS.sentAnswer(200, ""), RS.sentAnswer(400, '{"statusCode":"409","error":"Duplicate","message":"The resource already exists"}'), RS.sentAnswer(409, ""),
+    RS.sentAnswer(400, '{"statusCode":"403","error":"Unauthorized","message":"new row violates row-level security policy"}'), RS.sentAnswer(403, ""), RS.sentAnswer(404, ""), RS.sentAnswer(400, '{"statusCode":"404","error":"Bucket not found"}'),
+    RS.sentAnswer(500, "upstream"), RS.sentAnswer(413, "too large"),
+  ], ["kept", "already", "already", "refused", "refused", "refused", "refused", "failed", "failed"]);
+  const sent = [];
+  const answer = (status, text = "") => async (url, init) => { sent.push({ url, init }); return { ok: status >= 200 && status < 300, status, text: async () => text }; };
+  const base = { url: "https://db.example", headers: async () => ({ apikey: "anon", "x-act-as": me, Authorization: "Bearer t" }), personId: me, jobId: job };
+  RS.resetSentFiles();
+  const kept = await RS.keepSentFile({ ...base, file: pdf, fetchImpl: answer(200) });
+  const again = await RS.keepSentFile({ ...base, file: pdf, fetchImpl: answer(400, '{"statusCode":"409","error":"Duplicate"}') });
+  const first = sent[0];
+  const own = await RS.keepSentFile({ ...base, file: docx, fetchImpl: answer(200) });
+  const notKind = await RS.keepSentFile({ ...base, file: doc, fetchImpl: answer(200) });
+  const noPerson = await RS.keepSentFile({ ...base, personId: null, file: pdf, fetchImpl: answer(200) });
+  const lost = await RS.keepSentFile({ ...base, file: pdf, fetchImpl: async () => { throw new Error("socket hang up"); } });
+  const badHeaders = await RS.keepSentFile({ ...base, headers: async () => { throw new Error("sign-in refused"); }, file: pdf, fetchImpl: answer(200) });
+  const counted = { ...RS.SENT_FILES };
+  check("sent file: one POST of the exact bytes into the person's folder, never upsert, with the round's own sign-in and x-act-as; a duplicate is already kept; a Word file by its own type; another kind or no person is not tried; a lost line or sign-in is a failure, never thrown", [
+    kept, again, first.url, first.init.method, first.init.headers["x-upsert"], first.init.headers["Content-Type"], first.init.headers["x-act-as"], first.init.headers.Authorization, Buffer.compare(Buffer.from(first.init.body), fs.readFileSync(pdf)),
+    own, sent[2].init.headers["Content-Type"], sent[2].url.endsWith(`/sent/${job}/${RS.sha256(fs.readFileSync(docx))}.docx`), notKind, noPerson, lost, badHeaders, sent.length, counted,
+  ], [
+    "kept", "already", `https://db.example/storage/v1/object/artifacts/u/${me}/sent/${job}/${sha}.pdf`, "POST", "false", "application/pdf", me, "Bearer t", 0,
+    "kept", RS.SENT_TYPES.docx, true, "skipped", "skipped", "failed", "failed", 3, { kept: 2, already: 1, refused: 0, failed: 2, skipped: 2 },
+  ]);
+  RS.resetSentFiles();
+  sent.length = 0;
+  const refused = await RS.keepSentFile({ ...base, file: pdf, fetchImpl: answer(400, '{"statusCode":"403","error":"Unauthorized","message":"new row violates row-level security policy"}') });
+  const after = await RS.keepSentFile({ ...base, file: docx, fetchImpl: answer(200) });
+  process.env.SENT_FILES = "off";
+  RS.resetSentFiles();
+  const off = await RS.keepSentFile({ ...base, file: pdf, fetchImpl: answer(200) });
+  delete process.env.SENT_FILES;
+  check("sent file: without the owner's storage rule the first upload is refused and nothing more is tried that run (counted only); SENT_FILES=off tries nothing", [refused, after, sent.length, off, RS.SENT_FILES.skipped], ["refused", "refused", 1, "skipped", 1]);
+  RS.resetSentFiles();
+  fs.rmSync(dir, { recursive: true, force: true });
+
+  const src = fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
+  const records = [...src.matchAll(/await recordSubmission\(db, submissionRow\(\{ jobId: job\.id, [^\n]*\n/g)].map((m) => m.index);
+  const keepsBefore = records.map((at) => /const keeping = keepSent\(job, (own|plain|file)\);\n\s*$/.test(src.slice(Math.max(0, at - 200), at)));
+  const awaitsAfter = records.map((at) => /^[^\n]*\n(?:\s*\n)?\s*await page\.waitForTimeout\(3000\);[^\n]*\n\s*await keeping;/.test(src.slice(at, at + 400)));
+  check("sent file: kept at every place a resume is attached, alongside its record, the upload overlapping the form's own wait; the round's sign-in and x-act-as; one count line at the end", [
+    records.length, keepsBefore, awaitsAfter,
+    /function keepSent\(job, file\) \{\s*return keepSentFile\(\{\s*url: SUPABASE_URL,\s*headers: async \(\) => \(\{ apikey: ANON_KEY, \.\.\.ACT_AS, Authorization: `Bearer \$\{await token\(\)\}` \}\),\s*personId: roundPerson\(process\.env\.AP_ACT_AS, ACCESS\),/.test(src),
+    /console\.log\(`resume files kept \(resumesubmit\.mjs\): \$\{SENT_FILES\.kept\} kept/.test(src),
+  ], [3, [true, true, true], [true, true, true], true, true]);
+
+  const mig = fs.readFileSync(new URL("./supabase/migrations/20261215100000_submitted_resume_files.sql", import.meta.url), "utf8");
+  const code = mig.replace(/--[^\n]*/g, "");
+  const newest = fs.readdirSync(new URL("./supabase/migrations/", import.meta.url)).filter((f) => f.endsWith(".sql")).sort().at(-1);
+  const shape = new RegExp((code.match(/name ~ '([^']+)'/) ?? [])[1] ?? "^$");
+  check("sent file: the migration is one INSERT-only storage policy, made again if there: the owner's login or a listed engine, acting for the person, only into their own folder under sent/<one of their own applications>/<sha256>.<pdf|docx>; nothing else changes", [
+    newest, /^set lock_timeout = '5s';$/m.test(code),
+    (code.match(/create policy/gi) ?? []).length, /drop policy if exists "engine keeps submitted resume files" on storage\.objects;\s*create policy "engine keeps submitted resume files" on storage\.objects\s+for insert to authenticated\s+with check \(/.test(code),
+    /for (update|delete|all|select)\b/i.test(code), /\b(grant|revoke|alter table|create table|create (or replace )?function|drop table|drop column|execute|auth\.users)\b/i.test(code), /\bto anon\b|\banon\b/i.test(code),
+    /bucket_id = 'artifacts'/.test(code), /\(\(select public\.is_app_owner\(\)\) or \(select public\.is_engine\(\)\)\)/.test(code), /\(select public\.is_active_member\(\)\)/.test(code),
+    /\(storage\.foldername\(name\)\)\[2\] = \(select public\.app_uid\(\)\)::text/.test(code), /where j\.user_id = \(select public\.app_uid\(\)\)/.test(code),
+    shape.test(RS.sentFilePath({ personId: me, jobId: job, sha, ext: "pdf" })), shape.test(RS.sentFilePath({ personId: me, jobId: job, sha, ext: "docx" })),
+    [`u/${me}/resume/${sha}.pdf`, `u/${me}/sent/${job}/${sha}.doc`, `u/${me}/sent/${job}/../${sha}.pdf`, `u/${me}/sent/${job}/x/${sha}.pdf`, `u/${me.toUpperCase()}/sent/${job}/${sha}.pdf`, `${me}/sent/${job}/${sha}.pdf`, `u/${me}/sent/${job}/${sha}.pdf.exe`].map((n) => shape.test(n)),
+  ], [
+    "20261215100000_submitted_resume_files.sql", true, 1, true, false, false, false, true, true, true, true, true, true, true,
+    [false, false, false, false, false, false, false],
+  ]);
+}
+
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);
