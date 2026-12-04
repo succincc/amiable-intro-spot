@@ -106,6 +106,120 @@ const STOP = new Set(
 // The skills this file knows by name, in the wording an employer uses.
 export const NAMED_TERMS = [...EVIDENCE.map((e) => e.term), ...ACRONYMS.map(([short]) => short)];
 
+// ---------------------------------------------------------------------------
+// The part of a posting that screens
+// ---------------------------------------------------------------------------
+//
+// Beta acceptance (Greenhouse canary, 4 Dec 2026: "ATS match 33% -> 35%"):
+// the match was taken over every frequent word of the whole posting — the
+// employer's account of itself ("investors", "trusted", "mission"), its
+// cities, its benefits and its equal-opportunity statement ("protected") —
+// so a resume that met every requirement still scored 86% on a fictional
+// posting of that shape (99% on the same posting without them), and the
+// same about-us, benefits and EEO text put around the 50 postings of
+// resumebench2.mjs took their match from 56% to 34%. The requirement lines
+// were meant to count three times (requirementTerms below) and never did:
+// its text is flattened onto one line before it is cut at the line breaks.
+// The match now reads only what screens — the posting's requirements,
+// duties and preferences by its own headings, its requirements three times,
+// none of the sentences that screen no one — and the same page then scores
+// 92% with or without them (resumebench2.mjs CANARY; unit.mjs).
+
+// segmentPosting's headings (moved here from quality.mjs, which re-exports it, so the match can read them).
+const POSTING_HEADINGS = [
+  ["required", /^(minimum |basic |required |essential |must[- ]have )?(qualifications?|requirements?|skills( and experience)?|experience)( required)?$|^what (you('|’)ll|you will|we('|’)re|you) (need|bring|looking for|have)|^who you are|^you (have|are|bring)|^must[- ]haves?|^requirements?|^minimum qualifications?|^basic qualifications?|^required (skills|experience|qualifications?)|^about you$|^(the )?ideal candidate|^what we look for/i],
+  ["preferred", /^(preferred|desired|bonus|additional|nice[- ]to[- ]have|plus)( qualifications?| skills?| experience| points)?$|^nice to haves?|^bonus points|^(it('|’)s|it is) a plus|^preferred qualifications?|^extra credit|^even better if/i],
+  ["responsibilities", /^(key |core |primary |main )?(responsibilities|duties|accountabilities)|^what you('|’)ll do|^what you will do|^the role|^your (role|impact|day)|^in this role|^about the (role|job|position)/i],
+  // The employer on itself (any "About ..." heading but the role's or the reader's), pay, benefits, and the statements every posting carries.
+  ["excluded", /^(benefits|perks|compensation|salary|pay( range| transparency)?\b|total rewards|what we offer|what('|’)s in it for you|why (join|work|you('|’)ll love)|about (?!the (role|job|position|opportunity)\b|this (role|job|position)\b|you\b)|who we are|life at\b|our (mission|values|story|culture|company|commitment|benefits)|company (overview|description)|equal (employment )?opportunity|eeo|diversity|accommodations?\b|privacy|how to apply|additional information)/i],
+];
+
+/**
+ * A posting cut into its parts by its own headings. A posting with none is
+ * one "body" part, and is then treated as required throughout: there is no
+ * telling a must-have from a nice-to-have that the employer did not mark.
+ */
+export function segmentPosting(posting) {
+  const parts = { required: "", preferred: "", responsibilities: "", body: "", excluded: "" };
+  let kind = "body";
+  let marked = false;
+  for (const raw of String(posting ?? "").replace(/\r/g, "").split("\n")) {
+    const line = raw.replace(/^[\s#*•·\-–—]+|[\s*:：]+$/g, "").trim();
+    // A heading is a short line on its own; a sentence that happens to
+    // contain "requirements" does not re-label what follows it, and nor
+    // does a bullet ("- Benefits administration experience" is a requirement).
+    if (line && line.length <= 60 && !/[.!?]$/.test(line) && !/^\s*[-•·–—*]\s/.test(raw)) {
+      const hit = POSTING_HEADINGS.find(([, re]) => re.test(line));
+      if (hit) { kind = hit[0]; marked = true; continue; }
+    }
+    parts[kind] += raw + "\n";
+  }
+  return { ...parts, marked };
+}
+
+// Sentences that screen no one, wherever they stand: equal opportunity,
+// accommodation, privacy, the pay range and the offer of benefits. Written
+// narrowly, so that a requirement about the same subject (an HR posting's
+// "administer benefits enrollment") is kept.
+const BOILERPLATE = new RegExp([
+  "equal (employment )?opportunity (employer|workplace)", "(is|are) an equal (employment )?opportunity", "\\beeo\\b", "affirmative action", "without regard to",
+  "protected (veteran|characteristic|class|status|by (federal|state|local|applicable) law)", "national origin", "gender identity", "sexual orientation",
+  "all qualified applicants", "reasonable accommodations? (to|during|in|for) (individuals|applicants|candidates|qualified|the application|the hiring|complete)", "(need|require|request) (a |an )?(reasonable )?accommodation",
+  "e-?verify", "fair chance (ordinance|act|hiring)", "arrest (and|or) conviction records", "(applicant|candidate|recruitment) privacy", "personal (data|information) (will be|is|may be) (processed|collected|used|handled)",
+  "celebrate diversity", "committed to (creating|building|fostering) (a|an) (diverse|inclusive)", "(recruitment|staffing) agencies", "unsolicited (resumes|applications)",
+  "competitive (salary|pay|compensation|wages|base|benefits)", "\\b401\\s?\\(?k\\)? (match|with (a )?(company|employer) match)", "(we|you('|’)ll|you will) (offer|receive|enjoy)\\b", "(benefits|perks) (include|package|such as)", "paid parental leave", "unlimited (pto|vacation|paid time off)",
+  "(base |starting )?(salary|pay|compensation|wage|hourly rate) (range|band|for this (role|position))", "\\$\\s?\\d[\\d,.]*\\s?[kK]?\\s?(-|–|—|to)\\s?\\$?\\s?\\d",
+].join("|"), "i");
+
+/** The text without the sentences that screen no one (BOILERPLATE); the rest of each line as it was. */
+export function dropBoilerplate(text) {
+  return String(text ?? "").split("\n").map((line) => (BOILERPLATE.test(line) ? line.split(/(?<=[.!?])\s+/).filter((s) => !BOILERPLATE.test(s)).join(" ") : line)).join("\n");
+}
+
+const postingLines = (posting) => String(posting ?? "").replace(/\r/g, "")
+  .replace(/<(br|\/p|\/li|\/div|\/h\d|\/ul|\/ol|\/tr)\s*\/?>/gi, "\n").replace(/<li[^>]*>/gi, "\n- ").replace(/<[^>]+>/g, " ")
+  .replace(/&nbsp;/gi, " ").replace(/&amp;/gi, "&").replace(/&(rsquo|lsquo|apos|#39);/gi, "'").replace(/&[a-z]+;|&#\d+;/gi, " ");
+
+/**
+ * What a posting screens on, as text: its requirements, duties and
+ * preferences where it marks them (the employer's account of itself, pay
+ * and benefits left out), or the whole of it where it marks none — in both
+ * cases without the sentences that screen no one. `required` is the
+ * requirement part alone (empty where none is marked).
+ */
+export function screeningText(posting) {
+  const seg = segmentPosting(postingLines(posting));
+  const focus = [seg.required, seg.responsibilities, seg.preferred].join("\n");
+  // A posting that marks only its benefits, or whose marked parts are a line or two, is read whole (less the excluded parts).
+  const byParts = seg.marked && focus.replace(/\s+/g, " ").trim().length >= 120;
+  return { text: dropBoilerplate(byParts ? focus : `${seg.body}\n${focus}`), required: byParts ? dropBoilerplate(seg.required) : "", byParts };
+}
+
+/** requirementTerms over what the posting screens on (screeningText), its requirement lines counting three times. */
+export function screeningTerms(posting, limit = 40, company = "") {
+  const s = screeningText(posting);
+  if (!s.text.trim()) return requirementTerms(posting, limit, company);
+  return requirementTerms(s.required.trim() ? `${s.required}\n${s.required}\n${s.text}` : s.text, limit, company);
+}
+
+const escRe = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+/**
+ * The text with the posting's own title and employer blanked out. A page
+ * may name the role it is written for ("brings vendor management to the
+ * Partner Account Manager role"): that claims nothing, and it proves
+ * nothing either — "Account Manager" in the posting's title is not
+ * evidence of account management.
+ */
+export function withoutPostingNames(text, { title = "", company = "" } = {}) {
+  const t = String(title ?? "").replace(/\s+/g, " ").trim();
+  // The title as a page may print it: without "- Remote", "(Contract)" or ", Night Shift" (resumecraft.mjs roleName).
+  const short = t.split(/\s[-–—|]\s|\s*\(|\s*,\s/)[0].trim();
+  const names = [...new Set([t, short, String(company ?? "").replace(/\s+/g, " ").trim()])].filter((n) => n.length >= 3).sort((a, b) => b.length - a.length);
+  let out = String(text ?? "");
+  for (const n of names) out = out.replace(new RegExp(`(?<![A-Za-z0-9])${escRe(n).replace(/ /g, "\\s+")}(?![A-Za-z0-9])`, "gi"), " ");
+  return out;
+}
+
 /**
  * The terms a posting is actually screening on.
  *
@@ -209,7 +323,13 @@ export function coverage(resumeText, terms) {
   const missing = [];
   for (const { term, weight } of terms) {
     total += weight;
-    if (text.includes(term.toLowerCase())) have += weight;
+    const t = term.toLowerCase();
+    // A single frequent word, not a named skill, is found in the person's
+    // own form of it ("trained" for "training", "presented" for
+    // "presentation"), as a screener's word search finds it; a named skill
+    // or a phrase only as written, so the employer's wording for it is
+    // still what alignToPosting adds.
+    if (text.includes(t) || (!/\s/.test(t) && !isNamedTerm(t) && namesTerm(text, t))) have += weight;
     else missing.push(term);
   }
   return { percent: total ? Math.round((have / total) * 100) : 0, missing };
@@ -243,7 +363,7 @@ export function namesTerm(text, term) {
   });
 }
 
-export function alignToPosting(resumeText, posting, company = "", confirmed = [], { strict = false } = {}) {
+export function alignToPosting(resumeText, posting, company = "", confirmed = [], { strict = false, title = "" } = {}) {
   // strict (in-house-first Smart Tailoring, inhousefirst.mjs): a term the
   // page only implies (EVIDENCE's proof) is reported as a gap, not written
   // in; the page's own words, what the person confirmed, and the long or
@@ -255,9 +375,16 @@ export function alignToPosting(resumeText, posting, company = "", confirmed = []
     return { text: resume, added: [], gaps: [] };
   }
 
-  const terms = requirementTerms(posting, 40, company);
+  // Measured on what the posting screens on (screeningTerms), not on its
+  // about-us, benefits and equal-opportunity text.
+  const terms = screeningTerms(posting, 40, company);
   const before = coverage(resume, terms);
-  const lower = resume.toLowerCase();
+  // The proof is the person's own words on the page: the posting's title
+  // and employer, where the page names the role it was written for, prove
+  // nothing (withoutPostingNames). A tailored summary ending "to the Partner
+  // Account Manager role" had put "account management" in as a competency.
+  const own = withoutPostingNames(resume, { title, company });
+  const lower = own.toLowerCase();
 
   const added = [];
   const gaps = [];
@@ -267,7 +394,7 @@ export function alignToPosting(resumeText, posting, company = "", confirmed = []
       continue;
     }
     const rule = EVIDENCE.find((e) => e.term.toLowerCase() === term.toLowerCase());
-    if (rule && rule.proof.test(resume) && (!strict || namesTerm(resume, rule.term))) {
+    if (rule && rule.proof.test(own) && (!strict || namesTerm(own, rule.term))) {
       added.push(rule.term);
       continue;
     }

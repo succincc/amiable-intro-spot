@@ -42,11 +42,11 @@ import { tailorFirst, recordSource, resetInHouse, INHOUSE, MODEL_RULE } from "./
 
 /** The applier's own last look (apply.mjs, the attach path), on text: what would be printed. */
 export function lastLook(text, job, profile, ownMaterial, confirmed = [], { strict = false } = {}) {
-  const aligned = alignToPosting(text, job.description ?? "", job.company ?? "", confirmed, { strict });
+  const aligned = alignToPosting(text, job.description ?? "", job.company ?? "", confirmed, { strict, title: job.title ?? "" });
   let final = aligned.text || text;
   final = tidyWriting(final).text;
   const own = standardResume(profile?.resume_text, profile) || String(profile?.resume_text ?? "");
-  const ownPlain = () => tidyWriting(alignToPosting(own, job.description ?? "", job.company ?? "", confirmed, { strict }).text || own).text;
+  const ownPlain = () => tidyWriting(alignToPosting(own, job.description ?? "", job.company ?? "", confirmed, { strict, title: job.title ?? "" }).text || own).text;
   let swapped = null;
   if (unsupportedClaims(final, ownMaterial).length) {
     const plain = ownPlain();

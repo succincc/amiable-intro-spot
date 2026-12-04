@@ -28,7 +28,7 @@ import os from "node:os";
 import nodePath from "node:path";
 import { pathToFileURL } from "node:url";
 import { unsupportedClaims, linesReadBack } from "./quality.mjs";
-import { NAMED_TERMS, showsTerm } from "./ats.mjs";
+import { NAMED_TERMS, showsTerm, withoutPostingNames } from "./ats.mjs";
 import { supportedBy, sourceCarries } from "./tailor.mjs";
 import { recordText, qualificationCoverage, analyzePosting } from "./resumerecord.mjs";
 
@@ -241,15 +241,22 @@ export function verifyExtracted({ got, expected, record, job = null, profile = {
 
   // Claims, read off the file itself.
   for (const c of unsupportedClaims(got.text, source)) claims.push(`figure or credential: ${c}`);
-  const flatSource = squash(source);
+  // A skill or a posting term is held against the record alone as well. The
+  // posting's title and employer, where the page names the role, claim
+  // nothing — and support nothing: "Partner Account Manager" in the title had
+  // let "account management" through as the person's own skill. (Each test
+  // is also taken as before, so nothing refused before passes now.)
+  const own = recordText(record);
+  const page = withoutPostingNames(got.text, { title: job?.title, company: job?.company });
+  const named = (text, t) => showsTerm(text, t) && new RegExp(`(^|[^a-z0-9])${t.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}([^a-z0-9]|$)`).test(text.toLowerCase());
   for (const t of NAMED_TERMS) {
     if (t.length < 3) continue;
-    if (showsTerm(got.text, t) && new RegExp(`(^|[^a-z0-9])${t.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}([^a-z0-9]|$)`).test(got.text.toLowerCase()) && !supportedBy(source, t)) claims.push(`skill: ${t}`);
+    if ((named(page, t) && !supportedBy(own, t)) || (named(got.text, t) && !supportedBy(source, t))) claims.push(`skill: ${t}`);
   }
   // The posting's own requirement terms (essential and preferred, or all of
   // weight where it marks none apart): one on the page that the record does
   // not support is a keyword put in that the person never claimed.
-  for (const t of postingClaimTerms(job)) if (sourceCarries(got.text, t) && !supportedBy(source, t) && !claims.includes(`skill: ${t}`)) claims.push(`term: ${t}`);
+  for (const t of postingClaimTerms(job)) if (((sourceCarries(page, t) && !supportedBy(own, t)) || (sourceCarries(got.text, t) && !supportedBy(source, t))) && !claims.includes(`skill: ${t}`)) claims.push(`term: ${t}`);
   const layout = parseLayout(expected);
   const work = record?.work ?? [];
   const flatRecord = squash(recordText(record));
@@ -303,13 +310,17 @@ export function verifyExtracted({ got, expected, record, job = null, profile = {
  */
 export function repairText(text, record, job = null) {
   const source = [recordText(record), job?.title, job?.company].filter(Boolean).join("\n");
+  // Skills and posting terms by the record alone, the posting's title and employer named on a line set aside (as verifyExtracted).
+  const own = recordText(record);
   const terms = postingClaimTerms(job);
   const lines = String(text ?? "").split("\n");
   let cut = 0;
   const out = lines.filter((l) => {
     const t = l.trim();
     if (!t || /^[A-Z][A-Z &]{2,}$/.test(t) || !(t.startsWith("- ") || t.length > 60 || /:/.test(t))) return true;
-    const bad = unsupportedClaims(t, source).length > 0 || terms.some((x) => sourceCarries(t, x) && !supportedBy(source, x)) || NAMED_TERMS.some((n) => n.length >= 3 && new RegExp(`(^|[^a-z0-9])${n.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}([^a-z0-9]|$)`).test(t.toLowerCase()) && !supportedBy(source, n));
+    const p = withoutPostingNames(t, { title: job?.title, company: job?.company });
+    const lit = (text, n) => new RegExp(`(^|[^a-z0-9])${n.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}([^a-z0-9]|$)`).test(text.toLowerCase());
+    const bad = unsupportedClaims(t, source).length > 0 || terms.some((x) => (sourceCarries(p, x) && !supportedBy(own, x)) || (sourceCarries(t, x) && !supportedBy(source, x))) || NAMED_TERMS.some((n) => n.length >= 3 && ((lit(p, n) && !supportedBy(own, n)) || (lit(t, n) && !supportedBy(source, n))));
     if (bad) cut++;
     return !bad;
   });

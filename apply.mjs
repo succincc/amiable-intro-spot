@@ -10446,7 +10446,7 @@ async function attachResumeOnly(context, page, form, profile, job) {
   // for experience the resume already evidences. Nothing is added that the
   // candidate's own text does not prove, and what is missing is reported as
   // a gap rather than written in.
-  const aligned = alignToPosting(resumeText, job.description ?? "", job.company ?? "", CONFIRMED_QUALS, { strict: inHouseFirstOn() });
+  const aligned = alignToPosting(resumeText, job.description ?? "", job.company ?? "", CONFIRMED_QUALS, { strict: inHouseFirstOn(), title: job.title ?? "" });
   if (aligned.after !== undefined) ATS_REPORT.set(job.id, { match: aligned.after, gaps: (aligned.gaps ?? []).slice(0, 12) });
   if (aligned.added?.length) used("resume put in the posting's own wording");
   if (aligned.added.length || aligned.before !== undefined) {
@@ -10476,7 +10476,7 @@ async function attachResumeOnly(context, page, form, profile, job) {
     const claims = unsupportedClaims(finalText, ownMaterial);
     if (claims.length) {
       const own = standardResume(profile?.resume_text, profile) || String(profile?.resume_text ?? "");
-      const again = alignToPosting(own, job.description ?? "", job.company ?? "", CONFIRMED_QUALS, { strict: inHouseFirstOn() });
+      const again = alignToPosting(own, job.description ?? "", job.company ?? "", CONFIRMED_QUALS, { strict: inHouseFirstOn(), title: job.title ?? "" });
       const plain = tidyWriting(again.text || own).text;
       if (plain.trim() && !unsupportedClaims(plain, ownMaterial).length) {
         console.log(`    the resume written for this posting carried ${claims.length} thing(s) not in the candidate's own material; their own resume goes instead`);
@@ -10491,7 +10491,7 @@ async function attachResumeOnly(context, page, form, profile, job) {
     // for the posting, names more, that goes instead.
     if ((job.description ?? "").length > 300) {
       const own = standardResume(profile?.resume_text, profile) || String(profile?.resume_text ?? "");
-      const plain = tidyWriting(alignToPosting(own, job.description ?? "", job.company ?? "", CONFIRMED_QUALS, { strict: inHouseFirstOn() }).text || own).text;
+      const plain = tidyWriting(alignToPosting(own, job.description ?? "", job.company ?? "", CONFIRMED_QUALS, { strict: inHouseFirstOn(), title: job.title ?? "" }).text || own).text;
       // By the named skills, tools and credentials where the posting names
       // three or more; by every frequent term otherwise.
       const ra = requirementReport(finalText, job.description, job.company ?? "");
@@ -11735,7 +11735,8 @@ async function ensureTailored(job, profile) {
   const premium = await premiumIfChosen({ job, profile, roles: await allRoles(), db, log: console.log });
   if (premium?.text) {
     job.tailored_resume = premium.text;
-    Object.assign(job, { resume_mode: "premium", resume_provider: "openai", resume_tokens: premium.usage.inputTokens + premium.usage.outputTokens, resume_cost: premium.cost });
+    // The provider the member's own key is for (resumemode.mjs premiumTailor): a Claude model was recorded as "openai".
+    Object.assign(job, { resume_mode: "premium", resume_provider: premium.provider ?? "openai", resume_tokens: premium.usage.inputTokens + premium.usage.outputTokens, resume_cost: premium.cost });
     TAILORED.premium = (TAILORED.premium ?? 0) + 1;
     console.log(`    resume: written for this posting on the person's own key (${premium.usage.inputTokens + premium.usage.outputTokens} tokens)`);
     await db(`jobs?id=eq.${job.id}`, { method: "PATCH", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ tailored_resume: premium.text, tailored_at: new Date().toISOString() }) }).catch(() => {});

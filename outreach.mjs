@@ -583,7 +583,7 @@ if (process.env.OUTREACH_IMPORT_ONLY !== "1") {
     const arranged = tailored ? null : arrangedResume(profile, job, bankRows);
     if (arranged) console.log(`     resume: arranged for this posting without the model — ${arranged.moved} bullet(s) reordered${arranged.dropped ? `, ${arranged.dropped} left off` : ""}`);
     const basis = String(job.tailored_resume || arranged?.text || standardResume(profile.resume_text, profile) || "");
-    const aligned = alignToPosting(basis, job.description ?? "", job.company ?? "");
+    const aligned = alignToPosting(basis, job.description ?? "", job.company ?? "", [], { title: job.title ?? "" });
     const resume = String(aligned.text || basis);
     console.log(`     resume: ${tailored ? "written for this posting" : arranged ? "arranged for this posting" : "the general one"}; match to the posting's terms ${aligned.before ?? "?"}% -> ${aligned.after ?? "?"}%`);
     const note = await writeNote(job, profile, resume);
