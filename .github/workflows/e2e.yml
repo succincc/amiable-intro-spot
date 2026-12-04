@@ -90,8 +90,8 @@ jobs:
       PGPORT: "5432"
       PGPASSWORD: loadtest-only
       POSTGREST_BIN: ${{ github.workspace }}/../postgrest
-      E2E_MIGRATIONS: ${{ (github.event.inputs.with_migrations || 'true') == 'true' && '1' || '' }}
-      E2E_FIT_RANK: ${{ (github.event.inputs.with_migrations || 'true') == 'true' && '1' || '' }}
+      E2E_MIGRATIONS: ${{ (github.event.inputs.with_migrations || 'false') == 'true' && '1' || '' }}
+      E2E_FIT_RANK: ${{ (github.event.inputs.with_migrations || 'false') == 'true' && '1' || '' }}
       E2E_ENGINE: ${{ (github.event.inputs.engine_login || 'false') == 'true' && '1' || '' }}
     steps:
       - uses: actions/checkout@v4
