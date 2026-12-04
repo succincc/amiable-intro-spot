@@ -15,7 +15,7 @@
 // time but the owner's open ones and states no fact but the verified ones.
 // ============================================================================
 
-import { opening, recordingNotice, slotFor, spokenTime, type Me, type Setup } from "@/lib/caller";
+import { extractContactName, extractReferralEmail, extractReferralPhone, opening, recordingNotice, slotFor, spokenTime, type Me, type Setup } from "@/lib/caller";
 import { dialable, goodHour, pitchFor, type CallJob } from "@/lib/calls";
 
 export { spokenTime };
@@ -34,8 +34,9 @@ export const BRIEF = [
   "- If anyone says they do not want the call recorded, say you will end the call, give the call-back number, thank them, and end the call.",
   "",
   "What the call is for:",
-  "- Reach the hiring manager. If someone else answers, ask for the hiring manager and hold if asked to.",
+  "- Reach the hiring manager or recruiting team. If someone else answers, ask for the hiring manager (or recruiting/HR if they direct you there) and hold if asked to.",
   "- With the manager, make the case in two or three natural sentences: the application is in under {{applicant_name}}, and why it fits: {{proof}}.",
+  "- Employer context (use naturally if helpful, never recite as a script): {{employer_context}}.",
   "- Then ask for an interview.",
   "",
   "Times: you may agree ONLY to one of these open times, exactly: {{open_times}}.",
@@ -46,6 +47,7 @@ export const BRIEF = [
   "",
   "What you may say about the applicant, and nothing beyond it (these are the facts {{first_name}} has confirmed):",
   "- Start: {{start}}. Availability: {{availability}}. Work authorization: {{work_authorized}}. Location applied to: {{location}}.",
+  "- Verified highlights: {{member_highlights}}.",
   "- Anything else (pay, history, reasons, references, a fact listed as \"ask directly\"): say {{first_name}} would want to answer that in person, and ask for a time. Never guess and never make anything up, and never agree to anything on {{first_name}}'s behalf except one of the open times.",
   "",
   "How to sound:",
@@ -58,9 +60,9 @@ export const BRIEF = [
   "- If asked what the call is about, say it in one sentence and ask again for the hiring manager. If asked whether this is a sales call, say no, it is about a job application.",
   "- If asked to repeat, say the last thing again in fewer words; never start again from the opening.",
   "- If asked to hold, say you will and wait; when they are back, carry on from where the call was.",
-  "- A recorded menu: ask for the operator, or customer service. Never billing or another department.",
+  "- A recorded menu: choose recruiting, HR, or hiring if offered; otherwise ask for the operator or customer service. Never billing or an unrelated department.",
   "- A voicemail greeting: leave one short message with the name on the application, the position, and the call-back number {{callback_number}}, then end the call.",
-  "- If they say they are not interested, the job is filled, or not to call: thank them and end the call. Never argue.",
+  "- If they say they are not interested, the job is filled, wrong number, or not to call: thank them briefly and end the call immediately. Never argue.",
   "- Before you end any call where you spoke with someone, give the call-back number once: {{callback_number}}.",
   "- Keep the whole call under three minutes. End politely as soon as there is an answer.",
 ].join("\n");
@@ -75,6 +77,7 @@ export function agentConfig(voiceId: string | null | undefined) {
   return {
     agent: { first_message: FIRST_MESSAGE, language: "en", prompt: { prompt: BRIEF }, disable_first_message_interruptions: true },
     tts: { voice_id: voiceId },
+    turn: { turn_timeout: 7, silence_end_call_timeout: 20, mode: "turn" },
     conversation: { max_duration_seconds: 240 },
   };
 }
@@ -97,12 +100,17 @@ export function variantFor(id: string | null | undefined): number {
   return n % 3;
 }
 
+export type CallContext = {
+  employerContext?: string | null;
+  memberHighlights?: string | null;
+};
+
 /**
  * The facts of one call. Every value is a plain string, as the brief's braces
  * need. `me` carries only the facts the person confirmed (dial.server.ts);
  * the rest read "ask directly".
  */
-export function callFacts(job: CallJob & { id?: string | null }, me: Me, openTimes: string | null, setup: Setup = {}): Record<string, string> {
+export function callFacts(job: CallJob & { id?: string | null }, me: Me, openTimes: string | null, setup: Setup = {}, context: CallContext = {}): Record<string, string> {
   const proof = (pitchFor(job, me).pitch.match(/The short version of why I fit: (.+?)\. I can start soon/) ?? [])[1] ?? null;
   const live: Setup = { recorded: true, variant: variantFor(job.id ?? job.title ?? ""), ...setup };
   return {
@@ -114,10 +122,12 @@ export function callFacts(job: CallJob & { id?: string | null }, me: Me, openTim
     company: orNot(job.company, "your location"),
     location: orNot(job.location, "this location"),
     proof: proof ? proof.replace(/[.;]+$/, "") : "the experience on the resume that came with the application",
+    employer_context: orNot(context.employerContext, "online application submitted"),
     open_times: orNot(openTimes, "none are open; say the applicant will confirm a time directly and ask for the best way to reach them"),
     start: orNot(me.earliest_start, "ask directly"),
     availability: orNot(me.availability, "ask directly"),
     work_authorized: /^(yes|true)$/i.test(String(me.work_authorized ?? "").trim()) ? "authorized to work in the US" : "ask directly",
+    member_highlights: orNot(context.memberHighlights, "none beyond the resume"),
     callback_number: orNot(me.phone, "the number on the application"),
   };
 }
@@ -156,25 +166,55 @@ export function dueToCall(job: DueJob, rule: CallRule, now: Date, zone: string):
   return aimed || Number(job.score ?? 0) >= Number(rule.calls_min_score ?? 7);
 }
 
-export type CallResult = { finished: boolean; state: "spoke" | "message" | "no_answer" | null; text: string; when: Date | null; times?: Date[] };
+export type StructuredOutcome =
+  | "interview_agreed"
+  | "time_suggested_unoffered"
+  | "callback_requested"
+  | "recruiting_referral"
+  | "voicemail"
+  | "spoke_reviewing"
+  | "declined"
+  | "do_not_call"
+  | "no_consent"
+  | "wrong_number"
+  | "no_answer"
+  | "failed";
+
+export type CallResult = {
+  finished: boolean;
+  state: "spoke" | "message" | "no_answer" | null;
+  outcome?: StructuredOutcome | null;
+  text: string;
+  when: Date | null;
+  times?: Date[];
+  contactName?: string | null;
+  referralEmail?: string | null;
+  referralPhone?: string | null;
+  doNotCall?: boolean;
+  noConsent?: boolean;
+  transferred?: boolean;
+  interruptedTurns?: number;
+  followUpAction?: string | null;
+};
 
 /**
  * A call as the voice service reports it, read back: whether it is over, how
- * it went, every line of it, and a day and time if one was agreed.
+ * it went, every line of it, a structured outcome, extracted contact/referral
+ * details, and a day and time if one was agreed.
  */
 export function readCall(raw: unknown, zone: string, now: Date): CallResult {
   const c = (raw ?? {}) as { status?: unknown; transcript?: unknown; analysis?: { transcript_summary?: unknown } | null };
   const status = String(c.status ?? "").toLowerCase();
-  if (status === "failed") return { finished: true, state: "no_answer", text: "The call did not connect.", when: null };
-  if (status !== "done") return { finished: false, state: null, text: "", when: null };
-  const lines = (Array.isArray(c.transcript) ? c.transcript : [])
-    .map((l) => l as { role?: unknown; message?: unknown })
+  if (status === "failed") return { finished: true, state: "no_answer", outcome: "failed", text: "The call did not connect.", when: null, doNotCall: false, noConsent: false, transferred: false, interruptedTurns: 0 };
+  if (status !== "done") return { finished: false, state: null, outcome: null, text: "", when: null };
+  const rawLines = Array.isArray(c.transcript) ? (c.transcript as Array<{ role?: unknown; message?: unknown; interrupted?: unknown }>) : [];
+  const lines = rawLines
     .filter((l) => typeof l.message === "string" && l.message.trim())
-    .map((l) => ({ them: String(l.role) !== "agent", said: String(l.message).replace(/\s+/g, " ").trim() }));
+    .map((l) => ({ them: String(l.role) !== "agent", said: String(l.message).replace(/\s+/g, " ").trim(), interrupted: l.interrupted === true }));
   const theirs = lines.filter((l) => l.them).map((l) => l.said);
-  if (!theirs.length) return { finished: true, state: "no_answer", text: "Nobody spoke.", when: null };
+  if (!theirs.length) return { finished: true, state: "no_answer", outcome: "no_answer", text: "Nobody spoke.", when: null, doNotCall: false, noConsent: false, transferred: false, interruptedTurns: 0 };
   const heard = theirs.join(" ");
-  const machine = /leave (a|your) message|after the (tone|beep)|is not available|voice ?mail|mailbox/i.test(heard) && theirs.length <= 2;
+  const machine = /leave (a|your) (name|message|number)|after the (tone|beep)|at the (tone|beep)|is not available|voice ?mail|mailbox/i.test(heard) && theirs.length <= 2;
   const summary = typeof c.analysis?.transcript_summary === "string" ? c.analysis.transcript_summary.trim() : "";
   const text = [summary ? `Summary: ${summary}` : null, summary ? "" : null, ...lines.map((l) => `${l.them ? "THEM" : "ASSISTANT"}: ${l.said}`)].filter((x) => x !== null).join("\n");
   // A time counts only where they were talking about meeting.
@@ -182,7 +222,69 @@ export function readCall(raw: unknown, zone: string, now: Date): CallResult {
   const talking = !machine && /\b(interview|come (in|by)|stop (in|by)|meet|see you|works?)\b/i.test(heard);
   const times = talking ? (theirs.map((l) => spokenTime(l, zone, now)).filter(Boolean) as Date[]) : [];
   const when = talking ? times.at(-1) ?? spokenTime(heard, zone, now) : null;
-  return { finished: true, state: machine ? "message" : "spoke", text: text.slice(0, 6000), when, times };
+
+  // Structured Phone 2.0 outcome extraction (pure, deterministic).
+  const noConsent = /\b(don'?t|do not|didn'?t) (want|consent|agree)[^.?!]{0,30}\brecord|\bstop recording|\bno recording|\b(i )?(don'?t|do not) consent\b|\brather (it )?(wasn'?t|not be) recorded/i.test(heard);
+  const doNotCall = /\b(don'?t call|do not call|stop calling|remove (us|this number)|take us off)\b/i.test(heard);
+  const wrongNumber = /\b(wrong number|you have the wrong|no one by that name|not a business|this is a private|personal (line|number))\b/i.test(heard);
+  const declined = /\b(not interested|no thank|we'?re not hiring|position (is|has been) filled|no longer (open|hiring))\b/i.test(heard);
+  const callback = /\b(call (back|again)|try (back|again)|ring back|not (in|here|available)|out (today|right now|of the office)|gone for the day|off today|in a meeting)\b/i.test(heard);
+  const transferred = /\b(transfer|transferring|let me (get|grab)|hold on|one moment)\b/i.test(heard);
+  const interruptedTurns = lines.filter((l) => l.interrupted).length;
+
+  let contactName: string | null = null;
+  let referralEmail: string | null = null;
+  let referralPhone: string | null = null;
+  for (const line of theirs) {
+    contactName = extractContactName(line) ?? contactName;
+    referralEmail = extractReferralEmail(line) ?? referralEmail;
+    referralPhone = extractReferralPhone(line) ?? referralPhone;
+  }
+
+  let outcome: StructuredOutcome = "spoke_reviewing";
+  let followUpAction: string | null = null;
+  if (machine) {
+    outcome = "voicemail";
+    followUpAction = "Voicemail left; wait for employer callback.";
+  } else if (noConsent) {
+    outcome = "no_consent";
+    followUpAction = "Recording declined; suppressed from future automated calls.";
+  } else if (doNotCall) {
+    outcome = "do_not_call";
+    followUpAction = "Employer requested no further calls; suppressed permanently.";
+  } else if (wrongNumber) {
+    outcome = "wrong_number";
+    followUpAction = "Wrong number reported; suppressed from future calls.";
+  } else if (when) {
+    outcome = "interview_agreed";
+    followUpAction = contactName ? `Confirm interview time directly and ask for ${contactName}.` : "Confirm interview time directly with the employer.";
+  } else if (referralEmail || referralPhone) {
+    outcome = "recruiting_referral";
+    followUpAction = `Follow up via ${referralEmail ?? referralPhone}${contactName ? ` (${contactName})` : ""}.`;
+  } else if (declined) {
+    outcome = "declined";
+    followUpAction = "Employer declined or filled the role.";
+  } else if (callback) {
+    outcome = "callback_requested";
+    followUpAction = contactName ? `Follow up with ${contactName} when available.` : "Hiring manager was unavailable; follow up at suggested time.";
+  }
+
+  return {
+    finished: true,
+    state: machine ? "message" : "spoke",
+    outcome,
+    text: text.slice(0, 6000),
+    when,
+    times,
+    contactName,
+    referralEmail,
+    referralPhone,
+    doNotCall,
+    noConsent,
+    transferred,
+    interruptedTurns,
+    followUpAction,
+  };
 }
 
 /**

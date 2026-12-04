@@ -28,6 +28,42 @@ const API = "https://api.elevenlabs.io/v1/convai";
 const PER_PASS = 3;
 const PER_DAY = 12;
 const DAY = 86_400_000;
+const SUPPRESS_RE = /\b(DO_NOT_CALL|NO_CONSENT|WRONG_NUMBER)\b/;
+
+async function recordCallEvent(supabase: any, jobId: string, kind: string, detail: Record<string, unknown>): Promise<void> {
+  try {
+    const tbl = supabase.from("job_events");
+    if (typeof tbl?.insert === "function") {
+      await tbl.insert({ job_id: jobId, kind, detail });
+    }
+  } catch {
+    /* optional in minimal stubs or older schemas */
+  }
+}
+
+async function loadEmployerContext(supabase: any, job: any): Promise<string | null> {
+  const parts: string[] = [];
+  if (job?.applied_at) {
+    const day = String(job.applied_at).slice(0, 10);
+    if (day) parts.push(`applied ${day}`);
+  }
+  if (job?.ats) parts.push(`via ${String(job.ats)} portal`);
+  if (job?.company) {
+    try {
+      const { data: co } = await supabase.from("companies").select("name, ats, careers_url").eq("name", job.company).limit(1).maybeSingle();
+      if (co?.ats && !job?.ats) parts.push(`uses ${String(co.ats)} hiring portal`);
+    } catch {
+      /* optional table in minimal stubs */
+    }
+    try {
+      const { data: outRow } = await supabase.from("outreach").select("state, sent_at").eq("company", job.company).limit(1).maybeSingle();
+      if (outRow?.sent_at) parts.push("prior written follow-up sent");
+    } catch {
+      /* optional table in minimal stubs */
+    }
+  }
+  return parts.length ? parts.join("; ") : null;
+}
 
 type Keys = { voice_key?: string | null; voice_id?: string | null; phone_sid?: string | null; phone_token?: string | null; phone_number?: string | null; agent_id?: string | null; phone_id?: string | null; agent_version?: string | null; call_jurisdiction?: string | null };
 
@@ -124,8 +160,52 @@ export async function runCalls(supabase: any, now = new Date()): Promise<{ state
       continue;
     }
     out.read++;
-    await supabase.from("jobs").update({ call_state: got.state, call_note: `AI CALL\n${got.text}`.slice(0, 6500) }).eq("id", j.id);
-    if (!got.when) continue;
+    const flags = [
+      got.doNotCall ? "DO_NOT_CALL" : null,
+      got.noConsent ? "NO_CONSENT" : null,
+      got.outcome === "wrong_number" ? "WRONG_NUMBER" : null,
+    ].filter(Boolean);
+    const header = flags.length ? `AI CALL [${flags.join(",")}]\n` : "AI CALL\n";
+    await supabase.from("jobs").update({ call_state: got.state, call_note: `${header}${got.text}`.slice(0, 6500) }).eq("id", j.id);
+
+    if (!got.when) {
+      await recordCallEvent(supabase, String(j.id), "call_completed", {
+        state: got.state,
+        outcome: got.outcome ?? null,
+        contactName: got.contactName ?? null,
+        referralEmail: got.referralEmail ?? null,
+        referralPhone: got.referralPhone ?? null,
+        doNotCall: Boolean(got.doNotCall),
+        noConsent: Boolean(got.noConsent),
+        transferred: Boolean(got.transferred),
+        interruptedTurns: got.interruptedTurns ?? 0,
+      });
+      // Notify member of actionable recruiting referrals or callbacks (never auto-emailing employers).
+      if (got.outcome === "recruiting_referral" || got.outcome === "callback_requested") {
+        try {
+          const { sendToSelf } = await import("@/lib/gmail.server");
+          const title = got.outcome === "recruiting_referral" ? "recruiting contact received on a call" : "callback requested on a call";
+          await sendToSelf(
+            supabase,
+            `ApplyNow: ${title} - ${j.company ?? "an employer"}`,
+            [
+              `On a call about your application for ${j.title ?? "a job"} at ${j.company ?? "an employer"}:`,
+              got.followUpAction ?? "Follow up with the employer directly.",
+              got.contactName ? `Contact: ${got.contactName}` : null,
+              got.referralEmail ? `Email: ${got.referralEmail}` : null,
+              got.referralPhone ? `Phone: ${got.referralPhone}` : null,
+              "",
+              got.text,
+            ]
+              .filter((x) => x !== null)
+              .join("\n"),
+          );
+        } catch {
+          /* the record is filed either way */
+        }
+      }
+      continue;
+    }
     // A time counts as agreed only where it is one the owner offered this
     // employer. Any other is told to the owner as heard, and nothing is booked.
     const { cleanHolds } = await import("@/lib/availability");
@@ -133,6 +213,14 @@ export async function runCalls(supabase: any, now = new Date()): Promise<{ state
     const holds = cleanHolds(fresh?.interview_holds ?? profile.interview_holds, now);
     const agreed = agreedOffered(got, holds, String(j.id));
     if (!agreed) {
+      await recordCallEvent(supabase, String(j.id), "call_completed", {
+        state: got.state,
+        outcome: "time_suggested_unoffered",
+        contactName: got.contactName ?? null,
+        mentionedAt: got.when.toISOString(),
+        transferred: Boolean(got.transferred),
+        interruptedTurns: got.interruptedTurns ?? 0,
+      });
       try {
         const { sendToSelf } = await import("@/lib/gmail.server");
         await sendToSelf(
@@ -148,6 +236,14 @@ export async function runCalls(supabase: any, now = new Date()): Promise<{ state
     got.when = agreed;
     const booked = afterBooking(holds, [String(j.id)], agreed, "in_person", now);
     await supabase.from("profile").update({ interview_holds: booked.holds }).eq("id", 1);
+    await recordCallEvent(supabase, String(j.id), "call_completed", {
+      state: got.state,
+      outcome: "interview_agreed",
+      contactName: got.contactName ?? null,
+      agreedAt: agreed.toISOString(),
+      transferred: Boolean(got.transferred),
+      interruptedTurns: got.interruptedTurns ?? 0,
+    });
     // A time was agreed: the owner is told at once, with the calendar entry.
     try {
       const { sendWithAttachment, ownAddress } = await import("@/lib/gmail.server");
@@ -186,6 +282,18 @@ export async function runCalls(supabase: any, now = new Date()): Promise<{ state
   // A place is phoned once, however many of its postings were applied to.
   const { data: recent } = await supabase.from("jobs").select("phone, call_at").not("call_state", "is", null).gte("call_at", new Date(now.getTime() - 14 * DAY).toISOString()).limit(400);
   const rung = new Set<string>((recent ?? []).map((r: any) => e164(r.phone)).filter(Boolean) as string[]);
+  // Durable suppression: numbers or employers marked DO_NOT_CALL / NO_CONSENT / WRONG_NUMBER are never redialed.
+  const { data: priorCalls } = await supabase.from("jobs").select("phone, company, call_note").not("call_state", "is", null).limit(400);
+  const suppressedPhones = new Set<string>();
+  const suppressedCompanies = new Set<string>();
+  for (const r of priorCalls ?? []) {
+    if (!SUPPRESS_RE.test(String(r?.call_note ?? ""))) continue;
+    const p = e164(r.phone);
+    if (p) suppressedPhones.add(p);
+    if (/\b(DO_NOT_CALL|NO_CONSENT)\b/.test(String(r?.call_note ?? "")) && r.company) {
+      suppressedCompanies.add(String(r.company).trim().toLowerCase());
+    }
+  }
   const today = (recent ?? []).filter((r: any) => now.getTime() - new Date(r.call_at ?? 0).getTime() < DAY).length;
   let left = Math.min(PER_PASS, PER_DAY - today);
   if (left <= 0) return { ...out, state: "today's calls are made" };
@@ -207,7 +315,17 @@ export async function runCalls(supabase: any, now = new Date()): Promise<{ state
 
   for (const j of due) {
     if (left <= 0) break;
+    // Real-time START/STOP re-check before every individual placement.
+    const { data: liveProfile } = await supabase.from("profile").select("autopilot, calls_enabled").eq("id", 1).maybeSingle();
+    if (liveProfile && (liveProfile.autopilot !== true || liveProfile.calls_enabled !== true)) {
+      return { ...out, state: "stopped" };
+    }
     const to = e164(j.phone)!;
+    const coKey = String(j.company ?? "").trim().toLowerCase();
+    if (suppressedPhones.has(to) || (coKey && suppressedCompanies.has(coKey))) {
+      await supabase.from("jobs").update({ call_state: "skip", call_note: "Suppressed: employer or number previously declined calls or recording.", call_at: now.toISOString() }).eq("id", j.id);
+      continue;
+    }
     if (rung.has(to)) {
       await supabase.from("jobs").update({ call_state: "skip", call_note: "This place was already phoned about another application.", call_at: now.toISOString() }).eq("id", j.id);
       continue;
@@ -231,21 +349,30 @@ export async function runCalls(supabase: any, now = new Date()): Promise<{ state
     } catch {
       openTimes = null;
     }
+    const employerContext = await loadEmployerContext(supabase, j);
+    const memberHighlights = typeof me["_highlights"] === "string" ? me["_highlights"] : null;
+    // Claim/reserve the job before placing the external call to prevent concurrent duplicate dials.
+    const { error: claimErr } = await supabase.from("jobs").update({ call_state: "calling", call_at: now.toISOString() }).eq("id", j.id);
+    if (claimErr) continue;
     const r = await voice(key, "/twilio/outbound-call", {
       agent_id: line.agent,
       agent_phone_number_id: line.phone,
       to_number: to,
-      conversation_initiation_client_data: { dynamic_variables: callFacts(j, me, openTimes, { jurisdiction: keys.call_jurisdiction ?? null, recorded: true }) },
+      conversation_initiation_client_data: {
+        dynamic_variables: callFacts(j, me, openTimes, { jurisdiction: keys.call_jurisdiction ?? null, recorded: true }, { employerContext, memberHighlights }),
+      },
     });
     if (r.status !== 200 || r.json?.success === false || !r.json?.conversation_id) {
       // The accounts are the user's; a refusal there stops the pass and
-      // leaves the application as it was, to be tried again.
+      // rolls back the reservation so the application can be tried again.
+      await supabase.from("jobs").update({ call_state: null, call_at: null }).eq("id", j.id);
       return { ...out, state: `the call could not be placed (${r.status})` };
     }
     rung.add(to);
     left--;
     out.placed++;
     await supabase.from("jobs").update({ call_state: "calling", call_ref: String(r.json.conversation_id), call_at: now.toISOString() }).eq("id", j.id);
+    await recordCallEvent(supabase, String(j.id), "call_placed", { to, conversation_id: String(r.json.conversation_id), employerContext });
   }
   return { ...out, state: "done" };
 }
@@ -267,6 +394,25 @@ export async function verifiedMe(supabase: any, profile: any, now: Date): Promis
     }
   } catch {
     for (const f of ["work_authorized", "earliest_start"]) me[f] = null;
+  }
+  // Consult verified non-sensitive member knowledge when present (never guessing or exposing sensitive fields).
+  try {
+    const { data: ck } = await supabase.from("candidate_knowledge").select("summary").limit(1).maybeSingle();
+    const verified = Array.isArray(ck?.summary?.verified) ? ck.summary.verified : [];
+    const highlights: string[] = [];
+    for (const item of verified) {
+      const id = String(item?.id ?? "").toLowerCase();
+      const val = String(item?.value ?? "").trim();
+      const label = String(item?.label ?? "").trim();
+      if (!val || /ssn|social|dob|birth|gender|race|ethnic|veteran|disab|salary|pay|wage|password|bank/i.test(`${id} ${label}`)) continue;
+      if (id === "work_authorized" && !me["work_authorized"]) me["work_authorized"] = val;
+      else if (id === "earliest_start" && !me["earliest_start"]) me["earliest_start"] = val;
+      else if (id === "availability" && !me["availability"]) me["availability"] = val;
+      else if (label && highlights.length < 2) highlights.push(`${label}: ${val}`);
+    }
+    if (highlights.length) me["_highlights"] = highlights.join("; ");
+  } catch {
+    /* candidate_knowledge is optional */
   }
   return me;
 }

@@ -1,9 +1,9 @@
 # Vanguard Checkpoint 6 — Phone 2.0
-- [ ] Inspect and reuse the existing calling engine; preserve all Question Zero corrections.
-- [ ] Implement natural conversation, transparent automated representation, employment integrations and START/STOP safeguards.
-- [ ] Evaluate LiveKit Agents/Pipecat without unnecessary dependencies or mandatory cost.
-- [ ] Verify controlled fixtures, 30-member isolation, failure recovery and existing-engine compatibility; no real calls.
-- [ ] Stop after Checkpoint 6; report blockers, costs, commits and credits. No merge, publication or production writes.
+- [x] Inspect and reuse the existing calling engine; preserve all Question Zero corrections.
+- [x] Implement natural conversation, transparent automated representation, employment integrations and START/STOP safeguards.
+- [x] Evaluate LiveKit Agents/Pipecat without unnecessary dependencies or mandatory cost.
+- [x] Verify controlled fixtures, 30-member isolation, failure recovery and existing-engine compatibility; no real calls.
+- [x] Stop after Checkpoint 6; report blockers, costs, commits and credits. No merge, publication or production writes.
 
 # Vanguard Checkpoint 5 final closure
 - [x] Correct production experience-bank inference and employer-question recognition.

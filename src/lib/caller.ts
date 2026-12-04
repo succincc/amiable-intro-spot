@@ -49,6 +49,15 @@ export type Call = {
   /** The agreed time, once one of the open times was agreed. */
   agreed?: string | null;
   setup?: Setup;
+  /** Context retained during the call (Phone 2.0). */
+  contactName?: string | null;
+  department?: string | null;
+  transferCount?: number;
+  interruptedCount?: number;
+  referralEmail?: string | null;
+  referralPhone?: string | null;
+  doNotCall?: boolean;
+  wrongNumber?: boolean;
 };
 
 const first = (me: Me) => String(me.full_name ?? "").trim().split(/\s+/)[0] || "the applicant";
@@ -98,9 +107,10 @@ export function opening(job: CallJob, me: Me, setup: Setup = {}): string {
 }
 
 /**
- * A recorded menu, and which key gets to a person: the operator or customer
- * service where one is offered, never billing or a department. Null when
- * what was heard is not a menu, or offers no such key.
+ * A recorded menu, and which key gets to a person: recruiting/HR/hiring first
+ * when offered, then the operator or customer service, never billing or
+ * unrelated departments. Null when what was heard is not a menu, or offers no
+ * such key.
  */
 export function menuKey(heard: string): string | null {
   const t = String(heard ?? "").toLowerCase().replace(/\s+/g, " ");
@@ -111,12 +121,39 @@ export function menuKey(heard: string): string | null {
   if (!options.length) return null;
   const digit = (k: string) => ({ zero: "0", one: "1", two: "2", three: "3", four: "4", five: "5", six: "6", seven: "7", eight: "8", nine: "9" } as Record<string, string>)[k] ?? k;
   // A language menu comes first on many lines: English, then the real menu.
-  const wants = [/operator|representative|speak (to|with) (a|an|someone)|front desk|store (associate|manager)|a person|team member/, /customer service|customer care|general (inquir|question)|all other|anything else/, /english/];
+  const wants = [
+    /recruit(?:ing|er|ment)|human resources|\bhr\b|hiring|careers?|talent|staffing|employment/,
+    /operator|representative|speak (to|with) (a|an|someone)|front desk|store (associate|manager)|a person|team member/,
+    /customer service|customer care|general (inquir|question)|all other|anything else/,
+    /english/,
+  ];
   for (const re of wants) {
     const hit = options.find((o) => re.test(o.what));
     if (hit) return digit(hit.key);
   }
   return null;
+}
+
+/** Extract a person's name when they introduce themselves or say who to ask for. */
+export function extractContactName(heard: string): string | null {
+  const s = String(heard ?? "").trim();
+  const m = s.match(/(?:^|[\s,.;!?])(?:[Tt]his is|[Mm]y name is|[Ii]'?m|[Aa]sk for|[Ss]peaking with|[Ss]peak (?:to|with)|[Cc]ontact)\s+([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?)\b/);
+  if (!m?.[1]) return null;
+  const candidate = m[1].trim();
+  if (/^(The|Hiring|Store|General|Manager|Recruiting|Human|Resources|Someone|Anyone|Nobody|Sorry|Thanks|Yes|No|Sure|Okay|Hi|Hello)$/i.test(candidate.split(/\s+/)[0] ?? "")) return null;
+  return candidate;
+}
+
+/** Extract a recruiting/contact email address spoken or transcribed during a call. */
+export function extractReferralEmail(heard: string): string | null {
+  const m = String(heard ?? "").match(/\b([a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,})\b/i);
+  return m?.[1]?.toLowerCase() ?? null;
+}
+
+/** Extract a referral phone number spoken during a call (10-digit US). */
+export function extractReferralPhone(heard: string): string | null {
+  const m = String(heard ?? "").match(/(?:\+?1[-.\s]?)?\(?(\d{3})\)?[-.\s]?(\d{3})[-.\s]?(\d{4})\b/);
+  return m ? `(${m[1]}) ${m[2]}-${m[3]}` : null;
 }
 
 export function start(job: CallJob, me: Me, openTimes: string | null = null, setup: Setup = {}): Call {
@@ -193,13 +230,23 @@ export function pickedSlot(heard: string, slots: OpenSlot[] | null | undefined, 
 }
 
 /** What the assistant says next, given what it just heard. */
-export function reply(call: Call, heard: string, job: CallJob, me: Me): Call {
+export function reply(call: Call, heard: string, job: CallJob, me: Me, opts?: { interrupted?: boolean }): Call {
   const t = String(heard ?? "").toLowerCase().trim();
   const name = first(me);
   const full = String(me.full_name ?? "").trim();
   const p = pitchFor(job, me);
   const setup = call.setup ?? {};
-  const next: Call = { ...call, lines: [...call.lines, { who: "them", said: heard }] };
+  const heardContact = extractContactName(heard);
+  const heardEmail = extractReferralEmail(heard);
+  const heardPhone = extractReferralPhone(heard);
+  const next: Call = {
+    ...call,
+    lines: [...call.lines, { who: "them", said: heard }],
+    contactName: heardContact ?? call.contactName ?? null,
+    referralEmail: heardEmail ?? call.referralEmail ?? null,
+    referralPhone: heardPhone ?? call.referralPhone ?? null,
+    interruptedCount: (call.interruptedCount ?? 0) + (opts?.interrupted ? 1 : 0),
+  };
   const say = (said: string, patch: Partial<Call> = {}): Call => ({ ...next, ...patch, lines: [...next.lines, { who: "assistant", said }] });
   // Turns said so far: the same thing is not said the same way twice.
   const turn = call.lines.filter((l) => l.who === "assistant").length;
@@ -234,12 +281,16 @@ export function reply(call: Call, heard: string, job: CallJob, me: Me): Call {
   if (key) return say(`[presses ${key}]`);
 
   // A voicemail greeting: one short message, then the call ends.
-  if (has(t, /\bafter the (tone|beep)\b|\bvoice ?mail\b|\bmailbox\b|\brecord your message\b|\b(can'?t|cannot|unable to) (take|come to) (your call|the phone)\b/)) {
+  if (has(t, /\bafter the (tone|beep)\b|\bat the (tone|beep)\b|\bvoice ?mail\b|\bmailbox\b|\brecord your message\b|\bleave (a|your) (name|message|number)\b|\b(can'?t|cannot|unable to|not available to) (take|come to|answer) (your call|the phone)\b/)) {
     return say(`Hello, this is an automated assistant with a message on behalf of ${full || name}, about the application for ${role}.${callback || " The number is on the application."} Thank you.`, { stage: "done", outcome: "message" });
   }
   // No recording, please: the call ends there.
   if (has(t, /\b(don'?t|do not|didn'?t) (want|consent|agree)[^.?!]{0,30}\brecord|\bstop recording|\bno recording|\b(i )?(don'?t|do not) consent\b|\brather (it )?(wasn'?t|not be) recorded/)) {
     return say(`Of course. I'll end the call now.${callback} Thank you.`, { stage: "done", outcome: "no_consent" });
+  }
+  // Wrong number: apologize briefly and end immediately.
+  if (has(t, /\b(wrong number|you have the wrong|no one by that name|not a business|this is a private|personal (line|number))\b/)) {
+    return say("Apologies for the mix-up. Have a good day.", { stage: "done", outcome: "declined", wrongNumber: true });
   }
   // Asked what it is, at any point: it says so again, plainly.
   if (has(t, /\b(are you (a |an )?(robot|ai|bot|machine|real|recording|human|person|automated)|is this (a |an )?(robot|ai|bot|recording|real person|automated)|who (is|am i) (this|speaking|talking))\b/)) {
@@ -277,7 +328,13 @@ export function reply(call: Call, heard: string, job: CallJob, me: Me): Call {
   }
   // No, or not interested.
   if (has(t, /\b(not interested|no thank|don'?t call|do not call|stop calling|remove (us|this number)|we'?re not hiring|position (is|has been) filled|no longer (open|hiring))\b/)) {
-    return say(pick(["Understood. Thank you for your time.", "Okay, thanks for letting me know. Have a good day."]), { stage: "done", outcome: "declined" });
+    const dnc = has(t, /\b(don'?t call|do not call|stop calling|remove (us|this number)|take us off)\b/);
+    return say(pick(["Understood. Thank you for your time.", "Okay, thanks for letting me know. Have a good day."]), { stage: "done", outcome: "declined", doNotCall: dnc || Boolean(call.doNotCall) });
+  }
+  // Referred to recruiting/HR email or separate recruiting line.
+  if ((heardEmail || heardPhone) && has(t, /\b(email|send|reach out|contact|call|recruiting|hr|human resources|hiring)\b/)) {
+    const target = heardEmail ?? heardPhone;
+    return say(`Thank you, I'll pass ${target} along to ${name} right away. Have a good day.`, { stage: "done", outcome: "callback", department: "recruiting" });
   }
   // Apply-online-only brush-off.
   if (has(t, /\b(apply|applications?) (are |is )?(only )?(online|on the website|through the (site|website|portal))|just apply online|we don'?t take calls\b/)) {
@@ -315,7 +372,10 @@ export function reply(call: Call, heard: string, job: CallJob, me: Me): Call {
     if (has(t, /\b(not (in|here|available)|out (today|right now|of the office)|gone for the day|off today|on (break|lunch)|in a meeting)\b/)) {
       return say(`No problem. When would be a good time to reach the hiring manager?${callback}`, { stage: "close", outcome: "callback", holding: false });
     }
-    return say(pitch(`Hi, ${disclosure(me).replace(/^this is/, "I'm")}. `), { stage: "manager", pitched: true, holding: false });
+    if (call.pitched) {
+      return say(`Hi, ${disclosure(me).replace(/^this is/, "I'm")}, following up on ${full || name}'s application for ${role}. Would there be a time for an interview?`, { stage: "manager", holding: false, transferCount: (call.transferCount ?? 0) + 1 });
+    }
+    return say(pitch(`Hi, ${disclosure(me).replace(/^this is/, "I'm")}. `), { stage: "manager", pitched: true, holding: false, transferCount: (call.transferCount ?? 0) + 1 });
   }
 
   // The last thing the assistant asked, for picking the thread back up.
@@ -330,7 +390,10 @@ export function reply(call: Call, heard: string, job: CallJob, me: Me): Call {
       if (back) return say(back);
     }
     if (has(t, /\b(speaking|this is (he|she|him|her|the manager)|i'?m the (hiring |store |general )?manager|that'?s me|you'?ve got (him|her)|how can i help)\b/)) return say(pitch(), { stage: "manager", pitched: true });
-    if (has(t, /\b(hold on|one (moment|second|sec)|let me (get|grab|transfer|check)|transferring|i'?ll (get|grab|transfer)|just a (moment|minute|sec))\b/)) return say("Thank you, I'll hold.", { holding: true });
+    if (has(t, /\b(hold on|one (moment|second|sec)|let me (get|grab|transfer|check)|transferring|i'?ll (get|grab|transfer)|just a (moment|minute|sec))\b/)) {
+      const dept = /\b(hr|human resources|recruit)/i.test(t) ? "recruiting" : call.department ?? null;
+      return say("Thank you, I'll hold.", { holding: true, department: dept });
+    }
     if (has(t, /\b(not (in|here|available)|out (today|right now|of the office)|busy|with a customer|in a meeting|gone for the day|off today|on (break|lunch))\b/)) {
       return say(`No problem. When's a good time to reach the hiring manager?${callback}`, { stage: "close", outcome: "callback" });
     }
@@ -346,6 +409,11 @@ export function reply(call: Call, heard: string, job: CallJob, me: Me): Call {
   }
 
   if (call.stage === "manager") {
+    // Mid-call transfer to another person (e.g., HR -> hiring manager): hold cleanly without dropping to close.
+    if (has(t, /\b(let me (get|grab|transfer)|transferring|i'?ll (get|grab|transfer))\b/)) {
+      const dept = /\b(hr|human resources|recruit)/i.test(t) ? "recruiting" : call.department ?? null;
+      return say("Thank you, I'll hold.", { holding: true, department: dept });
+    }
     // Asked to wait: it waits, and does not start over when they are back.
     if (has(t, /^(hold on|hang on|one (moment|second|sec|minute)|just a (moment|minute|sec|second)|give me a (moment|minute|second|sec)|bear with me)\b/)) return say(fresh(["Of course, take your time.", "Sure, no rush.", "Of course."]) ?? "Sure.");
     // A yes to the interview: the open times, once; asked which, after that.
