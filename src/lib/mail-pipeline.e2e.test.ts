@@ -14,6 +14,9 @@ import crypto from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 
+/** A deadline the invitation states, five days after the test's own clock (a fixed date expires the invitation). */
+const inDays = (from: Date, d: number) => new Date(from.getTime() + d * 86_400_000).toLocaleDateString("en-US", { month: "long", day: "numeric", timeZone: "America/New_York" });
+
 const REST = process.env["E2E_REST_URL"];
 const SECRET = process.env["E2E_JWT_SECRET"] ?? "";
 const N = Number(process.env["E2E_PEOPLE"] ?? "2");
@@ -72,7 +75,7 @@ function mailFor(i: number, now: Date) {
       "assessment",
       "no-reply@hirevue.example.test",
       `Synthetic Employer ${n}: complete your HireVue assessment for Store Associate`,
-      `Thank you for applying to Synthetic Employer ${n}. As a next step, please complete your HireVue video assessment by December 3. ` +
+      `Thank you for applying to Synthetic Employer ${n}. As a next step, please complete your HireVue video assessment by ${inDays(now, 5)}. ` +
         `The use of AI tools such as ChatGPT is not permitted. The assessment must be completed by you. Start here: https://app.hirevue.example.test/i/${n}`,
       3,
     ),
