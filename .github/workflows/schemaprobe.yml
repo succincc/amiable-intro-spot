@@ -1,0 +1,29 @@
+name: schemaprobe
+# Anonymous, read-only existence check of production schema objects (status codes only). By hand only.
+on:
+  workflow_dispatch:
+    inputs:
+      tables:
+        required: false
+        default: ""
+      functions:
+        required: false
+        default: ""
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Probe
+        env:
+          SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co
+          SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
+          PROBE_TABLES: ${{ github.event.inputs.tables }}
+          PROBE_FUNCTIONS: ${{ github.event.inputs.functions }}
+        run: node schemaprobe.mjs
