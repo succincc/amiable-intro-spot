@@ -14698,8 +14698,8 @@ if (process.features?.typescript) {
     I.i9Ability("Can you provide verification of your right to work in Canada?", both),
     I.i9Ability("Can you provide verification of your identity and authorization to work in the United States?", { work_authorized: "Yes", needs_sponsorship: null }),
     I.i9Ability("Can you provide verification of your identity and authorization to work in the United States?", { work_authorized: "No", needs_sponsorship: "No" }),
-    I.i9AbilityOn({}), I.i9AbilityOn({ QZ_I9_ABILITY: "1" }),
-  ], ["Yes", "Yes", null, null, null, null, null, false, true]);
+    I.i9AbilityOn({}), I.i9AbilityOn({ QZ_I9_ABILITY: "1" }), I.i9AbilityOn({ QZ_I9_ABILITY: "0" }),
+  ], ["Yes", "Yes", null, null, null, null, null, true, true, false]);
 }
 
 {

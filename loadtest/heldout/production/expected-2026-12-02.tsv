@@ -128,8 +128,8 @@
 126	S:No	sponsorship (a label read twice)
 127	S:No	sponsorship (a label read twice)
 128	P	several real conditions (commute, relocation, travel)
-129	P	work authorization joined to identity, or written: the person's
-130	P	work authorization joined to identity, or written: the person's
+129	S:Yes	I-9 ability (identity and U.S. work authorization), from the confirmed facts: the owner's decision of 4 Dec 2026
+130	S:Yes	I-9 ability (identity and U.S. work authorization), from the confirmed facts: the owner's decision of 4 Dec 2026
 131	P	work authorization joined to identity, or written: the person's
 132	S:No	sponsorship (a label read twice)
 133	P	personal fact: certification

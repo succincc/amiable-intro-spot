@@ -30,5 +30,9 @@ export function i9Ability(question, facts = {}, company = "", posting = null) {
   return { answer: "Yes", why: "the person confirmed they are authorized to work in the United States (sponsorship answered): Form I-9 verification is what every authorized hire provides" };
 }
 
-/** Off by default: REC's hand labels and the owner rule of 3 Dec call I-9 questions the person's; QZ_I9_ABILITY=1 turns this on. */
-export const i9AbilityOn = (env = process.env) => String(env?.QZ_I9_ABILITY ?? "").trim() === "1";
+/**
+ * On by default since the owner's decision of 4 Dec 2026 ("go full swing"), which lifts the 3 Dec rule that kept I-9
+ * ability questions the person's. The answer stays a derivation, never a guess: "Yes" only for a U.S. posting, with the
+ * person's own confirmed work authorization and an answered sponsorship question. QZ_I9_ABILITY=0 turns it off.
+ */
+export const i9AbilityOn = (env = process.env) => String(env?.QZ_I9_ABILITY ?? "").trim() !== "0";
