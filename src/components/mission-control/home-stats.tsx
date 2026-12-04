@@ -1,13 +1,6 @@
-import { useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { Area, AreaChart, CartesianGrid, XAxis, YAxis } from "recharts";
-import {
-  ChartContainer,
-  ChartTooltip,
-  ChartTooltipContent,
-  type ChartConfig,
-} from "@/components/ui/chart";
 import { getHomeStats } from "@/lib/homestats.functions";
 import type { DayPoint, HomeStats, Range } from "@/lib/homestats";
 import { ErrorLine } from "./async-state";
@@ -25,9 +18,10 @@ export const RANGE_LABEL: Record<Range, string> = {
 const RANGES = ["today", "7d", "30d", "all"] as const;
 const SHORT_LABEL: Record<Range, string> = { today: "Today", "7d": "7 days", "30d": "30 days", all: "All" };
 
-const chartConfig = {
-  total: { label: "Applications sent", color: "var(--chart-1)" },
-} satisfies ChartConfig;
+// The chart itself (recharts) is fetched only when there is a period to draw.
+const HomeProgressChart = lazy(() =>
+  import("./home-progress-chart").then((m) => ({ default: m.HomeProgressChart })),
+);
 
 /** Every day of the range, with zero where nothing happened (a chart with gaps reads as missing data). */
 export function filledSeries(s: HomeStats, tzOffsetMinutes: number): DayPoint[] {
@@ -66,13 +60,6 @@ export function runningTotal(days: DayPoint[]): Array<{ day: string; total: numb
   return days.map((d) => ({ day: d.day, total: (n += d.submitted) }));
 }
 
-const shortDay = (d: string) =>
-  new Date(`${d}T12:00:00Z`).toLocaleDateString(undefined, {
-    month: "short",
-    day: "numeric",
-    timeZone: "UTC",
-  });
-
 export function useHomeStats(range: Range) {
   const load = useServerFn(getHomeStats);
   const tz = typeof window === "undefined" ? 0 : new Date().getTimezoneOffset();
@@ -82,19 +69,6 @@ export function useHomeStats(range: Range) {
     refetchInterval: 120_000,
     refetchOnWindowFocus: true,
   });
-}
-
-function useReducedMotion(): boolean {
-  const [reduced, setReduced] = useState(true);
-  useEffect(() => {
-    const m = window.matchMedia?.("(prefers-reduced-motion: reduce)");
-    if (!m) return setReduced(false);
-    setReduced(m.matches);
-    const on = () => setReduced(m.matches);
-    m.addEventListener?.("change", on);
-    return () => m.removeEventListener?.("change", on);
-  }, []);
-  return reduced;
 }
 
 /** A subtle segmented control: Today / Last 7 days / Last 30 days / All time. */
@@ -204,7 +178,6 @@ export function ProgressCard({
   error: unknown;
   onRetry: () => void;
 }) {
-  const reduced = useReducedMotion();
   const tz = typeof window === "undefined" ? 0 : new Date().getTimezoneOffset();
   const data = useMemo(() => (stats ? runningTotal(filledSeries(stats, tz)) : []), [stats, tz]);
   const empty = stats !== null && stats.applications.submitted === 0;
@@ -240,37 +213,16 @@ export function ProgressCard({
             {range === "today" ? "today" : "so far"}.
           </p>
         ) : (
-          <ChartContainer config={chartConfig} className="aspect-auto h-48 w-full sm:h-56">
-            <AreaChart
-              data={data}
-              margin={{ left: 4, right: 4, top: 8, bottom: 0 }}
-              accessibilityLayer
-            >
-              <defs>
-                <linearGradient id="home-progress-fill" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="var(--color-total)" stopOpacity={0.35} />
-                  <stop offset="100%" stopColor="var(--color-total)" stopOpacity={0.02} />
-                </linearGradient>
-              </defs>
-              <CartesianGrid vertical={false} strokeOpacity={0.25} />
-              <XAxis dataKey="day" hide />
-              <YAxis hide allowDecimals={false} domain={[0, "dataMax"]} />
-              <ChartTooltip
-                cursor={false}
-                content={<ChartTooltipContent labelFormatter={(v) => shortDay(String(v))} />}
+          <Suspense
+            fallback={
+              <div
+                aria-busy="true"
+                className="h-48 animate-pulse rounded-xl bg-muted motion-reduce:animate-none sm:h-56"
               />
-              <Area
-                dataKey="total"
-                type="monotone"
-                stroke="var(--color-total)"
-                strokeWidth={3}
-                fill="url(#home-progress-fill)"
-                dot={false}
-                isAnimationActive={!reduced}
-                animationDuration={1200}
-              />
-            </AreaChart>
-          </ChartContainer>
+            }
+          >
+            <HomeProgressChart data={data} />
+          </Suspense>
         )}
       </div>
       {stats && !empty ? (

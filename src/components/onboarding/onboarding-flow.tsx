@@ -1,21 +1,13 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { ChevronLeft, Loader2 } from "lucide-react";
 
+import { FLOW_KEY, LATER_KEY } from "./flow-keys";
 import { BACKDROP, GLASS, HEADLINE, PRIMARY, STEP_IN, TILE, TILE_OFF, TILE_ON } from "./look";
 
-import { AiKey } from "@/components/mission-control/ai-key";
-import { AvailabilityCard } from "@/components/mission-control/availability-card";
 import { EMPLOYMENT_TYPES } from "@/components/mission-control/employment-types";
-import { FoundationCard } from "@/components/mission-control/foundation-card";
-import { GmailSettings } from "@/components/mission-control/gmail-settings";
-import { ProductIntro } from "@/components/mission-control/product-intro";
-import { ResumeUpload } from "@/components/mission-control/resume-upload";
-import { ReviewCard } from "@/components/mission-control/review-card";
-import { ExperienceBlock } from "@/components/mission-control/settings-controls";
-import { EligibleRoles } from "@/components/roles/eligible-roles";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -35,10 +27,58 @@ import type { FlowAction, StepId } from "@/lib/onboardflow";
 // asked through the existing review cards, never through this flow's fields.
 // ============================================================================
 
-export const FLOW_KEY = ["onboarding-flow"] as const;
-export const LATER_KEY = "applynow-onboarding-later";
+export { FLOW_KEY, LATER_KEY };
 
 type Values = Record<string, string | number | boolean | string[] | null>;
+
+// The cards a few steps borrow from Settings are loaded when their step is near,
+// not with the first screen: the welcome step needs none of them, and together
+// they are most of the flow's weight (the résumé reader, the review, Settings).
+const CARDS = {
+  aiKey: () => import("@/components/mission-control/ai-key"),
+  availability: () => import("@/components/mission-control/availability-card"),
+  foundation: () => import("@/components/mission-control/foundation-card"),
+  gmail: () => import("@/components/mission-control/gmail-settings"),
+  intro: () => import("@/components/mission-control/product-intro"),
+  resume: () => import("@/components/mission-control/resume-upload"),
+  review: () => import("@/components/mission-control/review-card"),
+  settings: () => import("@/components/mission-control/settings-controls"),
+  roles: () => import("@/components/roles/eligible-roles"),
+};
+const AiKey = lazy(() => CARDS.aiKey().then((m) => ({ default: m.AiKey })));
+const AvailabilityCard = lazy(() =>
+  CARDS.availability().then((m) => ({ default: m.AvailabilityCard })),
+);
+const FoundationCard = lazy(() => CARDS.foundation().then((m) => ({ default: m.FoundationCard })));
+const GmailSettings = lazy(() => CARDS.gmail().then((m) => ({ default: m.GmailSettings })));
+const ProductIntro = lazy(() => CARDS.intro().then((m) => ({ default: m.ProductIntro })));
+const ResumeUpload = lazy(() => CARDS.resume().then((m) => ({ default: m.ResumeUpload })));
+const ReviewCard = lazy(() => CARDS.review().then((m) => ({ default: m.ReviewCard })));
+const ExperienceBlock = lazy(() => CARDS.settings().then((m) => ({ default: m.ExperienceBlock })));
+const EligibleRoles = lazy(() => CARDS.roles().then((m) => ({ default: m.EligibleRoles })));
+
+/** What each step borrows, fetched while the step before it is on screen. */
+const STEP_CARDS: Partial<Record<StepId, Array<keyof typeof CARDS>>> = {
+  resume: ["resume"],
+  history: ["settings"],
+  search_mode: ["roles"],
+  foundation: ["foundation", "review"],
+  gmail: ["gmail"],
+  ai: ["aiKey"],
+  calendar: ["availability"],
+  intro: ["intro"],
+};
+
+function CardLoading() {
+  return (
+    <div
+      className="flex min-h-24 items-center gap-2 text-sm text-muted-foreground"
+      aria-busy="true"
+    >
+      <Loader2 className="size-4 animate-spin motion-reduce:animate-none" aria-hidden /> Loading…
+    </div>
+  );
+}
 
 const SUBTITLE: Partial<Record<StepId, string>> = {
   welcome:
@@ -49,11 +89,12 @@ const SUBTITLE: Partial<Record<StepId, string>> = {
     "Upload your resume. It is read for your work history and the roles you could be hired for.",
   history: "Check the jobs read from your resume. Fix any title or date that is wrong.",
   background:
-    "Your certifications and skills are read from your resume. Change your resume to change them.",
+    "Your highest education and how long you have worked. Certifications and skills are read from your resume; change your resume to change them.",
   pay: "ApplyNow skips jobs that pay less than this, where the posting says.",
   employment_types: "Choose every kind of work you would take.",
   distance: "How far you will travel to work, and whether you want remote jobs.",
-  search_mode: "Search for the titles you chose, the roles your resume qualifies you for, or both.",
+  search_mode:
+    "Targeted: only the job titles listed below. Eligible: the roles your resume qualifies you for. Both: all of them. You can change this later in Settings.",
   foundation:
     "Most applications ask these. Answer each once. Nothing is assumed for you, and the optional questions about yourself can always be declined.",
   gmail:
@@ -63,7 +104,7 @@ const SUBTITLE: Partial<Record<StepId, string>> = {
   ai: "Optional: your own AI key can help write tailored answers. ApplyNow works without one, at no cost.",
   calendar: "Optional: when you are free for interviews, so a booking never clashes.",
   review: "Check what ApplyNow will use, then authorize it to apply for you.",
-  intro: "How ApplyNow works, in four short cards.",
+  intro: "How ApplyNow works, in a few short cards.",
   enter: "You are set up. Nothing is sent until you press START on Home.",
 };
 
@@ -89,6 +130,8 @@ export function OnboardingFlow() {
   const [message, setMessage] = useState<string | null>(null);
   const [stale, setStale] = useState(false);
   const [introOpen, setIntroOpen] = useState(false);
+  // Pasted resume text not saved yet: Continue saves it first, rather than refusing the step.
+  const resumeSave = useRef<(() => Promise<void>) | null>(null);
 
   // Each step starts from what the record already holds.
   useEffect(() => {
@@ -97,6 +140,16 @@ export function OnboardingFlow() {
     setStale(false);
     setIntroOpen(current === "intro");
   }, [current, flow?.prefill]);
+
+  // This step's cards and the next one's, so Continue never waits on a download.
+  const order = flow?.steps;
+  useEffect(() => {
+    const ids = (order ?? []).map((s) => s.id);
+    const next = ids[ids.indexOf(current) + 1];
+    for (const id of [current, next]) {
+      for (const card of (id && STEP_CARDS[id]) || []) void CARDS[card]().catch(() => undefined);
+    }
+  }, [current, order]);
 
   const move = useMutation({
     mutationFn: (input: { action: FlowAction; values?: Values; target?: string }) =>
@@ -182,7 +235,18 @@ export function OnboardingFlow() {
   }
 
   const go = (action: FlowAction, extra?: Values) =>
-    move.mutate({ action, values: { ...values, ...(extra ?? {}) } });
+    move.mutate({ action, values: { ...values, ...shown(current, values), ...(extra ?? {}) } });
+  const next = async () => {
+    if (current === "resume" && resumeSave.current) {
+      try {
+        await resumeSave.current();
+      } catch (e) {
+        setMessage(e instanceof Error ? e.message : "Your resume did not save. Try again.");
+        return;
+      }
+    }
+    go("continue");
+  };
   const busy = move.isPending;
   const finishIntro = async () => {
     setIntroOpen(false);
@@ -250,14 +314,17 @@ export function OnboardingFlow() {
             </p>
           ) : null}
         </div>
-        <StepBody
-          id={current}
-          values={values}
-          set={(k, v) => setValues((x) => ({ ...x, [k]: v }))}
-          profile={profileQ.data ?? null}
-          prefill={flow.prefill}
-          onResume={() => void qc.invalidateQueries({ queryKey: ["onboarding-profile"] })}
-        />
+        <Suspense fallback={<CardLoading />}>
+          <StepBody
+            id={current}
+            values={values}
+            set={(k, v) => setValues((x) => ({ ...x, [k]: v }))}
+            profile={profileQ.data ?? null}
+            prefill={flow.prefill}
+            onResume={() => void qc.invalidateQueries({ queryKey: ["onboarding-profile"] })}
+            resumeSave={resumeSave}
+          />
+        </Suspense>
       </div>
 
       <footer className="sticky bottom-0 -mx-4 space-y-2 bg-gradient-to-t from-background via-background/95 to-background/0 px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-6 sm:static sm:mx-0 sm:bg-none sm:px-0 sm:pb-10">
@@ -277,7 +344,7 @@ export function OnboardingFlow() {
         <Button
           className={PRIMARY}
           disabled={busy || (current === "review" && values["authorize"] !== true)}
-          onClick={() => (current === "intro" ? setIntroOpen(true) : go("continue"))}
+          onClick={() => (current === "intro" ? setIntroOpen(true) : void next())}
         >
           {busy ? (
             <Loader2 className="animate-spin motion-reduce:animate-none" aria-hidden />
@@ -302,11 +369,11 @@ export function OnboardingFlow() {
         ) : null}
       </footer>
 
-      <ProductIntro
-        open={introOpen}
-        onClose={() => void finishIntro()}
-        onStart={() => void finishIntro()}
-      />
+      {current === "intro" ? (
+        <Suspense fallback={null}>
+          <ProductIntro open={introOpen} onClose={() => void finishIntro()} doneLabel="Continue" />
+        </Suspense>
+      ) : null}
     </Screen>
   );
 }
@@ -372,6 +439,7 @@ function StepBody({
   profile,
   prefill,
   onResume,
+  resumeSave,
 }: {
   id: StepId;
   values: Values;
@@ -379,6 +447,7 @@ function StepBody({
   profile: Profile | null;
   prefill: Record<string, Record<string, unknown>>;
   onResume: () => void;
+  resumeSave: { current: (() => Promise<void>) | null };
 }) {
   const types = useMemo(
     () =>
@@ -489,7 +558,7 @@ function StepBody({
     case "resume":
       return profile ? (
         <Glass>
-          <ResumeUpload initial={profile} open onUploaded={onResume} />
+          <ResumeUpload initial={profile} open onUploaded={onResume} saveRef={resumeSave} />
         </Glass>
       ) : (
         <p className="text-sm text-muted-foreground">Loading your record…</p>
@@ -497,7 +566,7 @@ function StepBody({
     case "history":
       return (
         <Glass>
-          <ExperienceBlock />
+          <ExperienceBlock open />
         </Glass>
       );
     case "background":
@@ -697,6 +766,20 @@ function StepBody({
     default:
       return null;
   }
+}
+
+/**
+ * What a step shows as already chosen is saved with it: the distance step shows
+ * 25 miles and both switches off before anything is touched, and Continue used
+ * to save none of that (the review then said "Travel: Not given").
+ */
+function shown(id: StepId, values: Values): Values {
+  if (id !== "distance") return {};
+  return {
+    radius_miles: typeof values["radius_miles"] === "number" ? values["radius_miles"] : 25,
+    include_remote: values["include_remote"] === true,
+    remote_only: values["remote_only"] === true,
+  };
 }
 
 function Glass({ children }: { children: ReactNode }) {

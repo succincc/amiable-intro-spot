@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 
 import { getOnboardingFlow } from "@/lib/onboardflow.functions";
-import { FLOW_KEY, LATER_KEY } from "./onboarding-flow";
+import { FLOW_KEY, LATER_KEY } from "./flow-keys";
 
 const SENT_KEY = "applynow.onboarding.redirected";
 

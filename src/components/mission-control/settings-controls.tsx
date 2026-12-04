@@ -340,7 +340,7 @@ type Role = {
 const BLANK_ROLE = { company: "", title: "", location: "", start_date: "", end_date: "", details: "" };
 
 // Genesis GEN-ROLES: exported for onboarding step 5 (work history).
-export function ExperienceBlock() {
+export function ExperienceBlock({ open = false }: { open?: boolean } = {}) {
   const qc = useQueryClient();
   // The table is newer than the generated types.
   const db = supabase as any;
@@ -375,7 +375,7 @@ export function ExperienceBlock() {
   };
 
   return (
-    <Block title={`experience (${q.data?.length ?? 0})`}>
+    <Block title={`experience (${q.data?.length ?? 0})`} open={open}>
       <p className="text-xs text-muted-foreground">Every job you have held, not only the ones on your resume. For each application the roles that suit that posting are chosen from here and written onto a one-page resume; the rest are left off. Company, title and dates go on the page exactly as you enter them.</p>
       {q.isLoading ? <Cursor /> : q.error ? <ErrorLine error={q.error} onRetry={() => q.refetch()} /> : (
         <div className="space-y-1">

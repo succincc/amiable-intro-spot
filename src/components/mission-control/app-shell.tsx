@@ -57,22 +57,26 @@ export function AppShell({
   const onHome = useRouterState({ select: (st) => st.location.pathname === "/dashboard" });
   const loadJourney = useServerFn(getJourney);
   const loadActivity = useServerFn(getActivity);
+  // Home asks the same three a moment later; an answer under 15 s old is shared, not asked
+  // again (a change still refetches at once: realtime and every action invalidate them).
   const journey = useQuery({
     queryKey: ["journey"],
     queryFn: () => loadJourney(),
     refetchInterval: 60_000,
     refetchOnWindowFocus: true,
+    staleTime: 15_000,
   });
   const activity = useQuery({
     queryKey: ["activity"],
     queryFn: () => loadActivity({ data: { days: 14, limit: 100 } }),
     refetchInterval: 60_000,
     refetchOnWindowFocus: true,
+    staleTime: 15_000,
   });
   const { data: emailStats } = useEmailStats();
   const { data: stats } = useStats();
   const loadAssessments = useServerFn(listAssessments);
-  const assessments = useQuery({ queryKey: ["assessments"], queryFn: () => loadAssessments(), refetchInterval: 60_000 });
+  const assessments = useQuery({ queryKey: ["assessments"], queryFn: () => loadAssessments(), refetchInterval: 60_000, staleTime: 15_000 });
   const openAssessments = (assessments.data?.rows ?? []).filter((r) => r.status === "invited" || r.status === "reminded").length;
   // The Home badge is the "Needs your attention" count: one definition (journey.ts attentionCount).
   const questionCount = attentionCount(activity.data?.items ?? [], activity.data?.counts.question ?? 0, openAssessments);
@@ -104,7 +108,8 @@ export function AppShell({
       )}
     >
       <StatusDot tone={running ? "on" : "off"} />
-      {running ? "Running" : hasSent || loadedJourney.canStart ? "Stopped" : "Not started"}
+      {/* Before the first START there is nothing to have stopped: a member ready to begin reads "Ready". */}
+      {running ? "Running" : hasSent ? "Stopped" : loadedJourney.canStart ? "Ready" : "Not started"}
     </span>
   );
 

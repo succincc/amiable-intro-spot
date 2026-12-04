@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 
-import { Btn } from "@/components/mission-control/async-state";
+import { Btn, inputCls } from "@/components/mission-control/async-state";
 import { aiKeyStatus, clearAiKey, clearBackupKey, saveAiKey, saveBackupKey } from "@/lib/aikey.functions";
 
 /**
@@ -32,10 +32,10 @@ export function AiKey({ primaryOnly = false }: { primaryOnly?: boolean }) {
       {q.isPending ? <div aria-busy="true" className="h-14 animate-pulse bg-muted" /> : null}
       {q.data?.ok === false ? <p role="alert" className="text-warning">{q.data.message}</p> : null}
       <p className="text-muted-foreground">
-        the model that writes a resume for each posting and answers the open questions on forms is free, but its daily allowance belongs to a Google account. with your own key, your applications are written on your own allowance. free, no card.
+        The AI that writes a resume for each posting and answers the open questions on forms is free, but its daily allowance belongs to a Google account. With your own key, your applications are written on your own allowance. Free, no card needed.
       </p>
       <ol className="list-decimal space-y-1 pl-4 text-muted-foreground">
-        <li>Open <a className="underline" href="https://aistudio.google.com/apikey" target="_blank" rel="noreferrer">aistudio.google.com/apikey</a> And sign in with any Google account.</li>
+        <li>Open <a className="underline" href="https://aistudio.google.com/apikey" target="_blank" rel="noreferrer">aistudio.google.com/apikey</a> and sign in with any Google account.</li>
         <li>Press <b>Create API key</b>. If it asks for a project, let it create a new one.</li>
         <li>Press copy beside the new key, paste it below, and save.</li>
         <li>Do not turn on billing in Google: the free allowance is all this uses, and it resets every day.</li>
@@ -43,21 +43,21 @@ export function AiKey({ primaryOnly = false }: { primaryOnly?: boolean }) {
       <p className="text-muted-foreground">
         On a free key, Google may use what is sent to improve its products, and people at Google may read it. ApplyNow replaces your name, e-mail, phone, address and links before anything is sent.
       </p>
-      <div className={set ? "text-success" : "text-muted-foreground"}>{set ? "● your own key is saved and in use" : "○ no key of your own; the shared one is used while its allowance lasts"}</div>
+      <div className={set ? "text-success" : "text-muted-foreground"}>{set ? "Your own key is saved and in use." : "No key of your own yet: ApplyNow's shared key is used while its daily allowance lasts."}</div>
       <label className="block space-y-1">
         <span className="text-muted-foreground">Your key{set ? " (saved; paste a new one to replace it)" : ""}</span>
-        <input className="w-full border border-border bg-background px-2 py-1" type="password" autoComplete="off" value={key} onChange={(e) => setKey(e.target.value)} />
+        <input className={inputCls} type="password" autoComplete="off" value={key} onChange={(e) => setKey(e.target.value)} />
       </label>
       <div className="flex flex-wrap gap-2">
         <Btn variant="primary" disabled={busy || !key.trim()} onClick={async () => {
           setBusy(true); setMsg(null);
           const r = await save({ data: { key } });
           setBusy(false);
-          setMsg(r.ok ? { ok: true, text: "saved. your next round is written on your own allowance." } : { ok: false, text: r.message });
+          setMsg(r.ok ? { ok: true, text: "Saved. Your next round is written on your own allowance." } : { ok: false, text: r.message });
           if (r.ok) setKey("");
           void qc.invalidateQueries({ queryKey: ["ai-key"] });
           void qc.invalidateQueries({ queryKey: ["journey"] });
-        }}>{busy ? "checking…" : "save"}</Btn>
+        }}>{busy ? "Checking…" : "Save key"}</Btn>
         {set ? <Btn disabled={busy} onClick={async () => { setMsg(null); const r = await clear(); setMsg(r.ok ? { ok: true, text: "removed." } : { ok: false, text: r.message }); void qc.invalidateQueries({ queryKey: ["ai-key"] }); void qc.invalidateQueries({ queryKey: ["journey"] }); }}>Remove my key</Btn> : null}
       </div>
       {msg ? <div className={msg.ok ? "text-success" : "text-destructive"}>{msg.text}</div> : null}

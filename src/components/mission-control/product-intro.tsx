@@ -33,7 +33,9 @@ const ICONS: Record<string, ComponentType<{ className?: string }>> = {
  * card, swipeable (or arrow keys, or Next / Back), skippable at any point.
  *
  * Contract (binding, Genesis): onClose on Skip, dismiss and the last card's
- * "Not yet"; onStart on the last card's "Start". It never marks itself seen
+ * "Not yet"; onStart on the last card's "Start". With `doneLabel` (inside
+ * onboarding, where nothing starts yet) the last card has one button of that
+ * name, calling onClose: "Start" there read as START. It never marks itself seen
  * and never changes autopilot: callers do both. Motion is short and stops
  * entirely under prefers-reduced-motion (styles.css).
  */
@@ -41,10 +43,12 @@ export function ProductIntro({
   open,
   onClose,
   onStart,
+  doneLabel,
 }: {
   open: boolean;
   onClose: () => void;
   onStart?: () => void;
+  doneLabel?: string;
 }) {
   const [index, setIndex] = useState(0);
   const startX = useRef<number | null>(null);
@@ -153,6 +157,15 @@ export function ProductIntro({
                 <Button type="button" className="flex-1" onClick={() => go(index + 1)}>
                   Next <ChevronRight aria-hidden="true" />
                 </Button>
+              </div>
+            ) : doneLabel ? (
+              <div className="flex flex-col gap-3">
+                <Button type="button" size="lg" onClick={onClose}>
+                  {doneLabel}
+                </Button>
+                <p className="pt-2 text-center text-xs tracking-wide text-muted-foreground">
+                  {SIGNATURE}
+                </p>
               </div>
             ) : (
               <div className="flex flex-col gap-3">

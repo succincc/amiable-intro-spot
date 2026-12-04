@@ -999,7 +999,8 @@ Built in GitHub (the owner's change of 3 Dec: the interface is ours; Lovable app
 Home (`/dashboard`, `journey-home.tsx`): once started, `HomeDashboard` (`home-dashboard.tsx`), after the owner's
 reference image: the hero, one card with the status in words and a large START/STOP, `HomeTiles` (Applications,
 Interviews, Offers), `ProgressCard` (the running total of applications sent as an area chart, with `RangeFilter`:
-Today / Last 7 days / Last 30 days / All time; both from `getHomeStats`, `home-stats.tsx`), Needs your attention (the
+Today / Last 7 days / Last 30 days / All time; both from `getHomeStats`, `home-stats.tsx`; the chart itself is
+`HomeProgressChart`, `home-progress-chart.tsx`, loaded only when there is a period to draw), Needs your attention (the
 top three, See all), recent activity in sentences. The signature is the shell's footer. The queue watch moved to Admin
 (`QueueWatchCard` with source owner, `getOwnerDiagnostics`), beside `BetaReportsCard` (`beta-reports-card.tsx`,
 `listReports`, `setReportStatus`). Settings: `ConnectedIntelligence` (`connected-intelligence.tsx`,
