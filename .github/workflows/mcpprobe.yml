@@ -4,7 +4,7 @@ name: mcpprobe
 on:
   push:
     branches: [beta-acceptance]
-    paths: [mcpprobe.mjs, zipmcp.mjs, .github/workflows/mcpprobe.yml]
+    paths: [mcpprobe.mjs, zipmcp.mjs, indexes.mjs, .github/workflows/mcpprobe.yml]
   workflow_dispatch:
 permissions:
   contents: read
@@ -19,3 +19,9 @@ jobs:
           node-version: "20"
       - name: The endpoints, read-only
         run: node mcpprobe.mjs
+      # The S&P 500, 400 and 600 lists read and counted (indexes.mjs INDEXES_COUNT_ONLY): public pages, no database.
+      - name: The S&P lists, counted
+        if: ${{ !cancelled() }}
+        env:
+          INDEXES_COUNT_ONLY: "1"
+        run: node indexes.mjs

@@ -33,23 +33,45 @@ const flat = (v) => String(v ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");
 const plain = (html) => String(html ?? "").replace(/<[^>]+>/g, "").replace(/&amp;/g, "&").replace(/&#0?39;|&apos;/g, "'").replace(/&quot;/g, '"').replace(/&nbsp;|&#160;/g, " ").replace(/\s+/g, " ").trim();
 
 /**
- * The companies in a list page: each row's link to the company's own
- * article. The ticker links out to an exchange and is passed over; the
- * company is the first link in the row that stays on Wikipedia.
+ * The companies in a list page: each row's company, from the column headed "Security" or "Company". Its link to
+ * the company's own article where it has one; a company with no article (a red link, or plain text) is kept by its
+ * name with no title, and starts from a guess at its address. Without such a header, the first link in the row that
+ * stays on Wikipedia (the ticker links out to an exchange and is passed over).
+ *
+ * Beta acceptance (4 Dec 2026): the S&P 400 read 381 of 400 and the S&P 600 535 of 600. A row whose company has no
+ * article took the next link in the row (its sector or its city), which the next such row repeated and was dropped.
  */
 export function companiesIn(html) {
   const out = [];
   const seen = new Set();
   const table = String(html ?? "").match(/<table[^>]*id="constituents"[\s\S]*?<\/table>/i)?.[0] ?? String(html ?? "").match(/<table[^>]*class="[^"]*wikitable[^"]*"[\s\S]*?<\/table>/i)?.[0] ?? "";
-  for (const row of table.split(/<tr[\s>]/i).slice(1)) {
+  const rows = table.split(/<tr[\s>]/i).slice(1);
+  const cellsOf = (row) => row.split(/<t[dh](?=[\s>])/i).slice(1);
+  const head = rows.find((r) => /<th/i.test(r) && !/<td/i.test(r));
+  const col = head ? cellsOf(head).findIndex((c) => /^(security|company|company name|name)$/i.test(plain(c.replace(/^[^>]*>/, "")))) : -1;
+  for (const row of rows) {
     if (!/<td/i.test(row)) continue;
-    const m = row.match(/<a href="\/wiki\/([^"#?]+)"[^>]*>([\s\S]*?)<\/a>/i);
-    if (!m) continue;
-    const title = decodeURIComponent(m[1]).replace(/_/g, " ");
-    if (/^(File|Category|Help|Special|Wikipedia|Template):/i.test(title)) continue;
-    const name = plain(m[2]);
-    if (!name || seen.has(title)) continue;
-    seen.add(title);
+    let title = null;
+    let name = "";
+    if (col >= 0) {
+      const cell = cellsOf(row)[col] ?? "";
+      const link = cell.match(/<a href="\/wiki\/([^"#?]+)"[^>]*>([\s\S]*?)<\/a>/i);
+      if (link && !/^(File|Category|Help|Special|Wikipedia|Template):/i.test(decodeURIComponent(link[1]))) {
+        title = decodeURIComponent(link[1]).replace(/_/g, " ");
+        name = plain(link[2]);
+      } else {
+        name = plain(cell.replace(/^[^>]*>/, "").replace(/<sup[\s\S]*?<\/sup>/gi, ""));
+      }
+    } else {
+      const m = row.match(/<a href="\/wiki\/([^"#?]+)"[^>]*>([\s\S]*?)<\/a>/i);
+      if (!m) continue;
+      title = decodeURIComponent(m[1]).replace(/_/g, " ");
+      if (/^(File|Category|Help|Special|Wikipedia|Template):/i.test(title)) continue;
+      name = plain(m[2]);
+    }
+    const key = title ?? `name:${name.toLowerCase()}`;
+    if (!name || seen.has(key)) continue;
+    seen.add(key);
     out.push({ title, name });
   }
   return out;
@@ -92,6 +114,21 @@ async function getJson(url) {
 }
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 
+// INDEXES_COUNT_ONLY=1: the three lists read and counted, nothing else (no database, no sign-in): how many companies
+// each list yields, and how many have no article of their own. Public pages only; counts only.
+if (process.env.INDEXES_COUNT_ONLY === "1") {
+  for (const page of LISTS) {
+    try {
+      const j = await getJson(`https://en.wikipedia.org/w/api.php?action=parse&format=json&prop=text&redirects=1&page=${encodeURIComponent(page)}`);
+      const found = companiesIn(j?.parse?.text?.["*"]);
+      console.log(`${page}: ${found.length} companies listed; ${found.filter((c) => !c.title).length} with no article of their own`);
+    } catch (e) {
+      console.log(`${page}: could not be read (${String(e?.message ?? e).slice(0, 60)})`);
+    }
+    await pause(1000);
+  }
+  process.exit(0);
+}
 if (process.env.INDEXES_IMPORT_ONLY !== "1") {
   if (!SUPABASE_URL || !ANON_KEY || !AP_EMAIL || !AP_PASSWORD) {
     console.error("Missing SUPABASE_URL, SUPABASE_ANON_KEY, APPLYPILOT_EMAIL or APPLYPILOT_PASSWORD.");
@@ -133,8 +170,10 @@ if (process.env.INDEXES_IMPORT_ONLY !== "1") {
   const errors = [];
   for (let i = 0; i < companies.length; i += 50) {
     const batch = companies.slice(i, i + 50);
+    // A company with no article has no entry to look up: it starts from a guess at its address (step 4).
+    if (!batch.some((c) => c.title)) continue;
     try {
-      const j = await getJson(`https://en.wikipedia.org/w/api.php?action=query&format=json&prop=pageprops&ppprop=wikibase_item&redirects=1&titles=${encodeURIComponent(batch.map((c) => c.title).join("|"))}`);
+      const j = await getJson(`https://en.wikipedia.org/w/api.php?action=query&format=json&prop=pageprops&ppprop=wikibase_item&redirects=1&titles=${encodeURIComponent(batch.map((c) => c.title).filter(Boolean).join("|"))}`);
       const back = new Map();
       for (const r of [...(j?.query?.normalized ?? []), ...(j?.query?.redirects ?? [])]) back.set(r.to, back.get(r.from) ?? r.from);
       for (const p of Object.values(j?.query?.pages ?? {})) {
@@ -185,7 +224,7 @@ if (process.env.INDEXES_IMPORT_ONLY !== "1") {
     const name = employerName(c.name);
     // The company's own address where one is on file; otherwise the guess
     // from its name, which the resolver follows or drops.
-    let url = careersFrom(site.get(item.get(c.title)) ?? "");
+    let url = c.title ? careersFrom(site.get(item.get(c.title)) ?? "") : "";
     if (!url) {
       noSite++;
       const slug = flat(name);
