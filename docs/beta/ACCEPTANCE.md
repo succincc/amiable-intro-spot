@@ -69,20 +69,33 @@
 - **Cancel and STOP** withdraw it, including one being filled in at that moment (Submit is then not pressed). It lapses after 24 hours, and the autopilot switch is never touched.
 
 ## Board connectors (MCP addendum)
-| Provider | Official Claude connector | Direct MCP from our runner | Sign-in | Automated discovery for all members | Blocker / next step |
-|---|---|---|---|---|---|
-| Indeed | Installed on the owner's claude.ai account, state **needs reconnect**; not loaded in this session | 401: sign-in required | OAuth, per person | **No.** A personal connector is for that person's own Claude session. Using it as a shared production feed would turn a Claude subscription into a shared API, which is forbidden. | Reconnect in claude.ai Settings → Connectors for personal assisted discovery. Production access needs Indeed's partner programme. The Publisher JS plugin is for publishers showing Indeed jobs on their own site; it is not a candidate-apply route. |
-| ZipRecruiter | Installed, sign-in-free, **not connected**; not loaded | 403 from GitHub runners (Cloudflare, before the MCP layer) | none for basic search | Not today | The 403 is a network-level block of datacenter addresses, not a missing client setting. Ask ZipRecruiter to allowlist, or use the connector in a person's own Claude session. |
-| Dice | not installed | answers, 5 listings, no sign-in | none | Built, **off** | Written permission for recurring automated use. |
-| JobGet / Snagajob | not installed | answers, 10 listings, no sign-in | none | Built, **off** | Same. |
-| LinkedIn, Glassdoor, Monster | no candidate-side connector found | — | — | No | Never automated or scraped (standing rule). |
+**Live test, 4 Dec 2026, about 22:45 UTC:** the owner's own Claude session, after the owner connected both. Read-only: a generic query ("customer service representative", remote), nothing personal sent, nothing applied for, no account data read.
 
-**Claude-mediated workflow (optional, per person):**
-1. The member, in their own Claude session with their own connected Indeed or ZipRecruiter, searches.
-2. They copy the employer and posting links into ApplyNow.
-3. The resolver finds the employer's own careers page, and the engine applies there.
+| Field | Indeed (official Claude connector) | ZipRecruiter (official Claude connector) |
+|---|---|---|
+| Connector connectivity | **PASS**: connected, tools loaded in this session | **PASS**: connector connected; the ZipRecruiter *account* itself not linked (`connection_status: connected false`), and search works without it |
+| Direct MCP from our runner | 401: sign-in required (`mcp.indeed.com`) | 403 from GitHub runners: Cloudflare refuses datacenter addresses before the MCP layer. Not a missing client setting: the connector works from Claude's network. |
+| Tools | `search_jobs`, `get_job_details`, `get_company_data`, `get_resume` | `search_jobs`, `connection_status`, `connect_account`, `get_profile`, `get_resume`, `upload_resume`, `update_profile`, `create_application`, `submit_application` |
+| Authentication | OAuth, per person | None for search; OAuth for account tools |
+| Data returned | 10 listings: title, company, location, posted date, job type, pay. One was 18 months old, so freshness must be checked. | 5 of 853 listings: title, company, location, remote flag, salary, days ago, `is_external` |
+| External apply address | **No**: Indeed short links only (`to.indeed.com`) | **Yes** for 4 of 5 (`is_external: true`): the redirect leads to the employer's own system (Workday, UKG/UltiPro, ApplicantStack, Harver), all lanes the engine applies through |
+| Native board application | Not offered by the connector | 1 of 5 is ZipRecruiter-native; `create_application` / `submit_application` exist. **Never used**: applying on a board account is outside ApplyNow's rules (docs/BOARDS.md). |
+| Automated discovery and ingestion for all members | **No.** The connector belongs to one person's Claude session. Feeding production from it would turn a Claude subscription into a shared API, which is forbidden. | **No**, for the same reason. The direct, runner-side search (`zipmcp.mjs`) is the sanctioned route, and it is blocked by the 403. |
+| Multi-member | Each member connects their own in their own Claude | Same |
+| Cost and limits | Free with the person's Claude plan; Indeed's own limits | Free; larger pages once a person links their account |
+| Engine integration | Personal assisted discovery: open the posting, then paste the employer's page into **Add a company by URL** (`addCompanyByUrl`). The resolver finds the system and the engine applies there. | Same, and better: the external link already lands on the employer's own system |
+| Blocker for production use | Indeed partner programme (employer or ATS partner access). The Publisher JS plugin is for publishers showing Indeed jobs on their own site, not a candidate-apply route. | ZipRecruiter allowlisting our runners, or a written OK, for `zipmcp.mjs` |
 
-No token is extracted, no account is shared and no client is impersonated.
+| Other boards | Status |
+|---|---|
+| Dice | Direct MCP answers with no sign-in (5 listings). Built, **off** until written permission. |
+| JobGet / Snagajob | Direct MCP answers with no sign-in (10 listings). Built, **off** until written permission. |
+| LinkedIn, Glassdoor, Monster | No candidate-side connector. Never automated or scraped. |
+
+**Approval requests to send (owner):**
+- **ZipRecruiter:** allowlist GitHub Actions egress, or confirm permitted use of the assistant search by an automated service. Ask for 6 searches per member per run.
+- **Indeed:** partner programme enquiry.
+- **Dice and JobGet:** written permission for recurring automated search (employer names only; applications go to the employer's own site).
 
 ## Tim Jones monitoring plan
 - **Day 0:** approve the account. Tim onboards, presses START, and the first forced round runs within about 15 minutes.
