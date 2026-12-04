@@ -11,7 +11,7 @@ name: checks
 on:
   push:
     # vanguard-reconciliation: gated like main before it may merge (no secrets reach a branch: every secret is main-only).
-    branches: [main, vanguard-reconciliation]
+    branches: [main, vanguard-reconciliation, beta-acceptance]
   workflow_dispatch:
 
 # A newer push to the same branch supersedes the older one's checks there
