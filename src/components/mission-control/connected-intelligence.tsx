@@ -85,8 +85,9 @@ function ConnectedBody({ view }: { view: ConnectedView }) {
             Providers
           </h3>
           <p className="text-sm text-muted-foreground">
-            ApplyNow works on free models by default. A key you add here is stored sealed and never
-            shown again.
+            ApplyNow works without any AI account: free models are used by default, at no cost to
+            you. Adding a key is optional. A key is stored encrypted, never shown again, and can be
+            removed at any time.
           </p>
         </div>
         <ul className="space-y-3">
@@ -103,37 +104,45 @@ function ConnectedBody({ view }: { view: ConnectedView }) {
           />
         ) : null}
       </section>
-      <SettingsForm view={view} paidSaved={paidSaved} onSaved={reload} />
-      <section className="space-y-3" aria-labelledby="ci-usage">
-        <h3 id="ci-usage" className="text-base font-semibold text-foreground">
-          Usage this month
-        </h3>
-        <p className="text-sm text-muted-foreground">
-          {view.usage.calls.toLocaleString()} paid {view.usage.calls === 1 ? "request" : "requests"}
-          , {view.usage.tokens.toLocaleString()} tokens. Free models are not counted here: they cost
-          you nothing.
-        </p>
-        {Object.keys(view.usage.byWorkload).length ? (
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b text-left text-muted-foreground">
-                <th className="py-2 font-medium">For</th>
-                <th className="py-2 text-right font-medium">Requests</th>
-                <th className="py-2 text-right font-medium">Cost</th>
-              </tr>
-            </thead>
-            <tbody>
-              {Object.entries(view.usage.byWorkload).map(([w, u]) => (
-                <tr key={w} className="border-b last:border-0">
-                  <td className="py-2 capitalize">{w}</td>
-                  <td className="py-2 text-right tabular-nums">{u.calls}</td>
-                  <td className="py-2 text-right tabular-nums">{money(u.usd)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        ) : null}
-      </section>
+      <details className="group space-y-6 rounded-lg border bg-card p-4">
+        <summary className="cursor-pointer text-sm font-medium text-foreground">
+          More options: spending limit, what a paid key is used for, and usage
+        </summary>
+        <div className="mt-6 space-y-8">
+          <SettingsForm view={view} paidSaved={paidSaved} onSaved={reload} />
+          <section className="space-y-3" aria-labelledby="ci-usage">
+            <h3 id="ci-usage" className="text-base font-semibold text-foreground">
+              Usage this month
+            </h3>
+            <p className="text-sm text-muted-foreground">
+              {view.usage.calls.toLocaleString()} paid{" "}
+              {view.usage.calls === 1 ? "request" : "requests"},{" "}
+              {view.usage.tokens.toLocaleString()} tokens. Free models are not counted here: they
+              cost you nothing.
+            </p>
+            {Object.keys(view.usage.byWorkload).length ? (
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="border-b text-left text-muted-foreground">
+                    <th className="py-2 font-medium">For</th>
+                    <th className="py-2 text-right font-medium">Requests</th>
+                    <th className="py-2 text-right font-medium">Cost</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {Object.entries(view.usage.byWorkload).map(([w, u]) => (
+                    <tr key={w} className="border-b last:border-0">
+                      <td className="py-2 capitalize">{w}</td>
+                      <td className="py-2 text-right tabular-nums">{u.calls}</td>
+                      <td className="py-2 text-right tabular-nums">{money(u.usd)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            ) : null}
+          </section>
+        </div>
+      </details>
       <p className="flex items-start gap-2 text-xs text-muted-foreground">
         <ShieldCheck className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
         Questions about work authorization, sponsorship, citizenship, prior employment,
@@ -143,6 +152,35 @@ function ConnectedBody({ view }: { view: ConnectedView }) {
     </div>
   );
 }
+
+// Where a member gets each key, in one step, and what it costs (Bring Your Own AI, beta acceptance item 13). None of
+// these providers lets an outside app turn a ChatGPT or Claude subscription into API access, so a key is the way in.
+const SETUP: Record<ProviderId, { url: string; host: string; how: string; cost: string }> = {
+  gemini: {
+    url: "https://aistudio.google.com/app/apikey",
+    host: "Google AI Studio",
+    how: "Sign in with Google, choose Create API key, copy it.",
+    cost: "Free, with daily limits.",
+  },
+  groq: {
+    url: "https://console.groq.com/keys",
+    host: "GroqCloud",
+    how: "Sign in, choose Create API Key, copy it.",
+    cost: "Free, with rate limits.",
+  },
+  openai: {
+    url: "https://platform.openai.com/api-keys",
+    host: "OpenAI Platform",
+    how: "Sign in, add billing if asked, choose Create new secret key, copy it.",
+    cost: "Charged by OpenAI per use. A ChatGPT subscription does not include this.",
+  },
+  anthropic: {
+    url: "https://console.anthropic.com/settings/keys",
+    host: "Anthropic Console",
+    how: "Sign in, add billing if asked, choose Create Key, copy it.",
+    cost: "Charged by Anthropic per use. A Claude subscription does not include this.",
+  },
+};
 
 function ProviderRow({
   provider: p,
@@ -227,6 +265,22 @@ function ProviderRow({
             if (key.trim()) void save();
           }}
         >
+          <ol className="list-decimal space-y-1 pl-5 text-sm text-muted-foreground">
+            <li>
+              Open{" "}
+              <a
+                href={SETUP[p.id].url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="font-medium text-primary underline underline-offset-2"
+              >
+                {SETUP[p.id].host}
+              </a>
+              . {SETUP[p.id].how}
+            </li>
+            <li>Paste the key below and choose Save. It is checked with the provider at once.</li>
+          </ol>
+          <p className="text-xs text-muted-foreground">{SETUP[p.id].cost}</p>
           <Label htmlFor={inputId}>Your {p.label.replace(/ \(.*\)$/, "")} key</Label>
           <div className="flex flex-wrap gap-2">
             <Input

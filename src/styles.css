@@ -124,8 +124,8 @@
   --destructive-foreground: #2a0707;
   --success: #6ee7b7;
   --success-foreground: #032619;
-  --warning: #fcd34d;
-  --warning-foreground: #2a1a00;
+  --warning: #f5a97f;
+  --warning-foreground: #2a1206;
   --info: #8ebcee;
   --info-foreground: #07152f;
   --cyan: #7dd3fc;
@@ -134,7 +134,7 @@
   --ring: #8ebcee;
   --chart-1: #8ebcee;
   --chart-2: #6ee7b7;
-  --chart-3: #fcd34d;
+  --chart-3: #f5a97f;
   --chart-4: #c4b5fd;
   --chart-5: #fca5a5;
   --sidebar: rgb(255 255 255 / 0.06);
