@@ -1,3 +1,10 @@
+# Vanguard Checkpoint 8 — Native Read-Only ApplyNow MCP Integration
+- [x] Evaluate existing MCP/hosting infrastructure and adopt official `@modelcontextprotocol/sdk` (`McpServer` + `WebStandardStreamableHTTPServerTransport`).
+- [x] Implement fail-closed Bearer JWT + `is_active_member()` + `is_app_owner()` auth, per-caller rate limiting, and redaction in `src/lib/mcp/auth.server.ts`.
+- [x] Implement 6 member-scoped read-only tools + 1 admin-only aggregate diagnostics tool in `src/lib/mcp/server.server.ts` and mount at `src/routes/mcp.ts`.
+- [x] Verify auth, revocation, 30-member isolation, admin-only diagnostics, read-only enforcement, evidence accuracy, secret redaction, rate limiting, and regression compatibility.
+- [ ] Independent live ChatGPT/Claude MCP client connectivity check (deferred until authorized publish).
+
 # Vanguard Checkpoint 7 — Autonomous Digital Representative & Communication Orchestration
 - [x] Connect existing Gmail, replykind/replyplan/replyguard, Phone 2.0, outreachgate, and candidate_knowledge via representative.server.ts.
 - [x] Add résumé-request attachment replies, verified candidate_knowledge lookup, and complete offer-details request without acceptance.
