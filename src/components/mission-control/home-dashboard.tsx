@@ -8,6 +8,7 @@ import {
   CircleHelp,
   ClipboardList,
   ExternalLink,
+  Loader2,
   Mail,
   ChevronRight,
   MailCheck,
@@ -73,6 +74,15 @@ export function activitySentence(item: FeedItem): string {
   return item.employer ? `${item.title} (${item.employer})` : item.title;
 }
 
+/** The journey as it reads once START or STOP was accepted, before Home's lists catch up. */
+export function withRunning(j: JourneyResult, running: boolean): JourneyResult {
+  return {
+    ...j,
+    running,
+    steps: j.steps.map((s) => (s.key === "start" ? { ...s, done: running } : s)),
+  };
+}
+
 /** The status in words, from loaded data only. */
 export function statusWords(j: Pick<JourneyResult, "running" | "canStart">): string {
   if (j.running) return "Running: applying for you";
@@ -97,31 +107,36 @@ export function HomeDashboard({
   const handleNotice = useServerFn(setNoticeHandled);
   const loadAssessments = useServerFn(listAssessments);
   const markAssessment = useServerFn(setAssessmentDone);
+  // The shell has just asked for both (app-shell.tsx): a fresh answer is reused, not asked again.
   const q = useQuery({
     queryKey: ["activity"],
     queryFn: () => load({ data: { days: 14, limit: 100 } }),
     refetchInterval: 60_000,
     refetchOnWindowFocus: true,
+    staleTime: 15_000,
   });
   const assessmentsQ = useQuery({
     queryKey: ["assessments"],
     queryFn: () => loadAssessments(),
     refetchInterval: 60_000,
     refetchOnWindowFocus: true,
+    staleTime: 15_000,
   });
   const [range, setRange] = useState<Range>("7d");
   const stats = useHomeStats(range);
   const [recent, setRecent] = useState(RECENT);
   const [showAllNeeds, setShowAllNeeds] = useState(false);
   const [confirmStop, setConfirmStop] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<"start" | "stop" | null>(null);
   const [refusal, setRefusal] = useState<string[] | null>(null);
   const [applyYourselfOpen, setApplyYourselfOpen] = useState(false);
 
   const refresh = (keys: string[]) =>
     Promise.all(keys.map((key) => qc.invalidateQueries({ queryKey: [key] })));
   async function setOn(on: boolean) {
-    setBusy(true);
+    // Pressed: the button says so in the same frame ("Starting…", spinner, status line),
+    // and nothing else on Home is held up while the server answers.
+    setBusy(on ? "start" : "stop");
     setRefusal(null);
     try {
       const result = await switchRunning({ data: { on } });
@@ -130,15 +145,20 @@ export function HomeDashboard({
         else toast.error(result.said);
         return;
       }
+      // Accepted: Running (or Stopped) shows at once, from the server's own answer; the
+      // feed, the numbers and the journey are read again behind it, not waited for.
+      qc.setQueryData<JourneyResult>(["journey"], (old) =>
+        old ? withRunning(old, result.running) : old,
+      );
       toast(result.said);
       setConfirmStop(false);
-      await refresh(["journey", "activity", "start", "autopilot", "homeStats"]);
+      void refresh(["journey", "activity", "start", "autopilot", "homeStats"]);
     } catch (error) {
       toast.error(
         error instanceof Error ? error.message : on ? "Could not start." : "Could not stop.",
       );
     } finally {
-      setBusy(false);
+      setBusy(null);
     }
   }
   async function done(jobId: string, outcome: "applied" | "not_applying") {
@@ -225,10 +245,14 @@ export function HomeDashboard({
             className="flex items-center gap-2.5 text-base text-foreground sm:text-lg"
           >
             <span
-              className={`size-2.5 shrink-0 rounded-full ${loaded.running ? "bg-success motion-safe:animate-pulse" : loaded.canStart ? "bg-primary" : "bg-warning"}`}
+              className={`size-2.5 shrink-0 rounded-full ${busy ? "bg-primary motion-safe:animate-pulse" : loaded.running ? "bg-success motion-safe:animate-pulse" : loaded.canStart ? "bg-primary" : "bg-warning"}`}
               aria-hidden="true"
             />
-            {statusWords(loaded)}
+            {busy === "start"
+              ? "Starting ApplyNow…"
+              : busy === "stop"
+                ? "Stopping ApplyNow…"
+                : statusWords(loaded)}
           </p>
         )}
         {loaded ? (
@@ -245,7 +269,8 @@ export function HomeDashboard({
             <Button
               type="button"
               className="start-glow h-16 w-full rounded-[20px] text-lg font-semibold hover:brightness-110 motion-reduce:transition-none"
-              disabled={busy}
+              disabled={busy !== null}
+              aria-busy={busy === "start"}
               aria-describedby={!loaded.canStart ? "home-setup" : undefined}
               onClick={() => {
                 // Not ready yet: the button stays pressable and takes the person to what is missing.
@@ -257,8 +282,12 @@ export function HomeDashboard({
                 void setOn(true);
               }}
             >
-              <Play className="size-6 fill-current" aria-hidden="true" />{" "}
-              {busy ? "Starting…" : "Start"}
+              {busy === "start" ? (
+                <Loader2 className="size-6 animate-spin motion-reduce:animate-none" aria-hidden="true" />
+              ) : (
+                <Play className="size-6 fill-current" aria-hidden="true" />
+              )}{" "}
+              {busy === "start" ? "Starting…" : "Start"}
             </Button>
           )
         ) : (
@@ -333,10 +362,14 @@ export function HomeDashboard({
             <Button
               type="button"
               className="min-h-11"
-              disabled={busy}
+              disabled={busy !== null}
+              aria-busy={busy === "stop"}
               onClick={() => void setOn(false)}
             >
-              Stop
+              {busy === "stop" ? (
+                <Loader2 className="size-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />
+              ) : null}
+              {busy === "stop" ? "Stopping…" : "Stop"}
             </Button>
           </div>
         </DialogContent>

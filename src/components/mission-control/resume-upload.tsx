@@ -7,7 +7,18 @@ import { supabase } from "@/integrations/supabase/client";
 import type { Profile } from "@/hooks/use-mission-control";
 import { Btn, inputCls } from "./async-state";
 import { Block, SaveLine } from "./settings-primitives";
-export function ResumeUpload({ initial, open = false, onUploaded }: { initial: Profile; open?: boolean; onUploaded?: () => void }) {
+export function ResumeUpload({
+  initial,
+  open = false,
+  onUploaded,
+  saveRef,
+}: {
+  initial: Profile;
+  open?: boolean;
+  onUploaded?: () => void;
+  /** Set to the save of pasted text not yet saved (null when there is none), so a step's Continue can save it first. */
+  saveRef?: { current: (() => Promise<void>) | null };
+}) {
   const needsResumeText = initial.resume_text === undefined;
   const resumeTextQ = useQuery({
     queryKey: ["resume-text"],
@@ -33,6 +44,13 @@ export function ResumeUpload({ initial, open = false, onUploaded }: { initial: P
     initial.resume_file_name ? { k: "ok", t: `on file: ${initial.resume_file_name}` } : null,
   );
   const words = text.trim() ? text.trim().split(/\s+/).length : 0;
+  useEffect(() => {
+    if (!saveRef) return;
+    saveRef.current = dirty && text.trim() ? savePasted : null;
+    return () => {
+      saveRef.current = null;
+    };
+  });
   const qc = useQueryClient();
   const read = useServerFn(afterResume);
   const picker = useRef<HTMLInputElement>(null);
@@ -89,6 +107,27 @@ export function ResumeUpload({ initial, open = false, onUploaded }: { initial: P
     }
   }
 
+  // Pasted text is saved by its Save button, or by a step's Continue (saveRef).
+  async function savePasted() {
+    // Pasted text is tidied the same way an uploaded file's is.
+    const tidy = cleanResumeText(text);
+    const replacesFile = Boolean(filePath) && tidy !== cleanResumeText(fileText ?? "");
+    const patch = replacesFile
+      ? { resume_text: tidy, resume_word_count: tidy.split(/\s+/).filter(Boolean).length, resume_file_path: null, resume_file_name: null }
+      : { resume_text: tidy, resume_word_count: tidy.split(/\s+/).filter(Boolean).length };
+    const { error } = await supabase.from("profile").update(patch).eq("id", 1);
+    if (error) throw error;
+    setText(tidy);
+    if (replacesFile) {
+      setFilePath(null);
+      setFileText(null);
+      setFile({ k: "ok", t: "Your pasted text now replaces the uploaded file." });
+    }
+    setDirty(false);
+    onUploaded?.();
+    void learn();
+  }
+
   return (
     <Block title="Resume" open={open}>
       <div className="flex flex-wrap items-center gap-3 text-xs">
@@ -124,25 +163,7 @@ export function ResumeUpload({ initial, open = false, onUploaded }: { initial: P
       />
       <div className="text-xs text-muted-foreground">{words} words · This exact text is what gets tailored for each job. Paste your full resume.</div>
       {!text.trim() ? <div className="text-xs text-warning">No resume — scoring and tailoring will not run.</div> : null}
-      <SaveLine onSave={async () => {
-        // Pasted text is tidied the same way an uploaded file's is.
-        const tidy = cleanResumeText(text);
-        const replacesFile = Boolean(filePath) && tidy !== cleanResumeText(fileText ?? "");
-        const patch = replacesFile
-          ? { resume_text: tidy, resume_word_count: tidy.split(/\s+/).filter(Boolean).length, resume_file_path: null, resume_file_name: null }
-          : { resume_text: tidy, resume_word_count: tidy.split(/\s+/).filter(Boolean).length };
-        const { error } = await supabase.from("profile").update(patch).eq("id", 1);
-        if (error) throw error;
-        setText(tidy);
-        if (replacesFile) {
-          setFilePath(null);
-          setFileText(null);
-          setFile({ k: "ok", t: "Your pasted text now replaces the uploaded file." });
-        }
-        onUploaded?.();
-        void learn();
-      }} />
+      <SaveLine onSave={savePasted} />
     </Block>
   );
 }
-

@@ -7,9 +7,28 @@ import { Button } from "@/components/ui/button";
 import { supabase } from "@/integrations/supabase/client";
 import { standing, standingMessage } from "@/lib/access";
 
+// The door is checked in full when the panel is opened (a typed address, a
+// reload, a new tab: this module starts empty) and again after ADMITTED_FOR.
+// Between those, moving from page to page as the same signed-in person reuses
+// the answer instead of three Supabase round trips before every page shows.
+// Signing out, or another person signing in, never reuses it; the database's
+// row-level security answers every read whatever this says.
+const ADMITTED_FOR = 2 * 60_000;
+let admitted: { userId: string; until: number; context: Admitted } | null = null;
+type Admitted = {
+  user: NonNullable<Awaited<ReturnType<typeof supabase.auth.getUser>>["data"]["user"]>;
+  access: Awaited<ReturnType<typeof standing>>;
+  ready: boolean;
+};
+
 export const Route = createFileRoute("/_authenticated")({
   ssr: false,
-  beforeLoad: async () => {
+  beforeLoad: async (): Promise<Admitted> => {
+    if (admitted && Date.now() < admitted.until) {
+      const { data: local } = await supabase.auth.getSession();
+      if (local.session?.user?.id === admitted.userId) return admitted.context;
+    }
+    admitted = null;
     const { data, error } = await supabase.auth.getUser();
     if (error || !data.user) throw redirect({ to: "/" });
     // Typing a page's address is not a way in: a login that is not the
@@ -28,7 +47,12 @@ export const Route = createFileRoute("/_authenticated")({
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const made = await (supabase as any).rpc("ensure_workspace");
     const ready = !made.error && made.data === "ready";
-    return { user: data.user, access, ready };
+    const context = { user: data.user, access, ready };
+    // Only a full welcome is reused; "not ready yet" is asked again on the next page.
+    if (access === "owner" || ready) {
+      admitted = { userId: data.user.id, until: Date.now() + ADMITTED_FOR, context };
+    }
+    return context;
   },
   component: AuthenticatedLayout,
 });

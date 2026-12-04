@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useRef, useState } from "react";
+import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 
 import { supabase } from "@/integrations/supabase/client";
 import type { Tables, TablesUpdate } from "@/integrations/supabase/types";
@@ -22,84 +22,128 @@ export function useTicker(intervalMs = 15_000) {
   }, [intervalMs]);
 }
 
+/**
+ * One realtime channel per table for the whole panel, however many hooks on
+ * the screen listen to it (Home alone used to open three on `jobs` and two on
+ * `emails`, each refetching everything when it joined). A change invalidates
+ * every listener's keys, at most every 5 s and only while the page is visible.
+ */
+type Listener = { keys: { current: string[][] } };
+type Feed = { listeners: Set<Listener>; close: () => void };
+const feeds = new WeakMap<QueryClient, Map<string, Feed>>();
+
+function openFeed(queryClient: QueryClient, table: string, listeners: Set<Listener>): () => void {
+  let channel: ReturnType<typeof supabase.channel> | null = null;
+  let retry: ReturnType<typeof setTimeout> | null = null;
+  let throttleTimer: ReturnType<typeof setTimeout> | null = null;
+  let lastRun = 0;
+  let pendingWhileHidden = false;
+  let disposed = false;
+  const runInvalidate = () => {
+    if (disposed) return;
+    if (typeof document !== "undefined" && document.visibilityState !== "visible") {
+      pendingWhileHidden = true;
+      return;
+    }
+    pendingWhileHidden = false;
+    lastRun = Date.now();
+    const seen = new Set<string>();
+    for (const l of listeners) {
+      for (const key of l.keys.current) {
+        const id = JSON.stringify(key);
+        if (seen.has(id)) continue;
+        seen.add(id);
+        void queryClient.invalidateQueries({ queryKey: key });
+      }
+    }
+  };
+  const invalidate = () => {
+    if (disposed) return;
+    if (typeof document !== "undefined" && document.visibilityState !== "visible") {
+      pendingWhileHidden = true;
+      return;
+    }
+    const elapsed = Date.now() - lastRun;
+    if (elapsed >= 5000 && !throttleTimer) {
+      runInvalidate();
+      return;
+    }
+    if (!throttleTimer) {
+      throttleTimer = setTimeout(() => {
+        throttleTimer = null;
+        runInvalidate();
+      }, Math.max(0, 5000 - elapsed));
+    }
+  };
+  function onVisibilityChange() {
+    if (disposed) return;
+    if (document.visibilityState === "visible" && pendingWhileHidden) {
+      invalidate();
+    }
+  }
+  function connect() {
+    if (disposed) return;
+    channel = supabase
+      .channel(`ap-${table}-${Math.random().toString(36).slice(2)}`)
+      .on("postgres_changes", { event: "*", schema: "public", table }, invalidate)
+      .subscribe((status) => {
+        if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") {
+          if (disposed || retry) return;
+          retry = setTimeout(() => {
+            retry = null;
+            if (channel) void supabase.removeChannel(channel);
+            channel = null;
+            connect();
+          }, 3000);
+        } else if (status === "SUBSCRIBED") invalidate();
+      });
+  }
+  function onBackOnline() {
+    if (disposed) return;
+    if (channel) void supabase.removeChannel(channel);
+    channel = null;
+    connect();
+  }
+  connect();
+  window.addEventListener("online", onBackOnline);
+  document.addEventListener("visibilitychange", onVisibilityChange);
+  return () => {
+    disposed = true;
+    if (retry) clearTimeout(retry);
+    if (throttleTimer) clearTimeout(throttleTimer);
+    window.removeEventListener("online", onBackOnline);
+    document.removeEventListener("visibilitychange", onVisibilityChange);
+    if (channel) void supabase.removeChannel(channel);
+  };
+}
+
 export function useRealtimeInvalidate(table: string, keys: string[][]) {
   const queryClient = useQueryClient();
+  const keysRef = useRef(keys);
+  keysRef.current = keys;
   useEffect(() => {
-    let channel: ReturnType<typeof supabase.channel> | null = null;
-    let retry: ReturnType<typeof setTimeout> | null = null;
-    let throttleTimer: ReturnType<typeof setTimeout> | null = null;
-    let lastRun = 0;
-    let pendingWhileHidden = false;
-    let disposed = false;
-    const runInvalidate = () => {
-      if (disposed) return;
-      if (typeof document !== "undefined" && document.visibilityState !== "visible") {
-        pendingWhileHidden = true;
-        return;
-      }
-      pendingWhileHidden = false;
-      lastRun = Date.now();
-      for (const key of keys) void queryClient.invalidateQueries({ queryKey: key });
-    };
-    const invalidate = () => {
-      if (disposed) return;
-      if (typeof document !== "undefined" && document.visibilityState !== "visible") {
-        pendingWhileHidden = true;
-        return;
-      }
-      const elapsed = Date.now() - lastRun;
-      if (elapsed >= 5000 && !throttleTimer) {
-        runInvalidate();
-        return;
-      }
-      if (!throttleTimer) {
-        throttleTimer = setTimeout(() => {
-          throttleTimer = null;
-          runInvalidate();
-        }, Math.max(0, 5000 - elapsed));
-      }
-    };
-    function onVisibilityChange() {
-      if (disposed) return;
-      if (document.visibilityState === "visible" && pendingWhileHidden) {
-        invalidate();
-      }
+    let byTable = feeds.get(queryClient);
+    if (!byTable) {
+      byTable = new Map();
+      feeds.set(queryClient, byTable);
     }
-    function connect() {
-      if (disposed) return;
-      channel = supabase
-        .channel(`ap-${table}-${Math.random().toString(36).slice(2)}`)
-        .on("postgres_changes", { event: "*", schema: "public", table }, invalidate)
-        .subscribe((status) => {
-          if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") {
-            if (disposed || retry) return;
-            retry = setTimeout(() => {
-              retry = null;
-              if (channel) void supabase.removeChannel(channel);
-              channel = null;
-              connect();
-            }, 3000);
-          } else if (status === "SUBSCRIBED") invalidate();
-        });
+    let feed = byTable.get(table);
+    if (!feed) {
+      const listeners = new Set<Listener>();
+      feed = { listeners, close: openFeed(queryClient, table, listeners) };
+      byTable.set(table, feed);
     }
-    function onBackOnline() {
-      if (disposed) return;
-      if (channel) void supabase.removeChannel(channel);
-      channel = null;
-      connect();
-    }
-    connect();
-    window.addEventListener("online", onBackOnline);
-    document.addEventListener("visibilitychange", onVisibilityChange);
+    const me: Listener = { keys: keysRef };
+    feed.listeners.add(me);
+    const tables = byTable;
+    const mine = feed;
     return () => {
-      disposed = true;
-      if (retry) clearTimeout(retry);
-      if (throttleTimer) clearTimeout(throttleTimer);
-      window.removeEventListener("online", onBackOnline);
-      document.removeEventListener("visibilitychange", onVisibilityChange);
-      if (channel) void supabase.removeChannel(channel);
+      mine.listeners.delete(me);
+      if (mine.listeners.size === 0) {
+        mine.close();
+        if (tables.get(table) === mine) tables.delete(table);
+      }
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [table, queryClient]);
 }
 
