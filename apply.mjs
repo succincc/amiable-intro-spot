@@ -81,7 +81,7 @@ import { tailorResume, rolesText, standardResume, arrangedResume, structureResum
 import { buildRecord, smartTailor } from "./resumerecord.mjs";
 import { craftResume } from "./resumecraft.mjs";
 import { inHouseFirstOn, tailorFirst, INHOUSE } from "./inhousefirst.mjs";
-import { submissionRow, recordSubmission, docxBeside, SUBMITTED } from "./resumesubmit.mjs";
+import { submissionRow, recordSubmission, docxBeside, SUBMITTED, keepSentFile, roundPerson, SENT_FILES } from "./resumesubmit.mjs";
 import { keepEvidence, EVIDENCE as FORM_EVIDENCE } from "./formstate.mjs";
 import { wantsDocx } from "./resumedocx.mjs";
 import { verifiedResume, withContact } from "./resumeverify.mjs";
@@ -10417,8 +10417,10 @@ async function attachResumeOnly(context, page, form, profile, job) {
     if (own) {
       const put = await fileInputs[0].setInputFiles(own).then(() => true).catch((e) => String(e?.message ?? e).slice(0, 80));
       if (put === true) {
+        const keeping = keepSent(job, own);
         await recordSubmission(db, submissionRow({ jobId: job.id, text: profile.resume_text, file: own, kind: "own", kept: { mode: "original" } }));
         await page.waitForTimeout(3000);
+        await keeping;
         return { wanted: true, note: "resume attached" };
       }
     }
@@ -10432,8 +10434,10 @@ async function attachResumeOnly(context, page, form, profile, job) {
     if (!plain) return { wanted: true, note: "resume PDF could not be built" };
     const put = await fileInputs[0].setInputFiles(plain).then(() => true).catch((e) => String(e?.message ?? e).slice(0, 80));
     if (put !== true) return { wanted: true, note: `attaching the resume failed: ${put}` };
+    const keeping = keepSent(job, plain);
     await recordSubmission(db, submissionRow({ jobId: job.id, text: resumeText, file: plain, kind: "pdf", kept: { mode: "original" } }));
     await page.waitForTimeout(3000);
+    await keeping;
     return { wanted: true, note: "resume attached" };
   }
 
@@ -10591,10 +10595,12 @@ async function attachResumeOnly(context, page, form, profile, job) {
     .then(() => true)
     .catch((e) => String(e?.message ?? e).slice(0, 80));
   if (outcome !== true) return { wanted: true, note: `attaching the resume failed: ${outcome}` };
-  // Which exact version went with this application (resumesubmit.mjs; feature-detected table).
+  // Which exact version went with this application (resumesubmit.mjs; feature-detected table), and the file itself.
+  const keeping = keepSent(job, file);
   await recordSubmission(db, submissionRow({ jobId: job.id, text: finalText, file, kind, kept: RESUME_RECORDS.get(job.id), modelRequests: job.resume_model_requests ?? 0 }));
 
   await page.waitForTimeout(3000); // ATS parse the upload
+  await keeping;
   // Whether the form is in fact holding a file. Where the box itself can
   // say — some forms take the file and clear the box — an empty one after
   // a quiet failure is put right once and then said.
@@ -11703,6 +11709,19 @@ async function ownResumeFile(profile) {
   fs.writeFileSync(file, Buffer.from(await res.arrayBuffer()));
   OWN_FILE = file;
   return file;
+}
+
+// The exact file attached to an application, kept unchanged in the person's own folder (resumesubmit.mjs keepSentFile,
+// migration 20261215100000): the round's own sign-in and x-act-as, as the read above. Refused until the owner applies
+// the storage rule: counted, and the application goes on as before. Never throws.
+function keepSent(job, file) {
+  return keepSentFile({
+    url: SUPABASE_URL,
+    headers: async () => ({ apikey: ANON_KEY, ...ACT_AS, Authorization: `Bearer ${await token()}` }),
+    personId: roundPerson(process.env.AP_ACT_AS, ACCESS),
+    jobId: job.id,
+    file,
+  });
 }
 
 async function ensureTailored(job, profile) {
@@ -18815,6 +18834,7 @@ const main = async () => {
       console.log(`standing: resumes this run — ${TAILORED.already} already written for their posting, ${TAILORED.inhouse ?? 0} tailored in-house first, ${TAILORED.written} written now, ${TAILORED.arranged} arranged for their posting without the model, ${TAILORED.general} sent the general resume`);
       if (FORM_EVIDENCE.kept + FORM_EVIDENCE.skipped + FORM_EVIDENCE.failed) console.log(`application evidence (formstate.mjs): ${FORM_EVIDENCE.kept} kept, ${FORM_EVIDENCE.skipped} not (no table on this database), ${FORM_EVIDENCE.failed} failed to save`);
       if (SUBMITTED.recorded + SUBMITTED.skipped + SUBMITTED.failed) console.log(`resume versions (resumesubmit.mjs): ${SUBMITTED.recorded} recorded, ${SUBMITTED.skipped} not (no table on this database), ${SUBMITTED.failed} failed; ${SUBMITTED.docx} sent as .docx, ${SUBMITTED.docxRefused} .docx not read back whole`);
+      if (SENT_FILES.kept + SENT_FILES.already + SENT_FILES.refused + SENT_FILES.failed + SENT_FILES.skipped) console.log(`resume files kept (resumesubmit.mjs): ${SENT_FILES.kept} kept, ${SENT_FILES.already} already there, ${SENT_FILES.refused} refused (no storage rule on this database yet), ${SENT_FILES.failed} failed, ${SENT_FILES.skipped} not kept (no path or kind)`);
       console.log(boundaryLine());
       console.log(sharedLine());
       if (INHOUSE.composed) console.log(`resume in-house first (inhousefirst.mjs): ${INHOUSE.composed} composed, ${INHOUSE.sentInHouse} kept in-house, model asked ${INHOUSE.modelAsked} (${INHOUSE.modelRequests} request(s)), its page used ${INHOUSE.modelUsed}, not better ${INHOUSE.modelNotBetter}, failed ${INHOUSE.modelFailed}`);

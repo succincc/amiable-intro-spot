@@ -545,3 +545,29 @@ jobs:
           # The migration once more (twice in all), then the test.
           psql -U postgres -d apn_olp -q -v ON_ERROR_STOP=1 -f supabase/migrations/20261212110000_owner_least_privilege.sql
           psql -U postgres -d apn_olp -v ON_ERROR_STOP=1 -qtA -f loadtest/owner-least-privilege.test.sql 2>&1 | grep -E "ok:|FAILED|ERROR|owner-least-privilege"
+      # The exact submitted resume file (20261215100000, held for the owner's approval): the engine's path adds a
+      # member's file only at u/<member>/sent/<their own application>/<sha256>.<pdf|docx> and can never replace, rename
+      # or remove it; the owner's own panel session, another member, a listed engine naming nobody and an anonymous
+      # visitor add nothing; the member still reads it and manages their own folder. Proven to bite: the same test must
+      # FAIL on every migration before this one, and pass with it (applied twice).
+      - name: Submitted resume files - the engine only adds a member's exact file under their own application, never replaces or removes it; the test fails without its migration
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          node rebuild.mjs sql supabase/baseline/schema.json "$RUNNER_TEMP/rebuild-srf.sql"
+          for db in apn_srf_before apn_srf; do
+            psql -U postgres -q -c "drop database if exists $db" -c "create database $db"
+            psql -U postgres -d "$db" -q -f loadtest/supabase-shim.sql
+            psql -U postgres -d "$db" -q -v ON_ERROR_STOP=1 -f "$RUNNER_TEMP/rebuild-srf.sql"
+            for m in $(ls supabase/migrations | awk '$0 >= "20261128060000" && $0 < "20261215100000"'); do
+              psql -U postgres -d "$db" -q -v ON_ERROR_STOP=1 -f "supabase/migrations/$m"
+            done
+          done
+          if psql -U postgres -d apn_srf_before -v ON_ERROR_STOP=1 -qtA -f loadtest/submitted-resume-files.test.sql > "$RUNNER_TEMP/srf-before.txt" 2>&1; then
+            echo "FAILED: the submitted-resume-files test passes without migration 20261215100000 (it proves nothing)"; exit 1
+          fi
+          grep -E "FAILED: the submitted resume file rule" "$RUNNER_TEMP/srf-before.txt" | cut -c1-400
+          echo "ok: without the migration the test fails, as it must"
+          psql -U postgres -d apn_srf -q -v ON_ERROR_STOP=1 -f supabase/migrations/20261215100000_submitted_resume_files.sql
+          psql -U postgres -d apn_srf -q -v ON_ERROR_STOP=1 -f supabase/migrations/20261215100000_submitted_resume_files.sql
+          psql -U postgres -d apn_srf -v ON_ERROR_STOP=1 -qtA -f loadtest/submitted-resume-files.test.sql 2>&1 | grep -E "ok:|FAILED|ERROR|submitted-resume-files"
