@@ -5,6 +5,9 @@ name: loadtest
 # here reaches the real database, an employer or a mailbox. By hand only.
 
 on:
+  # vanguard-reconciliation: run on its pushes too (no secrets used; inputs fall back to their defaults).
+  push:
+    branches: [vanguard-reconciliation]
   workflow_dispatch:
     inputs:
       sizes:
@@ -315,7 +318,7 @@ jobs:
           set -euo pipefail
           for w in 2 8 16 30; do node loadtest/claims.mjs "$w" 300; done
       - name: People at once, each in their own rows
-        run: node loadtest/multiuser.mjs "${{ github.event.inputs.sizes }}" | tee "$RUNNER_TEMP/multiuser.txt"
+        run: node loadtest/multiuser.mjs "${{ (github.event.inputs.sizes || '2,5,10,20,30') }}" | tee "$RUNNER_TEMP/multiuser.txt"
       - name: No breach, no error
         run: |
           if grep -q '"breaches":[1-9]\|"errors":[1-9]' "$RUNNER_TEMP/multiuser.txt"; then echo "a breach or an error"; exit 1; fi
@@ -424,6 +427,9 @@ jobs:
           psql -U postgres -d apn_seciso -v ON_ERROR_STOP=1 -qtA -f loadtest/trusted-evidence.test.sql
           # Beta "Report a Problem" (20261213140500, GENESIS GEN-PANEL): a member's own reports only; the owner reads all; nothing to anon.
           psql -U postgres -d apn_seciso -v ON_ERROR_STOP=1 -qtA -f loadtest/support-reports.test.sql 2>&1 | grep -E "ok:|FAILED|support-reports"
+          # Vanguard reconciliation (20261214100000, 20261214100500): platform connections (sealed tokens unreadable by
+          # members, writes by the trusted server only, submission never enabled) and the communication record.
+          psql -U postgres -d apn_seciso -v ON_ERROR_STOP=1 -qtA -f loadtest/vanguard-tables.test.sql 2>&1 | grep -E "ok:|FAILED|vanguard-tables"
       # Lovable Cloud applied the first five of the overnight migrations and stopped at the sixth (2 Dec 2026).
       # This builds exactly that state, then applies the remaining ones in the order docs/LOVABLE-OVERDRIVE.md
       # gives Lovable (read from the document itself), each twice; no new table may reference the managed users
@@ -464,7 +470,7 @@ jobs:
               for m in $REMAINING; do psql -U postgres -d $db -q -v ON_ERROR_STOP=1 -f "supabase/migrations/$m"; done
             done
           done
-          psql -U postgres -d apn_part -v ON_ERROR_STOP=1 -qtA -c "do \$\$ begin if exists (select 1 from pg_constraint k where k.contype = 'f' and k.confrelid = 'auth.users'::regclass and k.conrelid::regclass::text in ('panel_summary','employer_addresses','resolve_passes','recruiter_visibility','recruiter_intro_auth','resume_submissions','employer_places','question_key_memo','application_evidence','member_setup')) then raise exception 'FAILED: a new table references the managed users table'; end if; if exists (select 1 from information_schema.role_table_grants where grantee in ('anon','PUBLIC') and table_schema = 'public' and table_name in ('panel_summary','employer_addresses','resolve_passes','recruiter_visibility','recruiter_intro_auth','resume_submissions','employer_places','question_key_memo','application_evidence','member_setup')) then raise exception 'FAILED: a new table is granted to anonymous'; end if; end \$\$"
+          psql -U postgres -d apn_part -v ON_ERROR_STOP=1 -qtA -c "do \$\$ begin if exists (select 1 from pg_constraint k where k.contype = 'f' and k.confrelid = 'auth.users'::regclass and k.conrelid::regclass::text in ('panel_summary','employer_addresses','resolve_passes','recruiter_visibility','recruiter_intro_auth','resume_submissions','employer_places','question_key_memo','application_evidence','member_setup','external_account_connections','communication_actions')) then raise exception 'FAILED: a new table references the managed users table'; end if; if exists (select 1 from information_schema.role_table_grants where grantee in ('anon','PUBLIC') and table_schema = 'public' and table_name in ('panel_summary','employer_addresses','resolve_passes','recruiter_visibility','recruiter_intro_auth','resume_submissions','employer_places','question_key_memo','application_evidence','member_setup','external_account_connections','communication_actions')) then raise exception 'FAILED: a new table is granted to anonymous'; end if; end \$\$"
           psql -U postgres -d apn_part -v ON_ERROR_STOP=1 -qtA -f loadtest/sec-isolation.test.sql 2>&1 | grep -E "ok:|FAILED|sec-isolation"
           psql -U postgres -d apn_part -v ON_ERROR_STOP=1 -qtA -f loadtest/engine-identity.test.sql 2>&1 | grep -E "ok: list empty: [0-9]|FAILED|engine-identity"
           psql -U postgres -d apn_part_rm -v ON_ERROR_STOP=1 -qtA -f loadtest/removal.test.sql 2>&1 | grep -E "NOTICE|FAIL"

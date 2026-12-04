@@ -19,6 +19,7 @@ export const OWN_TABLES = new Set([
   "application_evidence", "recruiter_intro_auth", "recruiter_visibility",
   "member_setup",
   "support_reports",
+  "communication_actions",
   "external_account_connections",
 ]);
 
@@ -107,6 +108,20 @@ export async function personFor(admin: Any, request: Request): Promise<string | 
   if (named === owner) return owner;
   const { data } = await admin.from("members").select("user_id").eq("user_id", named).eq("status", "approved").maybeSingle();
   return data?.user_id ? named : null;
+}
+
+/**
+ * The person an already-proven identity names (a signed, browser-bound OAuth state), if they are the owner or an
+ * approved member; else null. The same membership test as personFor's act-as branch, without any header, so the
+ * act-as header stays read in this file alone (owner-boundary.test.ts).
+ */
+export async function memberNamed(admin: Any, named: string): Promise<string | null> {
+  const id = String(named ?? "").trim();
+  if (!isUserId(id)) return null;
+  const owner = await ownerId(admin);
+  if (id === owner) return owner;
+  const { data } = await admin.from("members").select("user_id").eq("user_id", id).eq("status", "approved").maybeSingle();
+  return data?.user_id ? id : null;
 }
 
 /**

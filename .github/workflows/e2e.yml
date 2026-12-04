@@ -14,6 +14,9 @@ name: e2e
 # input; they run after the sizes, and the sizes can be skipped ("none").
 
 on:
+  # vanguard-reconciliation: run on its pushes too (no secrets used; inputs fall back to their defaults).
+  push:
+    branches: [vanguard-reconciliation]
   workflow_dispatch:
     inputs:
       sizes:
@@ -87,9 +90,9 @@ jobs:
       PGPORT: "5432"
       PGPASSWORD: loadtest-only
       POSTGREST_BIN: ${{ github.workspace }}/../postgrest
-      E2E_MIGRATIONS: ${{ github.event.inputs.with_migrations == 'true' && '1' || '' }}
-      E2E_FIT_RANK: ${{ github.event.inputs.with_migrations == 'true' && '1' || '' }}
-      E2E_ENGINE: ${{ github.event.inputs.engine_login == 'true' && '1' || '' }}
+      E2E_MIGRATIONS: ${{ (github.event.inputs.with_migrations || 'true') == 'true' && '1' || '' }}
+      E2E_FIT_RANK: ${{ (github.event.inputs.with_migrations || 'true') == 'true' && '1' || '' }}
+      E2E_ENGINE: ${{ (github.event.inputs.engine_login || 'false') == 'true' && '1' || '' }}
     steps:
       - uses: actions/checkout@v4
       # 22: the app's test runner (vitest 5) needs it; the engine runs on it too.
@@ -140,16 +143,16 @@ jobs:
           cd "$GITHUB_WORKSPACE/.."
           tar -xJf "$HOME/pgrst-cache/pgrst.tar.xz" && ./postgrest --version
       - name: People at once through the real engine
-        if: github.event.inputs.sizes != 'none'
+        if: (github.event.inputs.sizes || '2,5,10,20,30') != 'none'
         env:
-          E2E_PARALLEL: ${{ github.event.inputs.parallel }}
-          E2E_ONLY_SIZES: ${{ github.event.inputs.only_sizes == 'true' && '1' || '' }}
+          E2E_PARALLEL: ${{ (github.event.inputs.parallel || '3') }}
+          E2E_ONLY_SIZES: ${{ (github.event.inputs.only_sizes || 'false') == 'true' && '1' || '' }}
           # Only the size tests: the steps below that need a migration keep every one.
-          E2E_WITHOUT: ${{ github.event.inputs.without }}
+          E2E_WITHOUT: ${{ (github.event.inputs.without || '') }}
         # pipefail: a fault the run reports fails the step (tee alone hid it).
         run: |
           set -o pipefail
-          node loadtest/e2e/run.mjs "${{ github.event.inputs.sizes }}" "${{ github.event.inputs.per }}" | tee "$RUNNER_TEMP/e2e.txt"
+          node loadtest/e2e/run.mjs "${{ (github.event.inputs.sizes || '2,5,10,20,30') }}" "${{ (github.event.inputs.per || '4') }}" | tee "$RUNNER_TEMP/e2e.txt"
       - name: Job board postings, routed and applied with no board page opened (docs/BOARDS.md)
         if: ${{ !cancelled() && steps.pgrst.outcome == 'success' }}
         run: |
@@ -182,10 +185,10 @@ jobs:
           node loadtest/e2e/peekbench.mjs 3 | tee "$RUNNER_TEMP/peekbench.txt"
 
       - name: Certification scenarios
-        if: ${{ !cancelled() && steps.pgrst.outcome == 'success' && github.event.inputs.scenarios != 'none' && github.event.inputs.scenarios != '' }}
+        if: ${{ !cancelled() && steps.pgrst.outcome == 'success' && (github.event.inputs.scenarios || 'none') != 'none' && (github.event.inputs.scenarios || 'none') != '' }}
         env:
-          SCENARIOS: ${{ github.event.inputs.scenarios }}
-          SCENARIO_PEOPLE: ${{ github.event.inputs.scenario_people }}
+          SCENARIOS: ${{ (github.event.inputs.scenarios || 'none') }}
+          SCENARIO_PEOPLE: ${{ (github.event.inputs.scenario_people || '5') }}
           E2E_PG_CONTAINER: ${{ job.services.postgres.id }}
         run: |
           set -o pipefail
@@ -199,7 +202,7 @@ jobs:
       # in-hand ones by the interrupted rule, the round non-success, the
       # breaker's canary first. Off unless asked.
       - name: The database unreachable mid-round, then back
-        if: ${{ !cancelled() && steps.pgrst.outcome == 'success' && github.event.inputs.outage == 'true' }}
+        if: ${{ !cancelled() && steps.pgrst.outcome == 'success' && (github.event.inputs.outage || 'false') == 'true' }}
         run: |
           set -o pipefail
           node loadtest/e2e/outage.mjs 3 | tee "$RUNNER_TEMP/outage.txt"
@@ -318,10 +321,10 @@ jobs:
       # SYNTHETIC benchmark (by hand only, off unless asked): per size, CPU,
       # memory, database growth and the phases of each application.
       - name: SYNTHETIC benchmark per size
-        if: ${{ !cancelled() && github.event.inputs.bench != 'none' && github.event.inputs.bench != '' }}
+        if: ${{ !cancelled() && (github.event.inputs.bench || 'none') != 'none' && (github.event.inputs.bench || 'none') != '' }}
         env:
-          E2E_PARALLEL: ${{ github.event.inputs.parallel }}
-          BENCH_SIZES: ${{ github.event.inputs.bench }}
+          E2E_PARALLEL: ${{ (github.event.inputs.parallel || '3') }}
+          BENCH_SIZES: ${{ (github.event.inputs.bench || 'none') }}
         run: |
           set -o pipefail
           node loadtest/e2e/bench.mjs "$BENCH_SIZES" 6 | tee "$RUNNER_TEMP/bench.txt"
@@ -329,7 +332,7 @@ jobs:
       # reader on forms neither was tuned on (benchforms.mjs), and on the
       # system-shaped forms (agentforms.mjs); then the hostile pages.
       - name: SYNTHETIC form-family benchmark
-        if: ${{ !cancelled() && github.event.inputs.formbench == 'true' }}
+        if: ${{ !cancelled() && (github.event.inputs.formbench || 'false') == 'true' }}
         run: |
           AGENTBENCH_SET=unseen AGENTBENCH_MODES=engine,fallback,oracle node agentbench.mjs | tee "$RUNNER_TEMP/formbench-unseen.txt" || true
           AGENTBENCH_SET=systems AGENTBENCH_MODES=engine,fallback,oracle node agentbench.mjs | tee "$RUNNER_TEMP/formbench-systems.txt" || true

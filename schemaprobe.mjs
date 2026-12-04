@@ -1,6 +1,10 @@
 // schemaprobe.mjs — anonymous, read-only existence check of production tables and functions (status codes only).
 // A missing relation answers 404 (PGRST205/PGRST202); an existing one answers 401/403 (no anon grant) or 200 (empty,
 // row security). No rows are read, nothing is written, no sign-in.
+import { guardLogs } from "./quiet.mjs";
+
+guardLogs();
+
 const SB = process.env.SUPABASE_URL, K = process.env.SUPABASE_ANON_KEY;
 const tables = (process.env.PROBE_TABLES || "").split(",").filter(Boolean);
 const fns = (process.env.PROBE_FUNCTIONS || "").split(",").filter(Boolean);

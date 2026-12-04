@@ -68,6 +68,7 @@ function makeMemberDb(seed: {
     jobs: (seed.jobs ?? []).map((j) => ({ ...j })),
     emails: (seed.emails ?? []).map((e) => ({ ...e })),
     job_events: (seed.job_events ?? []).map((ev) => ({ ...ev })),
+    communication_actions: [] as Array<any>,
     companies: (seed.companies ?? []).map((c) => ({ ...c })),
     review_marks: (seed.review_marks ?? []).map((m) => ({ ...m })),
     candidate_knowledge: seed.candidate_knowledge ?? null,
@@ -97,8 +98,16 @@ function makeMemberDb(seed: {
       }
       if (op === "insert" && insertRow) {
         const arr = rowsOf();
+        // public.communication_actions: unique (job_id, kind, key), an identity id (the migration's constraints).
+        if (table === "communication_actions") {
+          const k = insertRow["key"] ?? "";
+          if (arr.some((r) => r.job_id === insertRow!["job_id"] && r.kind === insertRow!["kind"] && (r.key ?? "") === k)) {
+            return { data: null, error: { code: "23505", message: "duplicate key" } };
+          }
+          insertRow = { id: arr.length + 1, key: "", state: "done", detail: {}, ...insertRow };
+        }
         arr.push({ ...insertRow });
-        return { data: [insertRow], error: null };
+        return { data: singleMode === "maybeSingle" ? { ...insertRow } : [insertRow], error: null };
       }
       const matched = rowsOf().filter((r) => filters.every((fn) => fn(r)));
       if (op === "update" && patch) {
@@ -146,6 +155,10 @@ function makeMemberDb(seed: {
       },
       gte(col: string, val: any) {
         filters.push((r) => String(r?.[col] ?? "") >= String(val));
+        return q;
+      },
+      lte(col: string, val: any) {
+        filters.push((r) => r?.[col] != null && String(r?.[col]) <= String(val));
         return q;
       },
       ilike(col: string, val: string) {
@@ -381,12 +394,12 @@ describe("Checkpoint 7 — Autonomous Digital Representative & Communication Orc
 
     const r1 = await orchestrateCallOutcome(db, db.state.jobs[0] as any, got, db.state.profile, NOW);
     expect(r1.action).toBe("callback_scheduled");
-    expect(db.state.job_events.some((e) => e.event === "callback_scheduled")).toBe(true);
+    expect(db.state.communication_actions.some((e) => e.kind === "callback" && e.state === "reserved" && e.due_at)).toBe(true);
 
     // Duplicate callback prevented.
     const r2 = await orchestrateCallOutcome(db, db.state.jobs[0] as any, got, db.state.profile, NOW);
     expect(r2.action).toBe("none");
-    expect(db.state.job_events.filter((e) => e.event === "callback_scheduled")).toHaveLength(1);
+    expect(db.state.communication_actions.filter((e) => e.kind === "callback")).toHaveLength(1);
   });
 
   it("5. Employer rejection on call updates applied job to rejected (never overwrites offer) & PREFER_EMAIL suppresses future calls", async () => {

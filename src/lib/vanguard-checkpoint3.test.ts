@@ -300,7 +300,7 @@ describe("Checkpoint 3: Connected-Account Credentials Reach Discovery Safely", (
   });
 
   it("enforces START/STOP and search_enabled before unsealing bearer token in server helper", async () => {
-    const sealedTok = await seal("secret_oauth_token", "external_account_connections.ziprecruiter.access_token");
+    const sealedTok = await seal("secret_oauth_token", "external_account_connections.access_token");
     const makeDb = (row: Record<string, unknown>) => ({
       from: () => ({
         select: () => ({

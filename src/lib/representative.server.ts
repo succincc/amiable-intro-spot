@@ -24,6 +24,8 @@ export type CommunicationRestrictions = {
   noConsent: boolean;
   wrongNumber: boolean;
   preferEmail: boolean;
+  /** The restriction record could not be read: treated as suppressed (fail closed). */
+  unknown?: boolean;
 };
 
 export type CommunicationContext = {
@@ -37,6 +39,8 @@ export type CommunicationContext = {
   priorEmails: number;
   referralSentTo: string[];
   callbackScheduled: boolean;
+  /** The communication record could not be read: hold every automatic action (fail closed). */
+  recordUnknown: boolean;
   interviewBooked: boolean;
   restrictions: CommunicationRestrictions;
 };
@@ -61,10 +65,13 @@ export async function loadCommunicationContext(
   };
   const [emailsRes, eventsRes, companyRes, profileRes] = await Promise.all([
     safe(() => supabase.from("emails").select("id, from_addr, reply_state, direction").eq("job_id", jobId).limit(50)),
-    safe(() => supabase.from("job_events").select("event, detail").eq("job_id", jobId).limit(50)),
+    (async () => {
+      const { read } = await import("@/lib/commactions.server");
+      return { data: await read(supabase, jobId) };
+    })(),
     company
       ? safe(() => {
-          const q = supabase.from("companies").select("careers_url, domain");
+          const q = supabase.from("companies").select("careers_url");
           return typeof q.ilike === "function" ? q.ilike("name", company).limit(5) : q.eq("name", company).limit(5);
         })
       : Promise.resolve({ data: [] }),
@@ -73,7 +80,6 @@ export async function loadCommunicationContext(
 
   for (const c of companyRes?.data ?? []) {
     if (c?.careers_url) knownHosts.push(String(c.careers_url));
-    if (c?.domain) knownHosts.push(String(c.domain));
   }
   for (const e of emailsRes?.data ?? []) {
     const addr = String(e?.from_addr ?? "");
@@ -81,11 +87,14 @@ export async function loadCommunicationContext(
     if (m?.[1]) knownHosts.push(m[1]);
   }
 
-  const events = Array.isArray(eventsRes?.data) ? eventsRes.data : [];
+  // The communication record (commactions.server.ts). Unreadable is not "nothing happened": recordUnknown holds
+  // every automatic action for this application (fail closed).
+  const recordUnknown = !Array.isArray(eventsRes?.data);
+  const events: any[] = recordUnknown ? [] : (eventsRes.data as any[]);
   const referralSentTo = events
-    .filter((ev: any) => ev?.event === "referral_followup_sent" && ev?.detail?.to)
-    .map((ev: any) => String(ev.detail.to).toLowerCase());
-  const callbackScheduled = events.some((ev: any) => ev?.event === "callback_scheduled");
+    .filter((ev: any) => ev?.kind === "referral_followup" && ev?.state !== "failed" && ev?.key)
+    .map((ev: any) => String(ev.key).toLowerCase());
+  const callbackScheduled = recordUnknown || events.some((ev: any) => ev?.kind === "callback");
 
   const holds = Array.isArray(profileRes?.data?.interview_holds) ? profileRes.data.interview_holds : [];
   const interviewBooked = holds.some((h: any) => String(h?.ref ?? "") === jobId && h?.state === "booked");
@@ -103,6 +112,7 @@ export async function loadCommunicationContext(
     priorEmails: Array.isArray(emailsRes?.data) ? emailsRes.data.length : 0,
     referralSentTo,
     callbackScheduled,
+    recordUnknown,
     interviewBooked,
     restrictions,
   };
@@ -129,13 +139,17 @@ export async function checkEmployerRestrictions(
 
   const orFilter = SUPPRESS_TOKENS.map((t) => `call_note.ilike.%${t}%`).join(",");
   let rows: any[] = [];
+  let readOk = false;
   try {
     const res = await supabase
       .from("jobs")
       .select("phone, company, call_note")
       .not("call_note", "is", null)
       .or(orFilter);
-    if (!res?.error && Array.isArray(res?.data)) rows = res.data;
+    if (!res?.error && Array.isArray(res?.data)) {
+      rows = res.data;
+      readOk = true;
+    }
   } catch {
     rows = [];
   }
@@ -143,11 +157,16 @@ export async function checkEmployerRestrictions(
   if (!rows.length) {
     try {
       const res = await supabase.from("jobs").select("phone, company, call_note").not("call_state", "is", null);
-      if (!res?.error && Array.isArray(res?.data)) rows = res.data;
+      if (!res?.error && Array.isArray(res?.data)) {
+        rows = res.data;
+        readOk = true;
+      }
     } catch {
       rows = [];
     }
   }
+  // Fail closed: restrictions that cannot be read are treated as present (no call is placed on an unknown record).
+  if (!readOk) return { ...out, unknown: true };
 
   for (const r of rows) {
     const note = String(r?.call_note ?? "");
@@ -167,7 +186,7 @@ export async function checkEmployerRestrictions(
 
 /** True when any durable phone restriction blocks calling this employer/number. */
 export function isCallSuppressed(r: CommunicationRestrictions): boolean {
-  return r.doNotCall || r.noConsent || r.wrongNumber || r.preferEmail;
+  return r.doNotCall || r.noConsent || r.wrongNumber || r.preferEmail || r.unknown === true;
 }
 
 /**
@@ -287,7 +306,16 @@ export async function orchestrateCallOutcome(
       switches?.follow_up === true;
     const verifiedDomain = isVerifiedEmployerEmail(target, company, ctx.knownHosts);
 
-    if (authorized && verifiedDomain && live?.full_name) {
+    // Reserve before sending: one follow-up per application and address, whoever processes this outcome.
+    let reservation: { ok: true; id: number } | { ok: false; reason: "taken" | "error" } | null = null;
+    if (authorized && verifiedDomain && live?.full_name && !ctx.recordUnknown) {
+      const { reserve } = await import("@/lib/commactions.server");
+      reservation = await reserve(supabase, jobId, "referral_followup", target, { contactName: got.contactName ?? null });
+      if (!reservation.ok && reservation.reason === "taken") {
+        return { action: "none", detail: "Follow-up already sent or in progress for this contact." };
+      }
+    }
+    if (reservation?.ok) {
       const { sendReply, sendWithAttachment } = await import("@/lib/gmail.server");
       const roleLine = title ? `the ${title} position` : "my application";
       const greeting = got.contactName ? `Hello ${got.contactName},` : "Hello,";
@@ -304,18 +332,23 @@ export async function orchestrateCallOutcome(
       ].join("\n");
       const subject = `Following up: ${title || "Application"} — ${String(live.full_name).trim()}`;
       const attachment = await loadMemberResumeAttachment(supabase, jobId, live);
-      const res = attachment
-        ? await sendWithAttachment(supabase, { to: target, subject, body, attachment })
-        : await sendReply(supabase, { to: target, subject, body });
-      if (res.ok) {
-        await recordRepEvent(supabase, jobId, "referral_followup_sent", {
-          to: target,
-          contactName: got.contactName ?? null,
-          attachedResume: Boolean(attachment),
-          tailored: Boolean(attachment?.tailored),
-        });
+      const { settle } = await import("@/lib/commactions.server");
+      let res: { ok: boolean } | null = null;
+      try {
+        res = attachment
+          ? await sendWithAttachment(supabase, { to: target, subject, body, attachment })
+          : await sendReply(supabase, { to: target, subject, body });
+      } catch {
+        // It may have left: never sent again automatically.
+        await settle(supabase, reservation.id, "uncertain", { contactName: got.contactName ?? null });
+        return { action: "none", detail: "Follow-up outcome uncertain; not retried." };
+      }
+      const sent = { contactName: got.contactName ?? null, attachedResume: Boolean(attachment), tailored: Boolean(attachment?.tailored) };
+      if (res?.ok) {
+        await settle(supabase, reservation.id, "done", sent);
         return { action: "referral_email_sent", detail: `Sent authorized follow-up to ${target}.` };
       }
+      await settle(supabase, reservation.id, "failed", sent);
     }
     await notifyMember(supabase, job, got, "recruiting contact received on a call");
     return {
@@ -352,10 +385,10 @@ export async function orchestrateCallOutcome(
       !isCallSuppressed(ctx.restrictions);
     if (canCallback) {
       const dueAt = new Date(now.getTime() + 24 * 3_600_000).toISOString();
-      await recordRepEvent(supabase, jobId, "callback_scheduled", {
-        due_at: dueAt,
-        contactName: got.contactName ?? null,
-      });
+      // One callback per application, reserved with its time; dial.server.ts claims it when due.
+      const { reserve } = await import("@/lib/commactions.server");
+      const r = await reserve(supabase, jobId, "callback", "", { contactName: got.contactName ?? null }, dueAt);
+      if (!r.ok) return { action: "none", detail: r.reason === "taken" ? "Callback already scheduled for this application." : "Callback not scheduled (record unavailable)." };
       return { action: "callback_scheduled", detail: `Callback scheduled for ${dueAt}.` };
     }
     await notifyMember(supabase, job, got, "callback requested on a call");
@@ -399,9 +432,6 @@ async function notifyMember(
 }
 
 async function recordRepEvent(supabase: any, jobId: string, event: string, detail: Record<string, unknown>) {
-  try {
-    await supabase.from("job_events").insert({ job_id: jobId, event, detail });
-  } catch {
-    /* best-effort event log */
-  }
+  const { log } = await import("@/lib/commactions.server");
+  await log(supabase, jobId, event, detail);
 }

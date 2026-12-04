@@ -155,14 +155,20 @@ describe("every route under /api/public", () => {
     .map(String)
     .filter((f) => f.endsWith(".ts"));
   // Public by design, each with its own guard: a sign-up request (rate
-  // limited, creates nothing until the owner approves) and Google's return
-  // from consent (the sealed state names the person).
-  const open = new Set(["access/request.ts", "google/callback.ts"]);
+  // limited, creates nothing until the owner approves), Google's return
+  // from consent (the sealed state names the person), a job platform's
+  // return from consent (accounts/callback.ts: an HMAC-signed, expiring state
+  // matched to this browser's one-time cookie, then an approved-member check;
+  // proven in "the platform callback's own guard" below) and the OAuth client
+  // metadata document (static, no data, nothing written).
+  const open = new Set(["access/request.ts", "google/callback.ts", "accounts/callback.ts", "oauth-client-metadata.ts"]);
 
   it("are the ones this test knows", () => {
     expect(files.sort()).toEqual(
       [
         "access/request.ts",
+        "accounts/callback.ts",
+        "accounts/token.ts",
         "cron/seal.ts",
         "cron/sweep.ts",
         "cron/tick.ts",
@@ -173,6 +179,7 @@ describe("every route under /api/public", () => {
         "email/verify-code.ts",
         "email/verify-link.ts",
         "google/callback.ts",
+        "oauth-client-metadata.ts",
       ].sort(),
     );
   });
@@ -196,4 +203,30 @@ describe("every route under /api/public", () => {
       expect(src).not.toMatch(/!== expected/);
     });
   }
+});
+
+describe("the platform callback's own guard (accounts/callback.ts)", () => {
+  const src = readFileSync(join(__dirname, "../routes/api/public/accounts/callback.ts"), "utf8");
+  it("refuses without a code and a state, and without this browser's one-time cookie matching the state", () => {
+    expect(src).toMatch(/if \(!code \|\| !state\) return back\(false/);
+    expect(src).toMatch(/cookieData\.state !== state/);
+  });
+  it("checks the signed state before naming anybody, and names only an approved member, never by the act-as header", () => {
+    const verified = src.indexOf("const verified = await verifyFn(state);");
+    const named = src.indexOf("memberNamed(everybody, verified.userId)");
+    expect(verified).toBeGreaterThan(-1);
+    expect(named).toBeGreaterThan(verified);
+    expect(src).not.toMatch(/x-act-as|personFor\(/);
+  });
+  it("seals the platform's tokens before they are stored, and never stores application submission as enabled", () => {
+    expect(src).toMatch(/sealFn\(token\.access_token, "external_account_connections\.access_token"\)/);
+    expect(src).toMatch(/apply_enabled: false/);
+  });
+});
+
+describe("the OAuth client metadata document (oauth-client-metadata.ts)", () => {
+  const src = readFileSync(join(__dirname, "../routes/api/public/oauth-client-metadata.ts"), "utf8");
+  it("reads no database and no secret", () => {
+    expect(src).not.toMatch(/supabase|client\.server|process\.env\[?["'][A-Z_]*(SECRET|KEY|TOKEN)/);
+  });
 });

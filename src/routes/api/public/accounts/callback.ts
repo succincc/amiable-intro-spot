@@ -74,8 +74,9 @@ export async function handleOAuthCallback(
     db = resolved.db;
   } else {
     const { supabaseAdmin: everybody } = await import("@/integrations/supabase/client.server");
-    const { forUser, personFor } = await import("@/lib/scope.server");
-    who = await personFor(everybody, new Request(request.url, { headers: { "x-act-as": verified.userId } }));
+    const { forUser, memberNamed } = await import("@/lib/scope.server");
+    // The member named by the HMAC-signed state, already matched to this browser's one-time cookie above.
+    who = await memberNamed(everybody, verified.userId);
     if (who) db = forUser(everybody, who);
   }
   if (!who || !db) return back(false, "No active member workspace found.", verified.provider);
@@ -97,9 +98,9 @@ export async function handleOAuthCallback(
   const expiresAt = token.expires_in ? new Date(Date.now() + token.expires_in * 1000).toISOString() : null;
 
   try {
-    const sealedAccess = await sealFn(token.access_token, `external_account_connections.${verified.provider}.access_token`);
+    const sealedAccess = await sealFn(token.access_token, "external_account_connections.access_token");
     const sealedRefresh = token.refresh_token
-      ? await sealFn(token.refresh_token, `external_account_connections.${verified.provider}.refresh_token`)
+      ? await sealFn(token.refresh_token, "external_account_connections.refresh_token")
       : null;
 
     const result = await db.from("external_account_connections").upsert(

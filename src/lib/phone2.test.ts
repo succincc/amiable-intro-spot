@@ -26,6 +26,7 @@ const ZONE = "America/New_York";
 function makeMemberDb(seed: Record<string, any[]>) {
   const tables: Record<string, any[]> = {
     job_events: [],
+    communication_actions: [],
     companies: [],
     outreach: [],
     candidate_knowledge: [],
@@ -51,6 +52,7 @@ function makeMemberDb(seed: Record<string, any[]>) {
       is: (c: string, v: unknown) => (filters.push((r) => (r[c] ?? null) === v), q),
       not: (c: string, _op: string, v: unknown) => (filters.push((r) => (r[c] ?? null) !== v), q),
       gte: (c: string, v: string) => (filters.push((r) => String(r[c] ?? "") >= v), q),
+      lte: (c: string, v: string) => (filters.push((r) => r[c] != null && String(r[c]) <= v), q),
       in: (c: string, vs: unknown[]) => (filters.push((r) => vs.includes(r[c])), q),
       order: () => q,
       limit: (n: number) => ((cap = n), q),
@@ -279,9 +281,10 @@ describe("Phone 2.0 — natural conversation, integrations, isolation, and recov
     // Employer intelligence + prior outreach awareness injected.
     expect(capturedVars[0]!["employer_context"]).toContain("greenhouse");
     expect(capturedVars[0]!["employer_context"]).toContain("prior written follow-up sent");
-    // Lifecycle events logged in job_events.
-    expect(db.tables["job_events"]!.map((e) => e.kind)).toEqual(["call_placed", "call_completed"]);
-    expect(db.tables["job_events"]![1].detail.outcome).toBe("recruiting_referral");
+    // Lifecycle events logged in communication_actions (job_events admits only application stages, no detail).
+    expect(db.tables["communication_actions"]!.map((e) => e.kind)).toEqual(["call_placed", "call_completed"]);
+    expect(db.tables["communication_actions"]![1].detail.outcome).toBe("recruiting_referral");
+    expect(db.tables["job_events"]).toEqual([]);
     // Member notified via Gmail (never auto-emailing employer).
     expect(sentMail.length).toBe(1);
     expect(sentMail[0]!.subject).toMatch(/recruiting contact received/i);

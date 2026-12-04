@@ -77,7 +77,11 @@ export async function verifyOAuthState(
   const exp = Number(expStr);
   if (!Number.isFinite(exp) || exp < now) return null;
   const expected = await signHmac(`${userId}.${provider}.${expStr}`);
-  if (sig !== expected) return null;
+  // Constant-time comparison of the signature.
+  if (sig.length !== expected.length) return null;
+  let diff = 0;
+  for (let i = 0; i < sig.length; i++) diff |= sig.charCodeAt(i) ^ expected.charCodeAt(i);
+  if (diff !== 0) return null;
   return { userId, provider: provider as ExternalProviderId };
 }
 
@@ -273,7 +277,7 @@ export async function refreshMemberTokenIfNeeded(
       .eq("provider", provider);
     return { ok: false, refreshed: false, status: "expired", error: "Token expired" };
   }
-  const plainRefresh = await unsealSecret(row.refresh_token, `external_account_connections.${provider}.refresh_token`);
+  const plainRefresh = await unsealSecret(row.refresh_token, "external_account_connections.refresh_token");
   const body = new URLSearchParams({
     grant_type: "refresh_token",
     refresh_token: plainRefresh,
@@ -302,9 +306,9 @@ export async function refreshMemberTokenIfNeeded(
     .from("external_account_connections")
     .update({
       status: "connected",
-      access_token: await sealSecret(String(json.access_token), `external_account_connections.${provider}.access_token`),
+      access_token: await sealSecret(String(json.access_token), "external_account_connections.access_token"),
       ...(json.refresh_token
-        ? { refresh_token: await sealSecret(String(json.refresh_token), `external_account_connections.${provider}.refresh_token`) }
+        ? { refresh_token: await sealSecret(String(json.refresh_token), "external_account_connections.refresh_token") }
         : {}),
       token_expires_at: expiresAt,
       last_validated_at: nowIso,
@@ -352,11 +356,11 @@ export async function getMemberExternalBearerToken(
       .eq("provider", provider)
       .maybeSingle();
     if (!updated?.access_token) return { ok: false, token: null, reason: "missing_token", scopes: [] };
-    const plain = await unsealSecret(updated.access_token, `external_account_connections.${provider}.access_token`);
+    const plain = await unsealSecret(updated.access_token, "external_account_connections.access_token");
     return { ok: true, token: plain, reason: "refreshed", scopes: Array.isArray(updated.scopes) ? updated.scopes : [] };
   }
   if (!row.access_token) return { ok: false, token: null, reason: "missing_token", scopes: [] };
-  const plain = await unsealSecret(row.access_token, `external_account_connections.${provider}.access_token`);
+  const plain = await unsealSecret(row.access_token, "external_account_connections.access_token");
   return { ok: true, token: plain, reason: "connected", scopes: Array.isArray(row.scopes) ? row.scopes : [] };
 }
 
@@ -400,7 +404,7 @@ export async function revokeMemberConnection(
     try {
       const tok = await unsealSecret(
         row.refresh_token ?? row.access_token,
-        `external_account_connections.${provider}.${row.refresh_token ? "refresh_token" : "access_token"}`,
+        `external_account_connections.${row.refresh_token ? "refresh_token" : "access_token"}`,
       );
       const body = new URLSearchParams({ token: tok, client_id: cfg.clientId });
       if (cfg.clientSecret) body.set("client_secret", cfg.clientSecret);

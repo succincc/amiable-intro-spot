@@ -138,7 +138,9 @@ function SectionBody({ name, isOwner }: { name: SectionKey; isOwner: boolean }) 
       return (
         <div className="space-y-4">
           <SettingsSection name="account" isOwner={isOwner} />
-          <ConnectedAccountsCard />
+          {/* Job platform connections: no platform issues candidate authorization to ApplyNow yet (docs/BOARDS.md), so the
+              card is the owner's until one does; members see nothing they cannot use. */}
+          {isOwner ? <ConnectedAccountsCard /> : null}
         </div>
       );
     case "search":

@@ -119,6 +119,7 @@ export const SEALED_COLUMNS: Record<string, string[]> = {
   user_keys: ["gemini_key", "groq_key"],
   call_keys: ["voice_key", "phone_token"],
   site_accounts: ["password", "session_state"],
+  external_account_connections: ["access_token", "refresh_token"],
 };
 
 /**
@@ -134,4 +135,5 @@ export const ROW_KEY: Record<string, string> = {
   user_keys: "user_id",
   call_keys: "user_id",
   site_accounts: "id",
+  external_account_connections: "id",
 };

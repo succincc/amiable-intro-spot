@@ -31,14 +31,9 @@ const DAY = 86_400_000;
 const SUPPRESS_RE = /\b(DO_NOT_CALL|NO_CONSENT|WRONG_NUMBER)\b/;
 
 async function recordCallEvent(supabase: any, jobId: string, kind: string, detail: Record<string, unknown>): Promise<void> {
-  try {
-    const tbl = supabase.from("job_events");
-    if (typeof tbl?.insert === "function") {
-      await tbl.insert({ job_id: jobId, kind, detail });
-    }
-  } catch {
-    /* optional in minimal stubs or older schemas */
-  }
+  // public.communication_actions (job_events admits only the eight application stages and has no detail column).
+  const { log } = await import("@/lib/commactions.server");
+  await log(supabase, jobId, kind, detail);
 }
 
 async function loadEmployerContext(supabase: any, job: any): Promise<string | null> {
@@ -257,7 +252,29 @@ export async function runCalls(supabase: any, now = new Date()): Promise<{ state
     .gte("applied_at", new Date(now.getTime() - 14 * DAY).toISOString())
     .order("score", { ascending: false })
     .limit(40);
-  const due = (rows ?? []).filter((j: any) => dueToCall(j, profile, now, zone));
+  // Callbacks the employer asked for (representative.server.ts reserved them with a time): each is claimed once
+  // (reserved → done), and only then is its application made callable again. A crash between the two loses the
+  // callback rather than calling twice. A callback is to the same place, so it is not held back by "phoned once".
+  const callbackJobs = new Set<string>();
+  {
+    const { dueCallbacks, claimReserved } = await import("@/lib/commactions.server");
+    for (const cb of await dueCallbacks(supabase, now)) {
+      const jobId = String((cb as any).job_id ?? "");
+      if (!jobId || !(await claimReserved(supabase, cb.id))) continue;
+      const { data: reopened } = await supabase
+        .from("jobs")
+        .update({ call_state: null, call_ref: null })
+        .eq("id", jobId)
+        .eq("status", "applied")
+        .not("call_state", "in", "(calling,uncertain)")
+        .select("id, title, company, location, description:full_description, phone, call_state, score, status, applied_at");
+      for (const j of reopened ?? []) {
+        callbackJobs.add(String(j.id));
+        if (!(rows ?? []).some((r: any) => String(r.id) === String(j.id))) (rows as any[] | null)?.push(j);
+      }
+    }
+  }
+  const due = (rows ?? []).filter((j: any) => callbackJobs.has(String(j.id)) || dueToCall(j, profile, now, zone));
   if (!due.length) return { ...out, state: "nothing due" };
 
   // A place is phoned once, however many of its postings were applied to.
@@ -294,13 +311,14 @@ export async function runCalls(supabase: any, now = new Date()): Promise<{ state
     // Durable suppression check across all historical records (not sample-limited).
     const restrictions = await checkEmployerRestrictions(supabase, to, j.company);
     if (isCallSuppressed(restrictions)) {
+      if (restrictions.unknown) continue; // unreadable: no call now, nothing recorded, tried again next pass
       const why = restrictions.preferEmail
         ? "Suppressed: employer requested written communication instead of phone calls."
         : "Suppressed: employer or number previously declined calls or recording.";
       await supabase.from("jobs").update({ call_state: "skip", call_note: why, call_at: now.toISOString() }).eq("id", j.id);
       continue;
     }
-    if (rung.has(to)) {
+    if (rung.has(to) && !callbackJobs.has(String(j.id))) {
       await supabase.from("jobs").update({ call_state: "skip", call_note: "This place was already phoned about another application.", call_at: now.toISOString() }).eq("id", j.id);
       continue;
     }
