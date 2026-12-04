@@ -251,6 +251,10 @@ export async function setRunning(
         said: "STOP could not be recorded: your profile was not found. Open Settings once and press STOP again.",
         unmet: [],
       };
+    // Beta acceptance: STOP also withdraws every application authorized on its own ("Send this application")
+    // that has not been taken yet; the engine re-reads that authorization before pressing Submit.
+    const { withdrawAllOnStop } = await import("@/lib/sendone.server");
+    await withdrawAllOnStop(db);
     return { ok: true, running: false, said: STOP_SAYS };
   }
   const facts = await loadFacts(db);

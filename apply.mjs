@@ -233,6 +233,30 @@ const LEADS_THE_ROUND = !FRESH_ONLY && (!process.env.ATS_ONLY || process.env.ATS
 // scheduled run. applyToJob reads this binding, so there must not be a
 // second copy of the decision floating around.
 let DRY_RUN = process.env.DRY_RUN === "true";
+/**
+ * Beta acceptance (Question Zero continuation): applications a person authorized one at a time from the panel
+ * ("Send this application": jobs.reoffered_for = ONE_OFF_KEY, reoffered_at = when), sent even while their autopilot
+ * is off, and nothing else in that run. STOP clears every such authorization (journey.server.ts setRunning), the
+ * claim takes only those rows, conditionally, and the press re-reads the authorization first, so a STOP or a
+ * cancel pressed meanwhile holds the button. An authorization lapses after ONE_OFF_HOURS.
+ */
+export const ONE_OFF_KEY = "member_go";
+export const ONE_OFF_HOURS = 24;
+const ONE_OFF = { ids: null, hold: false };
+/** The query for a person's authorized single applications, for this run's lane. Pure. */
+export function oneOffQuery(lane = "", now = Date.now(), submitColumn = true, holdColumn = true) {
+  const since = new Date(now - ONE_OFF_HOURS * 3_600_000).toISOString();
+  const l = String(lane ?? "").toLowerCase().trim().replace(/#.*$/, "");
+  const ats = !l || l === "other" ? "" : l === "none" ? "&ats=is.null" : `&ats=eq.${encodeURIComponent(l)}`;
+  // As the queue's own claim (claim_next_job): fewer than 3 attempts, nothing pressed, no hold on an uncertain send.
+  return `jobs?status=eq.queued&reoffered_for=eq.${ONE_OFF_KEY}&reoffered_at=gte.${encodeURIComponent(since)}&applied_at=is.null&confirm_state=is.null&attempts=lt.3${submitColumn ? "&submitted_at=is.null" : ""}${holdColumn ? "&send_hold=is.null" : ""}${ats}&select=id,ats,url,apply_url,attempts&order=reoffered_at.asc&limit=10`;
+}
+/** Whether a row read just before the press still carries the person's authorization. Pure. */
+export function oneOffStillAuthorized(row, now = Date.now()) {
+  if (!row || row.reoffered_for !== ONE_OFF_KEY) return false;
+  const at = Date.parse(String(row.reoffered_at ?? ""));
+  return Number.isFinite(at) && now - at <= ONE_OFF_HOURS * 3_600_000;
+}
 /** The self-test only: a case that runs as a rehearsal (the owner's controlled UKG test). */
 export function setDryRunForTests(on) { if (process.env.APPLY_SELFTEST === "1") DRY_RUN = !!on; }
 /**
@@ -663,6 +687,12 @@ async function beforeFinalSubmit(job, where = "form") {
   };
   if (!id) return hold("unknown", "no record to write the press on");
   if (STOPPING.at) return hold("stopping");
+  // An application sent on its own (ONE_OFF): its authorization read again right before the press; STOP or a
+  // cancel clears it, and then the button is not pressed.
+  if (ONE_OFF.ids) {
+    const [row] = (await db(`jobs?id=eq.${id}&select=reoffered_for,reoffered_at`).catch(() => null)) ?? [];
+    if (!oneOffStillAuthorized(row)) return hold("stopped", "the person withdrew this application's go-ahead, pressed STOP, or it lapsed");
+  }
   if (SUBMIT.abandoned.has(id)) return hold("abandoned");
   if (SUBMIT.pressedAt.has(id)) return hold("pressed", "", true);
   // From here the press may happen: a worker that gives up on this posting
@@ -17011,12 +17041,28 @@ const main = async () => {
     if (profileRow.autopilot !== true && rehearsal) {
       console.log("Autopilot is off — this is a rehearsal: forms are filled and nothing is sent.");
     } else if (profileRow.autopilot !== true) {
-      // Genesis: the switch is the START button on Home (the old "apply automatically every 3 hours" checkbox is gone).
-      // The opening words are what the round watchers match; keep them.
-      console.log("Autopilot is off — nothing will be applied to. Press START on Home to begin.");
-      process.exit(0);
+      // Beta acceptance: the applications this person authorized one at a time, and nothing else (ONE_OFF).
+      const reoffer = await db("jobs?select=reoffered_for,reoffered_at&limit=1").then(() => true, () => false);
+      const submitCol = reoffer && (await db("jobs?select=submitted_at&limit=1").then(() => true, () => false));
+      const holdCol = reoffer && (await db("jobs?select=send_hold&limit=1").then(() => true, () => false));
+      const authorized = reoffer ? ((await db(oneOffQuery(process.env.ATS_ONLY, Date.now(), submitCol, holdCol)).catch(() => null)) ?? []) : [];
+      // The holds of every real round stand for these too (a system whose Submit meets a picture challenge, an
+      // employer's own site): never pressed into an application of unknown fate. Left authorized; they lapse.
+      const ones = authorized.filter((r) => !heldSystem(r) && !(OWN_SITE_HOLD && trialScope(r) === "own"));
+      if (authorized.length > ones.length) console.log(`${authorized.length - ones.length} authorized application(s) are on a system or site this round holds: left for the person`);
+      if (ones.length) {
+        // Sending is switched on in the one place it ever is (below), as for autopilot.
+        ONE_OFF.ids = ones.map((r) => ({ id: r.id, attempts: Number(r.attempts ?? 0) }));
+        ONE_OFF.hold = holdCol;
+        console.log(`Autopilot is off; ${ones.length} application(s) the person authorized one at a time will be sent, and nothing else.`);
+      } else {
+        // Genesis: the switch is the START button on Home (the old "apply automatically every 3 hours" checkbox is gone).
+        // The opening words are what the round watchers match; keep them.
+        console.log("Autopilot is off — nothing will be applied to. Press START on Home to begin.");
+        process.exit(0);
+      }
     }
-    if (profileRow.autopilot === true) {
+    if (profileRow.autopilot === true || ONE_OFF.ids) {
       // A run started by hand without "submit" is a rehearsal for everybody
       // it reaches. It was sending for any other person whose autopilot was
       // on, whatever the run had been asked for: only a timed round, or a
@@ -17026,8 +17072,10 @@ const main = async () => {
       } else {
         DRY_RUN = false;
       }
-      AUTOPILOT_WATCHED = true;
-      console.log("Autopilot is on.");
+      // Authorized single applications (ONE_OFF) are not watched by the autopilot switch, which is off: each press
+      // re-reads its own authorization instead (oneOffStillAuthorized), which STOP clears.
+      AUTOPILOT_WATCHED = profileRow.autopilot === true;
+      console.log(profileRow.autopilot === true ? "Autopilot is on." : "Autopilot is off: only the application(s) authorized one at a time are sent.");
     }
   }
   // The switch is asked again right before every final Submit, too.
@@ -17986,7 +18034,23 @@ const main = async () => {
           // run has ever reached, because Workday outnumbers them four to one
           // and every claim came back Workday. Testing the plain-HTML portals
           // needed a way to ask for them rather than waiting for chance.
-          const want = String(process.env.ATS_ONLY ?? "").toLowerCase().trim();
+          // A run for authorized single applications asks for no portal and takes nothing else (ONE_OFF).
+          const want = ONE_OFF.ids ? "" : String(process.env.ATS_ONLY ?? "").toLowerCase().trim();
+          if (ONE_OFF.ids) {
+            const next = ONE_OFF.ids.shift();
+            if (!next) break;
+            // Taken as the queue's own claim takes one (claim_next_job): only as it was read, the attempt counted.
+            const won = (await db(`jobs?id=eq.${next.id}&status=eq.queued&reoffered_for=eq.${ONE_OFF_KEY}&applied_at=is.null&attempts=eq.${next.attempts}${SUBMIT.column ? "&submitted_at=is.null" : ""}${ONE_OFF.hold ? "&send_hold=is.null" : ""}`, {
+              method: "PATCH",
+              headers: { Prefer: "return=representation" },
+              body: JSON.stringify({ status: "applying", attempts: next.attempts + 1, updated_at: new Date().toISOString() }),
+            }).catch(() => null)) ?? [];
+            if (!won.length) { console.log("an application authorized on its own was no longer waiting (sent, cancelled, or taken by another run): left alone"); taken--; continue; }
+            job = won[0];
+            claimedCo = companyOf(job);
+            { const k = jobKey(job); if (k) IN_HAND_JOBS.add(k); }
+            used("application sent on its own: authorized by the person, autopilot off");
+          }
 
           // With a portal asked for, claim that portal's job directly.
           //
@@ -18151,7 +18215,7 @@ const main = async () => {
           const parked = [];
           // A fresh-only round works by portal lane; the queue's own claim
           // could hand out a backlog posting, so it is not asked.
-          if (FRESH_ONLY && !want) { console.log("a fresh-only round claims by portal lane; nothing claimed here."); break; }
+          if (FRESH_ONLY && !want && !job) { console.log("a fresh-only round claims by portal lane; nothing claimed here."); break; }
           for (let look = 0; !job && look < (want ? 0 : 1); look++) {
             const claimed = await rpc("claim_next_job");
             const got = Array.isArray(claimed) ? claimed[0] : claimed;

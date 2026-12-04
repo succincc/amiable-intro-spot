@@ -65,7 +65,7 @@ import { peopleSql, recordOf, KINDS as PERSON_KINDS } from "./realpeople.mjs";
 import { QUESTIONS as REAL_QUESTIONS, realCompany } from "./realform.mjs";
 import { FACT_ITEM } from "../../factgate.mjs";
 
-const ALL = ["ai-quota", "signin-refused", "session-expired", "start-stop", "key-rotation", "backup-restore", "fair-share", "sustained", "stop-at-submit", "cap-at-submit", "uncertain-after-submit", "killed-mid-submit", "signal-at-submit", "held-fact", "resolve-all", "released-unfilled", "fresh-person", "refixed-offer", "receipt-confirms"];
+const ALL = ["ai-quota", "signin-refused", "session-expired", "start-stop", "key-rotation", "backup-restore", "fair-share", "sustained", "stop-at-submit", "cap-at-submit", "uncertain-after-submit", "killed-mid-submit", "signal-at-submit", "held-fact", "resolve-all", "released-unfilled", "fresh-person", "refixed-offer", "receipt-confirms", "send-one"];
 // Renaissance (pre-flight P1-B): the scenarios run on the realistic ordinary form (realform.mjs). Every other one
 // is a test of the machinery (send once, STOP, the cap, isolation) and keeps the plain form (PORTAL_PLAIN=1).
 const REALISTIC = ["fresh-person", "receipt-confirms"];
@@ -1604,6 +1604,118 @@ SCENARIOS["receipt-confirms"] = async (n) => {
       neverSentAgain: sent(s4).every((x) => received3[x.posting] === 1) && same(received1, received3) && c.sentTwice === 0,
       recordUnchangedByTheRounds: same(sent(s3), sent(s4)),
       roundsComplete: [r1, r2, r3].every((r) => r.code === 0),
+    },
+  };
+};
+
+// Beta acceptance (Question Zero continuation): "Send this application" with autopilot off (apply.mjs ONE_OFF,
+// src/lib/sendone*.ts). Everyone's autopilot is off and every round is a timed one (RESPECT_AUTOPILOT, as the
+// schedule runs it). The panel's writes are made as each person through the database API (their own session, row
+// rules and all), as sendone.server.ts makes them; STOP's is withdrawAllOnStop's, as the person.
+//   A (person 2): an application set out with questions, answered and authorized: sent, once, and nothing else of
+//      theirs (a plain queued posting, one on a held system, one pressed before and of unknown fate).
+//   Lapsed (person 3): authorized 30 hours ago: not sent. Cancelled (person 4): authorized, then cancelled: not sent.
+//   Stopped (person 1, the owner): authorized, then STOP: not sent. Person 5: nothing authorized: nothing sent.
+//   A cannot authorize another person's application. A second round sends nothing more.
+//   STOP while the authorized application is on the form (Submit not yet enabled): the button is not pressed.
+SCENARIOS["send-one"] = async (n0) => {
+  const n = Math.max(5, n0);
+  const A = 1, LAPSED = 2, CANCELLED = 3, STOPPED = 0, NONE = 4;
+  const post = (i, k) => String(i * 1000 + k);
+  await stack(n, 4, {
+    extraSql: [process.env.E2E_MIGRATIONS === "1" ? "" : GUARD_SQL, postings(A, 4, 1, "?hold")].join("\n"),
+    portalEnv: { PORTAL_HOLD_MS: "10000" },
+  });
+  const idOfPosting = (p) => psql(`select id from jobs where url like ${q(`%/apply/${p}`)} or url like ${q(`%/apply/${p}?%`)} limit 1`);
+  const rowOf = (p) => {
+    const [status, help, reoffered, attempts, submitted] = psql(`select status || '|' || coalesce(help_reason,'') || '|' || coalesce(reoffered_for,'') || '|' || attempts || '|' || (submitted_at is not null) from jobs where id = ${q(idOfPosting(p))}`).split("|");
+    return { status, help, reoffered, attempts: Number(attempts), submitted: submitted === "t" };
+  };
+  const nowIso = () => new Date().toISOString();
+  // sendone.server.ts authorizeOne's conditional update, as the person.
+  const authorize = (i, p) => restAs(i, `jobs?id=eq.${idOfPosting(p)}&status=in.(needs_help,review,queued)&applied_at=is.null&submitted_at=is.null`, {
+    method: "PATCH", headers: { Prefer: "return=representation" },
+    body: JSON.stringify({ status: "queued", help_reason: null, attempts: 0, reoffered_for: "member_go", reoffered_at: nowIso(), updated_at: nowIso() }),
+  });
+  // cancelOne (queued) and withdrawAllOnStop, as the person.
+  const cancel = (i, p) => restAs(i, `jobs?id=eq.${idOfPosting(p)}&reoffered_for=eq.member_go&status=eq.queued`, {
+    method: "PATCH", headers: { Prefer: "return=representation" }, body: JSON.stringify({ reoffered_for: null, status: "review", updated_at: nowIso() }),
+  });
+  const stop = async (i) => {
+    psql(`update profile set autopilot = false where user_id = ${q(uid(i))}`);
+    const a = await restAs(i, "jobs?reoffered_for=eq.member_go&status=eq.queued", { method: "PATCH", headers: { Prefer: "return=representation" }, body: JSON.stringify({ reoffered_for: null, status: "review" }) });
+    const b = await restAs(i, "jobs?reoffered_for=eq.member_go&status=eq.applying&submitted_at=is.null", { method: "PATCH", headers: { Prefer: "return=representation" }, body: JSON.stringify({ reoffered_for: null }) });
+    return { waiting: a.rows?.length ?? 0, inHand: b.rows?.length ?? 0 };
+  };
+  psql("update profile set autopilot = false");
+  // A: posting 0 set out with questions (Question Zero), then answered and authorized; 1 on a held system; 2 pressed
+  // before, of unknown fate, carrying an old authorization; 3 plainly queued; 4 the held-at-Submit form (round 3).
+  psql(`update jobs set status = 'needs_help', help_reason = 'questions', attempts = 1 where id = ${q(idOfPosting(post(A, 0)))}`);
+  psql(`update jobs set ats = 'ashby' where id = ${q(idOfPosting(post(A, 1)))}`);
+  const authA = await authorize(A, post(A, 0));
+  const authHeld = await authorize(A, post(A, 1));
+  psql(`update jobs set reoffered_for = 'member_go', reoffered_at = now(), submitted_at = now() - interval '2 hours' where id = ${q(idOfPosting(post(A, 2)))}`);
+  // Another person's application, authorized by A: no row of theirs moves.
+  const crossed = await authorize(A, post(NONE, 0));
+  // Lapsed: authorized 30 hours ago.
+  await authorize(LAPSED, post(LAPSED, 0));
+  psql(`update jobs set reoffered_at = now() - interval '30 hours' where id = ${q(idOfPosting(post(LAPSED, 0)))}`);
+  // Cancelled; and authorized, then STOP.
+  await authorize(CANCELLED, post(CANCELLED, 0));
+  const cancelled = await cancel(CANCELLED, post(CANCELLED, 0));
+  await authorize(STOPPED, post(STOPPED, 0));
+  const { waiting: withdrawnByStop } = await stop(STOPPED);
+
+  const env = guarded(`${TMP}/net-sendone.jsonl`, { RESPECT_AUTOPILOT: "true", HOLD_SYSTEMS: "ashby", WORKERS: "2", RUN_BUDGET_MIN: "300" });
+  const r1 = await round(env);
+  const subs1 = await portalGet("/_stats");
+  const after1 = Object.fromEntries([post(A, 0), post(A, 1), post(A, 2), post(A, 3), post(LAPSED, 0), post(CANCELLED, 0), post(STOPPED, 0), post(NONE, 0)].map((p) => [p, rowOf(p)]));
+  const r2 = await round(env);
+  const subs2 = await portalGet("/_stats");
+
+  // Round 3: authorized, opened, then STOP while Submit is still disabled.
+  const hold = post(A, 4);
+  const authHold = await authorize(A, hold);
+  const pending = round(env);
+  let done = false;
+  pending.then(() => { done = true; });
+  let onForm = false;
+  for (let i = 0; i < 3000 && !done; i++) {
+    if ((await portalGet("/_opened").catch(() => [])).some((o) => String(o.posting) === hold)) { onForm = true; break; }
+    await sleep(200);
+  }
+  const withdrawnInHand = onForm ? (await stop(A)).inHand : 0;
+  const r3 = await pending;
+  const subs3 = await portalGet("/_stats");
+  const holdRow = rowOf(hold);
+  const c = await check(n);
+  const sentPostings = (subs) => subs.map((s) => String(s.posting));
+  const oneOffLines = (r) => lines(r, /Autopilot is off; 1 application\(s\) the person authorized one at a time will be sent, and nothing else\./g);
+  return {
+    counts: {
+      authorizedAs: [authA.status, authA.rows?.length ?? 0], heldAuthorized: authHeld.rows?.length ?? 0, crossPersonRowsChanged: crossed.rows?.length ?? 0,
+      cancelledRows: cancelled.rows?.length ?? 0, withdrawnByStop, sentRound1: sentPostings(subs1), sentRound2: subs2.length - subs1.length,
+      after1: Object.fromEntries(Object.entries(after1).map(([p, r]) => [p, `${r.status}${r.help ? `:${r.help}` : ""}${r.reoffered ? `/${r.reoffered}` : ""}`])),
+      oneOffRuns: [oneOffLines(r1), oneOffLines(r2)], heldLogged: lines(r1, /authorized application\(s\) are on a system or site this round holds/g),
+      round3: { onForm, withdrawnInHand, sentHold: subs3.filter((s) => String(s.posting) === hold).length, holdRow: `${holdRow.status}${holdRow.reoffered ? `/${holdRow.reoffered}` : ""}`, pressedNot: lines(r3, /prevented by STOP|Submit not pressed \(stopped\)/g) },
+      exits: [r1.code, r2.code, r3.code], sentTwice: c.sentTwice, wrongPersonsDetails: c.wrongPersonsDetails,
+    },
+    checks: {
+      authorizedByThePersonOwnSession: authA.status < 300 && authA.rows?.length === 1,
+      exactlyTheAuthorizedOneSent: sentPostings(subs1).length === 1 && sentPostings(subs1)[0] === post(A, 0) && after1[post(A, 0)].status === "applied",
+      sentAsTheRightPerson: subs1.every((s) => s.email === emailOf(A)),
+      nothingElseOfTheirsSent: ["queued"].includes(after1[post(A, 3)].status) && !after1[post(A, 3)].reoffered,
+      heldSystemNotPressed: after1[post(A, 1)].status === "queued" && after1[post(A, 1)].reoffered === "member_go" && lines(r1, /authorized application\(s\) are on a system or site this round holds/g) >= 1,
+      pressedBeforeNeverResent: !sentPostings(subs1).includes(post(A, 2)) && after1[post(A, 2)].submitted,
+      lapsedNotSent: !sentPostings(subs2).includes(post(LAPSED, 0)) && after1[post(LAPSED, 0)].status === "queued",
+      cancelledNotSent: (cancelled.rows?.length ?? 0) === 1 && after1[post(CANCELLED, 0)].status === "review" && !after1[post(CANCELLED, 0)].reoffered,
+      stopWithdrawsWaiting: withdrawnByStop === 1 && after1[post(STOPPED, 0)].status === "review" && !sentPostings(subs2).includes(post(STOPPED, 0)),
+      otherPersonUntouched: (crossed.rows?.length ?? 0) === 0 && after1[post(NONE, 0)].status === "queued" && !after1[post(NONE, 0)].reoffered,
+      oneRunTookIt: oneOffLines(r1) === 1 && oneOffLines(r2) === 0,
+      secondRoundSendsNothing: subs2.length === subs1.length,
+      stopOnTheFormHoldsTheButton: authHold.rows?.length === 1 && onForm && withdrawnInHand === 1 && subs3.filter((s) => String(s.posting) === hold).length === 0 && holdRow.status !== "applied" && !holdRow.submitted && !holdRow.reoffered,
+      nothingTwice: c.sentTwice === 0 && c.wrongPersonsDetails === 0,
+      roundsComplete: [r1, r2, r3].every((r) => r.code === 0 && crashes(r) === 0),
     },
   };
 };

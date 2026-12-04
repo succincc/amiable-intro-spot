@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { Btn, Cursor, Empty, ErrorLine, inputCls } from "@/components/mission-control/async-state";
 import { EmploymentTypeTags } from "@/components/mission-control/employment-types";
 import { JobDetailMeta } from "@/components/mission-control/job-detail-meta";
+import { SendOneControl } from "@/components/mission-control/send-one-control";
 import { ReconsiderControl } from "@/components/mission-control/reconsider-control";
 import { supabase } from "@/integrations/supabase/client";
 import { getRejections } from "@/lib/rejections.functions";
@@ -193,6 +194,7 @@ function JobsPage() {
                     </details>
                   ) : null}
                   <div className="flex flex-wrap gap-2">
+                    <SendOneControl jobId={j.id} row={j} />
                     <ReconsiderControl jobId={j.id} />
                     {!(["applied", "interview", "offer", "rejected"].includes(j.status) || Boolean(j.send_hold) || j.help_reason === "unconfirmed" || j.help_reason === "interrupted") ? (
                       <Btn onClick={() => act(j, "skipped")}>skip</Btn>

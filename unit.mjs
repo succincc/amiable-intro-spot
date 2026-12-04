@@ -15553,6 +15553,40 @@ if (process.features?.typescript) {
     { keyword: "t", location: "Trenton, NJ", jobs_per_page: 50 }, { query: "t", location: "Trenton, NJ", radius_miles: 40, limit: 50 }]);
 }
 
+{
+  // Beta acceptance (Question Zero continuation): "Send this application" with autopilot off (apply.mjs ONE_OFF). The
+  // engine's key and lapse equal the panel's (sendone.ts); the query is this person's authorized, unsent rows of this
+  // lane only; the press re-reads the authorization; with autopilot off a run takes those rows and nothing else.
+  const fs = await import("node:fs");
+  const src = fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
+  const ts = fs.readFileSync(new URL("./src/lib/sendone.ts", import.meta.url), "utf8");
+  const key = (src.match(/export const ONE_OFF_KEY = "([^"]+)"/) ?? [])[1];
+  const hours = Number((src.match(/export const ONE_OFF_HOURS = (\d+)/) ?? [])[1]);
+  const fnOf = (name) => { const i = src.indexOf(`export function ${name}(`); let depth = 0, j = src.indexOf("{", i); const start = i; for (; j < src.length; j++) { if (src[j] === "{") depth++; else if (src[j] === "}" && --depth === 0) break; } return src.slice(start, j + 1).replace(/^export /, ""); };
+  const q = new Function("ONE_OFF_KEY", "ONE_OFF_HOURS", `${fnOf("oneOffQuery")}; return oneOffQuery;`)(key, hours);
+  const still = new Function("ONE_OFF_KEY", "ONE_OFF_HOURS", `${fnOf("oneOffStillAuthorized")}; return oneOffStillAuthorized;`)(key, hours);
+  const now = Date.parse("2026-12-04T22:00:00Z");
+  check("send one: the engine's key and lapse are the panel's; this lane's authorized, unsent rows only; the press re-reads it", [
+    key, hours, (ts.match(/export const ONE_OFF_KEY = "([^"]+)"/) ?? [])[1], Number((ts.match(/export const ONE_OFF_HOURS = (\d+)/) ?? [])[1]),
+    q("greenhouse#1", now), q("none", now).includes("&ats=is.null"), q("other", now).includes("&ats="), q("", now, false).includes("submitted_at"), q("", now, true, false).includes("send_hold"),
+    still({ reoffered_for: key, reoffered_at: new Date(now - 3_600_000).toISOString() }, now), still({ reoffered_for: null, reoffered_at: new Date(now).toISOString() }, now),
+    still({ reoffered_for: key, reoffered_at: new Date(now - 25 * 3_600_000).toISOString() }, now), still(null, now),
+  ], ["member_go", 24, "member_go", 24,
+    "jobs?status=eq.queued&reoffered_for=eq.member_go&reoffered_at=gte.2026-12-03T22%3A00%3A00.000Z&applied_at=is.null&confirm_state=is.null&attempts=lt.3&submitted_at=is.null&send_hold=is.null&ats=eq.greenhouse&select=id,ats,url,apply_url,attempts&order=reoffered_at.asc&limit=10",
+    true, false, false, false, true, false, false, false]);
+  const yml = fs.readFileSync(new URL("./.github/workflows/apply.yml", import.meta.url), "utf8");
+  const heldYml = [...yml.matchAll(/HOLD_SYSTEMS: \$\{\{[^}]*&& '' \|\| '([^']+)' \}\}/g)].map((m) => m[1]);
+  const heldTs = JSON.parse((ts.match(/export const HELD_SYSTEMS = (\[[^\]]*\]);/) ?? [])[1] ?? "null");
+  check("send one: the panel refuses the systems every real round holds, the same list as apply.yml", [heldYml.length >= 2 && heldYml.every((h) => h === heldYml[0]), heldTs?.join(",") === heldYml[0]], [true, true]);
+  check("send one is wired: with autopilot off only authorized rows, holds kept (else the run ends as before), claimed conditionally, no portal lane, the press held without it", [
+    /const authorized = reoffer \? \(\(await db\(oneOffQuery\(process\.env\.ATS_ONLY, Date\.now\(\), submitCol, holdCol\)/.test(src) && /const ones = authorized\.filter\(\(r\) => !heldSystem\(r\) && !\(OWN_SITE_HOLD && trialScope\(r\) === "own"\)\);/.test(src) && /if \(FRESH_ONLY && !want && !job\)/.test(src) && /if \(ones\.length\) \{\s*\/\/[^\n]*\n\s*ONE_OFF\.ids = ones\.map\(\(r\) => \(\{ id: r\.id, attempts: Number\(r\.attempts \?\? 0\) \}\)\);/.test(src) && /if \(profileRow\.autopilot === true \|\| ONE_OFF\.ids\) \{/.test(src) && /AUTOPILOT_WATCHED = profileRow\.autopilot === true;/.test(src),
+    /\} else \{\s*\/\/ Genesis:[^\n]*\n[^\n]*\n\s*console\.log\("Autopilot is off — nothing will be applied to\. Press START on Home to begin\."\);\s*process\.exit\(0\);/.test(src),
+    /const want = ONE_OFF\.ids \? "" :/.test(src) && /jobs\?id=eq\.\$\{next\.id\}&status=eq\.queued&reoffered_for=eq\.\$\{ONE_OFF_KEY\}&applied_at=is\.null&attempts=eq\.\$\{next\.attempts\}/.test(src) && /attempts: next\.attempts \+ 1/.test(src),
+    /if \(ONE_OFF\.ids\) \{\s*const \[row\] = \(await db\(`jobs\?id=eq\.\$\{id\}&select=reoffered_for,reoffered_at`\)[^\n]*\n\s*if \(!oneOffStillAuthorized\(row\)\) return hold\("stopped"/.test(src),
+    src.indexOf("if (!oneOffStillAuthorized(row))") < src.indexOf("SUBMIT.pressedAt.set(id, Date.now());"),
+  ], [true, true, true, true, true]);
+}
+
 
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);
