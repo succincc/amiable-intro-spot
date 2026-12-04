@@ -335,7 +335,8 @@ describe("Phone 2.0 — natural conversation, integrations, isolation, and recov
     vi.unstubAllGlobals();
     expect(failRes.placed).toBe(0);
     expect(failRes.state).toMatch(/could not be placed \(503\)/);
-    expect(failDb.tables["jobs"]![0].call_state).toBeNull();
+    // Checkpoint 7 reliability: 503 leaves call placement uncertain -> never auto-retry.
+    expect(failDb.tables["jobs"]![0].call_state).toBe("uncertain");
   });
 
   it("maintains strict isolation across 30 members with zero cross-member leakage", async () => {

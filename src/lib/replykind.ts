@@ -597,7 +597,7 @@ export type Intent =
       format: InterviewKind | null;
       why: string;
     }
-  | { kind: "verified_facts"; facts: FactField[]; why: string }
+  | { kind: "verified_facts"; facts: FactField[]; attachResume?: boolean; why: string }
   | { kind: "interview_details"; missing: Array<"format" | "who" | "time">; why: string }
   | { kind: "follow_up"; why: string }
   | { kind: "offer_details"; why: string };
@@ -629,6 +629,8 @@ const CHECK_IN =
 // What a check-in asks, and nothing else: whether the person is still interested.
 const INTEREST_Q =
   /\b(?:(?:are you|if you are|whether you are|you're|you are) still (?:interested|considering|looking|available|open|keen)|(?:continued|still have an?) interest|remain interested|still interested)\b/i;
+const ASK_RESUME =
+  /\b(?:(?:send|share|attach|forward|provide|email) (?:me |us |over )?(?:a |an |your )?(?:copy of (?:your )?)?(?:updated |latest |current )?(?:resume|r[ée]sum[ée]|cv)|(?:copy of )?your (?:updated |latest |current )?(?:resume|r[ée]sum[ée]|cv))\b/i;
 // A request still left in a question once what a kind answers is taken out
 // of it: "confirm you received this and let us know your availability".
 const REQUEST_LEFT =
@@ -670,7 +672,11 @@ export function replyIntent(m: Message, zone: string, now: Date): Intent {
   if (!words || words.length < 20) return none("too little to read");
   if (words.length > 3000) return none("too long to be a routine message");
   const flag = neverAlone(text);
-  if (flag) return none(flag);
+  const pureResumeAsk =
+    flag === "asks for a form or documents" &&
+    ASK_RESUME.test(words) &&
+    !/\b(?:references?|transcripts?|portfolio|work samples?|cover letter|writing sample|forms?|paperwork|questionnaire|survey|assessment|test|upload|fill (?:out|in)|complete|id)\b/i.test(text);
+  if (flag && !pureResumeAsk) return none(flag);
   const questions = asks(words).filter((q) => !NOT_A_QUESTION.test(q));
   const only = (re: RegExp) => questions.every((q) => covered(q, re));
 
@@ -736,6 +742,8 @@ export function replyIntent(m: Message, zone: string, now: Date): Intent {
 
   // 4. Everything else from an employer: facts, or a check-in.
   if (!questions.length) return none("asks nothing");
+  if (ASK_RESUME.test(words) && only(ASK_RESUME))
+    return { kind: "verified_facts", facts: [], attachResume: true, why: "asks for a copy of the resume" };
   const facts = new Set<FactField>();
   let allFacts = true;
   for (const q of questions) {
@@ -863,7 +871,7 @@ export type Composed =
   | { kind: "acknowledge" }
   | { kind: "scheduling"; mode: "propose"; offers: Date[]; zone: string }
   | { kind: "scheduling"; mode: "confirm"; at: Date; zone: string; askFormat: boolean }
-  | { kind: "verified_facts"; answers: string[] }
+  | { kind: "verified_facts"; answers: string[]; attachResume?: boolean }
   | { kind: "interview_details"; missing: Array<"format" | "who" | "time"> }
   | { kind: "follow_up" }
   | { kind: "offer_details" };
@@ -891,6 +899,11 @@ export function composeReply(c: Composed, job: Job, person: Person): string | nu
           : []),
       ]);
     case "verified_facts":
+      if (c.attachResume && !c.answers.length) {
+        return letter(person, [
+          `Thank you for your message about ${role}. I have attached a copy of my resume for your review.`,
+        ]);
+      }
       if (!c.answers.length) return null;
       return letter(person, [
         `Thank you for your message about ${role}. To answer your question${c.answers.length > 1 ? "s" : ""}: ${c.answers.join(" ")}`,
@@ -908,7 +921,7 @@ export function composeReply(c: Composed, job: Job, person: Person): string | nu
     case "offer_details":
       return letter(person, [
         `Thank you very much for the offer for ${role}. I am glad to receive it.`,
-        "Could you send me the full offer in writing, and let me know by when you would like my answer?",
+        "Could you send me the full offer in writing — including compensation, location, employment type, start date, and any conditions — and let me know by when you would like my answer?",
       ]);
   }
 }

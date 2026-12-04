@@ -192,6 +192,7 @@ export type CallResult = {
   referralPhone?: string | null;
   doNotCall?: boolean;
   noConsent?: boolean;
+  preferEmail?: boolean;
   transferred?: boolean;
   interruptedTurns?: number;
   followUpAction?: string | null;
@@ -227,6 +228,7 @@ export function readCall(raw: unknown, zone: string, now: Date): CallResult {
   const noConsent = /\b(don'?t|do not|didn'?t) (want|consent|agree)[^.?!]{0,30}\brecord|\bstop recording|\bno recording|\b(i )?(don'?t|do not) consent\b|\brather (it )?(wasn'?t|not be) recorded/i.test(heard);
   const doNotCall = /\b(don'?t call|do not call|stop calling|remove (us|this number)|take us off)\b/i.test(heard);
   const wrongNumber = /\b(wrong number|you have the wrong|no one by that name|not a business|this is a private|personal (line|number))\b/i.test(heard);
+  const preferEmail = /\b(email (us|me) instead|prefer email|written communication only|only communicate (by|via) email|send an email rather than calling|handle (this|applications) by email)\b/i.test(heard);
   const declined = /\b(not interested|no thank|we'?re not hiring|position (is|has been) filled|no longer (open|hiring))\b/i.test(heard);
   const callback = /\b(call (back|again)|try (back|again)|ring back|not (in|here|available)|out (today|right now|of the office)|gone for the day|off today|in a meeting)\b/i.test(heard);
   const transferred = /\b(transfer|transferring|let me (get|grab)|hold on|one moment)\b/i.test(heard);
@@ -281,6 +283,7 @@ export function readCall(raw: unknown, zone: string, now: Date): CallResult {
     referralPhone,
     doNotCall,
     noConsent,
+    preferEmail,
     transferred,
     interruptedTurns,
     followUpAction,

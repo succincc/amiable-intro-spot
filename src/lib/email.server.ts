@@ -701,7 +701,7 @@ async function approvedReplies(supabase: any, limit: number) {
       .not("reply_draft", "is", null)
       .order("received_at", { ascending: true })
       .limit(limit);
-  const cols = "id, message_id, thread_id, from_addr, subject, reply_draft, received_at";
+  const cols = "id, job_id, message_id, thread_id, from_addr, subject, reply_draft, received_at";
   // Whether the column was asked for is this reading's own: another person's
   // reading, side by side, may learn it is missing meanwhile.
   let origin = !HAS_REPLY_BY.no;
@@ -818,19 +818,52 @@ export async function sendApprovedReplies(supabase: any): Promise<{ sent: number
   const { sendReply, messageIdHeader } = await import("@/lib/gmail.server");
   for (const row of waiting) {
     // One at a time: each is judged after the one before it has gone.
-    if (!(await heldOrClaimed(supabase, row, profile, origin, kinded ? { switches } : null))) {
+    // Live START/STOP re-check right before sending an engine-approved reply (fail-closed).
+    let liveProfile = profile;
+    if (origin && row.reply_by === "auto") {
+      const { data: fresh, error: freshErr } = await supabase
+        .from("profile")
+        .select("autopilot, auto_reply, full_name, resume_text")
+        .limit(1)
+        .maybeSingle();
+      liveProfile = freshErr ? { autopilot: false, auto_reply: false } : fresh;
+    }
+    if (!(await heldOrClaimed(supabase, row, liveProfile, origin, kinded ? { switches } : null))) {
       if (isReplyable(row.from_addr) && String(row.reply_draft ?? "").trim()) out.held++;
       continue;
     }
 
     const quoted = await messageIdHeader(supabase, row.message_id).catch(() => null);
-    const result = await sendReply(supabase, {
-      to: row.from_addr,
-      subject: row.subject || "your message",
-      body: row.reply_draft,
-      ...(row.thread_id ? { threadId: row.thread_id } : {}),
-      ...(quoted ? { messageIdHeader: quoted } : {}),
-    }).catch((e: unknown) => ({ ok: false, error: String((e as Error)?.message ?? e) }));
+    let result: { ok: boolean; error?: string };
+    if (row.reply_plan?.attach_resume === true) {
+      const { loadMemberResumeAttachment } = await import("@/lib/representative.server");
+      const { sendWithAttachment } = await import("@/lib/gmail.server");
+      const attachment = await loadMemberResumeAttachment(supabase, row.job_id ?? row.reply_plan?.ref, liveProfile);
+      if (!attachment) {
+        await supabase
+          .from("emails")
+          .update({ reply_state: "draft", reply_error: "No member resume available to attach" })
+          .eq("id", row.id);
+        out.held++;
+        continue;
+      }
+      result = await sendWithAttachment(supabase, {
+        to: row.from_addr,
+        subject: row.subject || "your message",
+        body: row.reply_draft,
+        attachment,
+        ...(row.thread_id ? { threadId: row.thread_id } : {}),
+        ...(quoted ? { messageIdHeader: quoted } : {}),
+      }).catch((e: unknown) => ({ ok: false, error: String((e as Error)?.message ?? e) }));
+    } else {
+      result = await sendReply(supabase, {
+        to: row.from_addr,
+        subject: row.subject || "your message",
+        body: row.reply_draft,
+        ...(row.thread_id ? { threadId: row.thread_id } : {}),
+        ...(quoted ? { messageIdHeader: quoted } : {}),
+      }).catch((e: unknown) => ({ ok: false, error: String((e as Error)?.message ?? e) }));
+    }
 
     await recordReplyResult(supabase, { id: row.id, state: result.ok ? "sent" : "failed", error: result.error ?? "" });
     if (result.ok) out.sent++;

@@ -1,3 +1,10 @@
+# Vanguard Checkpoint 7 — Autonomous Digital Representative & Communication Orchestration
+- [x] Connect existing Gmail, replykind/replyplan/replyguard, Phone 2.0, outreachgate, and candidate_knowledge via representative.server.ts.
+- [x] Add résumé-request attachment replies, verified candidate_knowledge lookup, and complete offer-details request without acceptance.
+- [x] Connect Phone 2.0 outcomes to autonomous referral follow-up, bounded callback scheduling, employer rejection updates, and PREFER_EMAIL suppression.
+- [x] Apply targeted Phone 2.0 reliability fixes: atomic reservation, fail-closed START/STOP, durable un-sampled DNC suppression, and uncertain provider failure hold.
+- [x] Verify all Section 8 fixtures + 30-member isolation + existing suites + engine checks; stop after Checkpoint 7.
+
 # Vanguard Checkpoint 6 — Phone 2.0
 - [x] Inspect and reuse the existing calling engine; preserve all Question Zero corrections.
 - [x] Implement natural conversation, transparent automated representation, employment integrations and START/STOP safeguards.

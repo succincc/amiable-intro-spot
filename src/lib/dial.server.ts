@@ -149,7 +149,7 @@ export async function runCalls(supabase: any, now = new Date()): Promise<{ state
 
   // 1. What came of the calls already made. Read whether or not calls are
   //    still switched on: a call that was placed is always filed.
-  const { data: open } = await supabase.from("jobs").select("id, title, company, location, call_ref, call_at").eq("call_state", "calling").limit(12);
+  const { data: open } = await supabase.from("jobs").select("id, title, company, location, status, url, phone, tailored_resume, call_ref, call_at").eq("call_state", "calling").limit(12);
   for (const j of open ?? []) {
     const age = now.getTime() - new Date(j.call_at ?? 0).getTime();
     const r = j.call_ref ? await voice(key, `/conversations/${encodeURIComponent(j.call_ref)}`) : { status: 0, json: null };
@@ -164,6 +164,7 @@ export async function runCalls(supabase: any, now = new Date()): Promise<{ state
       got.doNotCall ? "DO_NOT_CALL" : null,
       got.noConsent ? "NO_CONSENT" : null,
       got.outcome === "wrong_number" ? "WRONG_NUMBER" : null,
+      got.preferEmail ? "PREFER_EMAIL" : null,
     ].filter(Boolean);
     const header = flags.length ? `AI CALL [${flags.join(",")}]\n` : "AI CALL\n";
     await supabase.from("jobs").update({ call_state: got.state, call_note: `${header}${got.text}`.slice(0, 6500) }).eq("id", j.id);
@@ -177,33 +178,13 @@ export async function runCalls(supabase: any, now = new Date()): Promise<{ state
         referralPhone: got.referralPhone ?? null,
         doNotCall: Boolean(got.doNotCall),
         noConsent: Boolean(got.noConsent),
+        preferEmail: Boolean(got.preferEmail),
         transferred: Boolean(got.transferred),
         interruptedTurns: got.interruptedTurns ?? 0,
       });
-      // Notify member of actionable recruiting referrals or callbacks (never auto-emailing employers).
-      if (got.outcome === "recruiting_referral" || got.outcome === "callback_requested") {
-        try {
-          const { sendToSelf } = await import("@/lib/gmail.server");
-          const title = got.outcome === "recruiting_referral" ? "recruiting contact received on a call" : "callback requested on a call";
-          await sendToSelf(
-            supabase,
-            `ApplyNow: ${title} - ${j.company ?? "an employer"}`,
-            [
-              `On a call about your application for ${j.title ?? "a job"} at ${j.company ?? "an employer"}:`,
-              got.followUpAction ?? "Follow up with the employer directly.",
-              got.contactName ? `Contact: ${got.contactName}` : null,
-              got.referralEmail ? `Email: ${got.referralEmail}` : null,
-              got.referralPhone ? `Phone: ${got.referralPhone}` : null,
-              "",
-              got.text,
-            ]
-              .filter((x) => x !== null)
-              .join("\n"),
-          );
-        } catch {
-          /* the record is filed either way */
-        }
-      }
+      // Phone-to-Email & status orchestration (autonomous when authorized & verified, else member notification).
+      const { orchestrateCallOutcome } = await import("@/lib/representative.server");
+      await orchestrateCallOutcome(supabase, j, got, profile, now);
       continue;
     }
     // A time counts as agreed only where it is one the owner offered this
@@ -282,18 +263,7 @@ export async function runCalls(supabase: any, now = new Date()): Promise<{ state
   // A place is phoned once, however many of its postings were applied to.
   const { data: recent } = await supabase.from("jobs").select("phone, call_at").not("call_state", "is", null).gte("call_at", new Date(now.getTime() - 14 * DAY).toISOString()).limit(400);
   const rung = new Set<string>((recent ?? []).map((r: any) => e164(r.phone)).filter(Boolean) as string[]);
-  // Durable suppression: numbers or employers marked DO_NOT_CALL / NO_CONSENT / WRONG_NUMBER are never redialed.
-  const { data: priorCalls } = await supabase.from("jobs").select("phone, company, call_note").not("call_state", "is", null).limit(400);
-  const suppressedPhones = new Set<string>();
-  const suppressedCompanies = new Set<string>();
-  for (const r of priorCalls ?? []) {
-    if (!SUPPRESS_RE.test(String(r?.call_note ?? ""))) continue;
-    const p = e164(r.phone);
-    if (p) suppressedPhones.add(p);
-    if (/\b(DO_NOT_CALL|NO_CONSENT)\b/.test(String(r?.call_note ?? "")) && r.company) {
-      suppressedCompanies.add(String(r.company).trim().toLowerCase());
-    }
-  }
+  const { checkEmployerRestrictions, isCallSuppressed } = await import("@/lib/representative.server");
   const today = (recent ?? []).filter((r: any) => now.getTime() - new Date(r.call_at ?? 0).getTime() < DAY).length;
   let left = Math.min(PER_PASS, PER_DAY - today);
   if (left <= 0) return { ...out, state: "today's calls are made" };
@@ -315,15 +285,19 @@ export async function runCalls(supabase: any, now = new Date()): Promise<{ state
 
   for (const j of due) {
     if (left <= 0) break;
-    // Real-time START/STOP re-check before every individual placement.
-    const { data: liveProfile } = await supabase.from("profile").select("autopilot, calls_enabled").eq("id", 1).maybeSingle();
-    if (liveProfile && (liveProfile.autopilot !== true || liveProfile.calls_enabled !== true)) {
+    // Real-time fail-closed START/STOP re-check before every individual placement.
+    const { data: liveProfile, error: liveErr } = await supabase.from("profile").select("autopilot, calls_enabled").eq("id", 1).maybeSingle();
+    if (liveErr || !liveProfile || liveProfile.autopilot !== true || liveProfile.calls_enabled !== true) {
       return { ...out, state: "stopped" };
     }
     const to = e164(j.phone)!;
-    const coKey = String(j.company ?? "").trim().toLowerCase();
-    if (suppressedPhones.has(to) || (coKey && suppressedCompanies.has(coKey))) {
-      await supabase.from("jobs").update({ call_state: "skip", call_note: "Suppressed: employer or number previously declined calls or recording.", call_at: now.toISOString() }).eq("id", j.id);
+    // Durable suppression check across all historical records (not sample-limited).
+    const restrictions = await checkEmployerRestrictions(supabase, to, j.company);
+    if (isCallSuppressed(restrictions)) {
+      const why = restrictions.preferEmail
+        ? "Suppressed: employer requested written communication instead of phone calls."
+        : "Suppressed: employer or number previously declined calls or recording.";
+      await supabase.from("jobs").update({ call_state: "skip", call_note: why, call_at: now.toISOString() }).eq("id", j.id);
       continue;
     }
     if (rung.has(to)) {
@@ -351,9 +325,14 @@ export async function runCalls(supabase: any, now = new Date()): Promise<{ state
     }
     const employerContext = await loadEmployerContext(supabase, j);
     const memberHighlights = typeof me["_highlights"] === "string" ? me["_highlights"] : null;
-    // Claim/reserve the job before placing the external call to prevent concurrent duplicate dials.
-    const { error: claimErr } = await supabase.from("jobs").update({ call_state: "calling", call_at: now.toISOString() }).eq("id", j.id);
-    if (claimErr) continue;
+    // Atomic conditional reservation: only one worker may claim call_state IS NULL.
+    const { data: claimed, error: claimErr } = await supabase
+      .from("jobs")
+      .update({ call_state: "calling", call_at: now.toISOString() })
+      .eq("id", j.id)
+      .is("call_state", null)
+      .select("id");
+    if (claimErr || !Array.isArray(claimed) || !claimed.length) continue;
     const r = await voice(key, "/twilio/outbound-call", {
       agent_id: line.agent,
       agent_phone_number_id: line.phone,
@@ -363,9 +342,20 @@ export async function runCalls(supabase: any, now = new Date()): Promise<{ state
       },
     });
     if (r.status !== 200 || r.json?.success === false || !r.json?.conversation_id) {
-      // The accounts are the user's; a refusal there stops the pass and
-      // rolls back the reservation so the application can be tried again.
-      await supabase.from("jobs").update({ call_state: null, call_at: null }).eq("id", j.id);
+      // Only roll back to retryable null on deterministic pre-dial 4xx refusals.
+      // On 5xx / timeout (status 0) or ambiguous 200 without conversation_id, placement is uncertain: never auto-retry.
+      const deterministicRefusal = r.status >= 400 && r.status < 500;
+      if (deterministicRefusal) {
+        await supabase.from("jobs").update({ call_state: null, call_at: null }).eq("id", j.id);
+      } else {
+        await supabase
+          .from("jobs")
+          .update({
+            call_state: "uncertain",
+            call_note: `AI CALL [PLACEMENT_UNCERTAIN]\nProvider returned status ${r.status}; call placement is uncertain and will not be automatically retried.`,
+          })
+          .eq("id", j.id);
+      }
       return { ...out, state: `the call could not be placed (${r.status})` };
     }
     rung.add(to);

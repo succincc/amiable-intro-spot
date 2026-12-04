@@ -575,6 +575,7 @@ export function buildRawWithAttachment(
   body: string,
   attachment: { filename: string; mime: string; base64: string },
   cc?: string | null,
+  threadRef?: string | null,
 ): string {
   const boundary = `ap_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
   const name = oneLine(attachment.filename).replace(/"/g, "").slice(0, 120) || "Resume.pdf";
@@ -583,6 +584,7 @@ export function buildRawWithAttachment(
     `To: ${oneLine(to)}`,
     ...(oneLine(cc) ? [`Cc: ${oneLine(cc)}`] : []),
     `Subject: ${encodeHeader(oneLine(subject))}`,
+    ...(oneLine(threadRef) ? [`In-Reply-To: ${oneLine(threadRef)}`, `References: ${oneLine(threadRef)}`] : []),
     "MIME-Version: 1.0",
     `Content-Type: multipart/mixed; boundary="${boundary}"`,
     "",
@@ -626,17 +628,21 @@ export async function sendWithAttachment(
     body: string;
     attachment: { filename: string; mime: string; base64: string };
     cc?: string | null;
+    threadId?: string | null;
+    messageIdHeader?: string | null;
   },
 ): Promise<{ ok: boolean; error?: string }> {
   const token = await getAccessToken(supabase);
   if (!token) return { ok: false, error: "Gmail is not connected" };
   try {
-    const raw = buildRawWithAttachment(opts.to, opts.subject, opts.body, opts.attachment, opts.cc);
+    const raw = buildRawWithAttachment(opts.to, opts.subject, opts.body, opts.attachment, opts.cc, opts.messageIdHeader);
     const refused = await testSendRefusal(supabase, raw);
     if (refused) return { ok: false, error: refused };
+    const payload: Record<string, string> = { raw };
+    if (opts.threadId) payload["threadId"] = opts.threadId;
     await gmail(token, "/messages/send", {
       method: "POST",
-      body: JSON.stringify({ raw }),
+      body: JSON.stringify(payload),
     });
     return { ok: true };
   } catch (e) {

@@ -52,6 +52,7 @@ export type Plan = {
   times?: string[];
   minutes?: number;
   facts?: Array<{ field: string; cls: string }>;
+  attachResume?: boolean;
   ref?: string;
 };
 
@@ -117,6 +118,7 @@ export function storedPlan(p: Plan, draft?: string | null): Record<string, unkno
     ...(p.times?.length ? { times: p.times } : {}),
     ...(p.minutes ? { minutes: p.minutes } : {}),
     ...(p.facts?.length ? { facts: p.facts } : {}),
+    ...(p.attachResume ? { attach_resume: true } : {}),
     ...(p.ref ? { ref: p.ref } : {}),
     // So a later pass can tell a draft nobody has touched (upgradeDrafts).
     ...(draft ? { mark: draftMark(draft) } : {}),
@@ -221,31 +223,60 @@ export async function planReply(supabase: any, input: PlanInput): Promise<Plan> 
   let times: string[] | undefined;
   let mode: Plan["mode"];
   let minutes: number | undefined;
+  let attachResume: boolean | undefined;
 
   if (intent.kind === "verified_facts") {
-    const { factClass } = await import("@/lib/review");
-    const { data: marks, error } = await supabase
-      .from("review_marks")
-      .select("item, state, value")
-      .limit(200);
-    if (error) return no(kind, "the confirmed facts could not be read");
-    facts = intent.facts.map((field) => ({
-      field,
-      cls: factClass(field, profile ?? null, marks ?? [], now).cls,
-    }));
-    const unverified = facts.find((f) => f.cls !== "verified");
-    if (unverified)
-      return no(kind, `a fact asked is not one the person confirmed (${unverified.field})`, {
-        facts,
+    if (intent.attachResume) {
+      const { loadMemberResumeAttachment } = await import("@/lib/representative.server");
+      const doc = await loadMemberResumeAttachment(supabase, ref, profile);
+      if (!doc) return no(kind, "no resume is on file to attach");
+      attachResume = true;
+      composed = { kind: "verified_facts", answers: [], attachResume: true };
+    } else {
+      const { factClass } = await import("@/lib/review");
+      const { data: marks, error } = await supabase
+        .from("review_marks")
+        .select("item, state, value")
+        .limit(200);
+      if (error) return no(kind, "the confirmed facts could not be read");
+      // Consult verified candidate_knowledge facts (Question Zero contract) when available.
+      const ckVerified: Record<string, string> = {};
+      try {
+        const { data: ck } = await supabase
+          .from("candidate_knowledge")
+          .select("summary")
+          .limit(1)
+          .maybeSingle();
+        const entries = ck?.summary?.verified;
+        if (entries && typeof entries === "object") {
+          for (const [k, v] of Object.entries(entries)) {
+            if (typeof v === "string" && v.trim()) ckVerified[k] = v.trim();
+          }
+        }
+      } catch {
+        /* optional table */
+      }
+      facts = intent.facts.map((field) => {
+        const base = factClass(field, profile ?? null, marks ?? [], now).cls;
+        if (base === "verified") return { field, cls: "verified" };
+        if (ckVerified[field]) return { field, cls: "verified" };
+        return { field, cls: base };
       });
-    const words = `${email.subject ?? ""}\n${email.body ?? ""}`;
-    const answers: string[] = [];
-    for (const f of intent.facts) {
-      const s = factSentence(f, profile?.[f], words);
-      if (!s) return no(kind, `an answer left for the person (${f})`, { facts });
-      answers.push(s);
+      const unverified = facts.find((f) => f.cls !== "verified");
+      if (unverified)
+        return no(kind, `a fact asked is not one the person confirmed (${unverified.field})`, {
+          facts,
+        });
+      const words = `${email.subject ?? ""}\n${email.body ?? ""}`;
+      const answers: string[] = [];
+      for (const f of intent.facts) {
+        const val = profile?.[f] ?? ckVerified[f];
+        const s = factSentence(f, val, words);
+        if (!s) return no(kind, `an answer left for the person (${f})`, { facts });
+        answers.push(s);
+      }
+      composed = { kind: "verified_facts", answers };
     }
-    composed = { kind: "verified_facts", answers };
   } else if (intent.kind === "scheduling") {
     mode = intent.mode;
     minutes = intent.minutes;
@@ -342,6 +373,7 @@ export async function planReply(supabase: any, input: PlanInput): Promise<Plan> 
     ...(times ? { times } : {}),
     ...(minutes ? { minutes } : {}),
     ...(facts ? { facts } : {}),
+    ...(attachResume ? { attachResume } : {}),
   };
 }
 
