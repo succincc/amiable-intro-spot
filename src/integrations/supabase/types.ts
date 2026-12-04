@@ -850,6 +850,68 @@ export type Database = {
         }
         Relationships: []
       }
+      communication_actions: {
+        Row: {
+          created_at: string
+          detail: NonNullable<Json>
+          due_at: string | null
+          id: number
+          job_id: string
+          key: string
+          kind: string
+          state: string
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          detail?: NonNullable<Json>
+          due_at?: string | null
+          id?: never
+          job_id: string
+          key?: string
+          kind: string
+          state?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Update: {
+          created_at?: string
+          detail?: NonNullable<Json>
+          due_at?: string | null
+          id?: never
+          job_id?: string
+          key?: string
+          kind?: string
+          state?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "communication_actions_job_id_fkey"
+            columns: ["job_id"]
+            isOneToOne: false
+            referencedRelation: "jobs"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "communication_actions_job_id_fkey"
+            columns: ["job_id"]
+            isOneToOne: false
+            referencedRelation: "v_apply_queue"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "communication_actions_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profile"
+            referencedColumns: ["user_id"]
+          },
+        ]
+      }
       companies: {
         Row: {
           ats: string
@@ -1499,6 +1561,78 @@ export type Database = {
           user_id?: string
         }
         Relationships: []
+      }
+      external_account_connections: {
+        Row: {
+          access_token: string | null
+          account_label: string | null
+          apply_enabled: boolean
+          connected_at: string | null
+          created_at: string
+          id: string
+          last_error: string | null
+          last_validated_at: string | null
+          provider: string
+          refresh_token: string | null
+          respect_autopilot: boolean
+          revoked_at: string | null
+          scopes: string[]
+          search_enabled: boolean
+          status: string
+          token_expires_at: string | null
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          access_token?: string | null
+          account_label?: string | null
+          apply_enabled?: boolean
+          connected_at?: string | null
+          created_at?: string
+          id?: string
+          last_error?: string | null
+          last_validated_at?: string | null
+          provider: string
+          refresh_token?: string | null
+          respect_autopilot?: boolean
+          revoked_at?: string | null
+          scopes?: string[]
+          search_enabled?: boolean
+          status?: string
+          token_expires_at?: string | null
+          updated_at?: string
+          user_id?: string
+        }
+        Update: {
+          access_token?: string | null
+          account_label?: string | null
+          apply_enabled?: boolean
+          connected_at?: string | null
+          created_at?: string
+          id?: string
+          last_error?: string | null
+          last_validated_at?: string | null
+          provider?: string
+          refresh_token?: string | null
+          respect_autopilot?: boolean
+          revoked_at?: string | null
+          scopes?: string[]
+          search_enabled?: boolean
+          status?: string
+          token_expires_at?: string | null
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "external_account_connections_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profile"
+            referencedColumns: ["user_id"]
+          },
+        ]
       }
       geo_cache: {
         Row: {
