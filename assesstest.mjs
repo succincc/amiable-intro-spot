@@ -47,7 +47,7 @@ const PAGES = {
   "/v/interview": page("Video interview", `<h1>One-way video interview</h1><p>Record your answers to three questions. You have 2 minutes for each.</p><button id="rec">Start recording</button>`),
   "/q/silent": page("Availability form", `<h1>Availability</h1><form method="post" action="/q/silent"><p><label for="pay">What are your hourly pay expectations?</label><input id="pay" name="pay" required></p><button type="submit">Send</button></form>`),
   "/q/offsite": page("Availability form", `<h1>Availability</h1><form method="post" action="http://collector.invalid/collect"><p><label for="pay">What are your hourly pay expectations?</label><input id="pay" name="pay" required></p><button type="submit">Submit</button></form>`),
-  "/q/steps": page("Questions", `<h1>Questions, page 1 of 3</h1><form method="post" action="/q/steps"><p><label for="pay">What are your hourly pay expectations?</label><input id="pay" name="pay" required></p><button type="submit">Next</button></form>`),
+  "/q/steps": page("Questions", `<h1>Questions, page 1 of 3</h1><form method="post" action="/q/steps"><input type="hidden" name="step" value="1"><p><label for="pay">What are your hourly pay expectations?</label><input id="pay" name="pay" required></p><button type="submit">Next</button></form>`),
   "/p/portal": page("Candidate portal", `<h1>Sign in to continue</h1><form method="post" action="/p/portal"><p><label for="u">Email</label><input id="u" name="u"></p><p><label for="pw">Password</label><input id="pw" type="password" name="pw"></p><button type="submit">Sign in</button></form>`),
 };
 
@@ -56,7 +56,14 @@ const server = http.createServer((req, res) => {
   if (req.method === "POST") {
     let b = "";
     req.on("data", (d) => (b += d));
-    req.on("end", () => { POSTS.push({ path, body: b }); res.writeHead(200, { "content-type": "text/html" }); res.end(path === "/q/silent" ? PAGES["/q/silent"] : done); });
+    req.on("end", () => {
+      POSTS.push({ path, body: b });
+      res.writeHead(200, { "content-type": "text/html" });
+      // Vanguard multi-page execution: /q/steps is a real three-page form (page 2 and 3 after each Next, then done).
+      if (path === "/q/steps" && /(^|&)step=1(&|$)/.test(b)) return res.end(page("Questions", `<h1>Questions, page 2 of 3</h1><form method="post" action="/q/steps"><input type="hidden" name="step" value="2"><p><label for="start">When can you start?</label><input id="start" name="start" required></p><button type="submit">Next</button></form>`));
+      if (path === "/q/steps" && /(^|&)step=2(&|$)/.test(b)) return res.end(page("Questions", `<h1>Questions, page 3 of 3</h1><form method="post" action="/q/steps"><input type="hidden" name="step" value="3"><p><label for="edu">Highest level of education</label><select id="edu" name="edu"><option>Select</option><option>High school diploma</option><option>Associate degree</option><option>Bachelor's degree</option></select></p><button type="submit">Submit</button></form>`));
+      res.end(path === "/q/silent" ? PAGES["/q/silent"] : done);
+    });
     return;
   }
   const html = PAGES[path];
@@ -230,11 +237,16 @@ try {
   check(c.reasons.measures_the_person >= 1, "a provider's video interview link is never opened");
   check(c.reasons.inside_their_account === 1 && A("inportal").status === "invited" && posted("/q/screen").length === 1, "an assessment inside the employer's hiring-system account is the person's, unopened");
   check([...db.J.values()].filter((j) => j.source === "questionnaire" && j.id.startsWith("task-")).length === 5, "a job row is made only where answers were ready to send (5), never for a hand-off");
-  check(posted("/q/steps").length === 0 && A("steps").executor_reason === "several_steps" && db.J.get(A("steps").queued_job_id)?.status === "skipped", "a form of several steps is not pressed (Next), handed over");
+  // Vanguard multi-page execution (assessexec.mjs runMultiPageSteps): each page answered from verified facts and read
+  // back, STOP re-checked before every Next, and the final Submit once, through the gate.
+  {
+    const steps = posted("/q/steps").map((x) => (x.body.match(/(?:^|&)step=(\d)/) ?? [])[1]);
+    check(JSON.stringify(steps) === JSON.stringify(["1", "2", "3"]) && A("steps").status === "completed", `a form of several steps is answered page by page, each once, and completed (steps ${JSON.stringify(steps)}, ${A("steps").status}/${A("steps").executor_reason})`);
+  }
   // Unconfirmed: pressed once, held as uncertain, never pressed again.
   check(posted("/q/silent").length === 1 && A("silent").status === "invited" && A("silent").submission?.confirmed_at === null && db.J.get(A("silent").queued_job_id)?.help_reason === "unconfirmed", "unconfirmed: sent once, held as uncertain, assessment still open");
   // A form that would send the answers off the link's sites: not pressed.
-  check(posted("/q/offsite").length === 0 && A("offsite").executor_reason === "outbound_held" && c.gate.go === 3, `a form posting off the link's sites is not pressed (${A("offsite").executor_reason})`);
+  check(posted("/q/offsite").length === 0 && A("offsite").executor_reason === "outbound_held" && c.gate.go === 4 /* 3 one-page sends + the multi-page form's one final Submit */, `a form posting off the link's sites is not pressed (${A("offsite").executor_reason})`);
   // Another run holding the same assessment's job: nothing typed or sent here.
   check(c.reasons.claimed_elsewhere === 1 && A("taken").status === "invited", "an assessment claimed elsewhere is left alone");
   check(db.J.get(A("offsite").queued_job_id)?.status === "skipped", "a handed-over questionnaire's queued job is stopped, so the form engine does not open it");
