@@ -15425,5 +15425,19 @@ if (process.features?.typescript) {
 }
 
 
+{
+  // Vanguard reconciliation (Question Zero, production pass 47202143479): wordings held although the person's own
+  // standing answers settle them: the agreements wording reads as the restrictive-agreement statement. (A prior-
+  // employment question with a request for details stays the person's: the established held-out rule.)
+  const FG = await import("./factgate.mjs");
+  check("vanguard Q0: 'employment agreements and/or post-employment restrictions' is the restrictive-agreement statement; an NDA alone is not", [
+    FG.statementFor("Are you subject to any employment agreements and/or post-employment restrictions with your current employer or a past employer?"),
+    FG.statementFor("Are you bound by any post-employment restrictions?"),
+    FG.statementFor("Non-disclosure agreement"),
+    FG.statementFor("Have you signed a non-disclosure agreement?"),
+  ], ["restrictive_agreement", "restrictive_agreement", null, null]);
+}
+
+
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

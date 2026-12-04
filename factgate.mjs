@@ -266,7 +266,7 @@ export const STATEMENTS = {
     label: "Are you bound by a non-compete, non-solicitation or any other agreement that could restrict your work for a new employer?",
     asks: (k) =>
       YES_NO_START.test(k) &&
-      /\b(non ?competes?|noncompetes?|non ?solicitations?|nonsolicitations?|non ?solicit|restrictive covenants?|covenants? not to compete|entered into any agreements?|agreements? (that|which) (would|could|might|may) (restrict|prevent|prohibit|limit)|(restrict|prevent|prohibit|limit)s? you from (working|accepting|joining|performing))\b/.test(k),
+      /\b(non ?competes?|noncompetes?|non ?solicitations?|nonsolicitations?|non ?solicit|restrictive covenants?|covenants? not to compete|entered into any agreements?|agreements? (that|which) (would|could|might|may) (restrict|prevent|prohibit|limit)|(restrict|prevent|prohibit|limit)s? you from (working|accepting|joining|performing)|post employment (restrictions?|obligations?|covenants?)|employment agreements? (and|or|and or) (post employment )?restrictions?)\b/.test(k),
   },
   debarment: {
     label: "Have you ever been debarred, excluded, suspended, sanctioned or disqualified by a government agency or a licensing board, or are you the subject of a pending inquiry or investigation?",
