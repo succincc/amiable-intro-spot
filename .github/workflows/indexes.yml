@@ -5,6 +5,10 @@ name: indexes
 # the lists change a few names a quarter.
 
 on:
+  # Beta acceptance: the header always said monthly, but no schedule was ever set, and it had never run. The 3rd of
+  # each month, 07:41 UTC (constituent changes take effect on index rebalance dates; a monthly read follows them).
+  schedule:
+    - cron: "41 7 3 * *"
   workflow_dispatch:
     inputs:
       apply:

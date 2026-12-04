@@ -377,7 +377,7 @@ export function searchTool(tools) {
  * not answer; a refusal (401, 403) and a limit (429, 503) are never asked
  * a second time here, and a line that dropped is asked once more.
  */
-export async function open(fetchImpl = fetch, { timeoutMs = 30_000, pause = (ms) => new Promise((r) => setTimeout(r, ms)), bearerToken = null } = {}) {
+export async function open(fetchImpl = fetch, { timeoutMs = 30_000, pause = (ms) => new Promise((r) => setTimeout(r, ms)), bearerToken = null, endpoint = ENDPOINT } = {}) {
   let session = null;
   let version = null;
   let id = 0;
@@ -386,7 +386,7 @@ export async function open(fetchImpl = fetch, { timeoutMs = 30_000, pause = (ms)
     calls++;
     let res;
     try {
-      res = await fetchImpl(ENDPOINT, {
+      res = await fetchImpl(endpoint, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",

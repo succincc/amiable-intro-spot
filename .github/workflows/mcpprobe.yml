@@ -1,0 +1,21 @@
+name: mcpprobe
+# Read-only protocol test of the official job-board MCP endpoints (mcpprobe.mjs): no credential, no database,
+# counts and shapes only. Beta acceptance, the owner's addendum of 4 Dec 2026.
+on:
+  push:
+    branches: [beta-acceptance]
+    paths: [mcpprobe.mjs, zipmcp.mjs, .github/workflows/mcpprobe.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: The endpoints, read-only
+        run: node mcpprobe.mjs
