@@ -436,9 +436,13 @@ SCENARIOS["start-stop"] = async (n) => {
     if ((await portalGet("/_stats").catch(() => [])).some((s) => stopped.includes(personOfPosting(s.posting) - 1))) break;
     await sleep(250);
   }
-  psql(`update profile set autopilot = false where user_id in (${stopped.map((i) => q(uid(i))).join(",")})`);
+  // The switch and what is in hand, in ONE statement (one snapshot): counted in a second query, an application whose
+  // Submit had cleared the gate before STOP could arrive at the employer just after the switch and be marked applied
+  // before the count, read as "sent after STOP beyond what was in hand" (e2e 47433344824). stopAt is taken before the
+  // statement, so anything the employer receives after it was either in hand at the switch or a real violation.
   const stopAt = Date.now();
-  const inHand = Object.fromEntries(stopped.map((i) => [i, Number(psql(`select count(*) from jobs where user_id = ${q(uid(i))} and status = 'applying'`))]));
+  const inHandRows = JSON.parse(psql(`with off as (update profile set autopilot = false where user_id in (${stopped.map((i) => q(uid(i))).join(",")}) returning user_id) select coalesce(json_object_agg(u, n), '{}') from (select replace(user_id::text,'00000000-0000-4000-8000-','')::int - 1 as u, count(*) as n from jobs where user_id in (${stopped.map((i) => q(uid(i))).join(",")}) and status = 'applying' group by 1) x, (select count(*) from off) o`) || "{}");
+  const inHand = Object.fromEntries(stopped.map((i) => [i, Number(inHandRows[i] ?? 0)]));
   const sentBefore = (await portalGet("/_stats")).length;
   const r1 = await pending;
   const subs1 = await portalGet("/_stats");
@@ -1629,7 +1633,7 @@ SCENARIOS["send-one"] = async (n0) => {
   const idOfPosting = (p) => psql(`select id from jobs where url like ${q(`%/apply/${p}`)} or url like ${q(`%/apply/${p}?%`)} limit 1`);
   const rowOf = (p) => {
     const [status, help, reoffered, attempts, submitted] = psql(`select status || '|' || coalesce(help_reason,'') || '|' || coalesce(reoffered_for,'') || '|' || attempts || '|' || (submitted_at is not null) from jobs where id = ${q(idOfPosting(p))}`).split("|");
-    return { status, help, reoffered, attempts: Number(attempts), submitted: submitted === "t" };
+    return { status, help, reoffered, attempts: Number(attempts), submitted: submitted === "true" || submitted === "t" };
   };
   const nowIso = () => new Date().toISOString();
   // sendone.server.ts authorizeOne's conditional update, as the person.
@@ -1690,7 +1694,8 @@ SCENARIOS["send-one"] = async (n0) => {
   const holdRow = rowOf(hold);
   const c = await check(n);
   const sentPostings = (subs) => subs.map((s) => String(s.posting));
-  const oneOffLines = (r) => lines(r, /Autopilot is off; 1 application\(s\) the person authorized one at a time will be sent, and nothing else\./g);
+  // (The log's privacy net strikes out the synthetic people's own name, "Person N", wherever it appears.)
+  const oneOffLines = (r) => lines(r, /Autopilot is off; 1 application\(s\) the .{1,12} authorized one at a time will be sent, and nothing else\./g);
   return {
     counts: {
       authorizedAs: [authA.status, authA.rows?.length ?? 0], heldAuthorized: authHeld.rows?.length ?? 0, crossPersonRowsChanged: crossed.rows?.length ?? 0,

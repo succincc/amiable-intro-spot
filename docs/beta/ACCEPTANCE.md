@@ -92,8 +92,28 @@
 | JobGet / Snagajob | Direct MCP answers with no sign-in (10 listings). Built, **off** until written permission. |
 | LinkedIn, Glassdoor, Monster | No candidate-side connector. Never automated or scraped. |
 
+**ZipRecruiter `create_application` / `submit_application`**
+
+Investigated from the tools' own published definitions and ZipRecruiter's terms. No apply tool was called.
+
+- **What they do:**
+  - `create_application` "find[s] out what the signed-in jobseeker still needs to provide… does NOT submit".
+  - `submit_application` applies "on behalf of the signed-in jobseeker" to a ZipRecruiter listing (`listing_key` from search). It says to send "only answers the jobseeker gave: never invent one", and saves any profile fields to their ZipRecruiter profile.
+  - If in-chat apply fails, the jobseeker finishes on ziprecruiter.com (`continue_url`).
+- **Authorization:** both "Require the user to have connected their ZipRecruiter account" (`connect_account` starts ZipRecruiter's own sign-in, per person, per conversation). No scopes or rate limits are published. The public connector page still lists only `search_jobs`.
+- **Terms:** ZipRecruiter's terms say the account "is personal to you" and prohibit giving others access "using your username, password, or other security information", and bots beyond normal browser use. Indeed's terms prohibit "automation, scripting, or bots to automate the Indeed Apply process outside of Indeed's official vendors and tooling".
+- **Interoperability verdict:**
+  - ApplyNow may **not** hold or proxy a member's ZipRecruiter session or token, nor call these tools from its servers.
+  - The legitimate uses are:
+    1. **Today, zero cost:** a member, in their own Claude session, signed in to their own ZipRecruiter, applies to ZipRecruiter-native listings themselves, confirming each and answering each question.
+    2. **External listings:** the employer link goes into ApplyNow (Add a company by URL) and the engine applies on the employer's site.
+    3. **Partner path:** the ZipRecruiter partner toolkit is employer/ATS-side only. No job-seeker API was found.
+- **Classification:** external provider restriction, not an internal defect.
+
 **Approval requests to send (owner):**
-- **ZipRecruiter:** allowlist GitHub Actions egress, or confirm permitted use of the assistant search by an automated service. Ask for 6 searches per member per run.
+- **ZipRecruiter** (atsintegrations@ziprecruiter.com, copy support@ziprecruiter.com):
+  - allowlist GitHub Actions egress, or confirm permitted use of the assistant search by an automated service (6 searches per member per run);
+  - ask whether any approved job-seeker integration path exists for the apply tools.
 - **Indeed:** partner programme enquiry.
 - **Dice and JobGet:** written permission for recurring automated search (employer names only; applications go to the employer's own site).
 
