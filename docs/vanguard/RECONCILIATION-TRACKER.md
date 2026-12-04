@@ -3,7 +3,8 @@
 - **Branch:** `vanguard-reconciliation`, from Vanguard `e7aaa2b4`.
 - **Untouched:** main `be1b9932` and `thr_dgnbrwh8qtvz`.
 - **Nothing done in production:** no merge, publish, production migration, production write, application, e-mail
-  or call.
+  or call. The one production contact was the owner-authorized read-only replay (run 47321680904: GET only, writes
+  refused by the guard).
 
 **Evidence classes:**
 - **BROWSER**: a real browser on the isolated local stack.
@@ -82,6 +83,82 @@
 | smoke-ui / startcert | local stack, `f05381a9` | BROWSER | 459/459, 18/18 |
 | Anonymous schema probe | production | PROD-RO | both new tables absent until Lovable applies the migrations |
 
-- **Known and not caused by this branch:** e2e prints `FAILED` lines for owner-least-privilege `archive_rows`/`archive_rows2`. These are non-fatal and appear identically on main (runs 47191228167, 47260192015). Check migration #29 (`20261212110000`) with Lovable's verification query; the expected result is `2, 0, 1, 1`.
+- **Corrected in the release review:** the `FAILED` lines for owner-least-privilege `archive_rows`/`archive_rows2` are
+  **not failures**. The e2e step builds a database *without* migration #29 on purpose, and requires the owner-token test
+  to fail there ("ok: without the migration the API test fails, as it must"). It then passes with #29 (run
+  47276210416, log lines 1873–1877). Only #29's presence in production remains to confirm (RELEASE-PLAN.md, step 1a).
 - **Fixed:** the e2e HireVue test hard-coded "December 3". It became stale after that date and failed on main too. It now uses a relative date.
-- **Merge:** not done. The fast-forward of main (`be1b9932` → `8060025a`, 31 commits) is ready, but pushing to main was refused by this session's permission rules. It is left to the owner.
+- **Merge:** not done, and not to be done by this branch's work (owner's instruction of 4 Dec: production release
+  unauthorized). The release sequence is in RELEASE-PLAN.md.
+
+## Final release verification (owner's instruction of 4 Dec: no merge; review, best fit, replay, release safety)
+
+### Independent review: Genesis baseline (main `be1b9932`) → Vanguard `e7aaa2b4` → this branch
+- **Nothing was removed:**
+  - No file deleted, and no exported function removed in any changed engine or panel file (checked per file).
+  - Every rewritten safety rule is still present, among them:
+    - "never argue", "not interested → end the call" and "never billing";
+    - voicemail, "I'll hold", and calls only while autopilot is on;
+    - `seedPlan` with its cap;
+    - ZipRecruiter search, now with a member token path.
+- **Re-reviewed, sound:**
+  - the two migrations;
+  - the OAuth callback (`memberNamed`);
+  - the token endpoint: engine key, `personFor`, the user_id-scoped row, START/STOP read live (fail closed), refresh
+    tokens never returned, seal labels;
+  - communication reservations;
+  - member isolation (`OWN_TABLES`; `candidate_knowledge` and `profile` scoped);
+  - scheduled workflows: secrets main-only; feeds' `ENGINE_API_KEY` fenced.
+
+| # | Finding | Severity | Status |
+|---|---|---|---|
+| R1 | Vanguard's narrower employer identity (`sameFirm`) turned a relative listed at "Wells Fargo" into an automatic **No** for "relatives at Wells Fargo Bank" (also "Acme" / "Acme Parts Inc."): a false declaration. Main answered Yes. | Material | **Fixed:** a near name or family name on the list holds the question for the person, never a No; an unrelated employer stays No (affiliations.mjs `nearAlias`, answerpath.mjs `nearFirm`, contacts.mjs). Unit. |
+| R2 | The one-time history confirmation (`unlisted_employers`, history.mjs) did not reach the applier's own prior-employment fallbacks (`lastResort`, Workday's `previousWorker`) or the panel's question list: a member who answered it once could be asked again, and a live form could stop where the pass had released. | Material (Question Zero) | **Fixed:** the applier goes through `deduce`; the panel reads the same confirmation (`confirmedHistory`). Unit, vitest. |
+| R3 | `archive_rows` "failures" | None | Not a failure (above). |
+| R4 | The reply planner's `candidate_knowledge.summary.verified` consult (Vanguard) reads an array as a map, so it never matches anything. | Low, harmless | Left: the confirmed-fact rule stands unchanged. |
+| R5 | A member-level `respect_autopilot=false` on a board connection would release a search-only token while autopilot is off. | Low | Members cannot set it (the card is owner-only). |
+
+### Best fit (owner's authorization of 4 Dec): `bestfit.mjs`
+- **What it answers**, from the member's own profile and search settings:
+  - time zone (their own, from their state; a state split between zones stays theirs);
+  - hours a week (40, only for a full-time-only search and a range that allows 40);
+  - on site N days a week, and hybrid (only for a search that is not remote-only and a posting that is not remote).
+- **Guards:** after every other layer; behind the legal guard; never on several conditions, pay, qualifications or
+  self-identification. Each answer is re-derived by `verifyAnswer` before it stands. `QZ_BESTFIT=0` switches it off.
+- **Left out on purpose:**
+  - commuting distance: `commutable.mjs` answers it only from the posting's measured distance;
+  - "experience with X?" without résumé evidence: a guess either way;
+  - salary: record-only intel.
+- **Accuracy:** 195 held-out cases with 0 wrong; production wordings 46 of 145 with 0 wrong; held-out 200/200; parity
+  48/48.
+
+### Question Zero replay (PROD-RO, run 47321680904, `verify.yml` `only=qzreplay` from this branch)
+- **Read-only:** every table write refused by the guard (`AP_PROD_READONLY=1`); 68 requests, all GET, 0 KB sent; dry
+  run with no pass record. 3,519 rows read.
+- **The same record** was read by main (checked out beside) and by this code.
+
+| Person 1: 583 parked applications, 1,515 questions | Settled | Releasable applications |
+|---|---|---|
+| A: main, certified (production's I-9 setting: off) | 245 | 0 |
+| B: reconciled, code corrections only | 245 (+0) | 0 |
+| C: + the owner's I-9 decision of 4 Dec | 256 (+11) | 0 |
+| D: + best fit (the reconciled code as it would run) | 258 (+2) | 0 |
+| E: + the member's answer "none" to "employers not on your resume" (**hypothetical, in memory only**) | 539 (+281) | **115** |
+
+- **Person 2:** 0 parked applications.
+- **Attribution:**
+  - Code changes alone (B, C, D) settle 13 more questions but release no application. Every parked application is
+    also held by an item only the member can answer.
+  - The one answer to "employers not on your résumé" releases 115. The earlier estimate of "at least 62" was cut
+    short by the time budget.
+
+### Certification of the reviewed code (`6b1c9f7a`)
+| Gate | Run | Class | Result |
+|---|---|---|---|
+| checks | CI 47321654624 | UNIT | green |
+| loadtest | CI 47321654645 | LOCAL-DB | green |
+| e2e | CI 47321654574 | LOCAL-DB + SIM | green |
+| Question Zero replay | 47321680904 | PROD-RO | green (results above) |
+| unit.mjs / vitest / tsc / vite build | local | UNIT | 1,592/1,592; 1,413 passed; 0 errors; OK |
+| accuracy / production wordings / heldout / defects / parity | local | UNIT, SIM | 0 wrong in each |
+| Migration sequence, verification queries, rollback and re-apply | local Postgres (`cmp_tpl2`) | LOCAL-DB | `true, true`, then `2, 0, 1, 3, 1, 0, 1`; rollback and re-apply identical |
