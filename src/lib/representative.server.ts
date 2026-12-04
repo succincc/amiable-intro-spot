@@ -196,37 +196,47 @@ export function isCallSuppressed(r: CommunicationRestrictions): boolean {
 export async function loadMemberResumeAttachment(
   supabase: any,
   jobId: string | null | undefined,
-  profile?: { full_name?: string | null; resume_text?: string | null } | null,
+  profile?: { full_name?: string | null; resume_text?: string | null; resume_file_path?: string | null; resume_file_name?: string | null } | null,
 ): Promise<{ filename: string; mime: string; base64: string; tailored: boolean } | null> {
-  let text = "";
-  let tailored = false;
-  if (jobId) {
-    const { data: job } = await supabase
-      .from("jobs")
-      .select("tailored_resume, title, company")
-      .eq("id", jobId)
-      .maybeSingle();
-    if (typeof job?.tailored_resume === "string" && job.tailored_resume.trim().length >= 40) {
-      text = job.tailored_resume.trim();
-      tailored = true;
-    }
+  // Vanguard reconciliation: an employer receives the member's own professional resume file (the PDF or Word file
+  // they uploaded, storage bucket "artifacts"), never a plain-text dump. Without a file on record nothing is attached:
+  // the callers then hold the reply for the member (email.server.ts, replyplan.server.ts) or send the note alone.
+  void jobId;
+  // The file is read from this person's own row, and only inside their own folder (u/<their id>/resume/, as
+  // resume-upload.tsx writes it): the server's storage key could reach anybody's, so the path is proven first.
+  let path = "";
+  let name = "";
+  let owner = "";
+  try {
+    const { data } = await supabase.from("profile").select("user_id, resume_file_path, resume_file_name").eq("id", 1).maybeSingle();
+    path = String(data?.resume_file_path ?? "").trim();
+    name = String(data?.resume_file_name ?? profile?.resume_file_name ?? "").trim();
+    owner = String(data?.user_id ?? "").trim();
+  } catch {
+    return null;
   }
-  if (!text) {
-    const fallback = typeof profile?.resume_text === "string" ? profile.resume_text.trim() : "";
-    if (fallback.length >= 40) text = fallback;
+  const ext = (path.match(/\.(pdf|docx)$/i)?.[1] ?? "").toLowerCase();
+  if (!path || !ext || !owner || !path.startsWith(`u/${owner}/resume/`) || path.includes("..")) return null;
+  try {
+    const { data: blob, error } = await supabase.storage.from("artifacts").download(path);
+    if (error || !blob) return null;
+    const bytes = Buffer.from(await blob.arrayBuffer());
+    if (bytes.length < 200 || bytes.length > 5 * 1024 * 1024) return null;
+    const safeName =
+      String(profile?.full_name ?? "Applicant")
+        .replace(/[^a-z0-9]+/gi, "_")
+        .replace(/^_|_$/g, "")
+        .slice(0, 40) || "Applicant";
+    const filename = /\.(pdf|docx)$/i.test(name) ? name.replace(/[^\w.\- ]+/g, "_").slice(0, 80) : `${safeName}_Resume.${ext}`;
+    return {
+      filename,
+      mime: ext === "pdf" ? "application/pdf" : "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      base64: bytes.toString("base64"),
+      tailored: false,
+    };
+  } catch {
+    return null;
   }
-  if (!text) return null;
-  const safeName =
-    String(profile?.full_name ?? "Applicant")
-      .replace(/[^a-z0-9]+/gi, "_")
-      .replace(/^_|_$/g, "")
-      .slice(0, 40) || "Applicant";
-  return {
-    filename: `${safeName}_Resume.txt`,
-    mime: "text/plain; charset=UTF-8",
-    base64: Buffer.from(text, "utf8").toString("base64"),
-    tailored,
-  };
 }
 
 /** Verify a referral email extracted from an untrusted call transcript belongs to the employer. */
@@ -242,7 +252,14 @@ export function isVerifiedEmployerEmail(
   if (!m?.[1]) return false;
   const site = siteOf(m[1]);
   if (!site) return false;
-  return employersSite(site, company, knownHosts);
+  if (!employersSite(site, company, knownHosts)) return false;
+  // An autonomous send needs evidence, not a name likeness: the address's site must be one already on record for
+  // this employer (its careers site, or mail it sent about this application). A name-only match ("acme" ~
+  // "acmecareers-jobs.com") goes to the member instead.
+  return knownHosts.some((k) => {
+    const h = String(k ?? "").trim().toLowerCase().replace(/^https?:\/\//, "").replace(/[/?#].*$/, "").replace(/^.*@/, "");
+    return Boolean(h) && siteOf(h) === site;
+  });
 }
 
 export type OrchestrationResult = {

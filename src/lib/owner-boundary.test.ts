@@ -79,7 +79,14 @@ describe("the panel never hands the owner's session another person's rows", () =
     // made with the owner's own session (storage RLS) in a handler that has asked is_app_owner first, from the
     // "support" bucket only.
     // GENESIS (GEN-PANEL): a problem report's screenshot, uploaded to the member's own folder of the "support" bucket.
-    expect(uses).toEqual(["components/mission-control/report-problem.tsx", "components/mission-control/resume-upload.tsx", "lib/memberpurge.server.ts", "lib/support.functions.ts"]);
+    // Vanguard reconciliation: the representative attaches the person's own uploaded resume, read with the server's
+    // key from the person's own profile row and only inside their own folder (proven below).
+    expect(uses).toEqual(["components/mission-control/report-problem.tsx", "components/mission-control/resume-upload.tsx", "lib/memberpurge.server.ts", "lib/representative.server.ts", "lib/support.functions.ts"]);
+    const rep = noComments(all.find((f) => f.path === "lib/representative.server.ts")!.text);
+    expect([...rep.matchAll(/\.storage\s*\.\s*from\(([^)]*)\)\s*\.\s*(\w+)/g)].map((m) => `${m[1]}.${m[2]}`)).toEqual(['"artifacts".download']);
+    expect(rep).toMatch(/!path\.startsWith\(`u\/\$\{owner\}\/resume\/`\)/);
+    expect(rep.indexOf('.select("user_id, resume_file_path, resume_file_name").eq("id", 1)')).toBeGreaterThan(-1);
+    expect(rep.indexOf("!path.startsWith(")).toBeLessThan(rep.indexOf(".storage"));
     const report = noComments(all.find((f) => f.path === "components/mission-control/report-problem.tsx")!.text);
     expect(report).toMatch(/const me = \(await supabase\.auth\.getUser\(\)\)\.data\.user\?\.id;/);
     expect(report).toMatch(/const path = `\$\{me\}\/\$\{crypto\.randomUUID\(\)\}\.\$\{ext\}`;/);

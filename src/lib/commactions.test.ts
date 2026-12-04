@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { describe, expect, it } from "vitest";
 import { claimReserved, dueCallbacks, log, read, reserve, settle } from "./commactions.server";
-import { checkEmployerRestrictions, isCallSuppressed } from "./representative.server";
+import { checkEmployerRestrictions, isCallSuppressed, isVerifiedEmployerEmail } from "./representative.server";
 
 // A store with the migration's rules: unique (job_id, kind, key), identity id, conditional update.
 function store(opts: { fail?: boolean } = {}) {
@@ -102,5 +102,15 @@ describe("call restrictions fail closed", () => {
     const q: any = { select: () => q, not: () => q, or: () => q, then: (ok: any) => Promise.resolve({ data: [], error: null }).then(ok) };
     const r = await checkEmployerRestrictions({ from: () => q }, "+17325550100", "Acme");
     expect(isCallSuppressed(r)).toBe(false);
+  });
+});
+
+describe("an autonomous follow-up goes only to an address the record proves is the employer's", () => {
+  it("a site on record (careers site or the employer's own mail) is evidence; a name likeness or free mail is not", () => {
+    expect(isVerifiedEmployerEmail("jane@acme.com", "Acme", ["https://careers.acme.com/jobs/1"])).toBe(true);
+    expect(isVerifiedEmployerEmail("jane@acme.com", "Acme", ["recruiting@acme.com"])).toBe(true);
+    expect(isVerifiedEmployerEmail("jane@acme.com", "Acme", [])).toBe(false);
+    expect(isVerifiedEmployerEmail("jane@acmecareers-jobs.com", "Acme", ["https://careers.acme.com"])).toBe(false);
+    expect(isVerifiedEmployerEmail("jane@gmail.com", "Acme", ["gmail.com"])).toBe(false);
   });
 });

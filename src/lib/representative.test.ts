@@ -53,6 +53,8 @@ function makeMemberDb(seed: {
   candidate_knowledge?: any;
   call_keys?: any;
   failProfileRead?: boolean;
+  /** Files in the "artifacts" storage bucket, by path (the member's uploaded resume). */
+  files?: Record<string, string>;
 }) {
   const defaultSwitches: Switches = {
     acknowledge: true,
@@ -195,11 +197,25 @@ function makeMemberDb(seed: {
     return q;
   }
 
+  const files = seed.files ?? {};
   return {
     state,
     from: (table: string) => queryFor(table),
+    storage: {
+      from: (bucket: string) => ({
+        download: async (path: string) => {
+          const body = bucket === "artifacts" ? files[path] : undefined;
+          if (body === undefined) return { data: null, error: { message: "not found" } };
+          const bytes = Buffer.from(body, "utf8");
+          return { data: { arrayBuffer: async () => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.length) }, error: null };
+        },
+      }),
+    },
   };
 }
+
+/** A stand-in PDF file whose bytes carry a marker (the member's own uploaded resume). */
+const pdfOf = (text: string) => `%PDF-1.4\n${text}\n${" ".repeat(220)}%%EOF`;
 
 beforeEach(() => {
   sentReplies.length = 0;
@@ -250,10 +266,14 @@ describe("Checkpoint 7 — Autonomous Digital Representative & Communication Orc
     expect(plan.draft).toContain("do not require visa sponsorship");
   });
 
-  it("2. Resume request -> attaches member-specific tailored resume in-thread and fails closed when missing", async () => {
-    const tailoredText = "Jordan Lee — Operations Lead tailored resume for Acme Corp with 8 years logistics leadership and KPI improvements.";
+  it("2. Resume request -> attaches the member's own resume file in-thread and fails closed when missing", async () => {
+    const tailoredText = "Jordan Lee — Operations Lead resume with 8 years logistics leadership and KPI improvements.";
     const db = makeMemberDb({
+      files: { "u/00000000-0000-4000-8000-0000000000aa/resume/r1.pdf": pdfOf(tailoredText) },
       profile: {
+        user_id: "00000000-0000-4000-8000-0000000000aa",
+        resume_file_path: "u/00000000-0000-4000-8000-0000000000aa/resume/r1.pdf",
+        resume_file_name: "Jordan_Lee_Resume.pdf",
         full_name: "Jordan Lee",
         phone: "555-010-2000",
         autopilot: true,
@@ -304,7 +324,9 @@ describe("Checkpoint 7 — Autonomous Digital Representative & Communication Orc
     expect(sent.sent).toBe(1);
     expect(sentAttachments).toHaveLength(1);
     expect(sentAttachments[0].threadId).toBe("t-res-1");
-    expect(Buffer.from(sentAttachments[0].attachment.base64, "base64").toString("utf8")).toBe(tailoredText);
+    expect(Buffer.from(sentAttachments[0].attachment.base64, "base64").toString("utf8")).toContain(tailoredText);
+    expect(sentAttachments[0].attachment.mime).toBe("application/pdf");
+    expect(sentAttachments[0].attachment.filename).toBe("Jordan_Lee_Resume.pdf");
 
     // Missing resume fails closed (returns null attachment -> plan is not auto-approved).
     const emptyDb = makeMemberDb({
@@ -313,11 +335,21 @@ describe("Checkpoint 7 — Autonomous Digital Representative & Communication Orc
     });
     const doc = await loadMemberResumeAttachment(emptyDb, "job-empty", emptyDb.state.profile);
     expect(doc).toBeNull();
+
+    // A path outside the person's own folder (another person's file) is never read.
+    const otherDb = makeMemberDb({
+      files: { "u/00000000-0000-4000-8000-0000000000bb/resume/r.pdf": pdfOf("SOMEONE ELSE'S RESUME") },
+      profile: { user_id: "00000000-0000-4000-8000-0000000000aa", resume_file_path: "u/00000000-0000-4000-8000-0000000000bb/resume/r.pdf", full_name: "Jordan Lee" },
+    });
+    expect(await loadMemberResumeAttachment(otherDb, null, otherDb.state.profile)).toBeNull();
   });
 
   it("3. Phone referral -> verified employer email sent autonomously; untrusted domain blocked; duplicate prevented", async () => {
     const db = makeMemberDb({
+      files: { "u/00000000-0000-4000-8000-0000000000aa/resume/r1.pdf": pdfOf("Jordan Lee resume, Operations Lead, supply chain delivery metrics.") },
       profile: {
+        user_id: "00000000-0000-4000-8000-0000000000aa",
+        resume_file_path: "u/00000000-0000-4000-8000-0000000000aa/resume/r1.pdf",
         full_name: "Jordan Lee",
         phone: "555-010-2000",
         autopilot: true,
@@ -607,7 +639,10 @@ describe("Checkpoint 7 — Autonomous Digital Representative & Communication Orc
         const company = `Company${idx}LLC`;
         const referral = `talent@company${idx}llc.com`;
         const db = makeMemberDb({
+          files: { [`u/00000000-0000-4000-8000-${String(idx).padStart(12, "0")}/resume/r.pdf`]: pdfOf(resumeMarker) },
           profile: {
+            user_id: `00000000-0000-4000-8000-${String(idx).padStart(12, "0")}`,
+            resume_file_path: `u/00000000-0000-4000-8000-${String(idx).padStart(12, "0")}/resume/r.pdf`,
             full_name: memberName,
             phone: `+1555300${String(idx).padStart(4, "0")}`,
             autopilot: active,
@@ -652,7 +687,8 @@ describe("Checkpoint 7 — Autonomous Digital Representative & Communication Orc
       const match = sentAttachments.find((a) => a.to === r.referral);
       expect(match).toBeDefined();
       const decoded = Buffer.from(match.attachment.base64, "base64").toString("utf8");
-      expect(decoded).toBe(r.resumeMarker);
+      expect(decoded).toContain(r.resumeMarker);
+      expect(decoded.startsWith("%PDF")).toBe(true);
       expect(match.body).toContain(r.memberName);
     }
   });
