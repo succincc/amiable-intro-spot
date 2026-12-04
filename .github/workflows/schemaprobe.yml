@@ -1,6 +1,9 @@
 name: schemaprobe
 # Anonymous, read-only existence check of production schema objects (status codes only). By hand only.
 on:
+  push:
+    branches: [vanguard-reconciliation]
+    paths: [schemaprobe.mjs, .github/workflows/schemaprobe.yml]
   workflow_dispatch:
     inputs:
       tables:
@@ -24,6 +27,6 @@ jobs:
         env:
           SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co
           SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
-          PROBE_TABLES: ${{ github.event.inputs.tables }}
-          PROBE_FUNCTIONS: ${{ github.event.inputs.functions }}
+          PROBE_TABLES: ${{ github.event.inputs.tables || 'external_account_connections,candidate_knowledge,application_evidence,panel_summary,member_setup,no_such_table_probe' }}
+          PROBE_FUNCTIONS: ${{ github.event.inputs.functions || 'urgent_notices_live,archive_name_pattern,audit_past_applications,is_active_member,no_such_fn_probe' }}
         run: node schemaprobe.mjs
