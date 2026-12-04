@@ -451,7 +451,11 @@ export async function open(fetchImpl = fetch, { timeoutMs = 30_000, pause = (ms)
       await hello();
       result = await ask();
     }
-    if (result?.isError) throw new ZipStop("the tool answered with an error", { status: 200, outcome: "error" });
+    if (result?.isError) {
+      // What the tool itself said (its first words), so a wrong field can be told from a refusal.
+      const said = (result?.content ?? []).filter((c) => c?.type === "text").map((c) => String(c.text)).join(" ").replace(/\s+/g, " ").trim().slice(0, 160);
+      throw new ZipStop(`the tool answered with an error${said ? `: ${said}` : ""}`, { status: 200, outcome: "error" });
+    }
     return result;
   };
   return { tool, tools: tools.map((t) => String(t?.name ?? "")), version, call, calls: () => calls };

@@ -60,7 +60,15 @@ async function probe(name, endpoint) {
   const args = argsFor(mcp.tool.inputSchema, { title: "customer service representative", where: "Trenton, NJ", radius: 40, days: 30, offset: 0 });
   console.log(`${name}: search tool ${mcp.tool.name}; asked with fields ${Object.keys(args).join(", ") || "(none mapped)"}`);
   let result;
-  try { result = await mcp.call(args); } catch (e) { console.log(`${name}: search refused: ${String(e?.message ?? e).slice(0, 160)}`); return; }
+  try { result = await mcp.call(args); } catch (e) {
+    console.log(`${name}: search refused: ${String(e?.message ?? e).slice(0, 220)}`);
+    // Once more with only what a search must have (its required fields, then a place): a wrong optional field is
+    // told apart from a refusal.
+    const req = new Set(mcp.tool.inputSchema?.required ?? []);
+    const slim = Object.fromEntries(Object.entries(args).filter(([k]) => req.has(k) || /location|where|city/i.test(k)));
+    try { result = await mcp.call(slim); console.log(`${name}: asked again with ${Object.keys(slim).join(", ")}: answered`); }
+    catch (e2) { console.log(`${name}: asked again with ${Object.keys(slim).join(", ")}: ${String(e2?.message ?? e2).slice(0, 220)}`); return; }
+  }
   const jobs = jobsIn(result);
   const fields = {}, dest = {}, ages = [];
   for (const j of jobs) {
