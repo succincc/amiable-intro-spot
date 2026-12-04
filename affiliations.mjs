@@ -55,7 +55,7 @@ export function affiliationsText({ employers = [], others = "unsure" } = {}) {
  * The answer to "does a relative or household member work for this employer?": { answer, why } or null (the person's).
  * `same(a, b)`: whether two employer names are one (answerpath.mjs sameFirm).
  */
-export function relativeAt(company, aff, same) {
+export function relativeAt(company, aff, same, near = nearAlias) {
   const name = clean(company);
   if (!aff || !name) return null;
   const normName = normalizeEmployerAlias(name);
@@ -65,6 +65,19 @@ export function relativeAt(company, aff, same) {
     return Boolean(normE && normName && normE.length >= 3 && normE === normName);
   });
   if (on) return { answer: "Yes", why: "the person listed this employer among those where a relative or household member works" };
+  // Vanguard release review (R1): a listed employer that may be this one under a longer or shorter name ("Wells Fargo"
+  // and "Wells Fargo Bank"), or one of its family, is not proof of identity, and never a "No" either: the person's.
+  const close = aff.employers.some((e) => { try { return nearAlias(e, name) || (typeof near === "function" && near(e, name)); } catch { return true; } });
+  if (close) return null;
   if (aff.others === "none") return { answer: "No", why: "the person said they know of no relative or household member at an employer they did not list" };
   return null;
+}
+
+/** Whether two employer names may be one under a longer or shorter writing: one's words open the other's. Pure. */
+export function nearAlias(a, b) {
+  const wa = normalizeEmployerAlias(a).split(" ").filter(Boolean);
+  const wb = normalizeEmployerAlias(b).split(" ").filter(Boolean);
+  if (!wa.length || !wb.length) return false;
+  const [s, l] = wa.length <= wb.length ? [wa, wb] : [wb, wa];
+  return s.join("").length >= 2 && s.every((w, i) => l[i] === w);
 }

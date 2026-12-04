@@ -880,6 +880,31 @@ const optionsOf = (v: unknown): string[] =>
  * The questions one person's parked postings are waiting on, most blocking
  * first. Only what the person was asked comes back; nothing is answered.
  */
+/**
+ * history.mjs's one-time confirmation, as the panel reads it: the standing answer "employers not on your resume"
+ * ("none", or "none other: A; B") confirms the history complete with those exceptions, from the time it was given.
+ * "Not sure", a bare list or nothing confirms nothing. Mirrors affiliations.mjs affiliationsOf. Pure.
+ */
+export function confirmedHistory(
+  profile: Record<string, unknown> | null,
+): { employers: string[]; at: string } | null {
+  const raw = (profile?.["standing_answers"] ?? null) as Record<string, { value?: unknown; at?: unknown }> | null;
+  const e = raw && typeof raw === "object" && !Array.isArray(raw) ? raw["unlisted_employers"] : null;
+  const clean = (v: unknown) => String(v ?? "").replace(/[\u0000-\u001f<>{}]/g, " ").replace(/\s+/g, " ").trim();
+  const t = clean(e?.value);
+  const at = clean(e?.at);
+  if (!t || !at || !Number.isFinite(Date.parse(at))) return null;
+  if (/^(none|none that i know of|no|nobody|no one)\.?$/i.test(t)) return { employers: [], at };
+  const m = t.match(/^none other\s*:\s*(.*)$/i);
+  if (!m) return null;
+  const employers = (m[1] ?? "")
+    .split(/\s*;\s*|\s*\n\s*/)
+    .map(clean)
+    .filter((x) => x.replace(/[^a-z0-9]/gi, "").length >= 2)
+    .slice(0, 40);
+  return { employers, at };
+}
+
 export function buildQuestionnaire(input: {
   jobs: WaitingJob[];
   answers: AnswerRow[];
@@ -891,9 +916,21 @@ export function buildQuestionnaire(input: {
   /** When the person answered each statement (review_marks.at), where known. */
   statementTimes?: Record<string, string>;
 }): Questionnaire {
-  const profile = input.profile;
-  const statements = input.statements ?? {};
-  const statementTimes = input.statementTimes ?? {};
+  // Vanguard release review: the history confirmed once with its exceptions (history.mjs) settles here what it settles
+  // in the engine: the statement resume_complete from the time it was given, the listed employers read as history.
+  const history = input.statements?.["resume_complete"] === "Yes" ? null : confirmedHistory(input.profile);
+  const profile = history
+    ? {
+        ...(input.profile ?? {}),
+        resume_text: [String(input.profile?.["resume_text"] ?? ""), ...history.employers].join("\n"),
+      }
+    : input.profile;
+  const statements = history
+    ? { ...(input.statements ?? {}), resume_complete: "Yes" }
+    : (input.statements ?? {});
+  const statementTimes = history
+    ? { ...(input.statementTimes ?? {}), resume_complete: history.at }
+    : (input.statementTimes ?? {});
   const held = input.held ?? [];
   const waiting = input.answers.filter((a) => blank(a.answer));
   const given = input.answers.filter((a) => !blank(a.answer) && a.confirmed === true);

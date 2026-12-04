@@ -169,6 +169,17 @@ export function sameFirm(a, b) {
 
 useSameFirm(sameFirm);
 
+/** Whether two writings may be one employer without proof (a word prefix, one family): never a Yes, and never a No. */
+export function nearFirm(a, b) {
+  const wa = firmWords(a);
+  const wb = firmWords(b);
+  if (!wa.length || !wb.length) return false;
+  const [s, l] = wa.length <= wb.length ? [wa, wb] : [wb, wa];
+  if (s.every((w, i) => l[i] === w) && joined(s).length >= 2) return true;
+  const fa = namesOf([a]).map(joined);
+  return namesOf([b]).some((n) => fa.includes(joined(n)));
+}
+
 const GENERIC_TAIL = new Set(["bank", "health", "healthcare", "financial", "services", "us", "usa", "america", "international", "global", "corporate", "worldwide", "enterprises", "systems", "technologies", "solutions"]);
 
 /** Every writing of the posting's employer a question may use: its names, its family's, and its name without a generic last word ("M&T" for "M&T Bank"). */
@@ -513,7 +524,7 @@ export function licenceNo(question, p = {}) {
 export function relativeSaid(p = {}, company = "", question = "") {
   const aff = affiliationsOf(standingOf(p)[AFFILIATIONS_KEY]?.value);
   if (aff) {
-    const r = relativeAt(company, aff, sameFirm);
+    const r = relativeAt(company, aff, sameFirm, nearFirm);
     // asr/rec3: a question that reaches the employer's companies, where the person listed employers: whether one of
     // theirs belongs to this employer's group is a corporate relationship the record may not know. Never guessed: a
     // "No" there is theirs (a "Yes" from the list stands; "none" with no list covers every employer, so it stands).
@@ -543,7 +554,7 @@ export function moreStatementAnswer(question, p = {}) {
   const company = String(p?.posting_company ?? "");
   if (asksRelatives(question, company)) return relativeSaid(p, company, question);
   // Question Zero 2.0 (contacts.mjs): relatives in the past, friends and contacts, each from its own standing list.
-  { const sc = scopedRelationAnswer(question, company, p, sameFirm); if (sc !== undefined) return sc; }
+  { const sc = scopedRelationAnswer(question, company, p, sameFirm, nearFirm); if (sc !== undefined) return sc; }
   // asr/rec3: the same question followed by "If yes, please name them" (in this field or the next): a "No" settles
   // it; a "Yes" brings the details, which are the person's.
   if (relativesThenDetails(question, company)) { const r = relativeSaid(p, company, question); return r?.answer === "No" ? r : null; }

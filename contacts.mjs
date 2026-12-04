@@ -60,13 +60,13 @@ export function relationScope(question, company = "") {
  * The answer from the person's standing lists: { answer, why } | null (the person's) | undefined (not a scoped
  * question: the caller's other readers decide). `same(a, b)`: whether two employer names are one.
  */
-export function scopedRelationAnswer(question, company = "", p = {}, same = (a, b) => String(a).toLowerCase() === String(b).toLowerCase()) {
+export function scopedRelationAnswer(question, company = "", p = {}, same = (a, b) => String(a).toLowerCase() === String(b).toLowerCase(), near = undefined) {
   const sc = relationScope(question, company);
   if (!sc) return undefined;
   const own = standingOf(p);
   const lists = sc.keys.map((key) => [key, affiliationsOf(own[key]?.value)]);
   if (lists.some(([, a]) => !a)) return null;
-  const each = lists.map(([key, a]) => [key, a, relativeAt(company, a, same)]);
+  const each = lists.map(([key, a]) => [key, a, relativeAt(company, a, same, near)]);
   const yes = each.find(([, , r]) => r?.answer === "Yes");
   if (yes) return sc.details ? null : { answer: "Yes", why: `the person listed this employer (${yes[0]})` };
   if (!each.every(([, , r]) => r?.answer === "No")) return null;

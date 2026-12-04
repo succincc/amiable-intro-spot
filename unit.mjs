@@ -11839,9 +11839,9 @@ if (process.features?.typescript) {
     [asks.map(() => true), free.map(() => null)]);
   const src = fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
   const lr = src.slice(src.indexOf("function lastResort(label, p, job) {"), src.indexOf("function lastResort(label, p, job) {") + 4000);
-  check("legalguard: defaultYesNo refuses a protected question before any rule; lastResort answers prior employment only by deducePrior and nothing else protected; no first line of a list for one",
+  check("legalguard: defaultYesNo refuses a protected question before any rule; lastResort answers prior employment only by the prior-employment deduction (deduce, with the history confirmed once) and nothing else protected; no first line of a list for one",
     [/if \(knowledgeBlocks\(label, knowCtx\(p\)\)\) return null;\n[^\n]*\n[^\n]*\n  if \(!fallbackMay\(label, p\?\.posting_company \?\? ""\)\) return null;/.test(src),
-      /const ask = protectedAsk\(l, job\?\.company \?\? p\?\.posting_company \?\? ""\);\s*if \(ask === "prior"\) \{[\s\S]{0,240}return deducePrior\(l, pp, ROLE_ROWS, HOLD\.more\.at\?\.resume_complete \?\? null\)\?\.answer \?\? null;\s*\}\s*if \(ask\) return null;/.test(lr),
+      /const ask = protectedAsk\(l, job\?\.company \?\? p\?\.posting_company \?\? ""\);\s*if \(ask === "prior"\) \{[\s\S]{0,240}return deduce\(l, pp, ROLE_ROWS, HOLD\.more\.at \?\? \{\}\)\?\.answer \?\? null;\s*\}\s*if \(ask\) return null;/.test(lr),
       src.indexOf("const ask = protectedAsk(l,") > src.indexOf("function lastResort(label, p, job) {") && src.indexOf("const ask = protectedAsk(l,") < src.indexOf("const settled = defaultYesNo(l, p);"),
       (src.match(/\?\? sub\[0\]/g) ?? []).length, (src.match(/fallbackMay\(label, job\?\.company \?\? ""\) \? sub\[0\] : null/g) ?? []).length,
       /!\/hear about\|learn about\|find \(out \)\?about\|source\|referr\/i\.test\(label\) &&\n[^\n]*\n\s*fallbackMay\(label, job\?\.company \?\? ""\)/.test(src)],
@@ -13321,7 +13321,15 @@ if (process.features?.typescript) {
     AP.relativeSaid(person("none", "Acme Parts").profile, "Acme Parts")?.answer ?? null,
     AP.askOf(Q("Acme Parts"), "Acme Parts", person(null, "Acme Parts").profile), AP.askOf(Q("Acme Parts"), "Acme Parts", person("unsure", "Acme Parts").profile),
     (() => { const r = ra.resolveQuestion("Do you have any relatives employed by Acme Parts? If yes, please give their name and relationship.", ["Yes", "No"], person("none other: Acme Parts", "Acme Parts")); return r.source === "person" ? null : r.answer; })(),
-  ], ["No", null, "No", "Yes", "No", null, "Yes", null, null, "No", null, "No", "statement:relatives", "q:do you have any relatives currently employed by this employer @acme parts", null]);
+  ], ["No", null, "No", "Yes", null, null, "Yes", null, null, "No", null, "No", "statement:relatives", "q:do you have any relatives currently employed by this employer @acme parts", null]);
+  // Vanguard release review R1: a listed employer that may be this one under a longer or shorter name, or one of its
+  // family, is never answered "No" (Vanguard's narrower identity had turned "Wells Fargo" listed into a "No" for
+  // "Wells Fargo Bank"); an employer nowhere near the list still is.
+  check("relatives: a near name on the list holds the question for the person, never a No; an unrelated employer stays No", [
+    ans("none other: Wells Fargo", "Wells Fargo Bank"), ans("none other: Acme Parts", "Acme"), ans("none other: Acme", "Beta Foods"),
+    AF.nearAlias("Wells Fargo", "Wells Fargo Bank, N.A."), AF.nearAlias("Acme", "Beta Foods"), AP.nearFirm("Acme", "Acme Parts"), AP.sameFirm("Acme", "Acme Parts"),
+    AF.relativeAt("Example Technologies Research", AF.affiliationsOf("none other: Example Technologies Inc."), AP.sameFirm, AP.nearFirm),
+  ], [null, null, "No", true, false, true, false, null]);
 }
 
 {
@@ -15436,6 +15444,57 @@ if (process.features?.typescript) {
     FG.statementFor("Non-disclosure agreement"),
     FG.statementFor("Have you signed a non-disclosure agreement?"),
   ], ["restrictive_agreement", "restrictive_agreement", null, null]);
+}
+
+{
+  // Vanguard final release verification (owner's best-fit authorization, 4 Dec 2026): routine screening questions from
+  // the member's own settings (bestfit.mjs), through the one engine, each read again before it stands; never on a
+  // remote posting or search, a part-time search, a range without 40, a split state, another zone, several conditions
+  // or a legally significant matter. And the one-time history confirmation reaches the applier's own fallbacks.
+  process.env.RESOLVEALL_IMPORT_ONLY = "1";
+  const BF = await import("./bestfit.mjs");
+  const ra = await import("./resolveall.mjs");
+  const S = { radius_miles: 40, employment_types: ["full_time"], remote_only: false };
+  const P = { state: "NJ", city: "Trenton", posting_company: "Zzyzx" };
+  const a = (q, o = {}) => BF.bestFitAnswer(q, { profile: o.profile ?? P, search: o.search === undefined ? S : o.search, posting: o.posting ?? { company: "Zzyzx", location: "Princeton, NJ" }, company: "Zzyzx" })?.answer ?? null;
+  check("best fit: time zone, hours a week, on site and hybrid from the member's own settings; commuting distance is not best fit's (commutable.mjs, measured only)", [
+    a("Are you currently within commuting distance to this work location?"), a("Do you reside in the location for this job posting or within commutable distance?"),
+    a("Which of the following U.S. time zones are you available to work in? (Select all that apply.)"), a("Are you able to work Eastern time zone hours?"),
+    a("Enter the total number of hours you prefer to work per week. Enter a number between 1 and 40."), a("Are you available to work full time?"),
+    a("Are you comfortable working on-site 5 days a week?"), a("Are you open to a hybrid schedule?"),
+  ], [null, null, "Eastern", "Yes", "40", "Yes", "Yes", "Yes"]);
+  check("best fit: never on a remote posting or search, part time, a range without 40, a split state, another zone, a distance asked, several conditions or a legal matter", [
+    a("Are you currently within commuting distance to this work location?", { search: { ...S, remote_only: true } }),
+    a("Are you currently within commuting distance to this work location?", { posting: { company: "Zzyzx", location: "Remote, US" } }),
+    a("Are you currently within commuting distance to this work location?", { search: null }),
+    a("Enter the total number of hours you prefer to work per week.", { search: { ...S, employment_types: ["full_time", "part_time"] } }),
+    a("Enter the total number of hours you prefer to work per week. Enter a number between 1 and 30."),
+    a("Which time zone are you located in?", { profile: { state: "TX" } }), a("Are you able to work Pacific time zone hours?"),
+    a("How far is your commute, in miles? Are you within commuting distance?"),
+    a("Are you within commuting distance? If not, are you willing to relocate?"),
+    a("Are you comfortable working on-site 5 days a week?", { search: { ...S, remote_only: true } }),
+    a("Are you legally authorized to work in the United States within commuting distance?"),
+  ], [null, null, null, null, null, null, null, null, null, null, null]);
+  const ctx = { profile: { ...P, resume_text: "Cashier, 2019 - 2024" }, facts: {}, roles: [], answers: [], selfid: {}, at: {}, search: S, posting: { company: "Zzyzx", location: "Princeton, NJ" } };
+  const r1 = ra.resolveQuestion("Which of the following U.S. time zones are you available to work in?", ["Eastern Time (ET)", "Central Time (CT)", "Mountain Time (MT)", "Pacific Time (PT)"], ctx);
+  const r2 = ra.resolveQuestion("Are you open to a hybrid schedule?", ["Yes", "No"], ctx);
+  const r3 = ra.resolveQuestion("Are you open to a hybrid schedule?", ["Yes", "No"], { ...ctx, search: { ...S, remote_only: true } });
+  check("best fit through the one engine: a line of the form's own list, read again before it stands; a remote-only member's stays theirs", [
+    [r1.source, r1.answer, r1.path], [r2.source, r2.answer], r3.source,
+    ra.verifyAnswer("Are you open to a hybrid schedule?", ["Yes", "No"], { source: "derived", answer: "Yes", path: "resolve:bestfit" }, { ...ctx, search: { ...S, remote_only: true } }).ok,
+  ], [["derived", "Eastern Time (ET)", "resolve:bestfit"], ["derived", "Yes"], "person", false]);
+  const src = (await import("node:fs")).readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
+  check("the one-time history confirmation reaches the applier's own prior-employment fallbacks (deduce, not deducePrior alone)", [
+    /deducePrior\(/.test(src), (src.match(/\bdeduce\((l|label|"Have you ever been employed by this employer or any of its companies\?"), p+p?, ROLE_ROWS, (HOLD\.more\.at \?\? \{\}|at)\)/g) ?? []).length,
+    /historyWithExceptions\(p\)\?\.employers\.length === 0/.test(src),
+  ], [false, 3, true]);
+  const AP = await import("./answerpath.mjs");
+  const conf = (v) => ({ posting_company: "Zzyzx Parts", resume_text: "Cashier, Acme Foods, 2019 - 2024", statements: { resume_complete: "No" }, standing_answers: { unlisted_employers: { value: v, at: "2026-12-04T00:00:00Z" } } });
+  check("history confirmed once with its exceptions: No where neither the resume nor the list names the employer; Yes where the list does; not sure, the person's", [
+    AP.deduce("Have you ever been employed by Zzyzx Parts?", conf("none"), [], {})?.answer ?? null,
+    AP.deduce("Have you ever been employed by Zzyzx Parts?", conf("none other: Zzyzx Parts"), [], {})?.answer ?? null,
+    AP.deduce("Have you ever been employed by Zzyzx Parts?", conf("unsure"), [], {})?.answer ?? null,
+  ], ["No", "Yes", null]);
 }
 
 

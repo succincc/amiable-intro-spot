@@ -130,7 +130,8 @@ import { tidyWriting, unsupportedClaims, documentCheck, requirementReport } from
 import { BOARDS, boardOf, boardOfPosting, carriedAddress, systemOf, handoffRecord, handoffNote, boardSignInWrite } from "./boardroute.mjs";
 import { mustRead, notThere, readFailedLine } from "./recordread.mjs";
 import { heldFacts, confirmedBlankFacts, factStates, factStatesLine, asVerified, statementsFrom, statementAnswer, statementFor, noteWithFacts, factOfQuestion, PERSON_TOPIC, FACT_ITEM } from "./factgate.mjs";
-import { deducePrior, statementsWithTimes, writtenSound } from "./answerpath.mjs";
+import { deduce, statementsWithTimes, writtenSound } from "./answerpath.mjs";
+import { historyWithExceptions } from "./history.mjs";
 import { answerableBack } from "./answerback.mjs";
 import { applierAnswer, applierPick, secondCondition, whyLeft } from "./resolveall.mjs";
 const WORK_LEFT = {}; // asr/rec5: why work-status rows are left on the Answers page (counts only)
@@ -7836,7 +7837,9 @@ function defaultYesNo(label, p) {
   // A resume that shows a business of the person's own running now says
   // yes; one that does not says no only where the person said it lists
   // every employer and is up to date (factgate.mjs resume_complete).
-  const complete = p?.statements?.resume_complete === "Yes";
+  // The history confirmed complete, or confirmed with no exception (history.mjs: an exception carries no dates, so
+  // one listed may be current and settles nothing here).
+  const complete = p?.statements?.resume_complete === "Yes" || historyWithExceptions(p)?.employers.length === 0;
   if (/second job|outside (business|employment|activit)|other employment|moonlight/.test(l)) {
     return /\b(owner|founder|self-employed|freelance)\b[^\n]{0,80}\b(present|current)\b/.test(resume) ? "Yes" : complete ? "No" : null;
   }
@@ -8115,11 +8118,13 @@ function lastResort(label, p, job) {
   // closure REL (legalguard.mjs): below here only defaults, resume word searches and the posting's own words; none of
   // them ever answers prior employment or a legally significant fact. Prior employment: the strict reader's own rule
   // over the person's work history and their complete-history statement (deducePrior), or the person.
+  // Vanguard release review: prior employment through deduce, so the history confirmed once with its exceptions
+  // (history.mjs, standing answer unlisted_employers) reaches this path as it reaches the pass.
   {
     const ask = protectedAsk(l, job?.company ?? p?.posting_company ?? "");
     if (ask === "prior") {
       const pp = { ...p, posting_company: p?.posting_company ?? job?.company ?? "", statements: { ...HOLD.more.said, ...(p?.statements ?? {}) } };
-      return deducePrior(l, pp, ROLE_ROWS, HOLD.more.at?.resume_complete ?? null)?.answer ?? null;
+      return deduce(l, pp, ROLE_ROWS, HOLD.more.at ?? {})?.answer ?? null;
     }
     if (ask) return null;
   }
@@ -11811,12 +11816,13 @@ function previousWorker(profile, label = "") {
   // resume_complete in the wording that asks of the larger company
   // (answerpath.mjs).
   const p = { ...profile, statements: { ...HOLD.more.said, ...(profile?.statements ?? {}) } };
-  const at = HOLD.more.at.resume_complete ?? null;
-  const own = deducePrior(label, p, ROLE_ROWS, at);
+  // Vanguard release review: through deduce, so the history confirmed once with its exceptions (history.mjs) counts.
+  const at = HOLD.more.at ?? {};
+  const own = deduce(label, p, ROLE_ROWS, at);
   if (own) return own.answer;
   // A label that does not read (a time limit, a capacity): only the "No"
   // of never having worked there at all answers it, never a "Yes".
-  const wide = deducePrior("Have you ever been employed by this employer or any of its companies?", p, ROLE_ROWS, at)?.answer ?? null;
+  const wide = deduce("Have you ever been employed by this employer or any of its companies?", p, ROLE_ROWS, at)?.answer ?? null;
   return wide === "No" || !String(label ?? "").trim() ? wide : null;
 }
 

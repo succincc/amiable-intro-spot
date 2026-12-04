@@ -64,6 +64,7 @@ import { ageAnswer as eligibilityAge, ageFrom } from "./eligibility.mjs";
 import { legalTopic, legalTopicAboutThem, workAuthFromFacts, factAsked, permitHeldAsked } from "./legaltopic.mjs";
 import { protectedAsk } from "./legalguard.mjs";
 import { plainAnswer } from "./plainrules.mjs";
+import { bestFitAnswer } from "./bestfit.mjs";
 import { intelKind } from "./knowledge.mjs";
 import { fieldAnswer, workHistoryAddressAsked, historyAddressesReady } from "./fieldanswer.mjs";
 import { historyAddressHeld } from "./historyaddress.mjs"; // asr/exe4: a previous employer's address control, any system
@@ -362,6 +363,12 @@ export function verifyAnswer(question, options = [], r = {}, ctx = {}) {
   if (r.source === "preference" && !r.compound) {
     const again = standingAnswer(question, lines, ctx.profile ?? {}, company);
     if (!again || (again.pick ?? again.answer) !== a) return { ok: false, why: "the standing answer does not read the same again" };
+  }
+  // Best fit (bestfit.mjs): read again from the member's own settings; another reading, or none, refuses it.
+  if (r.path === "resolve:bestfit") {
+    const again = bestFitAnswer(question, { profile: ctx.profile ?? {}, search: ctx.search ?? null, posting: ctx.posting ?? null, company, lines });
+    const v = again ? (again.pick ?? (lines.length ? fitAnswer(again.answer, lines, question) : again.answer)) : null;
+    if (!v || v !== a) return { ok: false, why: "the member's settings do not read the same again" };
   }
   if (r.source === "declined") {
     if (!selfIdCategory(question) || !lines.length || !(DECLINE_LINE.test(a) || declines(a)) || !lines.includes(a)) return { ok: false, why: "a decline that is not a self-identification list's own" };
@@ -787,6 +794,14 @@ function resolveLayers(question0, options = [], ctx0 = {}) {
     const pl = plainAnswer(question, p, company);
     const pick = pl ? (lines.length ? fitAnswer(pl.answer, lines, question) : pl.answer) : null;
     if (pick) r = { source: pl.source, answer: pick, ask: null, modelCalls: 0, why: pl.why };
+  }
+  // Best fit (bestfit.mjs; owner's authorization of 4 Dec 2026): routine screening questions from the member's own
+  // established preferences (search radius, employment kinds, remote setting) and the state on their profile; the
+  // same guards as the plain readings, and only once everything above has left the question to the person.
+  if ((r.source === "person" || (r.source === "generated" && !r.answer)) && !intelKind(question) && !standingAsked(question, company).length) {
+    const bf = bestFitAnswer(question, { profile: p, search: ctx.search ?? null, posting: ctx.posting ?? null, company, lines });
+    const pick = bf ? (bf.pick ?? (lines.length ? fitAnswer(bf.answer, lines, question) : bf.answer)) : null;
+    if (pick) r = { source: bf.source, answer: pick, ask: null, modelCalls: 0, why: bf.why, path: "resolve:bestfit" };
   }
   // The person's own standing answer outranks a configured default of the
   // applier's option rules; where it does not fit this list, the person.
