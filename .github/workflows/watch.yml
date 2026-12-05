@@ -259,6 +259,8 @@ jobs:
               --jq "[.workflow_runs[] | select(.id != ${RUN_ID} and .id < ${RUN_ID} and (${busy}) and ((now - (.created_at | fromdateiso8601)) < 1200))] | length" 2>/dev/null || echo 0)
           fi
           if [ "${others:-0}" -gt 0 ]; then
+            # START's first full reading while the clock runs: every member's reader now (firstread.mjs).
+            if [ "${FORCE}" = "true" ]; then node firstread.mjs || true; fi
             echo "the clock is already running (${others} other run); nothing to do."
             echo "The clock is already running; this run did nothing." >> "$GITHUB_STEP_SUMMARY"
             exit 0
@@ -335,19 +337,9 @@ jobs:
             # shellcheck disable=SC2086
             gh workflow run "$1" --repo "$REPO" $args >/dev/null 2>&1
           }
-          # TEMPORARY database-load hold (1 Dec, after the 02:02-02:57 UTC outage
-          # and Lovable's 03:30 UTC high-load notice): the heavy readers and
-          # catalogue jobs are not started until the database is verified
-          # healthy. Applying, fresh discovery, scoring, tailoring, mail and the
-          # per-system readers carry on. Empty this list to lift the hold.
-          # Restored one at a time, each after its database use is measured
-          # (2 Dec): sweep.yml first (discovery and scoring, every 4 hours).
-          # resolve.yml sixth (2 Dec, Renaissance): merged only after its one
-          # measured run on main (apply=true, max=500) answered with no 5xx
-          # and no write lost; its own cron lines stay paused, the clock
-          # starts it every six hours as listed above.
-          # natcat.yml seventh, on the same terms (apply=true, cold_in=true,
-          # max=400). The list is empty: nothing is held.
+          # Database-load hold (since the 1 Dec outage): a workflow listed here is
+          # not started until the database is verified healthy. Each was restored
+          # after its database use was measured (2 Dec). The list is empty.
           # Every entry of the list carries one line here, in this shape, or
           # the build fails (unit.mjs, clockjobs.mjs):
           #   hold: <workflow.yml> | since <YYYY-MM-DD> | <why, and what lifts it>
