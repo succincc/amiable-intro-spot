@@ -150,3 +150,36 @@ export function revokeColumns(provider: unknown): string[] | null {
   const p = PROVIDERS.find((x) => x.id === provider);
   return p ? [p.column] : null;
 }
+
+/**
+ * Tim (beta, 5 Dec 2026): "the model should be automatic, not typed; the price fields are confusing". When a member
+ * saves a paid key and has not chosen a model, prices and a monthly limit, these are set for them; all three stay
+ * changeable under Advanced. Anthropic's from its own model table (claude-api reference, cached 2026-11-03). OpenAI's
+ * pricing page could not be read from here and published figures disagree, so the higher one is used: spending is
+ * estimated from these prices, so a high estimate only ever stops a member earlier, never lets them overspend.
+ */
+export const PAID_DEFAULTS: Record<"openai" | "anthropic", { model: string; priceIn: number; priceOut: number }> = {
+  anthropic: { model: "claude-opus-5-5", priceIn: 4, priceOut: 20 },
+  openai: { model: "gpt-5.5", priceIn: 5, priceOut: 30 },
+};
+/** The monthly limit set for a member who has not chosen one (dollars). */
+export const DEFAULT_MONTHLY_USD = 5;
+
+/** What to save when a paid key is connected: the provider's defaults where the member chose nothing, or null. Pure. */
+export function autoPaidSettings(
+  provider: string,
+  cur: { model: string | null; inPerMillion: number; outPerMillion: number; monthlyUsd: number },
+): ConnectedSave | null {
+  if (provider !== "openai" && provider !== "anthropic") return null;
+  const d = PAID_DEFAULTS[provider];
+  // A model already chosen for this provider keeps its own prices; only what is missing is filled.
+  const sameProvider = cur.model ? /^claude-/.test(cur.model) === (provider === "anthropic") : false;
+  const out: ConnectedSave = {};
+  if (!cur.model || !sameProvider) Object.assign(out, { model: d.model, priceIn: d.priceIn, priceOut: d.priceOut });
+  else {
+    if (!(cur.inPerMillion > 0)) out.priceIn = d.priceIn;
+    if (!(cur.outPerMillion > 0)) out.priceOut = d.priceOut;
+  }
+  if (!(cur.monthlyUsd > 0)) out.capUsd = DEFAULT_MONTHLY_USD;
+  return Object.keys(out).length ? out : null;
+}

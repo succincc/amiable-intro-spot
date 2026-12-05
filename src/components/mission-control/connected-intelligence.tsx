@@ -26,6 +26,7 @@ import {
 import { saveAiKey, saveBackupKey } from "@/lib/aikey.functions";
 import { saveAnthropicKey, saveOpenAiKey } from "@/lib/resumemode.functions";
 import type { ConnectedView, ProviderId } from "@/lib/connected";
+import { autoPaidSettings } from "@/lib/connected";
 import { ErrorLine } from "./async-state";
 
 // Settings, "Connected Intelligence" (GENESIS, GEN-PANEL): the AI providers the
@@ -76,6 +77,27 @@ export function ConnectedIntelligence() {
 function ConnectedBody({ view }: { view: ConnectedView }) {
   const qc = useQueryClient();
   const reload = () => qc.invalidateQueries({ queryKey: ["connectedIntelligence"] });
+  const saveSettings = useServerFn(saveConnectedIntelligence);
+  // Tim (5 Dec): the model is chosen for the member. A paid key saved with no model, prices or limit gets the
+  // provider's defaults at once (connected.ts autoPaidSettings); all stay changeable under Advanced.
+  const afterSave = async (provider: ProviderId) => {
+    const auto = autoPaidSettings(provider, {
+      model: view.model ?? null,
+      inPerMillion: view.prices.inPerMillion,
+      outPerMillion: view.prices.outPerMillion,
+      monthlyUsd: view.limit.monthlyUsd,
+    });
+    if (auto) {
+      try {
+        const r = await saveSettings({ data: auto });
+        const cap = auto.capUsd ?? view.limit.monthlyUsd;
+        if (r.ok && auto.model) toast(`Ready: ${auto.model}, with a monthly limit of ${money(cap)}.`);
+      } catch {
+        /* the key is saved either way; the settings can be set under Advanced */
+      }
+    }
+    void reload();
+  };
   const paidSaved = view.providers.some((p) => p.paid && p.saved);
   return (
     <div className="space-y-8">
@@ -92,7 +114,7 @@ function ConnectedBody({ view }: { view: ConnectedView }) {
         </div>
         <ul className="space-y-3">
           {view.providers.map((p) => (
-            <ProviderRow key={p.id} provider={p} onChange={reload} />
+            <ProviderRow key={p.id} provider={p} onChange={reload} onSaved={() => void afterSave(p.id)} />
           ))}
         </ul>
         {paidSaved ? (
@@ -185,9 +207,11 @@ const SETUP: Record<ProviderId, { url: string; host: string; how: string; cost: 
 function ProviderRow({
   provider: p,
   onChange,
+  onSaved,
 }: {
   provider: ConnectedView["providers"][number];
   onChange: () => void;
+  onSaved?: () => void;
 }) {
   const saveGemini = useServerFn(saveAiKey);
   const saveGroq = useServerFn(saveBackupKey);
@@ -215,7 +239,8 @@ function ProviderRow({
       else {
         toast(`${p.label}: connected.`);
         setOpen(false);
-        onChange();
+        if (onSaved) onSaved();
+        else onChange();
       }
     } catch (e) {
       setError(e instanceof Error ? e.message : "That key could not be saved.");
@@ -439,39 +464,57 @@ function SettingsForm({
               Your paid model and limit
             </h3>
             <p className="text-sm text-muted-foreground">
-              A model whose name starts with claude- uses your Anthropic key; any other uses your
-              OpenAI key. Now: {view.paidProvider === "anthropic" ? "Anthropic" : "OpenAI"}.
+              Chosen for you:{" "}
+              {view.model ? (
+                <span className="font-medium text-foreground">{view.model}</span>
+              ) : (
+                "set when you connect a key"
+              )}{" "}
+              ({view.paidProvider === "anthropic" ? "your Anthropic key" : "your OpenAI key"}). You only set
+              how much it may spend in a month; ApplyNow stops using it at that limit and goes back to the
+              free models.
             </p>
           </div>
           <div className="grid gap-4 sm:grid-cols-2">
             <Field
-              id="ci-model"
-              label="Model name"
-              value={f.model}
-              onChange={(v) => setF({ ...f, model: v })}
-            />
-            <Field
               id="ci-cap"
-              label="Monthly limit (dollars, 0 to 500)"
+              label="Monthly limit in dollars (0 to 500)"
               value={f.capUsd}
               inputMode="decimal"
               onChange={(v) => setF({ ...f, capUsd: v })}
             />
-            <Field
-              id="ci-in"
-              label="Input price (dollars per million tokens)"
-              value={f.priceIn}
-              inputMode="decimal"
-              onChange={(v) => setF({ ...f, priceIn: v })}
-            />
-            <Field
-              id="ci-out"
-              label="Output price (dollars per million tokens)"
-              value={f.priceOut}
-              inputMode="decimal"
-              onChange={(v) => setF({ ...f, priceOut: v })}
-            />
           </div>
+          <details className="rounded-md border p-3">
+            <summary className="cursor-pointer text-sm text-muted-foreground">
+              Advanced: a different model or its prices (most people never need this)
+            </summary>
+            <div className="mt-3 grid gap-4 sm:grid-cols-2">
+              <Field
+                id="ci-model"
+                label="Model name"
+                value={f.model}
+                onChange={(v) => setF({ ...f, model: v })}
+              />
+              <Field
+                id="ci-in"
+                label="Input price (dollars per million tokens)"
+                value={f.priceIn}
+                inputMode="decimal"
+                onChange={(v) => setF({ ...f, priceIn: v })}
+              />
+              <Field
+                id="ci-out"
+                label="Output price (dollars per million tokens)"
+                value={f.priceOut}
+                inputMode="decimal"
+                onChange={(v) => setF({ ...f, priceOut: v })}
+              />
+            </div>
+            <p className="mt-2 text-xs text-muted-foreground">
+              A model whose name starts with claude- uses your Anthropic key; any other uses your OpenAI
+              key. Prices only estimate spending against your limit; your provider bills you directly.
+            </p>
+          </details>
           <div className="space-y-2">
             <div className="flex flex-wrap justify-between gap-2 text-sm">
               <span className="text-foreground">
