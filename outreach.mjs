@@ -6,16 +6,19 @@
 // the owner's Gmail.
 //
 // What it will not do:
-//   - guess an address. Only one printed on the employer's own site is used,
-//     and only at the employer's own domain.
-//   - go looking for people. A named person is written to only when the
-//     employer itself puts their address forward for hiring: in the posting
-//     ("questions to …"), or on its own site beside the words recruiter,
-//     talent acquisition, hiring or human resources. Then the note goes to
-//     them, with the careers address copied if there is one. Otherwise it
-//     goes to a role address (careers@, hr@, info@, help@) and greets nobody
-//     by name. No address is built from a name, none is taken from LinkedIn
-//     or a contact database, and it is never more than two recipients.
+//   - write anywhere but the employer's own domain. Who, in order (owner,
+//     5 Dec 2026: "find the hiring manager ... or the careers email"; see
+//     contactfind.mjs): a named hiring contact whose address the employer
+//     publishes; a named hiring contact (recruiter, talent acquisition, HR,
+//     hiring manager) found by name on the employer's own site or in the
+//     posting, at an address in the form the employer's own published
+//     addresses take (learned from a name printed beside its address there,
+//     never a guessed form); a role address it publishes (careers@, hr@,
+//     info@, help@); and, where nothing is published, careers@ at its own
+//     domain where that domain takes mail. An address that bounced before is
+//     never used again, nor a built or role address at a domain that bounced.
+//     None is taken from LinkedIn or a contact database, and it is never
+//     more than two recipients.
 //   - say anything the resume does not. The note is checked after it is
 //     written and replaced with a plain one if it fails the check.
 //   - send without the switch. The panel refuses unless follow-up emails are
@@ -40,6 +43,7 @@ import { alignToPosting } from "./ats.mjs";
 import { tailorResume, rolesText, standardResume, arrangedResume, structureResume } from "./tailor.mjs";
 import { guardLogs, hideJob } from "./quiet.mjs";
 import { isBlocked } from "./blocked.mjs";
+import { addressFor, bouncedAddresses, hasMx, hiringNamesIn, learnPattern, linksToFollow, siteGuesses, urlsInText, wikidataIdFrom, wikidataWebsite } from "./contactfind.mjs";
 
 const SUPABASE_URL = process.env.SUPABASE_URL;
 const ANON_KEY = process.env.SUPABASE_ANON_KEY;
@@ -188,8 +192,39 @@ export function hiringPersonIn(html, domain) {
   return null;
 }
 
-/** The employer's own website, from what the panel already knows of it. */
-async function employerSite(company, hints) {
+/** The employer's official website as Wikidata records it (free, no key), or null. */
+async function wikidataSite(company) {
+  try {
+    const q = new URL("https://www.wikidata.org/w/api.php");
+    q.searchParams.set("action", "wbsearchentities");
+    q.searchParams.set("search", String(company).slice(0, 80));
+    q.searchParams.set("language", "en");
+    q.searchParams.set("type", "item");
+    q.searchParams.set("limit", "5");
+    q.searchParams.set("format", "json");
+    const r = await fetch(q.toString(), { headers: { "User-Agent": UA, Accept: "application/json" }, signal: AbortSignal.timeout(8000) });
+    if (!r.ok) return null;
+    const id = wikidataIdFrom(await r.json(), company);
+    if (!id) return null;
+    const e = await fetch(`https://www.wikidata.org/wiki/Special:EntityData/${id}.json`, { headers: { "User-Agent": UA, Accept: "application/json" }, signal: AbortSignal.timeout(8000) });
+    return e.ok ? wikidataWebsite(await e.json(), id) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Whether a domain takes mail (it has mail servers), from public DNS over HTTPS. */
+async function takesMail(domain) {
+  try {
+    const r = await fetch(`https://dns.google/resolve?name=${encodeURIComponent(domain)}&type=MX`, { headers: { Accept: "application/dns-json" }, signal: AbortSignal.timeout(8000) });
+    return r.ok ? hasMx(await r.json()) : false;
+  } catch {
+    return false;
+  }
+}
+
+/** The employer's own website, from what the panel already knows of it, the posting's own links, and public records. */
+async function employerSite(company, hints, posting = "") {
   const candidates = [];
   for (const h of hints) {
     try {
@@ -199,10 +234,22 @@ async function employerSite(company, hints) {
       /* not an address */
     }
   }
-  // Its name as a .com, kept only if the page that answers names the company.
+  // The employer's own address as the posting gives it ("Learn more at www.acme.com").
+  candidates.push(...urlsInText(posting));
+  // Its official website as Wikidata records it: kept without the name check below (a record names it).
+  const official = await wikidataSite(company);
+  // Its name as a domain (.com, hyphenated, .net, .org), kept only if the page that answers names the company.
+  candidates.push(...siteGuesses(company));
   const slug = flat(company);
-  if (slug.length >= 3 && slug.length <= 30) candidates.push(`https://www.${slug}.com`);
 
+  if (official) {
+    try {
+      const home = await getPage(official);
+      return { origin: new URL(home.final).origin, home: home.text };
+    } catch {
+      /* the record's site did not answer; the others are tried */
+    }
+  }
   for (const origin of [...new Set(candidates)]) {
     try {
       const home = await getPage(origin);
@@ -217,44 +264,72 @@ async function employerSite(company, hints) {
   return null;
 }
 
-/** Look on the pages an employer puts its contact address on. */
-async function findContact(company, hints, posting = "") {
-  const where = await employerSite(company, hints);
+/** Look on the pages an employer puts its contact address and its hiring people on. */
+async function findContact(company, hints, posting = "", bounced = new Set()) {
+  const where = await employerSite(company, hints, posting);
   if (!where) return { contact: null, why: "its own website could not be found" };
   const domain = site(new URL(where.origin).hostname);
+  const bouncedHere = [...bounced].some((a) => site(a.split("@")[1] ?? "") === domain);
   let best = null;
   let person = null;
+  let named = null;
+  let form = null;
   const consider = (html, url) => {
     for (const c of contactsIn(html, domain)) {
+      if (bounced.has(c.addr)) continue;
       if (!best || c.tier < best.tier) best = { ...c, found_on: url };
     }
     if (!person) {
       const p = hiringPersonIn(html, domain);
-      if (p) person = { ...p, found_on: url };
+      if (p && !bounced.has(p.addr)) person = { ...p, found_on: url };
     }
+    if (!named) {
+      const n = hiringNamesIn(html)[0];
+      if (n) named = { ...n, found_on: url };
+    }
+    if (!form) form = learnPattern(html, domain);
   };
   // The posting itself first: a contact named there is named for this job.
   if (posting) consider(posting, where.origin + "/#posting");
   consider(where.home, where.origin);
-  for (const path of ["/careers", "/contact", "/contact-us", "/about", "/about-us", "/company/contact", "/jobs"]) {
-    if (best?.tier === 0 && person) break;
+  // The pages an employer usually keeps these on, then its own links to careers, contact, about and team pages.
+  const paths = ["/careers", "/contact", "/contact-us", "/about", "/about-us", "/company/contact", "/jobs", "/team", "/our-team", "/leadership", "/people", "/join-us", "/employment"];
+  const queue = [...paths.map((p) => where.origin + p), ...linksToFollow(where.home, where.origin, 10)];
+  const read = new Set([where.origin]);
+  for (const url of queue) {
+    if (read.size >= 18 || (best?.tier === 0 && (person || (named && form)))) break;
+    if (read.has(url)) continue;
+    read.add(url);
     try {
-      const p = await getPage(where.origin + path);
+      const p = await getPage(url);
       consider(p.text, p.final);
+      // A careers or team page's own links (a recruiter's page, "Meet the team") are read too, within the bound.
+      if (/career|job|team|people|about/i.test(url)) for (const l of linksToFollow(p.text, where.origin, 4)) if (!queue.includes(l)) queue.push(l);
     } catch {
       /* that page is not there */
     }
-    await pause(300);
+    await pause(250);
   }
+  const cc = best && best.tier <= 1 ? best.addr : null;
   if (person) {
     // The person, with the careers or front-door address copied. A help
     // desk is not copied on a note to a recruiter.
-    return {
-      contact: { addr: person.addr, tier: -1, found_on: person.found_on, first: person.first, cc: best && best.tier <= 1 ? best.addr : null },
-      why: null,
-    };
+    return { contact: { addr: person.addr, tier: -1, found_on: person.found_on, first: person.first, cc }, why: null };
   }
-  return best ? { contact: best, why: null } : { contact: null, why: `no contact address is published on ${domain}` };
+  // A named hiring contact at an address in the employer's own form (learned from a published person's address on
+  // its site), never after a note to this domain bounced.
+  if (named && form && !bouncedHere) {
+    const addr = addressFor(named.first, named.last, form, domain);
+    if (addr && !bounced.has(addr)) {
+      return { contact: { addr, tier: -2, found_on: named.found_on, first: named.first, cc: cc && cc !== addr ? cc : null, built: form }, why: null };
+    }
+  }
+  if (best) return { contact: best, why: null };
+  // Nothing published: careers@ at the employer's own domain, where the domain takes mail and nothing there bounced.
+  if (!bouncedHere && (await takesMail(domain))) {
+    return { contact: { addr: `careers@${domain}`, tier: 3, found_on: where.origin, guessed: true }, why: null };
+  }
+  return { contact: null, why: `no contact address is published on ${domain}, and it takes no mail` };
 }
 
 const words = (s) => String(s ?? "").trim().split(/\s+/).filter(Boolean).length;
@@ -471,6 +546,17 @@ if (process.env.OUTREACH_IMPORT_ONLY !== "1") {
   const doneJobs = new Set(earlier.filter((e) => e.state !== "dry").map((e) => e.job_id));
   const doneFirms = new Set(earlier.filter((e) => e.state === "sent").map((e) => flat(e.company)));
 
+  // Addresses that bounced (a mailer-daemon message in the person's own mail, the last 60 days): never used again.
+  let bounced = new Set();
+  try {
+    const from = new Date(Date.now() - 60 * 86_400_000).toISOString().slice(0, 19) + "Z";
+    const rows = (await db(`emails?select=from_addr,subject,body&received_at=gte.${encodeURIComponent(from)}&or=(from_addr.ilike.mailer-daemon*,from_addr.ilike.postmaster*)&limit=300`)) ?? [];
+    bounced = bouncedAddresses(rows);
+    if (bounced.size) console.log(`${bounced.size} address(es) bounced before; none of them, nor a built or careers@ address at their domains, is used.`);
+  } catch {
+    /* no mail read: nothing is known to have bounced */
+  }
+
   const firms = await allRows(db, "companies?select=name,careers_url").catch(() => []);
   const cands = await allRows(db, "company_candidates?select=name,careers_url,resolved_url").catch(() => []);
   const hintsFor = (company) => {
@@ -546,16 +632,17 @@ if (process.env.OUTREACH_IMPORT_ONLY !== "1") {
     }
   };
 
-  const tally = { looked: 0, address: 0, people: 0, tiers: [0, 0, 0], model: 0, template: 0, sent: 0, preview: 0, refused: 0, failed: 0 };
+  const tally = { looked: 0, address: 0, people: 0, built: 0, tiers: [0, 0, 0, 0], model: 0, template: 0, sent: 0, preview: 0, refused: 0, failed: 0 };
   for (const job of picked) {
     tally.looked++;
-    const { contact, why } = await findContact(job.company, [...hintsFor(job.company), job.url, job.apply_url].filter(Boolean), String(job.description ?? ""));
+    const { contact, why } = await findContact(job.company, [...hintsFor(job.company), job.url, job.apply_url].filter(Boolean), String(job.description ?? ""), bounced);
     if (!contact) {
       console.log(`  -- ${String(job.company).slice(0, 30)}: ${why}`);
       continue;
     }
     tally.address++;
-    if (contact.tier < 0) tally.people++;
+    if (contact.tier === -2) tally.built++;
+    else if (contact.tier < 0) tally.people++;
     else tally.tiers[contact.tier]++;
     // The page written for this posting. An application that went in before
     // each job had its own is given one now, so what is attached is for this
@@ -591,13 +678,15 @@ if (process.env.OUTREACH_IMPORT_ONLY !== "1") {
     // Greeted by first name only when the employer named the person.
     if (contact.first) note.body = note.body.replace(/^hello,/i, `Hello ${contact.first},`);
     // A person's address is not printed: this log is public.
-    const who = contact.tier < 0
-      ? `a named hiring contact${contact.cc ? `, copying ${contact.cc.split("@")[0]}@` : ""}`
-      : `${contact.addr.split("@")[0]}@`;
-    console.log(
-      `  ok ${String(job.company).slice(0, 30)}: ${who}, published on ${new URL(contact.found_on).pathname || "/"}${new URL(contact.found_on).hash === "#posting" ? " (the posting)" : ""}; ` +
-        `note of ${words(note.body)} words (${note.by})`,
-    );
+    const who = contact.tier === -2
+      ? `a named hiring contact at the employer's own address form (${contact.built})${contact.cc ? `, copying ${contact.cc.split("@")[0]}@` : ""}`
+      : contact.tier < 0
+        ? `a named hiring contact${contact.cc ? `, copying ${contact.cc.split("@")[0]}@` : ""}`
+        : `${contact.addr.split("@")[0]}@`;
+    const whereSaid = contact.guessed
+      ? "not published; the employer's domain takes mail"
+      : `${contact.tier === -2 ? "named" : "published"} on ${new URL(contact.found_on).pathname || "/"}${new URL(contact.found_on).hash === "#posting" ? " (the posting)" : ""}`;
+    console.log(`  ok ${String(job.company).slice(0, 30)}: ${who}, ${whereSaid}; note of ${words(note.body)} words (${note.by})`);
     if (MODE === "report") continue;
 
     if (!ENGINE_KEY) {

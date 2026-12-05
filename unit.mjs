@@ -16141,6 +16141,22 @@ if (process.features?.typescript) {
     /if: steps\.read\.outputs\.again == '1' && github\.ref == 'refs\/heads\/main'/.test(yml) && /echo "again=/.test(yml),
   ], [{ budget: 1500, backBudget: 600 }, true, true, ["runs", "catch_up", 403, "running", 40, 2000], [2403, "done", 100, true], true]);
   {
+    // Outreach contacts (contactfind.mjs, owner 5 Dec 2026): the hiring person by name beside a hiring role only; an
+    // address built only in a form the employer's own site shows on a real person's address; careers@ only where the
+    // domain takes mail; never a bounced address; links followed only on the employer's own site.
+    const CF = await import("./contactfind.mjs");
+    const team = `<h2>Meet our team</h2><p>Jane Doe, Talent Acquisition Manager</p><p>Contact: Mark Smith <a href="mailto:mark.smith@acme.com">mark.smith@acme.com</a> (Sales Director)</p><p>Human Resources: Equal Opportunity Employer</p>`;
+    check("outreach contacts: named hiring people, the employer's own address form, careers@ where mail is taken, bounces never reused", [
+      CF.hiringNamesIn(team).map((x) => `${x.first} ${x.last}`), CF.hiringNamesIn("Questions? Reach out to our recruiter, Priya Patel.").map((x) => x.first),
+      CF.learnPattern(team, "acme.com"), CF.learnPattern("<p>info@acme.com</p>", "acme.com"), CF.addressFor("Jane", "Doe", "first.last", "acme.com"), CF.addressFor("Jane", "Doe", "flast", "acme.com"),
+      CF.hasMx({ Answer: [{ type: 15, data: "10 mx.acme.com." }] }), CF.hasMx({ Status: 3 }),
+      [...CF.bouncedAddresses([{ from_addr: "mailer-daemon@googlemail.com", subject: "Delivery Status Notification (Failure)", body: "careers@acme.com" }, { from_addr: "jane@acme.com", subject: "Re: hello", body: "bob@acme.com" }])],
+      CF.linksToFollow(`<a href="/careers">Careers</a><a href="/menu">Menu</a><a href="https://other.com/jobs">Jobs</a>`, "https://www.acme.com"),
+      CF.urlsInText("Learn more at www.acme.com; apply at https://boards.greenhouse.io/acme or linkedin.com/company/acme"),
+      CF.ownHost("www.linkedin.com"), CF.siteGuesses("iPlay America")[0],
+    ], [["Jane Doe"], ["Priya"], "first.last", null, "jane.doe@acme.com", "jdoe@acme.com", true, false, ["careers@acme.com"], ["https://www.acme.com/careers"], ["https://www.acme.com"], false, "https://www.iplayamerica.com"]);
+  }
+  {
     // 5 Dec 2026: "Why are you leaving your current position?" is its own kind, answered looking ahead from the record.
     const PR = await import("./prose.mjs");
     const kinds = ["Why are you leaving your most recent or current position?", "Reason for leaving", "Why are you looking for a new opportunity?", "Why do you want to work at Staples?", "What is your current title?", "Were you ever terminated?"].map((q) => PR.classifyQuestion(q)?.intent ?? null);

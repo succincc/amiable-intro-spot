@@ -1059,7 +1059,7 @@ function EmailMeBlock({ initial }: { initial: Profile }) {
           }} />
           Email the employer after each application, with my resume attached
         </label>
-        <p className="text-xs text-muted-foreground">Off: nothing is sent. On: after an application goes in, a short note written for that role is sent from your gmail to the contact address the employer publishes on its own site. One per employer a month, at most 25 a day, and none where no address is published.</p>
+        <p className="text-xs text-muted-foreground">Off: nothing is sent. On: after an application goes in, a short note written for that role, with the resume made for it, is sent from your Gmail to the employer&apos;s hiring contact: a recruiter or HR person the employer&apos;s own site or the posting names, otherwise the careers or contact address it publishes, otherwise careers@ at its own domain. Only ever the employer&apos;s own domain; one per employer a month, at most 25 a day.</p>
       </div>
       {saveErr ? <ErrorLine error={saveErr} /> : null}
     </Block>
