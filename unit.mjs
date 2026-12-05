@@ -9508,7 +9508,7 @@ if (process.features?.typescript) {
     R("Previous employment with CVS Health or its affiliates", ["Yes", "No"], { standing_answers: { unlisted_employers: { value: "unsure", at: "2026-12-03T00:00:00Z" } } }, cvs), // not sure of the complete history: the owner's default does not stand
     R("Previous employment with CVS Health or its affiliates", ["Yes", "No"], { statements: { resume_complete: "Yes" } }, cvs, { at: { resume_complete: AT } }),
     R("Previous employment with CVS Health or its affiliates", ["Yes", "No"], { statements: { resume_complete: "Yes" }, resume_text: "Claims Analyst, Aetna, 2018 - 2020" }, cvs, { at: { resume_complete: AT }, roles: [{ title: "Claims Analyst", company: "Aetna", start_date: "2018-01", end_date: "2020-01" }] }),
-  ], ["Have you previously been employed by CVS Health or its affiliates?", "ask statement:resume_complete", "deduced: No", "deduced: Yes"]);
+  ], ["Have you previously been employed by CVS Health or its affiliates?", "deduced: No", "deduced: No", "deduced: Yes"]); // The owner's rule of 5 Dec 2026 (second word): previously worked here is No for every member unless the résumé, its
   check("int2: labels keep real words (hyphenated, ordinals, visas) and a word said twice in a sentence", [
     fi.cleanLabel("Are you seeking full-time employment?"), fi.cleanLabel("Will you require H-1B sponsorship?"), fi.cleanLabel("Available for 2nd shift?"),
     fi.cleanLabel("Do you have the right to work in the UK?"), fi.cleanLabel("Are you in F-1 status or J-1 status?"), fi.cleanLabel("First Name firstName"),
@@ -11539,7 +11539,9 @@ if (process.features?.typescript) {
     [items.map((i) => `${i.jobId} ${i.cls}`), items.find((i) => i.cls.includes("prior"))?.why, ra.resolvePosting(rec.jobs[0], all).answerable, r.releasable, r.blocked,
       r.lines.some((l) => /globex|vandelay|forklift|colour|sponsorship\?/i.test(l)), r.lines.some((l) => /q-[0-9a-f]{5}/.test(l)),
       bl.faultyParse("address line n address line n public-candidate-work-history-address-n-"), bl.faultyParse("first name first_name"), bl.faultyParse("enter search query q"), bl.faultyParse("Why do you want this job?")],
-    [["j1 personal: prior employment at this employer", "j1 personal: U.S. visa sponsorship", "j2 settled now: on record", "j3 one-off"], "the complete-history statement not confirmed", true, 1, 2,
+    // The owner's rule of 5 Dec 2026 (second word): previously worked here is No for every member unless the résumé, its
+  // employer's group or the member's own list names the employer; a member's "unsure" or "résumé not complete" no longer holds it.
+    [["j1 settled now: derivable", "j1 personal: U.S. visa sponsorship", "j2 settled now: on record", "j3 one-off"], null, true, 1, 2,
       false, true, "work history: a previous employer's address", "a field id read as part of the question", "a search box or the site's own control", null]);
 }
 {
@@ -11584,7 +11586,8 @@ if (process.features?.typescript) {
   check("priorfamily (ren/night): without the statement, or with the employer on the resume, a family wording stays the person's in the pass and the applier alike",
     [no("Are you a former Globex team member?", unsure(ctx(C, {}))), pa.priorFamilyAnswer("Are you a former Globex team member?", { posting_company: C, statements: {} }, [], null),
       no("Are you a former Northwind team member?", ctx("Northwind"))],
-    [null, null, no("Have you previously worked for Northwind?", ctx("Northwind")) === "No" ? "No" : no("Are you a former Northwind team member?", ctx("Northwind"))]);
+    // The pass answers No for the member who is unsure (the owner's rule of 5 Dec 2026); the family sub-rule alone still says nothing.
+    ["No", null, no("Have you previously worked for Northwind?", ctx("Northwind")) === "No" ? "No" : no("Are you a former Northwind team member?", ctx("Northwind"))]);
   check("priorfamily: never acquisitions, predecessors, legacy organizations, a government, an application, relatives, a competitor, products, an agency, an interview, a request for details or a cut-short start",
     // The owner's rule of 5 Dec 2026 (ownerrules.mjs): predecessors, acquisitions, legacy organizations, relatives, a
     // request for details after the question and a cut-short start are No where the résumé names none of the employer's;
@@ -11594,7 +11597,8 @@ if (process.features?.typescript) {
     [no("Have you ever worked for Contoso Holdings?", ctx("Contoso Holdings")), no("Have you previously worked for Northwind?", ctx("Northwind")), no("Have you ever been employed by Fabrikam or any of its companies?", ctx("Fabrikam")),
       no("Have you ever been employed by NT or any of its affiliates?", ctx("NT")), no("Have you previously been employed or contracted by Globex Inc., or any of its affiliates?", unsure(ctx(C, { resume_complete: "Yes" }, "2026-11-01T00:00:00Z"))),
       no("Have you ever been employed by Globex Inc.?", ctx(C, { resume_complete: "Yes" }, "2026-11-01T00:00:00Z")), ap.askOf("Are you a former Globex team member?", C)],
-    ["Yes", null, "Yes", null, null, "No", "statement:resume_complete"]);
+    // Fifth: an unsure member and an employer named nowhere on the record: No (the owner's rule of 5 Dec 2026).
+    ["Yes", null, "Yes", null, "No", "No", "statement:resume_complete"]);
 }
 {
   // Operation Zero Blockers (agent 1): profile fields asked as questions (fieldanswer.mjs), answer side only.
@@ -11876,7 +11880,7 @@ if (process.features?.typescript) {
       family.map((q) => raP.applierAnswer(q, { resume_text: resume, posting_company: "Globex" }, {}, roles, { said: { resume_complete: "Yes" }, at: { resume_complete: at } })).filter((a) => a === "No").length,
       family.map((q) => raP.applierAnswer(q, { resume_text: resume, posting_company: "Globex", standing_answers: { unlisted_employers: { value: "unsure", at: "2026-12-03T00:00:00Z" } } }, {}, roles, {})).filter(Boolean).length,
       never.map((q) => raP.applierAnswer(q, { resume_text: resume, posting_company: "Globex" }, {}, roles, { said: { resume_complete: "Yes" }, at: { resume_complete: at } })).filter(Boolean).length],
-    [true, 14, 0, 5]); // the owner's rule of 5 Dec 2026: of the six, only "applied before" stays unanswered
+    [true, 14, 10, 5]); // the owner's rule of 5 Dec 2026: of the six, only "applied before" stays unanswered; the family wordings are No without the statement too (second word)
 }
 // closure REL (blankscreen.mjs, phasecap.mjs): the production holds report's two largest defect classes. A screen with
 // nothing to press or type into is given its time and a reload before it is called anything, and then it is the
@@ -12879,7 +12883,7 @@ if (process.features?.typescript) {
     ans(`${Q} Will you now or in the future require for visa status?`, { ...ctx, profile: { ...ctx.profile, needs_sponsorship: null }, facts: {} }),
     ans("Will you not require sponsorship and are you authorized to work? Will you require sponsorship and are you authorized to work?"),
     ans(`${goOn}`), ans(`${goOn}`, { ...ctx, profile: { ...ctx.profile, standing_answers: { unlisted_employers: { value: "unsure", at: "2026-12-03T00:00:00Z" } } } }),
-  ], ["No", "No", null, null, "No", null]); // the follow-on wording: No under the owner's default (5 Dec 2026), the person's where they are not sure
+  ], ["No", "No", null, null, "No", "No"]); // the follow-on wording: No under the owner's default (5 Dec 2026), and for an unsure member too (second word)
   // The person's own answer to a label as it was stored (said twice and all) still stands under those words.
   {
     const said = "Are you comfortable working in a freezer? Are you comfortable in a freezer?";
@@ -14838,7 +14842,7 @@ if (process.features?.typescript) {
   const job = { id: 7, company: "Globex", status: "needs_help", help_reason: "incomplete", last_error: "Filled 9 fields, but 1 required items are still empty. Stopped before clicking: Have you previously worked for Globex?" };
   const plans = [{ job, plan: ra.resolvePosting(job, ctx) }];
   const w = Q.whatIf(plans, ctx, Q.historyComplete, ra.resolvePosting, ra.mayRelease);
-  check("qzero whatIf: the history statement settles a prior-employment stop (counted, never written); without it the posting waits", [plans[0].plan.answerable, w.postings, w.settled, w.releasable, w.items, Q.whatIf(plans, ctx, Q.historyComplete, ra.resolvePosting, ra.mayRelease, -1).read], [false, 1, 1, 1, 1, 0]);
+  check("qzero whatIf: the history statement settles a prior-employment stop (counted, never written); without it the posting waits", [plans[0].plan.answerable, w.postings, w.settled, w.releasable, w.items, Q.whatIf(plans, ctx, Q.historyComplete, ra.resolvePosting, ra.mayRelease, -1).read], [true, 0, 0, 0, 0, 0]); // the owner's rule of 5 Dec 2026: the stop is answered (No) without the statement; nothing waits on it
   const p = { country: "United States", city: "Trenton", state: "NJ" };
   check("fieldanswer: the person's own address parts; never a bare or a work history's address", [
     F.fieldAnswer("Legal Address - Country", [], p)?.answer ?? null, F.fieldAnswer("Home Address - City", [], p)?.answer ?? null,
@@ -14912,7 +14916,7 @@ if (process.features?.typescript) {
   const listNo = F.foundation(cNo.items, cNo.order, { plans: plansNo, ctx: ctxNo, resolvePosting: ra.resolvePosting, mayRelease: ra.mayRelease });
   check("foundation: under the owner's default nothing is offered for prior employment; where the person said their resume is not complete, the list of the others first, tried as none", [
     listNo.map((f) => [f.ask, f.answered, f.hypothesis?.value ?? null, f.hypothesis?.releasable ?? null]), F.foundationKept(listNo).map((k) => k.ask),
-  ], [[["standing:unlisted_employers", false, "none", 1], ["standing:drug_screen", false, "Yes", 1], ["statement:resume_complete", true, null, null]], ["standing:unlisted_employers", "standing:drug_screen"]]);
+  ], [[["standing:drug_screen", false, "Yes", 2]], ["standing:drug_screen"]]); // the owner's rule of 5 Dec 2026 (second word): prior employment waits on nothing; the list of the others is offered by the panel itself (foundation.server.ts)
 }
 
 
@@ -15518,7 +15522,7 @@ if (process.features?.typescript) {
     ask("unsure other: Globex Corporation", "Umbrella Corp", "Have you ever been employed by Umbrella Corp?"),
     ask(null, "Umbrella Corp", "Have you ever been employed by Umbrella Corp?"),
     H.historyWithExceptions({ standing_answers: { unlisted_employers: { value: "unsure", at } } }), H.historyWithExceptions({ standing_answers: { unlisted_employers: { value: "none other: A Co; B Co", at } } })?.employers,
-  ], ["Yes/Yes", "No/No", "No/No", "Yes/Yes", "No/No", "person/person", "person/person", "person/person", "person/person", null, ["A Co", "B Co"]]);
+  ], ["Yes/Yes", "No/No", "No/No", "Yes/Yes", "No/No", "person/person", "person/person", "No/No", "No/No", null, ["A Co", "B Co"]]); // unsure and nothing given: No (the owner's rule of 5 Dec 2026); a listed employer now or in a window stays the person's
 }
 {
   // cert/qz3 (owner: applications must not stall while the person is away): the clock starts the whole Resolve All
@@ -16513,7 +16517,7 @@ if (process.features?.typescript) {
     D(G, P({ statements: { resume_complete: "Yes" } }), { resume_complete: "2026-11-01T00:00:00Z" }), D(G, P({ statements: { resume_complete: "Yes" }, standing_answers: own({ unlisted_employers: "unsure" }) }), { resume_complete: "2026-11-01T00:00:00Z" }),
     AP.stemPlan("Have you ever been employed by Globex or any of its subsidi", "Globex", P(), {})?.answer ?? null, AP.stemPlan("Have you ever been employed by Globex or any of its subsidi", "Globex", P({ statements: { resume_complete: "No" } }), {})?.answer ?? null,
     ra.applierAnswer(G, P(), {}, roles, {}), ra.applierAnswer(G, P(), {}, roles, { said: { resume_complete: "No" } }),
-  ], [{ employers: [], at: AP.GROUP_WORDING_AT, assumed: true }, null, null, "No", "No", "No", null, null, "Yes", "Yes", "No", "No", null, "No", null, "No", null]);
+  ], [{ employers: [], at: AP.GROUP_WORDING_AT, assumed: true }, null, null, "No", "No", "No", null, null, "Yes", "Yes", "No", "No", null, "No", null, "No", "No"]); // last: the member's unsure no longer holds it (the owner's rule of 5 Dec 2026)
   // (b)-(d) "unsure": a relatives or contacts question is the person's for that employer (or the form's own not-sure line), never a No.
   const rel = "Do you have any relatives currently employed by Globex?";
   const R = (q, p, lines = ["Yes", "No"]) => { const r = ra.resolveQuestion(q, lines, { profile: { ...P(), ...p }, facts: {}, roles, answers: [], selfid: {}, at: {}, posting: { company: "Globex" } }); return r.source === "person" ? `ask ${r.ask}` : r.answer; };
@@ -16624,7 +16628,7 @@ if (process.features?.typescript) {
     say("If yes, please list the name and relationship of your relative."), say("If yes, please provide your dates of employment and manager."),
     say("Have you ever been employed by us?", { ...profile, standing_answers: { unlisted_employers: { value: "unsure", at: "2026-12-05T00:00:00Z" } } }),
     say("Do you have relatives working here?", { ...profile, standing_answers: { relative_employers: { value: "Pathward", at: "2026-12-05T00:00:00Z" } } }),
-  ], [tim.map(() => "No"), 0, tim.map(() => "No"), "Neither", "No, I do not", null, "N/A", "N/A", null, null]);
+  ], [tim.map(() => "No"), 0, tim.map(() => "No"), "Neither", "No, I do not", null, "N/A", "N/A", "No", null]); // the member's unsure: No (the owner's rule of 5 Dec 2026, second word); their relatives' list still wins
 }
 
 {
@@ -16705,6 +16709,27 @@ if (process.features?.typescript) {
     notBoxes.map((b) => L.linkedinOrNone(none, b)), notBoxes.map((b) => fromProfile(b, none)),
     /want === LINKEDIN_NONE && String\(type \?\? ""\)\.toLowerCase\(\) === "url"/.test(src) && /return linkedinOrNone\(p, label\) \?\? p\.linkedin_url/.test(src),
   ], [boxes.map(() => "N/A"), boxes.map(() => "N/A"), boxes.map(() => has.linkedin_url), "https://www.linkedin.com/in/lin-test-1", notBoxes.map(() => null), notBoxes.map(() => null), true]);
+}
+
+{
+  // The start date (owner, 5 Dec 2026): onboarding's Immediately, Two weeks, One month or the member's own, written as the
+  // date it comes to from the day of the application ("Two weeks" from 12/5 is 12/19); months as calendar months; the
+  // Workday questions that ask it in month, day and year boxes recognised (apply.mjs cannot be imported here: the two
+  // functions are read from it, with startdefault.mjs's own).
+  const src = (await import("node:fs")).readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
+  const SD = await import("./startdefault.mjs");
+  const fnFrom = (name) => src.match(new RegExp(`(?:export )?function ${name}\\([\\s\\S]*?\\n}\\n`))?.[0]?.replace(/^export /, "") ?? "";
+  const startDateFrom = new Function("oneMonthOut", `${fnFrom("startDateFrom")}; return startDateFrom;`)(SD.oneMonthOut);
+  const eligible = src.match(/const WORKDAY_ELIGIBLE = (\/.*\/i);/)?.[1];
+  const workdayStartQuestion = new Function("asksStart", `const WORKDAY_ELIGIBLE = ${eligible}; ${fnFrom("workdayStartQuestion")}; return workdayStartQuestion;`)(SD.asksStart);
+  const at = new Date(2026, 11, 5, 12, 0, 0);
+  const day = (d) => (d ? `${d.getMonth() + 1}/${d.getDate()}/${d.getFullYear()}` : null);
+  check("start date: Two weeks from 12/5 is 12/19, One month is 1/5, a date of the member's own as given, Immediately within days, nothing unreadable; Workday's start questions known, never a past job's dates", [
+    day(startDateFrom("Two weeks", at)), day(startDateFrom("One month", at)), day(startDateFrom("6 weeks", at)), day(startDateFrom("01/15/2027", at)),
+    day(startDateFrom("Immediately", at)), startDateFrom("whenever", at),
+    ["What is your desired start date?", "Anticipated eligibility time for employment?", "When are you available to start?", "Employment end date", "Start date of your last job"].map(workdayStartQuestion),
+    /workdayStartDates\(page, form, profile\)/.test(src),
+  ], ["12/19/2026", "1/5/2027", "1/16/2027", "1/15/2027", "12/8/2026", null, [true, true, true, false, false], true]);
 }
 
 {

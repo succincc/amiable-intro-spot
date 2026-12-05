@@ -113,6 +113,9 @@ export const UNIVERSAL_STANDING: StandingKey[] = [
 
 export const UNIVERSAL_FOUNDATION: { ask: string; label: string }[] = [
   ...UNIVERSAL_STANDING.map((k) => ({ ask: `standing:${k}`, label: STANDING[k].label })),
+  // Owner, 5 Dec 2026: "Desired start date ... default to buttons like immediately, two weeks, one month, other";
+  // the applier writes the date it comes to from the day of the application (apply.mjs startDateFrom).
+  { ask: "profile:earliest_start", label: "When could you start a new job?" },
   {
     ask: "profile:date_of_birth",
     label:
@@ -179,7 +182,12 @@ export function withUniversal(
   items: FoundationItem[],
   answered: Map<string, number>,
   dobOnFile: boolean,
-  { selfId = true, chosen = new Set<string>() }: { selfId?: boolean; chosen?: Set<string> } = {},
+  {
+    selfId = true,
+    chosen = new Set<string>(),
+    startOnFile = false,
+    askOthers = false,
+  }: { selfId?: boolean; chosen?: Set<string>; startOnFile?: boolean; askOthers?: boolean } = {},
 ): FoundationItem[] {
   const have = new Set(items.map((i) => i.ask));
   const more = UNIVERSAL_FOUNDATION.filter(
@@ -189,7 +197,8 @@ export function withUniversal(
       !answered.has(u.ask) &&
       !chosen.has(u.ask) &&
       !(u.ask.startsWith("selfid:") && !selfId) &&
-      !(u.ask === "profile:date_of_birth" && dobOnFile),
+      !(u.ask === "profile:date_of_birth" && dobOnFile) &&
+      !(u.ask === "profile:earliest_start" && startOnFile),
   ).map((u) => ({
     ask: u.ask,
     label: u.label,
@@ -200,6 +209,12 @@ export function withUniversal(
     answeredSincePass: false,
     universal: true,
   }));
+  // Owner's rule of 5 Dec 2026: "previously worked here" is No unless the résumé names the employer. A member who said
+  // their résumé does NOT list every employer is asked, once, for the others, so none of them is ever answered No.
+  const others = "standing:unlisted_employers";
+  if (askOthers && !have.has(others) && !answered.has(others) && !more.some((m) => m.ask === others)) {
+    more.unshift({ ask: others, label: "Employers you have worked for that are NOT on your resume", postings: 0, releases: 0, measured: false, atLeast: true, answeredSincePass: false, universal: true });
+  }
   return [...items, ...more];
 }
 
@@ -216,6 +231,8 @@ export async function readFoundation(db: Db): Promise<FoundationState> {
     import("@/lib/review.server").then(({ selfIdAsked }) => selfIdAsked(db)).catch(() => false),
   ]);
   let dobOnFile = false;
+  let startOnFile = false;
+  let askOthers = false;
   let chosen = new Set<string>();
   let profileRead = false;
   // Unread, the owner's default stands (most members said nothing): the history is taken as settled.
@@ -223,11 +240,12 @@ export async function readFoundation(db: Db): Promise<FoundationState> {
   try {
     const { data: prof } = await db
       .from("profile")
-      .select(`date_of_birth, standing_answers, ${SELFID_FIELDS.join(", ")}`)
+      .select(`date_of_birth, earliest_start, standing_answers, ${SELFID_FIELDS.join(", ")}`)
       .limit(1)
       .maybeSingle();
-    const row = (prof ?? null) as ({ date_of_birth?: unknown; standing_answers?: unknown } & Record<string, unknown>) | null;
+    const row = (prof ?? null) as ({ date_of_birth?: unknown; earliest_start?: unknown; standing_answers?: unknown } & Record<string, unknown>) | null;
     dobOnFile = Boolean(String(row?.date_of_birth ?? "").trim());
+    startOnFile = Boolean(String(row?.earliest_start ?? "").trim());
     chosen = selfIdChosen(row, answered);
     profileRead = row !== null;
     const { data: marks } = await db
@@ -243,13 +261,15 @@ export async function readFoundation(db: Db): Promise<FoundationState> {
         ? { resume_complete: "No" }
         : {};
     historySettled = confirmedHistory({ standing_answers: row?.standing_answers ?? null }, statements) !== null;
+    const listed = (row?.standing_answers as { unlisted_employers?: { value?: unknown } } | null)?.unlisted_employers?.value;
+    askOthers = statements["resume_complete"] === "No" && !String(listed ?? "").trim();
   } catch {
     dobOnFile = false;
   }
   const asked = (items: FoundationItem[]) =>
     items.filter((i) => foundationAsked(i.ask, { dobOnFile, historySettled }));
   // Unread, a self-identification choice may be on file: none is asked rather than one asked twice.
-  const opts = { selfId: selfId && profileRead, chosen };
+  const opts = { selfId: selfId && profileRead, chosen, startOnFile, askOthers };
   if (!newest) return { ready: true, at: null, items: asked(withUniversal([], answered, dobOnFile, opts)) };
   return {
     ready: true,

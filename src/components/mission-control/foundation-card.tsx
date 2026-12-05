@@ -20,7 +20,7 @@ import { RelativesCard } from "./relatives-card";
 import type { ItemSaveStatus } from "./review-answer-state";
 import { shouldAutosave } from "./review-card-state";
 
-const LIST_KEYS = new Set(["relative_employers", "relative_former_employers", "contact_employers"]);
+const LIST_KEYS = new Set(["relative_employers", "relative_former_employers", "contact_employers", "unlisted_employers"]);
 
 function releasesText(item: FoundationItem): string {
   if (item.releases <= 0) return "Helps future applications";
@@ -195,13 +195,16 @@ export function FoundationCard() {
   }
 
   /** A profile field saved through the profile itself (as Settings does), then confirmed as theirs. */
-  async function handleProfile(ask: string, field: "citizenship" | "date_of_birth", value: string) {
+  async function handleProfile(ask: string, field: "citizenship" | "date_of_birth" | "earliest_start", value: string) {
     const v = value.trim();
     if (statusByAsk[ask] === "saving" || !v) return;
     retryRef.current[ask] = () => void handleProfile(ask, field, v);
     setStatusByAsk((c) => ({ ...c, [ask]: "saving" }));
     try {
-      const { error } = await supabase.from("profile").update(field === "citizenship" ? { citizenship: v } : { date_of_birth: v }).eq("id", 1);
+      const { error } = await supabase
+        .from("profile")
+        .update(field === "citizenship" ? { citizenship: v } : field === "earliest_start" ? { earliest_start: v } : { date_of_birth: v })
+        .eq("id", 1);
       if (error) {
         fail(ask, error.message);
         return;
@@ -313,8 +316,13 @@ export function FoundationCard() {
                       <RelativesCard
                         hideId
                         heading={null}
+                        {...(key === "unlisted_employers"
+                          ? { note: "Asked once. An employer on your resume or on this list is never answered No. Every other employer's \"have you worked here before\" is answered No." }
+                          : {})}
                         listLabel={
-                          key === "contact_employers"
+                          key === "unlisted_employers"
+                            ? "Employers you have worked for that are NOT on your resume, one per line"
+                            : key === "contact_employers"
                             ? "Employers where your friends or contacts work, one per line"
                             : key === "relative_former_employers"
                               ? "Employers where a relative or a member of your household worked in the past, one per line"
@@ -368,6 +376,8 @@ export function FoundationCard() {
                 />
               ) : item.ask === "profile:citizenship" ? (
                 <CitizenshipEditor status={status} onSave={(v) => void handleProfile(item.ask, "citizenship", v)} onRetry={onRetry} />
+              ) : item.ask === "profile:earliest_start" ? (
+                <StartDateEditor status={status} onSave={(v) => void handleProfile(item.ask, "earliest_start", v)} onRetry={onRetry} />
               ) : item.ask === "profile:date_of_birth" ? (
                 <DateOfBirthEditor status={status} onSave={(v) => void handleProfile(item.ask, "date_of_birth", v)} onRetry={onRetry} />
               ) : item.ask.startsWith("statement:") || item.ask.startsWith("fact:") || item.ask.startsWith("selfid:") ? (
@@ -496,6 +506,42 @@ function CitizenshipEditor({ status, onSave, onRetry }: { status: ItemSaveStatus
 }
 
 /** Date of birth as a date, kept as MM/DD/YYYY (the profile's form). Never typed into an application. */
+/**
+ * When the member could start (owner, 5 Dec 2026): Immediately, Two weeks, One month, or their own date or length of
+ * time. Each application gets the date it comes to from the day it is sent ("Two weeks" from 12/5 is 12/19).
+ */
+export const START_CHOICES = ["Immediately", "Two weeks", "One month"] as const;
+function StartDateEditor({ status, onSave, onRetry }: { status: ItemSaveStatus; onSave: (v: string) => void; onRetry: () => void }) {
+  const [picked, setPicked] = useState<string | null>(null);
+  const [other, setOther] = useState(false);
+  const [text, setText] = useState("");
+  const saveOther = () => { const v = text.trim(); if (v && status !== "saving") onSave(v); };
+  return (
+    <div className="space-y-2">
+      <div role="group" aria-label="When could you start a new job?" className="flex flex-wrap gap-2">
+        {START_CHOICES.map((c) => (
+          <Button key={c} type="button" variant={picked === c && !other ? "default" : "outline"} aria-pressed={picked === c && !other}
+            disabled={status === "saving"} className="min-h-11"
+            onClick={() => { setOther(false); setPicked(c); onSave(c); }}>
+            {c}
+          </Button>
+        ))}
+        <Button type="button" variant={other ? "default" : "outline"} aria-pressed={other} disabled={status === "saving"} className="min-h-11"
+          onClick={() => { setOther(true); setPicked(null); }}>
+          Other
+        </Button>
+      </div>
+      {other ? (
+        <Input aria-label="Your start date or notice" placeholder="A date (01/15/2027) or a time (6 weeks)" value={text} className="min-h-11"
+          onChange={(e) => setText(e.target.value)} onBlur={saveOther}
+          onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); saveOther(); } }} />
+      ) : null}
+      <p className="text-xs text-muted-foreground">Each application gets the actual date: "Two weeks" chosen on 12/5 is written as 12/19.</p>
+      <ItemStatusLine status={status} onRetry={onRetry} />
+    </div>
+  );
+}
+
 function DateOfBirthEditor({ status, onSave, onRetry }: { status: ItemSaveStatus; onSave: (v: string) => void; onRetry: () => void }) {
   const [iso, setIso] = useState("");
   const asProfile = (v: string) => {

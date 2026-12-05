@@ -13,9 +13,11 @@ export function RelativesCard({
   initialEditing = false,
   heading = "Relatives and household members at employers",
   listLabel = "Employers where a relative or a member of your household works, one per line",
+  note = "Asked once. An employer on your list is answered Yes. Another employer is answered No only if you chose None that I know of. Not sure means each employer's own question comes to you.",
 }: {
   heading?: string | null;
   listLabel?: string;
+  note?: string;
   value: string | null;
   ready: boolean;
   onSave: (text: string) => Promise<void>;
@@ -74,7 +76,7 @@ export function RelativesCard({
         </div>
       )}
       {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
-      <p className="text-xs text-muted-foreground">Asked once. An employer on your list is answered Yes. Another employer is answered No only if you chose None that I know of. Not sure means each employer's own question comes to you.</p>
+      <p className="text-xs text-muted-foreground">{note}</p>
     </div>
   );
 }

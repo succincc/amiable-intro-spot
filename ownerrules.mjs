@@ -3,7 +3,8 @@
 // Default it to NO on every single user and résumé and never show that question again"; "Do your relatives work at
 // XYZ: default to NO on every question like this, or anything about family").
 //
-//   1. Earlier or current employment at an employer the résumé and work history do not name: "No". Where the
+//   1. Earlier or current employment at an employer the résumé and work history do not name: "No", for every member
+//      ("unless it states on resume", owner, 5 Dec 2026: a member's "unsure" no longer holds it back). Where the
 //      employer, or any word of its name, does appear there, this says nothing (the engine's own rules answer a
 //      "Yes" from the work history; anything less certain stays the person's).
 //   2. Relatives, family, household members, a close personal relationship, or anyone the person knows at the
@@ -19,6 +20,7 @@
 import { startAnswer, START_RULE_WHY } from "./startdefault.mjs";
 import { termsKind } from "./formintel.mjs";
 import { coveredByConsentAll } from "./consentall.mjs";
+import { mayName } from "./employerfamily.mjs";
 
 const norm = (s) => String(s ?? "").toLowerCase().replace(/&/g, " and ").replace(/[’']/g, "").replace(/[^a-z0-9]+/g, " ").replace(/\s+/g, " ").trim();
 
@@ -148,7 +150,13 @@ function ownWord(profile = {}, key) {
   const v = String((e && typeof e === "object" ? e.value : e) ?? "").trim().toLowerCase();
   return v && !/^(none|none that i know of|no|nobody|no one)\.?$/.test(v) ? v : null;
 }
-const PRIOR_OWN = (p) => ownWord(p, "unlisted_employers") || p?.statements?.resume_complete === "No";
+// Owner's rule (5 Dec 2026, second word): "Previously worked here is automatically no for all users unless it states on
+// resume." A member's "unsure", or a statement that the résumé leaves employers out, no longer holds the question back;
+// an employer the member LISTED themselves (Question Zero: "none other: A; B") counts as stated, like the résumé.
+const LISTED = (p) => {
+  const v = ownWord(p, "unlisted_employers");
+  return !v || /^unsure\b/.test(v) ? "" : v.replace(/^none other\s*:?\s*/, "");
+};
 const FAMILY_OWN = (p) => ownWord(p, "relative_employers") || ownWord(p, "relative_former_employers") || ownWord(p, "contact_employers") || p?.statements?.relatives === "Yes";
 
 const RELATIVES = /\b(relatives?|family members?|immediate family|household members?|members? of (your|my) (family|household)|in ?laws?|spouse|spouses|domestic partner|significant other|your family|in your family|my family)\b/;
@@ -255,14 +263,17 @@ export function ownerRuleAnswer(question, { profile = {}, roles = [], company = 
     const a = ref.followUp ? (lines.length ? noLine(lines, NA_LINE) : "N/A") : lines.length ? noLine(lines) : "No";
     return a ? { answer: a, rule: "referral", why: "the owner's rule (5 Dec 2026): ApplyNow found this posting itself, so no one at the employer referred the member unless they say so" } : null;
   }
-  if (PRIOR_OWN(profile) && (priorFollowUp(question) || priorEmploymentNames(question, co))) return null;
   if (priorFollowUp(question)) {
     const a = lines.length ? noLine(lines, NA_LINE) : "N/A";
     return a ? { answer: a, rule: "prior", why: "the owner's rule (5 Dec 2026): no earlier employment at this employer, so no details to give" } : null;
   }
   const names = priorEmploymentNames(question, co);
   if (names) {
-    if (names.some((n) => namedOnRecord(n, profile?.resume_text ?? "", roles))) return null;
+    // "Unless it states on resume": the résumé, the work history and the employers the member listed, read with the
+    // employer's own group (Giant Food is Ahold Delhaize), its initials and short forms (employerfamily.mjs mayName,
+    // any doubt counts): any of them there, and this rule says nothing (the engine's own rules answer a Yes).
+    const stated = `${profile?.resume_text ?? ""}\n${LISTED(profile)}\n${(roles ?? []).map((r) => r?.company ?? "").join("\n")}`;
+    if (names.some((n) => namedOnRecord(n, stated, roles) || mayName(stated, n))) return null;
     const a = lines.length ? noLine(lines) : "No";
     return a ? { answer: a, rule: "prior", why: "the owner's rule (5 Dec 2026): the résumé and work history name every employer, and this one is not among them" } : null;
   }

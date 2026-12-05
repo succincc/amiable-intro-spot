@@ -22,7 +22,7 @@ import { nationalPhone, dialCountryIndex } from "./phone.mjs";
 import { LEAVE_BLANK, requiredByLabel, askOnlyMandatory } from "./leaveblank.mjs";
 import { basisAnswer } from "./basis.mjs";
 import { employmentAnswer, employmentBox } from "./employmentrows.mjs";
-import { oneMonthOut } from "./startdefault.mjs";
+import { oneMonthOut, asksStart } from "./startdefault.mjs";
 import { ownerRuleAnswer } from "./ownerrules.mjs";
 import { withResumeLinkedin, linkedinOrNone, LINKEDIN_NONE } from "./linkedinlink.mjs";
 import { login, memberActAs, ownerRound, signInEmail } from "./enginecreds.mjs";
@@ -1335,7 +1335,9 @@ function startDateFrom(text, now = new Date()) {
   const rel = t.match(/\b(\d{1,2}|a|an|one|two|three|four|five|six|eight)\s*-?\s*(day|week|month)s?\b/);
   if (rel) {
     const n = Number(rel[1]) || NUM[rel[1]] || 2;
-    const per = rel[2] === "day" ? 1 : rel[2] === "week" ? 7 : 30;
+    // Months as calendar months (onboarding's "One month" from 5 Dec is 5 Jan), as the owner's one-month rule counts them.
+    if (rel[2] === "month") { let d = new Date(now.getTime()); for (let i = 0; i < Math.min(n, 6); i++) d = oneMonthOut(d); return d; }
+    const per = rel[2] === "day" ? 1 : 7;
     return new Date(now.getTime() + Math.min(n * per, 180) * DAY);
   }
   if (/\b(immediate(ly)?|asap|right away|now|any ?time)\b/.test(t)) return new Date(now.getTime() + 3 * DAY);
@@ -7004,6 +7006,57 @@ async function workdayAvailability(page, form) {
  * person's own and the date is today's: both are filled here, once, and
  * only inside the signing block of that screen. Nothing else is answered.
  */
+/**
+ * A Workday question asking when the person could start ("What is your desired start date?", "Anticipated eligibility
+ * time for employment?"), drawn as month, day and year boxes whose own labels say only "Month", "Day", "Year" (5 Dec
+ * 2026: left empty on a beta tester's forms). Pure.
+ */
+const WORKDAY_ELIGIBLE = /\beligib\w*\b[^?]{0,30}\b(employment|start|work)\b|\b(time|date) (of|for) (eligibility|availability)\b/i;
+export function workdayStartQuestion(label) {
+  return asksStart(label) || WORKDAY_ELIGIBLE.test(String(label ?? ""));
+}
+
+/**
+ * Those boxes typed with the member's own start (onboarding: Immediately, Two weeks, One month, or their own date) as
+ * the date it comes to from today; with none, the owner's rule: one month from today. Only empty boxes are typed.
+ */
+async function workdayStartDates(page, form, profile) {
+  if (!/myworkday(jobs|site)?\.com$/i.test(hostOf(page.url()) ?? "")) return 0;
+  const blocks = await form.$('[data-automation-id^="formField-"]').catch(() => []);
+  let filled = 0;
+  for (const b of blocks.slice(0, 60)) {
+    const about = await b
+      .evaluate((n) => ({
+        label: (n.querySelector("label, legend")?.innerText || "").replace(/\*/g, "").replace(/\s+/g, " ").trim(),
+        parts: n.querySelectorAll('[data-automation-id^="dateSection"][data-automation-id$="-input"], [id*="dateSectionMonth-input"], [id*="dateSectionDay-input"], [id*="dateSectionYear-input"]').length,
+      }))
+      .catch(() => null);
+    if (!about || about.parts < 2 || !workdayStartQuestion(about.label)) continue;
+    const when = startDateFrom(profile?.earliest_start) ?? (String(profile?.earliest_start ?? "").trim() ? null : oneMonthOut());
+    if (!when) continue;
+    let typed = 0;
+    for (const [part, value] of [["Month", when.getMonth() + 1], ["Day", when.getDate()], ["Year", when.getFullYear()]]) {
+      const box = await b.$(`[data-automation-id="dateSection${part}-input"], [id$="dateSection${part}-input"]`).catch(() => null);
+      if (!box) continue;
+      const held = String((await box.inputValue().catch(() => "")) || (await box.getAttribute("aria-valuenow").catch(() => "")) || "").trim();
+      if (held) continue;
+      await box.click({ force: true, timeout: 3000 }).catch(lost("start date press"));
+      await page.keyboard.type(String(value), { delay: 40 }).catch(lost("start date box"));
+      if (!String((await box.inputValue().catch(() => "")) || "").trim()) {
+        await box.fill(String(value)).catch(lost("start date box"));
+        await box.dispatchEvent("change").catch(() => {});
+      }
+      if (String((await box.inputValue().catch(() => "")) || "").trim()) typed++;
+    }
+    if (typed) {
+      filled++;
+      const p2 = (x) => String(x).padStart(2, "0");
+      console.log(`    workday: a start-date question given ${p2(when.getMonth() + 1)}/${p2(when.getDate())}/${when.getFullYear()} (${typed} box(es))`);
+    }
+  }
+  return filled;
+}
+
 async function workdaySigning(page, form, profile) {
   if (!/myworkday(jobs|site)?\.com$/i.test(hostOf(page.url()) ?? "")) return 0;
   const blocks = await form
@@ -12130,7 +12183,12 @@ function previousWorker(profile, label = "") {
   // A label that does not read (a time limit, a capacity): only the "No"
   // of never having worked there at all answers it, never a "Yes".
   const wide = deduce("Have you ever been employed by this employer or any of its companies?", p, ROLE_ROWS, at)?.answer ?? null;
-  return wide === "No" || !String(label ?? "").trim() ? wide : null;
+  if (wide === "No" || (wide && !String(label ?? "").trim())) return wide;
+  // The owner's rule (5 Dec 2026): "No" for every member unless the résumé names the employer (ownerrules.mjs); a box
+  // whose own words do not read is asked as the question Workday puts there, of this employer.
+  const company = String(profile?.posting_company ?? "").trim();
+  const asked = /\b(work|employ|previous)/i.test(String(label ?? "")) ? String(label) : company ? `Have you previously worked for ${company}?` : "";
+  return asked ? ownerRuleAnswer(asked, { profile: p, roles: ROLE_ROWS, company, lines: [] })?.answer ?? wide : wide;
 }
 
 /**
@@ -12707,6 +12765,7 @@ async function applyToJobOnce(context, job, profile, answers) {
       if (/myworkdayjobs\.com$|myworkdaysite\.com$/i.test(hostOf(page.url()) ?? "")) {
         filled += await workdayWorkHistory(page, form, profile).catch(() => 0);
         filled += await workdaySigning(page, form, profile).catch(() => 0);
+        filled += await workdayStartDates(page, form, profile).catch(() => 0);
       }
 
       const controls = await form.$$("input, select, textarea");
