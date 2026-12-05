@@ -16237,7 +16237,6 @@ if (process.features?.typescript) {
   {
     // Work style (owner, 5 Dec 2026): personality questionnaires answered only from the member's own description.
     const WS = await import("./workstyle.mjs");
-    const X = await import("./assessexec.mjs");
     const fs = await import("node:fs");
     const ts = fs.readFileSync(new URL("./src/lib/workstyle.ts", import.meta.url), "utf8");
     const panel = [...ts.matchAll(/^  \["([a-z_]+)", "([^"]+)"\],$/gm)].map((m) => [m[1], m[2]]);
@@ -16248,14 +16247,20 @@ if (process.features?.typescript) {
       JSON.stringify(panel) === JSON.stringify(WS.TRAITS), WS.TRAITS.length,
       Boolean(style), WS.workStyleOf(few), WS.workStyleOf(all(undefined)),
       ["Future Oriented", "Shy", "I am organized", "Detail-Oriented", "Big Thinker", "I enjoy solving puzzles"].map(WS.traitOf),
-      X.styleOption({ label: "I am organized", options: ["Strongly disagree", "Disagree", "Neutral", "Agree", "Strongly agree"] }, { organized: "me" }),
-      X.styleOption({ label: "I am organized", options: ["Strongly disagree", "Disagree", "Neutral", "Agree", "Strongly agree"] }, { organized: "not_me" }),
-      X.styleOption({ label: "I like puzzles", options: ["Strongly disagree", "Strongly agree"] }, { organized: "me" }),
-      X.beforeOpening({ link: "https://x.traitify.com/t", test_kind: "personality" }, { authorized: true }).reason,
-      X.beforeOpening({ link: "https://x.traitify.com/t", test_kind: "personality" }, { authorized: true, styleReady: true }).reason,
-      X.beforeOpening({ link: "https://x.traitify.com/t", test_kind: "personality", ai_stance: "prohibited" }, { authorized: true, styleReady: true }).reason,
       /^The person describes themselves as: /.test(WS.styleWords(style)) && !/@/.test(WS.styleWords(style)),
-    ], [true, 40, true, null, null, ["plans_ahead", "reserved", "organized", "detail", null, null], "Strongly agree", "Strongly disagree", null, "no_work_style", "own_work_style", "ai_prohibited", true]);
+    ], [true, 40, true, null, null, ["plans_ahead", "reserved", "organized", "detail", null, null], true]);
+    // The lane's rules read the panel's TypeScript (assessexec.mjs): where Node strips types.
+    if (process.features?.typescript) {
+      const X = await import("./assessexec.mjs");
+      check("work style: a scale's ends for the member's own traits; a personality questionnaire opened only with their work style, never where forbidden", [
+        X.styleOption({ label: "I am organized", options: ["Strongly disagree", "Disagree", "Neutral", "Agree", "Strongly agree"] }, { organized: "me" }),
+        X.styleOption({ label: "I am organized", options: ["Strongly disagree", "Disagree", "Neutral", "Agree", "Strongly agree"] }, { organized: "not_me" }),
+        X.styleOption({ label: "I like puzzles", options: ["Strongly disagree", "Strongly agree"] }, { organized: "me" }),
+        X.beforeOpening({ link: "https://x.traitify.com/t", test_kind: "personality" }, { authorized: true }).reason,
+        X.beforeOpening({ link: "https://x.traitify.com/t", test_kind: "personality" }, { authorized: true, styleReady: true }).reason,
+        X.beforeOpening({ link: "https://x.traitify.com/t", test_kind: "personality", ai_stance: "prohibited" }, { authorized: true, styleReady: true }).reason,
+      ], ["Strongly agree", "Strongly disagree", null, "no_work_style", "own_work_style", "ai_prohibited"]);
+    }
   }
   {
     // The down alert (owner, 5 Dec 2026): told after about half an hour down, once; closed when the database answers.
