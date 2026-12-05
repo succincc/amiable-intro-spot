@@ -14113,6 +14113,28 @@ if (process.features?.typescript) {
   const state = { e: {}, c: {}, people: {}, k: {} };
   await qk.sweepDue({ employers: emps, state, client, now: Date.now(), onFull: async (c, postings) => seenFull.push([c.token, postings.length]), parallel: 1 });
   check("delisted: the quick reader hands on a whole list just read, and only that", seenFull, [["acme", 1]]);
+  // Speed (owner, 5 Dec 2026: "increase speed heavy"): the plan's guesses of each read's requests were several times
+  // too high (220 boards planned for 4,000 requests, 648 spent, 2,416 due boards left with nine minutes to spare). While
+  // the run has time and requests left, as counted, the next boards in line are read too, never past the budget.
+  {
+    const counts = { requests: 0 };
+    const cheap = { get: async () => { counts.requests++; return { status: 200, json: { jobs: [] } }; }, counts };
+    const ten = Array.from({ length: 10 }, (_, i) => ({ key: `greenhouse|b${i}`, ats: "greenhouse", token: `b${i}`, name: `B${i}` }));
+    const st = { e: Object.fromEntries(ten.map((c) => [c.key, { cost: 40 }])), c: {}, people: {}, k: {} };
+    const read = [];
+    const run = await qk.sweepDue({ employers: ten, state: st, client: cheap, now: Date.now(), budget: 100, parallel: 2, onFull: async (c) => read.push(c.token) });
+    const counts2 = { requests: 0 };
+    const tight = { get: async () => { counts2.requests += 30; return { status: 200, json: { jobs: [] } }; }, counts: counts2 };
+    const st2 = { e: Object.fromEntries(ten.map((c) => [c.key, { cost: 40 }])), c: {}, people: {}, k: {} };
+    const run2 = await qk.sweepDue({ employers: ten, state: st2, client: tight, now: Date.now(), budget: 100, parallel: 1 });
+    const none = await qk.sweepDue({ employers: ten, state: { e: Object.fromEntries(ten.map((c) => [c.key, { cost: 40 }])), c: {}, people: {}, k: {} }, client: cheap, now: Date.now(), budget: 100, parallel: 2, refills: 0 });
+    check("quick speed: a run whose guesses were too high reads on while its counted requests allow (all ten boards, none twice), stops at its budget when reads are as costly as guessed, and reads only the first plan with refills off", [
+      read.length, new Set(read).size, run.planned, run.deferred, run2.planned < 10, counts2.requests <= 100 + 30, none.planned,
+    ], [10, 10, 10, 0, true, true, 2]);
+    check("quick speed: a person's saves go in chunks of at most a hundred, in order; the caps let a catch-up save several hundred a run", [
+      qk.chunksOf(Array.from({ length: 250 }, (_, i) => i)).map((c) => c.length), qk.chunksOf([]).length, qk.SAVE_CHUNK, qk.SAVE_PER_PERSON >= 400, qk.BACKFILL_SAVE_PER_PERSON >= 250,
+    ], [[100, 100, 50], 0, 100, true, true]);
+  }
 }
 
 // Assurance (agent LIFE3, security assessment of the combined release): the employer-address discovery reads

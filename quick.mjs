@@ -172,10 +172,23 @@ export function shareOf(p, back, now) {
   return back && !(Number.isFinite(p?.posted) && now - p.posted <= COLD_DAYS * DAY) ? "back" : "fresh";
 }
 
-/** Postings saved for one person in one run, at most: a cold start of a new board is spread over runs. */
-const SAVE_PER_PERSON = Number(process.env.QUICK_SAVE_PER_PERSON || 150);
+/**
+ * Postings saved for one person in one run, at most: a cold start of a new board is spread over runs. 500 since
+ * 5 Dec 2026 (was 150): a new member's catch-up kept 1,309 postings in a run and saved 259, and a board stays on
+ * their catch-up list until all it offered them is saved, so the list hardly moved run to run. Saved in chunks
+ * (SAVE_CHUNK), each a short statement the database finishes well inside its time limit.
+ */
+export const SAVE_PER_PERSON = Number(process.env.QUICK_SAVE_PER_PERSON || 500);
 /** Postings from back-reads saved for one person in one run, at most: their own share, so a new board never crowds out the hour's fresh postings. */
-const BACKFILL_SAVE_PER_PERSON = Number(process.env.QUICK_BACKFILL_SAVE || 100);
+export const BACKFILL_SAVE_PER_PERSON = Number(process.env.QUICK_BACKFILL_SAVE || 300);
+/** Rows in one insert (quick.mjs saving): the database cancelled longer statements on 5 Dec 2026. */
+export const SAVE_CHUNK = 100;
+/** Pure: rows in chunks of at most `size`, in order. */
+export function chunksOf(rows, size = SAVE_CHUNK) {
+  const out = [];
+  for (let i = 0; i < rows.length; i += Math.max(1, size)) out.push(rows.slice(i, i + Math.max(1, size)));
+  return out;
+}
 /** New postings a run keeps for the report, at most. */
 const SAMPLES = 400;
 
@@ -455,16 +468,22 @@ const tallyOf = () => ({ employers: 0, requests: 0, conditional: 0, not_modified
  *              the number saved, or { saved, retry: [ids not saved] }
  *   budget     requests this run may spend; parallel: employers at once
  */
-export async function sweepDue({ employers, state, client, now = Date.now(), relevant = () => true, onFresh = async () => {}, onFull = null, budget = 1500, parallel = 6, deadline = Infinity, night, k, backBudget = Infinity, catchUpFor = () => false }) {
+export async function sweepDue({ employers, state, client, now = Date.now(), relevant = () => true, onFresh = async () => {}, onFull = null, budget = 1500, parallel = 6, deadline = Infinity, night, k, backBudget = Infinity, catchUpFor = () => false, refills = REFILLS }) {
   const byKey = new Map(employers.map((c) => [c.key, c]));
-  const planned = plan([...byKey.keys()], state, now, { budget, night, k, backBudget });
+  let planned = plan([...byKey.keys()], state, now, { budget, night, k, backBudget });
+  const firstDue = planned.due;
+  let keys = planned.keys;
+  let total = keys.length;
+  const tried = new Set();
+  const startedReq = client.counts?.requests ?? 0;
   const by = {};
   const samples = [];
   let i = 0;
   const work = async () => {
-    while (i < planned.keys.length) {
+    while (i < keys.length) {
       if (Date.now() > deadline) return;
-      const c = byKey.get(planned.keys[i++]);
+      const c = byKey.get(keys[i++]);
+      tried.add(c.key);
       const t = (by[c.ats] ??= tallyOf());
       const mine = {};
       const view = { get: (u, o = {}) => client.get(u, { ...o, tally: mine }), counts: client.counts };
@@ -501,8 +520,28 @@ export async function sweepDue({ employers, state, client, now = Date.now(), rel
     }
   };
   await Promise.all(Array.from({ length: Math.max(1, parallel) }, work));
-  return { by, samples, planned: planned.keys.length, due: planned.due, deferred: planned.deferred, tiers: tiers([...byKey.keys()], state, now, { k: k ?? 2 }) };
+  // Speed (owner, 5 Dec 2026: "increase speed heavy"; Linda waited with an empty queue): the plan guesses each read's
+  // requests from its last reads, and a catch-up's paged reads made the guesses several times too high: a run planned
+  // 220 boards for 4,000 requests, spent 648 and ended after six of its fifteen minutes with 2,416 due boards left.
+  // While the run has time and requests left, as counted, the next boards in line are planned and read too.
+  for (let n = 0; n < refills; n++) {
+    const used = (client.counts?.requests ?? 0) - startedReq;
+    const left = budget - used;
+    if (Date.now() > deadline - REFILL_MARGIN_MS || left < Math.max(20, budget * 0.05)) break;
+    const rest = [...byKey.keys()].filter((key) => !tried.has(key));
+    planned = plan(rest, state, now, { budget: left, night, k, backBudget: Math.max(0, backBudget - used) });
+    if (!planned.keys.length) break;
+    keys = planned.keys;
+    i = 0;
+    total += keys.length;
+    await Promise.all(Array.from({ length: Math.max(1, parallel) }, work));
+  }
+  return { by, samples, planned: total, due: firstDue, deferred: Math.max(0, firstDue - tried.size), tiers: tiers([...byKey.keys()], state, now, { k: k ?? 2 }) };
 }
+
+/** Plans after the first, while the run has time and requests left (sweepDue); a minute kept back for saving. */
+export const REFILLS = Number(process.env.QUICK_REFILLS ?? 6);
+export const REFILL_MARGIN_MS = 90_000;
 
 // ---------------------------------------------------------------------------
 // The run itself: the people, their boards, saving, the state and the row.
@@ -731,13 +770,19 @@ async function main() {
         const room = which === "back" ? Math.max(0, BACKFILL_SAVE_PER_PERSON - person.backSaved) : Math.max(0, SAVE_PER_PERSON - (person.saved - person.backSaved));
         for (const x of ids.slice(room)) retry.add(x.id);
         if (!room) continue;
-        const rows = await person.db("jobs?on_conflict=user_id,url&select=id", { method: "POST", headers: { Prefer: "resolution=ignore-duplicates,return=representation" }, body: JSON.stringify(keep.slice(0, room)) }).catch(() => null);
-        if (rows === null) { for (const x of ids.slice(0, room)) retry.add(x.id); continue; }
-        const held = await heldAt(person, c);
-        for (const x of ids.slice(0, room)) if (x.k) held.add(x.k);
-        person.saved += rows.length;
-        if (which === "back") person.backSaved += rows.length;
-        saved += rows.length;
+        const keepN = keep.slice(0, room);
+        const idsN = ids.slice(0, room);
+        for (let at = 0; at < keepN.length; at += SAVE_CHUNK) {
+          const part = keepN.slice(at, at + SAVE_CHUNK);
+          const partIds = idsN.slice(at, at + SAVE_CHUNK);
+          const rows = await person.db("jobs?on_conflict=user_id,url&select=id", { method: "POST", headers: { Prefer: "resolution=ignore-duplicates,return=representation" }, body: JSON.stringify(part) }).catch(() => null);
+          if (rows === null) { for (const x of partIds) retry.add(x.id); continue; }
+          const held = await heldAt(person, c);
+          for (const x of partIds) if (x.k) held.add(x.k);
+          person.saved += rows.length;
+          if (which === "back") person.backSaved += rows.length;
+          saved += rows.length;
+        }
       }
       // Read whole and nothing left over for them: this board is caught up for this person.
       if (catching && retry.size === retryBefore) person.catchUp.left.delete(c.key);

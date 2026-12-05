@@ -18,6 +18,7 @@ import { guardLogs } from "./quiet.mjs";
 export const CAPS = {
   "quick.yml": 12, // hourly, plus a catch-up chain of at most 12 (quick.mjs MAX_CHAIN)
   "measure.yml": 4, // every 3 h, plus hand-ons at most every 30 min (quick.mjs HANDON.minGapMs)
+  "quickscore.yml": 12, // at most one per quick read that saved something (quick.yml, speed of 5 Dec 2026)
   "apply.yml": 8,
   "mail.yml": 12,
   "discover.yml": 4,

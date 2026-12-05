@@ -58,8 +58,10 @@ jobs:
   measure:
     runs-on: ubuntu-latest
     # 237 s at two people, every step a loop over the people (docs/SCALE.md
-    # says when this needs parts or more time).
-    timeout-minutes: 30
+    # says when this needs parts or more time). 45 since 5 Dec 2026 (free: a
+    # public repository's runner): at four people a run spent 29 of its 30
+    # minutes placing and measuring, and one was stopped before it scored.
+    timeout-minutes: 45
     # Scale switches (docs/SCALE.md), read by forusers.mjs; each off while
     # its repository variable is unset: the people this configuration serves
     # (FORUSERS_CAPACITY, a number or "auto"), and no person's turn started
@@ -67,7 +69,7 @@ jobs:
     env:
       FORUSERS_CAPACITY: ${{ vars.FORUSERS_CAPACITY || '' }}
       FORUSERS_BACKPRESSURE: ${{ vars.FORUSERS_BACKPRESSURE || '' }}
-      FORUSERS_JOB_MIN: "30"
+      FORUSERS_JOB_MIN: "45"
     steps:
       - uses: actions/checkout@v4
       # When the job started, for FORUSERS_BACKPRESSURE: every step below is
@@ -146,6 +148,10 @@ jobs:
           ENGINE_EMAIL: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_EMAIL || '' }}
           ENGINE_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_PASSWORD || '' }}
           APPLY: ${{ github.event_name == 'schedule' || github.event.inputs.apply == 'true' }}
+          # Each person's share of reading Workday's own pages (wdplaces.mjs; was 6 min): Workday answers "too many
+          # requests" to most of them, and one person's six minutes of waiting held everyone's scoring back. What is
+          # left is read next run, first in line.
+          WDPLACES_BUDGET_MS: "120000"
         run: node forusers.mjs wdplaces.mjs || echo "postings in several places not placed this time; measure.mjs tries them as before"
       # What earlier runs read of postings' public text (descache.mjs): kept in
       # this repository's cache, sealed with a key from its secrets (nothing
@@ -172,6 +178,9 @@ jobs:
           DESC_CACHE_KEY: ${{ github.ref == 'refs/heads/main' && (secrets.QUICK_STATE_KEY || secrets.ENGINE_API_KEY) || '' }}
           # Each person's process at most this many database requests (dbuse.mjs); about 1,100 on the benchmark's first run.
           AP_DB_MAX_REQUESTS: "5000"
+          # Each person's share of reading postings' own pages to place them (measure.mjs; was 8 min): one person's
+          # reads took eight minutes of a thirty-minute run on 5 Dec 2026. Placing from the town list is unchanged.
+          POSTING_READ_BUDGET_MS: "180000"
         run: node forusers.mjs measure.mjs
       # Each open posting's employment type recorded, and what a person did
       # not choose set aside, before any model reads it (employment.mjs).

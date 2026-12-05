@@ -108,6 +108,7 @@ jobs:
           mkdir -p .quick
           node quick.mjs
           echo "handon=$(sed -n 's/^handon=\([01]\)$/\1/p' "${QUICK_OUT}" 2>/dev/null || echo 0)" >> "$GITHUB_OUTPUT"
+          echo "saved=$(sed -n 's/^saved=\([0-9][0-9]*\)$/\1/p' "${QUICK_OUT}" 2>/dev/null || echo 0)" >> "$GITHUB_OUTPUT"
           echo "again=$(sed -n 's/^again=\([01]\)$/\1/p' "${QUICK_OUT}" 2>/dev/null || echo 0)" >> "$GITHUB_OUTPUT"
       - name: Keep what this run knew for the next (sealed)
         if: always() && hashFiles('.quick/state.bin') != ''
@@ -125,6 +126,16 @@ jobs:
           gh cache list --repo "${{ github.repository }}" --key quick-state- --sort created_at --order desc --limit 100 --json id --jq '.[3:][].id' 2>/dev/null \
             | xargs -r -n1 gh cache delete --repo "${{ github.repository }}" >/dev/null 2>&1 || true
           echo "older kept states let go"
+      # Speed (owner, 5 Dec 2026: "increase speed heavy"). Linda pressed START and waited with an empty queue: what
+      # a read saved waited to be scored behind the measuring runs (each about thirty minutes, one at a time; one was
+      # stopped by its time limit before it scored anything). What a read saves is now scored at once, in its own
+      # workflow (quickscore.yml: its own group, so the next chained read is not held), and the fast lane is handed
+      # what qualified. Distances are still the measuring run's (below).
+      - name: Score what was just saved
+        if: steps.read.outputs.saved != '' && steps.read.outputs.saved != '0' && github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event.inputs.apply == 'true')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node dispatchguard.mjs quickscore.yml && gh workflow run quickscore.yml --repo "${{ github.repository }}" || echo "could not start scoring"
       # What was saved is measured, scored and, where fresh and qualified,
       # handed to the fast lane, as a sweep hands on (sweep.yml handon): at
       # once when five or more wait to be scored, otherwise every two hours
