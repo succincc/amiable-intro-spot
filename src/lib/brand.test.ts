@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { BETA_TEXT, HERITAGE, INTRO_CARDS, SIGNATURE, TECHNOLOGIES } from "./brand";
+import { BETA_TEXT, HERITAGE, INTRO_CARDS, INTRO_WELCOME, SIGNATURE, TECHNOLOGIES } from "./brand";
 
 describe("ApplyNow's words about itself (Genesis brief sections 4 to 7)", () => {
   it("keeps the signature and the Beta text exactly", () => {
@@ -42,5 +42,15 @@ describe("ApplyNow's words about itself (Genesis brief sections 4 to 7)", () => 
     expect(INTRO_CARDS.length).toBeGreaterThanOrEqual(6);
     expect(INTRO_CARDS.length).toBeLessThanOrEqual(8);
     expect(INTRO_CARDS.at(-1)?.title).toContain("START");
+  });
+  it("opens the introduction with the owner's welcome, word for word (5 Dec 2026)", () => {
+    expect(INTRO_WELCOME.title).toBe("Welcome to ApplyNow");
+    expect(INTRO_WELCOME.body).toBe(
+      "ApplyNow is an advanced bot that is designed to beat the job market, tailor your resume and submit applications for you",
+    );
+    expect(INTRO_WELCOME.credit).toBe(
+      "Designed and engineered entirely by Thomas DeLuca, Powered by Powerhouse-Grade technology",
+    );
+    expect(INTRO_CARDS.some((c) => c.key === INTRO_WELCOME.key)).toBe(false);
   });
 });

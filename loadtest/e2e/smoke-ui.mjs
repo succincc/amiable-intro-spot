@@ -274,7 +274,7 @@ try {
     check(2, w, "reload resumes at the same step", (await h1(page)) === at, `${await h1(page)} vs ${at}`);
     // Optional steps: jump the server-side step (as the steps between would).
     psql(`update public.profile set resume_text = ${lit(resume)} where user_id = ${lit(who.id)}`);
-    psql(`update public.member_setup set onboarding_step = 'boards', onboarding_done = '{welcome,contact,home,resume,history,background,pay,employment_types,distance,search_mode,foundation,gmail}' where user_id = ${lit(who.id)}`);
+    psql(`update public.member_setup set onboarding_step = 'boards', onboarding_done = '{welcome,contact,home,resume,history,background,pay,employment_types,distance,search_mode,work_auth,foundation,gmail}' where user_id = ${lit(who.id)}`);
     await page.reload({ waitUntil: "domcontentloaded" });
     await page.waitForTimeout(6000);
     const optHead = await h1(page);
@@ -283,31 +283,17 @@ try {
     await page.getByRole("button", { name: "Skip for now" }).click();
     await page.waitForTimeout(2500);
     check(2, w, "Skip moves on and is recorded", psql(`select 'boards' = any(onboarding_skipped) from public.member_setup where user_id = ${lit(who.id)}`) === "t", await h1(page));
-    psql(`update public.member_setup set onboarding_step = 'review', onboarding_done = '{welcome,contact,home,resume,history,background,pay,employment_types,distance,search_mode,foundation,gmail,ai,calendar}' where user_id = ${lit(who.id)}`);
+    psql(`update public.member_setup set onboarding_step = 'review', onboarding_done = '{welcome,contact,home,resume,history,background,pay,employment_types,distance,search_mode,work_auth,foundation,gmail,ai}' where user_id = ${lit(who.id)}`);
     await page.reload({ waitUntil: "domcontentloaded" });
     await page.waitForTimeout(6000);
     check(2, w, "no Skip on a required step (Review)", (await page.getByRole("button", { name: "Skip for now" }).count()) === 0, await h1(page));
     await shot(page, `02-onboarding-review-${w}`);
-    psql(`update public.member_setup set onboarding_step = 'intro', onboarding_done = '{welcome,contact,home,resume,history,background,pay,employment_types,distance,search_mode,foundation,gmail,ai,calendar,review}' where user_id = ${lit(who.id)}`);
+    // The introduction is shown before sign-up now (first beta tester, 5 Dec 2026): after the review comes Enter.
+    psql(`update public.member_setup set onboarding_step = 'enter', onboarding_done = '{welcome,contact,home,resume,history,background,pay,employment_types,distance,search_mode,work_auth,foundation,gmail,ai,review}' where user_id = ${lit(who.id)}`);
     await page.reload({ waitUntil: "domcontentloaded" });
     await page.waitForTimeout(6000);
-    await shot(page, `02-onboarding-intro-step-${w}`);
-    // At the intro step the introduction opens by itself; "Show me" reopens it.
-    const autoOpened = await page.getByRole("button", { name: /^Next/ }).isVisible().catch(() => false);
-    check(2, w, "the introduction opens at its step", autoOpened || (await page.getByRole("button", { name: "Show me", exact: true }).count()) > 0);
-    if (!autoOpened) await page.getByRole("button", { name: "Show me", exact: true }).click({ timeout: 15000 });
-    await page.waitForTimeout(1500);
-    await shot(page, `02-onboarding-intro-card1-${w}`);
-    for (let i = 0; i < 10; i++) {
-      const next = page.getByRole("button", { name: /^Next/ });
-      if (!(await next.count())) break;
-      await next.first().click();
-      await page.waitForTimeout(500);
-    }
-    await shot(page, `02-onboarding-intro-last-${w}`);
-    await page.getByRole("button", { name: "Start", exact: true }).last().click();
-    await page.waitForTimeout(4000);
-    check(2, w, "finishing the introduction records it once", psql(`select intro_seen_at is not null from public.member_setup where user_id = ${lit(who.id)}`) === "t");
+    await shot(page, `02-onboarding-enter-${w}`);
+    check(2, w, "the introduction is not an onboarding step", (await page.getByRole("button", { name: "Show me", exact: true }).count()) === 0, await h1(page));
     const enter = page.getByRole("button", { name: "Enter ApplyNow", exact: true });
     if (await enter.count()) {
       await enter.click();

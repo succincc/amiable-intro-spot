@@ -13,6 +13,7 @@ import {
   ONBOARDING_VERSION,
   patchFor,
   prefill,
+  RETIRED_STEPS,
   stepOf,
   STEPS,
   stepsFor,
@@ -98,10 +99,46 @@ async function openFoundation(db: Db | null): Promise<string[]> {
   }
 }
 
+/**
+ * How many of the two U.S. questions START asks (journey.ts WORK_AUTH_QUESTIONS)
+ * the person has not answered as their own, read as START reads them
+ * (journey.server.ts: the profile's column confirmed in review_marks); null
+ * where that cannot be read.
+ */
+async function openWorkAuth(db: Db): Promise<number | null> {
+  try {
+    const [{ data: profile, error }, marks] = await Promise.all([
+      db.from("profile").select("work_authorized,needs_sponsorship").eq("id", 1).maybeSingle(),
+      db
+        .from("review_marks")
+        .select("item,state,value")
+        .in("item", ["fact:work_authorized", "fact:needs_sponsorship"])
+        .limit(10),
+    ]);
+    if (error || marks?.error) return null;
+    const { confirmedFact } = await import("@/lib/provenance");
+    const rows = (marks?.data ?? []) as Array<{
+      item: string;
+      state: string;
+      value: string | null;
+    }>;
+    return ["work_authorized", "needs_sponsorship"].filter(
+      (f) => !confirmedFact(f, (profile ?? null) as Record<string, unknown> | null, rows),
+    ).length;
+  } catch {
+    return null;
+  }
+}
+
 function stateOf(row: Row | null, path: Path, steps: StepId[]): FlowState {
-  const step = steps.includes(row?.onboarding_step as StepId)
-    ? (row?.onboarding_step as StepId)
-    : (steps[0] as StepId);
+  const saved = String(row?.onboarding_step ?? "");
+  // A step no longer asked resumes on the one that took its place, never on the first.
+  const retired = RETIRED_STEPS[saved];
+  const step = steps.includes(saved as StepId)
+    ? (saved as StepId)
+    : retired && steps.includes(retired)
+      ? retired
+      : (steps[0] as StepId);
   return {
     path,
     step,
@@ -116,7 +153,7 @@ async function where(db: Db, reviewDb: Db | null) {
   if (!setup.ready) return null;
   const row = (setup.row ?? null) as Row | null;
   const f = await facts(db);
-  const open = await openFoundation(reviewDb);
+  const [open, workAuthOpen] = await Promise.all([openFoundation(reviewDb), openWorkAuth(db)]);
   let path: Path =
     row?.onboarding_path === "full" || row?.onboarding_path === "new_things"
       ? row.onboarding_path
@@ -131,15 +168,18 @@ async function where(db: Db, reviewDb: Db | null) {
     if (alreadySetUp({ resume, titles, name: !!String(f.profile?.["full_name"] ?? "").trim() }))
       path = "new_things";
   }
-  // Once the short path has reached the foundation step it keeps it, even
-  // after the last open item is answered there.
-  const reached = [
+  // Once the short path has reached the foundation (or work authorization)
+  // step it keeps it, even after the last open item is answered there.
+  const seen = [
     row?.onboarding_step,
     ...(row?.onboarding_done ?? []),
     ...(row?.onboarding_skipped ?? []),
-  ].includes("foundation");
-  const steps = stepsFor(path, { foundationOpen: open.length || (reached ? 1 : 0) });
-  return { row, f, open, path, steps, state: stateOf(row, path, steps) };
+  ];
+  const steps = stepsFor(path, {
+    foundationOpen: open.length || (seen.includes("foundation") ? 1 : 0),
+    workAuthOpen: workAuthOpen || (seen.includes("work_auth") ? 1 : 0),
+  });
+  return { row, f, open, workAuthOpen, path, steps, state: stateOf(row, path, steps) };
 }
 
 function view(
@@ -257,6 +297,15 @@ export async function saveStep(
     const { setMode } = await import("@/lib/eligible.server");
     const r = await setMode(db, mode as "targeted" | "eligible" | "both");
     if (!r.ok) return { ok: false, message: r.message ?? "The search mode was not saved." };
+  }
+  // The two U.S. questions are answered on their own screen (confirmWorkAuthorization),
+  // each as the person's own Yes or No; Continue waits for both (START does too).
+  if (input.action === "continue" && input.step === "work_auth" && w.workAuthOpen) {
+    return {
+      ok: false,
+      message:
+        "Answer both questions with Yes or No first. Nothing is assumed for you, and applications that ask wait for your answer.",
+    };
   }
   if (
     input.action === "continue" &&

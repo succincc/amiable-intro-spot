@@ -1,4 +1,5 @@
 import { googleBase } from "@/lib/testfence";
+import { RETURN_COOKIE, returnPathFrom, withResult } from "@/lib/oauthreturn";
 import { createFileRoute } from "@tanstack/react-router";
 
 /**
@@ -18,15 +19,20 @@ export const Route = createFileRoute("/api/public/google/callback")({
         const error = url.searchParams.get("error");
         const base = url.origin;
 
-        // Every answer also clears the connect cookie (one use).
-        const back = (message: string, ok: boolean) =>
-          new Response(null, {
-            status: 302,
-            headers: {
-              Location: `${base}/settings?gmail=${ok ? "connected" : "failed"}&detail=${encodeURIComponent(message)}`,
-              "Set-Cookie": "apn_gconnect=; Path=/api/public/google/callback; Max-Age=0; HttpOnly; SameSite=Lax",
-            },
-          });
+        // Back to the page that pressed connect (oauthreturn.ts: the return
+        // cookie, one of the panel's own pages only; Settings where none is
+        // named), always on this origin. Every answer also clears the connect
+        // and return cookies (one use).
+        const to = returnPathFrom(request.headers.get("cookie"));
+        const back = (message: string, ok: boolean) => {
+          const headers = new Headers({ Location: `${base}${withResult(to, ok, message)}` });
+          for (const name of ["apn_gconnect", RETURN_COOKIE])
+            headers.append(
+              "Set-Cookie",
+              `${name}=; Path=/api/public/google/callback; Max-Age=0; HttpOnly; SameSite=Lax`,
+            );
+          return new Response(null, { status: 302, headers });
+        };
 
         // The user pressed Cancel, or Google refused.
         // Only Google's short error code is passed on, never free text from

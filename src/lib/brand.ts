@@ -102,6 +102,18 @@ export const HERITAGE =
 
 export type IntroCard = { key: string; title: string; body: string };
 
+/**
+ * The introduction's first card, shown before the sign-up form (the owner's
+ * words, 5 Dec 2026): the welcome, what ApplyNow is, and a smaller credit line.
+ */
+export const INTRO_WELCOME = {
+  key: "welcome",
+  title: "Welcome to ApplyNow",
+  body: "ApplyNow is an advanced bot that is designed to beat the job market, tailor your resume and submit applications for you",
+  credit:
+    "Designed and engineered entirely by Thomas DeLuca, Powered by Powerhouse-Grade technology",
+} as const;
+
 /** The post-onboarding introduction: one idea per card (brief section 6). */
 export const INTRO_CARDS: readonly IntroCard[] = [
   {
