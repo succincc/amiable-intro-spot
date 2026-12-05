@@ -10,6 +10,7 @@ import { PayFields } from "./pay-fields";
 import { ConsentAllChoice } from "./consent-all-choice";
 import { OutreachChoice } from "./outreach-choice";
 import { GmailStep, useGmailConnect, useGmailConnection } from "./gmail-step";
+import { LiquidScene } from "@/components/liquid-scene";
 import { BACKDROP, GLASS, HEADLINE, PRIMARY, STEP_IN, TILE, TILE_OFF, TILE_ON } from "./look";
 import { useWorkAuth, workAuthAnswered, WorkAuthStep } from "./work-auth-step";
 
@@ -467,6 +468,8 @@ export function OnboardingFlow() {
 function Screen({ children }: { children: ReactNode }) {
   return (
     <div className={`fixed inset-0 z-40 overflow-y-auto bg-background ${BACKDROP}`}>
+      {/* The living background inside the overlay too (it paints above the overlay's own fill, under its content). */}
+      <LiquidScene />
       <div className="mx-auto flex min-h-full w-full max-w-xl flex-col px-4 pt-[max(0.5rem,env(safe-area-inset-top))] sm:px-6">
         {children}
       </div>

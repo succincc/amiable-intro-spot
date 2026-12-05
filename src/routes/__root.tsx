@@ -1,4 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { LiquidScene } from "@/components/liquid-scene";
 import {
   Outlet,
   Link,
@@ -131,6 +132,7 @@ function RootShell({ children }: { children: ReactNode }) {
         <HeadContent />
       </head>
       <body>
+        <LiquidScene />
         {children}
         <Scripts />
       </body>

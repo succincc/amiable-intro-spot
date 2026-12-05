@@ -98,18 +98,23 @@
      (body::before), no image, no script, no extra element. Each pool is faint enough that ice text stays AA. */
   --app-liquid:
     linear-gradient(118deg, rgb(255 255 255 / 0) 34%, rgb(234 243 255 / 0.045) 44%, rgb(234 243 255 / 0.015) 50%, rgb(255 255 255 / 0) 58%),
-    radial-gradient(38% 30% at 16% 22%, rgb(125 211 252 / 0) 62%, rgb(125 211 252 / 0.07) 70%, rgb(125 211 252 / 0) 78%),
     radial-gradient(46% 40% at 12% 18%, rgb(57 124 196 / 0.22) 0%, rgb(57 124 196 / 0) 70%),
     radial-gradient(40% 36% at 88% 14%, rgb(99 102 241 / 0.12) 0%, rgb(99 102 241 / 0) 72%),
     radial-gradient(52% 44% at 62% 62%, rgb(56 120 255 / 0.12) 0%, rgb(56 120 255 / 0) 70%),
     radial-gradient(30% 26% at 30% 88%, rgb(125 211 252 / 0.08) 0%, rgb(125 211 252 / 0) 70%);
 
-  /* Glass: translucent white with blur, a light hairline border, a soft shadow. Used sparingly. */
-  --glass-fill: rgb(255 255 255 / 0.06);
+  /* Glass, iOS-style (owner, 5 Dec 2026: "more premium, less flimsy"): a clear pane that lifts the colour behind it
+     (strong saturation under the blur), a specular rim where light catches the top edge, a faint lower rim, a soft
+     diagonal sheen across the face, and a deep, soft shadow that sets it above the background. */
+  --glass-fill: rgb(255 255 255 / 0.07);
   --glass-fill-strong: rgb(9 23 48 / 0.82);
-  --glass-border: rgb(255 255 255 / 0.16);
-  --glass-shadow: 0 1px 0 rgb(255 255 255 / 0.08) inset, 0 16px 40px -20px rgb(2 8 23 / 0.6);
-  --glass-blur: 20px;
+  --glass-border: rgb(255 255 255 / 0.14);
+  --glass-sheen: linear-gradient(160deg, rgb(255 255 255 / 0.1) 0%, rgb(255 255 255 / 0.025) 34%, rgb(255 255 255 / 0) 58%, rgb(255 255 255 / 0.03) 100%);
+  --glass-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.22), inset 0 -1px 0 rgb(255 255 255 / 0.05), inset 0 0 24px rgb(142 188 238 / 0.04),
+    0 1px 2px rgb(2 8 23 / 0.25), 0 24px 48px -24px rgb(2 8 23 / 0.75);
+  --glass-blur: 24px;
+  --glass-filter: blur(var(--glass-blur)) saturate(180%);
 
   /* The call to action: a blue gradient with white text (4.5:1 at its lightest). */
   --cta-from: #2c62cc;
@@ -279,25 +284,114 @@
 /* Glass surfaces */
 @utility glass {
   background-color: var(--glass-fill);
-  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(140%);
-  backdrop-filter: blur(var(--glass-blur)) saturate(140%);
+  background-image: var(--glass-sheen);
+  -webkit-backdrop-filter: var(--glass-filter);
+  backdrop-filter: var(--glass-filter);
   border: 1px solid var(--glass-border);
   box-shadow: var(--glass-shadow);
 }
 @utility glass-strong {
   background-color: var(--glass-fill-strong);
-  -webkit-backdrop-filter: blur(24px) saturate(150%);
-  backdrop-filter: blur(24px) saturate(150%);
+  background-image: var(--glass-sheen);
+  -webkit-backdrop-filter: blur(28px) saturate(180%);
+  backdrop-filter: blur(28px) saturate(180%);
   border: 1px solid var(--glass-border);
   box-shadow: var(--glass-shadow);
 }
 @utility glass-card {
   background-color: var(--glass-fill);
-  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(140%);
-  backdrop-filter: blur(var(--glass-blur)) saturate(140%);
+  background-image: var(--glass-sheen);
+  -webkit-backdrop-filter: var(--glass-filter);
+  backdrop-filter: var(--glass-filter);
   border: 1px solid var(--glass-border);
   box-shadow: var(--glass-shadow);
   border-radius: calc(var(--radius) + 4px);
+}
+
+/* The living background (src/components/liquid-scene.tsx): the gradient, and three pools of blue light drifting
+   slowly beneath the glass. Transform only, so the compositor moves them without repainting; 40-60 s a crossing;
+   still under prefers-reduced-motion (the rule below stops every animation). Each pool is faint enough, and kept away
+   from the lighter lower-right corner, that ice text stays AA. */
+.ap-scene {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+  contain: strict;
+  background: var(--app-liquid), var(--app-gradient);
+}
+@media (min-width: 768px) {
+  .ap-scene {
+    inset: 12px;
+    border-radius: 28px;
+  }
+}
+.ap-orb {
+  position: absolute;
+  display: block;
+  border-radius: 9999px;
+  will-change: transform;
+  animation-timing-function: ease-in-out;
+  animation-iteration-count: infinite;
+  animation-direction: alternate;
+}
+.ap-orb-1 {
+  width: 72vmax;
+  height: 72vmax;
+  left: -24vmax;
+  top: -30vmax;
+  background: radial-gradient(closest-side, rgb(56 120 255 / 0.3), rgb(56 120 255 / 0.1) 55%, rgb(56 120 255 / 0));
+  animation-name: ap-drift-1;
+  animation-duration: 42s;
+}
+.ap-orb-2 {
+  width: 58vmax;
+  height: 58vmax;
+  right: -22vmax;
+  top: -6vmax;
+  background: radial-gradient(closest-side, rgb(125 211 252 / 0.18), rgb(125 211 252 / 0.05) 60%, rgb(125 211 252 / 0));
+  animation-name: ap-drift-2;
+  animation-duration: 54s;
+}
+.ap-orb-3 {
+  width: 64vmax;
+  height: 64vmax;
+  left: -10vmax;
+  bottom: -40vmax;
+  background: radial-gradient(closest-side, rgb(99 102 241 / 0.2), rgb(99 102 241 / 0.06) 55%, rgb(99 102 241 / 0));
+  animation-name: ap-drift-3;
+  animation-duration: 60s;
+}
+/* One slow band of light across the whole surface, as light through curved glass. Static. */
+.ap-scene-sheen {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(115deg, rgb(255 255 255 / 0) 30%, rgb(234 243 255 / 0.04) 42%, rgb(234 243 255 / 0.012) 50%, rgb(255 255 255 / 0) 60%);
+}
+@keyframes ap-drift-1 {
+  from {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  to {
+    transform: translate3d(14vw, 12vh, 0) scale(1.12);
+  }
+}
+@keyframes ap-drift-2 {
+  from {
+    transform: translate3d(0, 0, 0) scale(1.05);
+  }
+  to {
+    transform: translate3d(-16vw, 18vh, 0) scale(0.92);
+  }
+}
+@keyframes ap-drift-3 {
+  from {
+    transform: translate3d(0, 0, 0) scale(0.95);
+  }
+  to {
+    transform: translate3d(18vw, -14vh, 0) scale(1.1);
+  }
 }
 
 /* The call-to-action surface (Start, Sign in, Save). */
@@ -458,8 +552,9 @@
   :where(div, section, ul, ol, article, aside, details).border.bg-background,
   :where(div, section, ul, ol, article, aside, details).border.bg-card {
     background-color: var(--glass-fill);
-    -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(140%);
-    backdrop-filter: blur(var(--glass-blur)) saturate(140%);
+    background-image: var(--glass-sheen);
+    -webkit-backdrop-filter: var(--glass-filter);
+    backdrop-filter: var(--glass-filter);
   }
   :where(input, select, textarea).border {
     border-radius: calc(var(--radius) - 4px);

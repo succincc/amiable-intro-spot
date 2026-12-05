@@ -8,9 +8,8 @@
 /** The full-screen backdrop: background into a wash of the primary colour, diagonally. */
 export const BACKDROP = "bg-gradient-to-br from-background via-background to-primary/25";
 
-/** A frosted glass card. */
-export const GLASS =
-  "rounded-[24px] border border-foreground/10 bg-card/55 shadow-lg shadow-background/40 backdrop-blur-xl supports-[backdrop-filter]:bg-card/40";
+/** A frosted glass card: the shared iOS-style glass (styles.css, glass). */
+export const GLASS = "rounded-[24px] glass";
 
 /** The large primary action. */
 export const PRIMARY =
