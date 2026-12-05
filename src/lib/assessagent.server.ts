@@ -41,6 +41,8 @@ import {
   mergeEvidence,
   nudgeWanted,
   pageStatus,
+  pausedNote,
+  pausedReason,
   providerOf,
   PROVIDERS,
   resumable,
@@ -69,6 +71,8 @@ export type AgentCounts = {
   filled?: number;
   /** Closed without being done: its page expired, or the application was turned down. */
   closed?: number;
+  /** Paused for the member and told once (the paused note). */
+  paused?: number;
   /** Invitations stored before links were kept, read again from Gmail once (assessfill.server.ts). */
   relinked?: number;
 };
@@ -182,12 +186,15 @@ export async function runAssessmentAgent(supabase: any, now = new Date(), deps: 
   // go only once notices are live (urgent.server.ts) and the person has not
   // switched assessment reminders off.
   let newReminders = false;
+  // The paused note goes wherever the person hears from ApplyNow and has not switched assessment notices off.
+  let pausedOk = speak;
   if (deadlines && speak) {
     try {
       const { noticesLive } = await import("@/lib/urgent.server");
       const { cleanNoticePrefs } = await import("@/lib/urgent");
       const { data: np } = await supabase.from("notice_prefs").select("*").limit(1).maybeSingle();
-      newReminders = cleanNoticePrefs(np).assessment_reminders && (deps.live ?? (await noticesLive(supabase)));
+      pausedOk = cleanNoticePrefs(np).assessment_reminders;
+      newReminders = pausedOk && (deps.live ?? (await noticesLive(supabase)));
     } catch {
       newReminders = false;
     }
@@ -344,6 +351,26 @@ export async function runAssessmentAgent(supabase: any, now = new Date(), deps: 
     };
     if (!a.provider && provider) patch["provider"] = provider.name;
 
+    // The paused note (owner, 5 Dec 2026): once ApplyNow will not complete it, whether decided from the invitation
+    // (no AI, a test of the person) or by the lane after it opened and read it (brief.lane_handoff), the member is told
+    // once, at once, with the link, the deadline and how to prepare. Kept in the brief across passes.
+    const prevBrief = a.brief && typeof a.brief === "object" ? (a.brief as Record<string, any>) : {};
+    const laneHandoff = prevBrief["lane_handoff"] ?? null;
+    let pausedTold: string | null = prevBrief["paused_told_at"] ?? null;
+    let toldNow = false;
+    const closing = deadlines && (page === "expired" || job?.status === "rejected");
+    const why = pausedReason(decision.reason, laneHandoff);
+    if (!done && !closing && pausedOk && why && !pausedTold) {
+      const note = pausedNote({ what: brief.what, reason: why, company: job?.company ?? null, title: job?.title ?? null, provider: provider?.name ?? null, due_text: a.due_text ?? null, time_limit: brief.time_limit ?? null, link: a.link ?? null, steps: brief.steps ?? [] });
+      const sent = await send(note.subject, note.body);
+      if (sent.ok) {
+        pausedTold = now.toISOString();
+        toldNow = true;
+        out.paused = (out.paused ?? 0) + 1;
+      }
+    }
+    patch["brief"] = { ...brief, ...(laneHandoff ? { lane_handoff: laneHandoff } : {}), ...(pausedTold ? { paused_told_at: pausedTold } : {}) };
+
     if (done) {
       Object.assign(patch, { status: "completed", completed_at: done.at, completed_by: done.by });
       if (done.submission) patch["submission"] = done.submission;
@@ -369,6 +396,8 @@ export async function runAssessmentAgent(supabase: any, now = new Date(), deps: 
       // application was turned down. Nothing more is asked of the person.
       Object.assign(patch, { status: "expired", closed_reason: page === "expired" ? "page_expired" : "rejected" });
       out.closed = (out.closed ?? 0) + 1;
+    } else if (toldNow) {
+      // The paused note went in this pass: no second message about the same assessment today.
     } else if (speak && earlyReminderWanted({ ...a, executor: decision.executor }, now)) {
       // 7. Three days ahead, with the brief.
       const lines = [

@@ -69,7 +69,9 @@ jobs:
     timeout-minutes: 30
     env:
       # A scheduled run's mode is the owner's (unset: off); a run started by hand says its own.
-      LANE_MODE: ${{ github.event_name == 'schedule' && (vars.ASSESS_SCHEDULED_MODE || 'off') || inputs.mode }}
+      # On by default (owner, 5 Dec 2026: "the bot needs to take any assessment"); ASSESS_SCHEDULED_MODE=off or
+      # rehearse still holds it back.
+      LANE_MODE: ${{ github.event_name == 'schedule' && (vars.ASSESS_SCHEDULED_MODE || 'on') || inputs.mode }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -113,7 +115,8 @@ jobs:
         env:
           ASSESS_LANE: ${{ env.LANE_MODE }}
           ASSESS_LIMIT: ${{ inputs.limit || '3' }}
-          ASSESS_MODEL: ${{ inputs.model || 'off' }}
+          # Written answers by the free model (de-identified words only), on for the timed runs.
+          ASSESS_MODEL: ${{ inputs.model || (github.event_name == 'schedule' && 'on' || 'off') }}
           SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co
           SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
           APPLYPILOT_EMAIL: ${{ github.ref == 'refs/heads/main' && secrets.APPLYPILOT_EMAIL || '' }}

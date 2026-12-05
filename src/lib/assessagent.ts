@@ -387,6 +387,61 @@ const REASON_WORDS: Record<string, string> = {
   form_stopped: "the form asked something nothing on file answers",
 };
 
+// ----------------------------------------------------------------------------
+// The paused note (owner, 5 Dec 2026: "the bot needs to take any assessment, but if it says no AI tools, or it is a
+// cognitive test, that is when it pauses, exits and emails the user")
+// ----------------------------------------------------------------------------
+
+/** Reasons, decided from the invitation alone, that an assessment is the member's: told at once. */
+const PAUSED_AT_ONCE = new Set(["ai_prohibited", "delegation_prohibited", "measures_the_person", "consent_and_identity", "their_referees", "form_stopped"]);
+
+/** Plain words for the reasons the lane hands one back for (assessexec.mjs planFor, assessrun.mjs). */
+const PAUSED_WORDS: Record<string, string> = {
+  proctored: "it is proctored (a camera watches the whole test), so it must be you",
+  video_interview: "it is a video interview, so it must be you",
+  sign_in_wall: "it needs you to sign in to the provider first",
+  sensitive_question: "it asks something personal that is only ever answered by you",
+  needs_their_answer: "it asks something nothing on file answers",
+  model_gave_no_answer: "a written answer could not be prepared for it",
+  could_not_fill: "the form could not be completed",
+  outbound_held: "the form would send your answers to a site other than the employer's",
+  inside_their_account: "it is inside your account on the employer's hiring site",
+  member_not_authorized: "you have not given ApplyNow your consent to complete assessments for you",
+  would_not_open: "its page would not open",
+  human_check: "it shows a check that only a person may complete",
+};
+
+/** Why an assessment is paused for the member, or null where ApplyNow is still to attempt it. Pure. */
+export function pausedReason(decisionReason: string, laneHandoff: { reason?: unknown } | null | undefined): string | null {
+  const lane = laneHandoff && typeof laneHandoff === "object" ? String(laneHandoff.reason ?? "") : "";
+  if (lane) return lane;
+  return PAUSED_AT_ONCE.has(decisionReason) ? decisionReason : null;
+}
+
+/** The reason in words for the member. Pure. */
+export function pausedWords(reason: string): string {
+  const r = String(reason ?? "");
+  if (/^timed_/.test(r)) return `it is timed, and ${pausedWords(r.slice(6))}`;
+  return REASON_WORDS[r] ?? PAUSED_WORDS[r] ?? "ApplyNow could not finish it for you";
+}
+
+/** The one note that says an assessment was paused for the member: what, why, by when, where, and how to prepare. Pure. */
+export function pausedNote(p: { what: string; reason: string; company?: string | null; title?: string | null; provider?: string | null; due_text?: string | null; time_limit?: string | null; link?: string | null; steps?: string[] }): { subject: string; body: string } {
+  const forWhat = p.company ? ` for ${p.title ? `${p.title} at ` : ""}${p.company}` : "";
+  const subject = `ApplyNow paused an assessment for you${p.company ? ` (${p.company})` : p.provider ? ` (${p.provider})` : ""}`.slice(0, 160);
+  const body = [
+    `ApplyNow checked ${p.what}${forWhat} and paused it: ${pausedWords(p.reason)}.`,
+    p.due_text ? `It is due ${p.due_text}.` : null,
+    p.time_limit ? `It takes ${p.time_limit}.` : null,
+    p.link ? `Open it here: ${p.link}` : "The link is in the invitation email.",
+    ...(p.steps ?? []).map((s) => `- ${s}`),
+    "Nothing was submitted for you. Once it is done, ApplyNow carries on with that application by itself.",
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+  return { subject, body };
+}
+
 /** The time an invitation gives, in its own words: "45 minutes", "about an hour". */
 export function statedTimeLimit(text: string | null | undefined): string | null {
   const t = String(text ?? "").replace(/\s+/g, " ");

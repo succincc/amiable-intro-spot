@@ -8,6 +8,9 @@ import {
   earlyReminderWanted,
   evidenceFrom,
   executorFor,
+  pausedNote,
+  pausedReason,
+  pausedWords,
   formSent,
   mergeEvidence,
   pageStatus,
@@ -271,6 +274,52 @@ describe("the assessment agent's pass", () => {
     expect(db.tables["assessments"]![1].permission_evidence.map((e: any) => [e.about, e.where])).toEqual([["delegation", "invitation"]]);
   });
 
+  it("pauses what is the member's and tells them once, at once: a test of the person from the invitation, and one the lane opened and handed back", async () => {
+    const db = fakeDb({
+      assessments: [
+        record({ id: "a1", message_id: "m1", job_id: "j1", link: "https://example-provider.test/t/1", due_text: "December 9" }),
+        record({ id: "a2", message_id: "m2", job_id: "j2", link: "https://careers.example.test/w/2", test_kind: "written_questions", brief: { lane_handoff: { reason: "ai_prohibited", at: "2026-12-01T12:00:00Z" } } }),
+        record({ id: "a3", message_id: "m3", job_id: "j3", link: "https://careers.example.test/w/3", test_kind: "written_questions" }),
+      ],
+      emails: [
+        invite("m1", "Next step: online assessment", "Please complete the cognitive ability test (numerical and verbal reasoning) by December 9: https://example-provider.test/t/1"),
+        invite("m2", "Writing exercise", "Please complete a short writing exercise: https://careers.example.test/w/2"),
+        invite("m3", "Writing exercise", "Please complete a short writing exercise: https://careers.example.test/w/3"),
+      ],
+      jobs: [
+        { id: "j1", title: "Analyst", company: "Example Co", status: "needs_help", help_reason: "assessment" },
+        { id: "j2", title: "Writer", company: "Other Co", status: "applied" },
+        { id: "j3", title: "Writer", company: "Third Co", status: "applied" },
+      ],
+      profile: [{ id: 1, notify_moments: true }],
+    });
+    const out = await runAssessmentAgent(db, NOW, deps());
+    expect(out.paused).toBe(2);
+    expect(sent.filter((x) => /^ApplyNow paused an assessment for you/.test(x)).sort()).toEqual(["ApplyNow paused an assessment for you (Example Co)", "ApplyNow paused an assessment for you (Other Co)"]);
+    const [a1, a2, a3] = db.tables["assessments"]!;
+    expect(a1.brief.paused_told_at).toBe(NOW.toISOString());
+    expect(a2.brief).toMatchObject({ lane_handoff: { reason: "ai_prohibited" }, paused_told_at: NOW.toISOString() });
+    // A written exercise nothing forbids: ApplyNow is still to attempt it, so the member is not told it is theirs.
+    expect(a3.brief?.paused_told_at).toBeUndefined();
+    // Never twice.
+    sent = [];
+    expect((await runAssessmentAgent(db, new Date(NOW.getTime() + 3_600_000), deps())).paused ?? 0).toBe(0);
+    expect(sent.filter((x) => /paused/.test(x))).toEqual([]);
+  });
+
+  it("writes the paused note in the member's terms: what, why, by when, where, how to prepare, and that nothing was sent", () => {
+    const n = pausedNote({ what: "a cognitive ability test", reason: "measures_the_person", company: "Example Co", title: "Analyst", due_text: "December 9", time_limit: "20 minutes", link: "https://x.test/t", steps: ["Find a quiet place."] });
+    expect(n.subject).toBe("ApplyNow paused an assessment for you (Example Co)");
+    expect(n.body).toContain("for Analyst at Example Co and paused it: it measures you yourself");
+    expect(n.body).toContain("It is due December 9.");
+    expect(n.body).toContain("Open it here: https://x.test/t");
+    expect(n.body).toContain("Nothing was submitted for you.");
+    expect(pausedWords("timed_ai_prohibited")).toBe("it is timed, and the employer rules out AI help");
+    expect(pausedReason("delegation_not_stated", null)).toBeNull();
+    expect(pausedReason("ai_prohibited", null)).toBe("ai_prohibited");
+    expect(pausedReason("agent_not_live", { reason: "proctored" })).toBe("proctored");
+  });
+
   it("reads the provider's candidate page: its statements become evidence, and a page that says it is done completes it and resumes the application waiting on it", async () => {
     const db = fakeDb({
       assessments: [record({ id: "a1", message_id: "portal:j1", job_id: "j1", source: "portal", link: "https://app.hirevue.com/i/abc" })],
@@ -309,7 +358,7 @@ describe("the assessment agent's pass", () => {
     const db = fakeDb({
       assessments: [
         record({ id: "a1", message_id: "m1", provider_key: "hirevue", link: "https://app.hirevue.com/i/x" }),
-        record({ id: "a2", message_id: "m2", link: "https://www.ondemandassessment.com/link/1", due_at: "2026-12-03T23:59:00Z", due_text: "December 3" }),
+        record({ id: "a2", message_id: "m2", link: "https://www.ondemandassessment.com/link/1", due_at: "2026-12-03T23:59:00Z", due_text: "December 3", brief: { paused_told_at: "2026-11-28T16:00:00Z" } }),
         record({ id: "a3", message_id: "m3", link: null }),
       ],
       emails: [

@@ -7249,7 +7249,9 @@ if (process.features?.typescript) {
     X.laneMode(undefined), X.laneMode("rehearse"), X.laneMode("ON"),
     C.coverage([{ status: "invited", test_kind: "personality", provider_key: "traitify", has_link: true }, { status: "invited", test_kind: "screening_questionnaire", has_link: true }, { status: "invited", test_kind: "unknown", source: "portal", has_link: true }]).totals,
   // gen/assess: a cognitive test is the person's even with both written permissions (third value, was true).
-  ], [false, "delegation_not_stated", false, true, "delegation_not_stated", "sensitive", "5+", "no_fact", "no_option", "sign_in_wall", "proctored", "timed_measures_the_person", false, "sensitive_question", "fill", "off", "rehearse", "on", { execute_if_facts_verified: 1, open_and_read: 0, handoff_unopened: 2 }]);
+  // Owner (5 Dec 2026): a test of the person is paused as such (measures_the_person), and a kind not yet told apart is
+  // opened and read (read_the_page), its page deciding.
+  ], [false, "measures_the_person", false, true, "read_the_page", "sensitive", "5+", "no_fact", "no_option", "sign_in_wall", "proctored", "timed_measures_the_person", false, "sensitive_question", "fill", "off", "rehearse", "on", { execute_if_facts_verified: 1, open_and_read: 0, handoff_unopened: 2 }]);
 }
 {
   // natcat.mjs: the national catalogue from public lists and from discovery's own finds.
@@ -15291,7 +15293,7 @@ if (process.features?.typescript) {
     X.planFor({ assessment: { test_kind: "work_sample", link: "https://x.test/w", ai_stance: "not stated", delegation: "not stated" }, snap: { ...snap, text: "Work sample." }, model: true, authorized: true }).method,
     lines[1], /^  #1 portal_stop assessment workday\/unknown -> personal \(inside_their_account\); go to: portal_task/.test(lines[3]), lines.join("\n").includes("traitify.com"),
   ], ["member_not_authorized", true, "measures_the_person", "member_not_authorized", "agent", "handoff", false, false, true,
-    "not_prohibited", "ai_prohibited", "delegation_not_stated", "agent",
+    "not_prohibited", "ai_prohibited", "measures_the_person", "agent",
     '  by category {"personal":1,"expired_duplicate":1}', true, false]);
 }
 

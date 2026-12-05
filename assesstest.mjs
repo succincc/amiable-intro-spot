@@ -45,6 +45,11 @@ const PAGES = {
 <form method="post" action="/t/proctored"><p><label for="a">Answer</label><input id="a" name="a"></p><button type="submit">Start</button></form>
 <script>navigator.mediaDevices && navigator.mediaDevices.getUserMedia({video:true}).catch(()=>{});</script>`),
   "/v/interview": page("Video interview", `<h1>One-way video interview</h1><p>Record your answers to three questions. You have 2 minutes for each.</p><button id="rec">Start recording</button>`),
+  // Owner (5 Dec 2026): attempted unless it says otherwise.
+  "/t/written": page("Written exercise", `<h1>Written exercise</h1><p>Please answer the question below in a few sentences.</p>
+<form method="post" action="/t/written"><p><label for="w1">Describe how you would explain a delay to an upset customer.</label><textarea id="w1" name="w1" required></textarea></p><button type="submit">Submit</button></form>`),
+  "/t/noai": page("Writing exercise", `<h1>Writing exercise</h1><p>Use of AI tools such as ChatGPT is not permitted during this exercise.</p>
+<form method="post" action="/t/noai"><p><label for="w1">Describe how you would explain a delay to an upset customer.</label><textarea id="w1" name="w1" required></textarea></p><button type="submit">Submit</button></form>`),
   "/q/silent": page("Availability form", `<h1>Availability</h1><form method="post" action="/q/silent"><p><label for="pay">What are your hourly pay expectations?</label><input id="pay" name="pay" required></p><button type="submit">Send</button></form>`),
   "/q/offsite": page("Availability form", `<h1>Availability</h1><form method="post" action="http://collector.invalid/collect"><p><label for="pay">What are your hourly pay expectations?</label><input id="pay" name="pay" required></p><button type="submit">Submit</button></form>`),
   "/q/steps": page("Questions", `<h1>Questions, page 1 of 3</h1><form method="post" action="/q/steps"><input type="hidden" name="step" value="1"><p><label for="pay">What are your hourly pay expectations?</label><input id="pay" name="pay" required></p><button type="submit">Next</button></form>`),
@@ -225,7 +230,7 @@ try {
   check(posted("/q/sensitive").length === 0 && A("sensitive").executor_reason === "sensitive_question" && A("sensitive").status === "invited" && db.J.get("app-2").status === "needs_help", "sensitive question left for the person, nothing sent");
   // 3. A timed test without permission: unopened where the record says it is a test; opened-and-read where it did not, nothing typed.
   check(posted("/t/timed").length === 0 && A("timed").executor === "person" && /^timed_/.test(A("timed").executor_reason), `timed test without permission handed over (${A("timed").executor_reason})`);
-  check(c.reasons.delegation_not_stated >= 1 && A("timedrec").status === "invited", "a recorded test without permission is never opened");
+  check(c.reasons.measures_the_person >= 2 && A("timedrec").status === "invited" && A("timedrec").executor_reason === "measures_the_person", "a recorded test of the person's ability is never opened, and is handed over on the record");
   // 4. Express written permission for AI and delegation: completed, recorded under that permission with its evidence.
   check(posted("/t/permitted").length === 1 && A("permitted").status === "completed" && A("permitted").completed_by === "agent" && A("permitted").submission?.permission?.ai === "permitted" && A("permitted").submission?.permission?.evidence?.length === 2 && A("permitted").permission_evidence?.every((e) => e.where === "provider_page" && /^[0-9a-f]{16}$/.test(e.hash)), "permitted test completed by ApplyNow under the written permission");
   check(db.J.get("app-3").status === "queued", "the permitted test's application resumed");
@@ -255,6 +260,37 @@ try {
   const c2 = await runLane({ db, context, mode: "on", limit: 20, profile: PROFILE, resume: RESUME, answer: model });
   check(POSTS.length === before && c2.sent === 0, "a second run sends nothing again");
   await context.close();
+
+  // Owner (5 Dec 2026): every assessment is attempted unless it says AI or automation may not be used; a cognitive
+  // test is paused for the member; completion is part of their consent to all (no switch of its own needed).
+  {
+    const consented = { ...PROFILE, assess_delegate: undefined, standing_answers: { consent_all: { value: "Yes", at: "2026-12-05T12:00:00Z" } } };
+    const rows = [
+      row("written", "/t/written", { test_kind: "written_questions", job_id: "app-w" }),
+      row("noai", "/t/noai"),
+      row("cogpage", "/t/timed"),
+      row("cogrec", "/t/timed", { test_kind: "cognitive" }),
+    ];
+    const wjobs = [{ id: "app-w", status: "needs_help", help_reason: "assessment", submitted_at: null }];
+    const before2 = POSTS.length;
+    const db2 = fakeDb({ assessments: rows, jobs: wjobs });
+    const ctx2 = await browser.newContext();
+    const c3 = await runLane({ db: db2, context: ctx2, mode: "on", limit: 20, profile: consented, resume: RESUME, answer: model });
+    const B = (id) => db2.A.get(id);
+    const posts = (p) => POSTS.slice(before2).filter((x) => x.path === p);
+    check(posts("/t/written").length === 1 && B("written").status === "completed" && B("written").completed_by === "agent" && db2.J.get("app-w").status === "queued", `a written exercise that says nothing about AI is completed and its application resumed (${B("written").status}/${B("written").executor_reason})`);
+    check(posts("/t/noai").length === 0 && B("noai").executor === "person" && B("noai").executor_reason === "ai_prohibited", `a page that forbids AI tools is opened, read and paused, nothing typed (${B("noai").executor_reason})`);
+    check(posts("/t/timed").length === 0 && /measures_the_person|^timed_/.test(String(B("cogpage").executor_reason)) && B("cogpage").executor === "person", `a reasoning test found on the page is paused, never started (${B("cogpage").executor_reason})`);
+    check(B("cogrec").executor_reason === "measures_the_person" && B("cogrec").status === "invited", "a cognitive test on record is paused unopened");
+    await ctx2.close();
+    // Without the member's consent: nothing is done for them; the written exercise waits for them, said so.
+    const db3 = fakeDb({ assessments: [row("written2", "/t/written", { test_kind: "written_questions" })], jobs: [] });
+    const ctx3 = await browser.newContext();
+    const before3 = POSTS.length;
+    await runLane({ db: db3, context: ctx3, mode: "on", limit: 5, profile: { ...PROFILE, assess_delegate: undefined }, resume: RESUME, answer: model });
+    check(POSTS.length === before3 && db3.A.get("written2").executor_reason === "member_not_authorized", `without the member's consent nothing is done for them (${db3.A.get("written2").executor_reason})`);
+    await ctx3.close();
+  }
 } finally {
   await browser.close();
   server.close();

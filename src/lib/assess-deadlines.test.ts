@@ -120,8 +120,10 @@ describe("the assessment agent's pass, with deadlines", () => {
   it("the three-hour reminder and the notes for an undated one go only once notices are live", async () => {
     const tables = () => ({
       assessments: [
-        record({ id: "a1", message_id: "m1", provider_key: "shl", link: "https://talentcentral.shl.com/x", due_at: hours(2), due_text: "today", status: "reminded", reminded_at: hours(-20) }),
-        record({ id: "a2", message_id: "m2", provider_key: "testgorilla", link: "https://app.testgorilla.com/x", due_at: null }),
+        // Each was already paused for the member, and they were told (the paused note, owner 5 Dec 2026): what follows is
+        // the reminders alone.
+        record({ id: "a1", message_id: "m1", provider_key: "shl", link: "https://talentcentral.shl.com/x", due_at: hours(2), due_text: "today", status: "reminded", reminded_at: hours(-20), brief: { paused_told_at: "2026-11-28T16:00:00Z" } }),
+        record({ id: "a2", message_id: "m2", provider_key: "testgorilla", link: "https://app.testgorilla.com/x", due_at: null, brief: { paused_told_at: "2026-11-28T16:00:00Z" } }),
       ],
       emails: [invite("m1", "SHL assessment", "Please complete your SHL numerical reasoning test."), invite("m2", "TestGorilla assessment", "Please complete your TestGorilla skills test.")],
       jobs: [],

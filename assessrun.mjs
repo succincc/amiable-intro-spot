@@ -180,7 +180,13 @@ export async function runLane({ db, context, mode = "off", limit = 3, profile = 
       continue;
     }
     const first = beforeOpening(a, { authorized });
-    if (!first.open) { c.unopened++; c.handoff++; bump(c.reasons, first.reason); bump(c.kinds, a.test_kind ?? "unknown"); continue; }
+    if (!first.open) {
+      c.unopened++; c.handoff++; bump(c.reasons, first.reason); bump(c.kinds, a.test_kind ?? "unknown");
+      // Paused for the member, with the reason on the record: the hourly pass tells them once (owner, 5 Dec 2026:
+      // "pauses, exits and emails the user").
+      if (mode === "on" && !a.brief?.lane_handoff) await db.handOff(a, { reason: first.reason }).catch(() => {});
+      continue;
+    }
     const dest = discoverAssessmentDestination(a.link);
     const targetUrl = dest.resolvedUrl || a.link;
     // The window is held to the link's own sites before anything loads; nothing is claimed until there is something to send.
@@ -382,7 +388,7 @@ export async function restDb(env = process.env, fetchImpl = fetch) {
   return {
     autopilot: async () => (await req("profile?select=autopilot&limit=1")).rows?.[0]?.autopilot ?? null,
     profile: async () => (await req("profile?select=*&limit=1")).rows?.[0] ?? null,
-    openAssessments: async () => (await req("assessments?select=id,job_id,link,source,test_kind,kind,provider_key,ai_stance,delegation,permission_evidence,executor,queued_job_id,submission,due_at,status&status=in.(invited,reminded)&link=not.is.null&order=due_at.asc.nullslast&limit=50")).rows ?? [],
+    openAssessments: async () => (await req("assessments?select=id,job_id,link,source,test_kind,kind,provider_key,ai_stance,delegation,permission_evidence,executor,queued_job_id,submission,due_at,status,brief&status=in.(invited,reminded)&link=not.is.null&order=due_at.asc.nullslast&limit=50")).rows ?? [],
     taskJob: async (a) => {
       if (a.queued_job_id) { const r = await req(`jobs?select=id,status,submitted_at&id=eq.${a.queued_job_id}`); if (r.rows?.[0]) return r.rows[0]; }
       const made = await req("jobs?on_conflict=user_id,url", { method: "POST", headers: { Prefer: "return=representation,resolution=ignore-duplicates" }, body: JSON.stringify({ url: a.link, apply_url: a.link, title: "Follow-up questionnaire", company: "an employer", source: "questionnaire", remote: true, posted_at: new Date().toISOString(), score: 10, status: "queued" }) });
@@ -397,11 +403,16 @@ export async function restDb(env = process.env, fetchImpl = fetch) {
     handOff: async (a, plan) => {
       // The questionnaire's queued job, where the hourly pass made one, is stopped too: the form engine does not open what was handed over, and the pass then keeps it the person's (form_stopped).
       if (a.queued_job_id) await patch(`jobs?id=eq.${a.queued_job_id}&status=eq.queued&submitted_at=is.null&send_hold=is.null`, { status: "skipped" });
-      await patch(`assessments?id=eq.${a.id}&status=in.(invited,reminded)`, { executor: "person", executor_reason: String(plan.reason).slice(0, 60) });
+      // The reason stays in the brief too (lane_handoff), which the hourly pass keeps and reads: it tells the member once
+      // that this one was paused for them, why, and where it is (assessagent.server.ts, the paused note).
+      const brief = a.brief && typeof a.brief === "object" ? a.brief : {};
+      await patch(`assessments?id=eq.${a.id}&status=in.(invited,reminded)`, { executor: "person", executor_reason: String(plan.reason).slice(0, 60), brief: { ...brief, lane_handoff: { reason: String(plan.reason).slice(0, 60), at: new Date().toISOString() } } });
     },
     complete: async (a, p, plan) => {
       // The kind the page showed goes on the record with who did it (the database keeps the form engine to questionnaires, ApplyNow's agent to permitted tests).
-      const body = drop({ ...p, ...(plan?.method === "agent" ? { ai_stance: "permitted", delegation: "permitted", test_kind: plan.kind } : plan?.method === "fill" ? { test_kind: "screening_questionnaire" } : {}) });
+      // The employer's stance as it is (never "permitted" where it was not stated: a written exercise or work sample is
+      // done where nothing forbids it, migration 20261217100000).
+      const body = drop({ ...p, ...(plan?.method === "agent" ? { ai_stance: plan.ai ?? a.ai_stance, delegation: plan.delegation ?? a.delegation, test_kind: plan.kind } : plan?.method === "fill" ? { test_kind: "screening_questionnaire" } : {}) });
       let r = await patch(`assessments?id=eq.${a.id}&status=in.(invited,reminded)`, body);
       // Before completed_by takes "agent" (20261201180000), the record says so in submission.by alone.
       if (r.error && body.completed_by === "agent") r = await patch(`assessments?id=eq.${a.id}&status=in.(invited,reminded)`, drop({ ...body, completed_by: undefined }));

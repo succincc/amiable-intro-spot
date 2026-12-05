@@ -237,13 +237,14 @@ export function beforeOpening(a, { authorized = false } = {}) {
   const both = a.ai_stance === "permitted" && a.delegation === "permitted";
   if (ABILITY.has(kind) || (provider && kind === "unknown")) {
     if (a.delegation === "prohibited" || a.ai_stance === "prohibited") return { open: false, reason: a.delegation === "prohibited" ? "delegation_prohibited" : "ai_prohibited" };
-    // A written exercise or work sample: done unless forbidden in writing (owner, 5 Dec 2026). Anything else: both
-    // permissions in writing, as before.
-    if (!both && !DELEGABLE.has(kind)) return { open: false, reason: a.delegation !== "permitted" ? "delegation_not_stated" : "ai_not_stated" };
-    // gen/assess: a test of the person's own ability is theirs whatever is permitted; a delegable exercise follows the
-    // member's own switch (default ON).
+    // gen/assess: a test of the person's own ability is theirs whatever is permitted: handed over unopened, with a
+    // note to the member (assessagent.server.ts), never started.
     if (MEASURES_THEM.has(kind)) return { open: false, reason: "measures_the_person" };
-    if (!authorized) return { open: false, reason: "member_not_authorized" };
+    // A written exercise or work sample: done unless forbidden in writing (owner, 5 Dec 2026), with the member's
+    // consent. A kind not yet told apart: opened and read (owner: "the bot needs to take any assessment"), and what
+    // the page shows decides (planFor): nothing is typed or pressed on a test of the person, or where the page
+    // forbids AI or anyone else.
+    if (DELEGABLE.has(kind) && !authorized) return { open: false, reason: "member_not_authorized" };
   }
   return { open: true, reason: kind === "screening_questionnaire" ? "questionnaire" : both ? "both_permitted" : DELEGABLE.has(kind) ? "not_prohibited" : "read_the_page" };
 }
