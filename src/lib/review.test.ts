@@ -225,7 +225,22 @@ describe("the review", () => {
 
   it("then the statements, once each, after the facts and before the questions", () => {
     const st = r.entries.filter((e) => e.source === "statement");
-    expect(st.map((e) => e.statement)).toEqual(Object.keys(Q.STATEMENT_LABELS));
+    // Owner's decision of 5 Dec 2026: whether the resume lists every employer is assumed until the person says
+    // otherwise in Profile, so it is not asked here; where they said they are not sure, it is.
+    expect(st.map((e) => e.statement)).toEqual(
+      Object.keys(Q.STATEMENT_LABELS).filter((k) => k !== "resume_complete"),
+    );
+    const unsure = R.buildReview({
+      profile: { ...defaults(), standing_answers: { unlisted_employers: { value: "unsure", at: "2026-12-03T00:00:00Z" } } },
+      jobs,
+      answers,
+      marks: [],
+      employers: ["Acme Parts", "Beta Foods"],
+      now: NOW,
+    });
+    expect(unsure.entries.filter((e) => e.source === "statement").map((e) => e.statement)).toEqual(
+      Object.keys(Q.STATEMENT_LABELS),
+    );
     expect(st.every((e) => e.kind === "yesno" && !e.skippable && e.onFile === null)).toBe(true);
     const first = keys.indexOf(st[0]?.key ?? "");
     expect(first).toBe(r.entries.filter((e) => e.source === "fact").length);

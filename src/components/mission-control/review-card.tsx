@@ -1,10 +1,16 @@
-import { useId, useReducer, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 
 import { Cursor, ErrorLine, Section } from "@/components/mission-control/async-state";
-import { emptyQuestionnaireDraft, questionnaireDraftReducer } from "@/components/mission-control/questionnaire-draft";
-import { formatReviewHeadline, partitionReviewItems, reviewItemDisabled } from "@/components/mission-control/review-card-state";
+import {
+  correctable,
+  formatReviewHeadline,
+  keepAnsweredItems,
+  partitionReviewItems,
+  reviewItemDisabled,
+  shouldAutosave,
+} from "@/components/mission-control/review-card-state";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { confirmShownFacts, listReview, saveReview } from "@/lib/review.functions";
@@ -38,6 +44,12 @@ export function ReviewCard({ mode = "all", excludedKeys = [] }: { mode?: "all" |
   const [feedback, setFeedback] = useState<string | null>(null);
   const [bulkBusy, setBulkBusy] = useState(false);
   const [bulkError, setBulkError] = useState<string | null>(null);
+  // Owner's decision of 5 Dec 2026: an item answered here stays on the card, its answer chosen, so a mis-click can be
+  // corrected by choosing the other; `answered` holds each one and what was saved for it, `order` where it was shown.
+  const [answered, setAnswered] = useState<Record<string, { item: ReviewItem; answer: string }>>({});
+  const order = useRef<string[]>([]);
+  const remember = (item: ReviewItem, answer: string) =>
+    setAnswered((c) => ({ ...c, [item.key]: { item, answer } }));
   const title = mode === "setup" ? "What we will say for you" : mode === "questions" ? "Questions" : "Review what we send for you";
 
   async function confirmAssumedFacts(groupItems: ReviewItem[]) {
@@ -54,6 +66,8 @@ export function ReviewCard({ mode = "all", excludedKeys = [] }: { mode?: "all" |
         return;
       }
       setFeedback(`Confirmed ${result.saved}; ${result.reconsidered} applications back in the queue`);
+      // Each one confirmed stays on the card with the answer confirmed.
+      setAnswered((c) => ({ ...c, ...Object.fromEntries(groupItems.filter((i) => payload.some((x) => x.key === i.key)).map((i) => [i.key, { item: i, answer: i.onFile ?? "" }])) }));
       await Promise.all([
         qc.refetchQueries({ queryKey: ["review"], type: "active" }),
         qc.refetchQueries({ queryKey: ["knowledge"], type: "active" }),
@@ -82,11 +96,16 @@ export function ReviewCard({ mode = "all", excludedKeys = [] }: { mode?: "all" |
     : mode === "questions"
       ? [...GROUPS.filter((g) => g.key === "question"), ...GROUPS.filter((g) => g.key !== "question")]
       : GROUPS;
-  const visibleItems = q.data.items.filter((item) => !excludedKeys.includes(item.key) && orderedGroups.some((g) => g.match(item)));
+  const waitingItems = q.data.items.filter((item) => !excludedKeys.includes(item.key) && orderedGroups.some((g) => g.match(item)));
+  const shown = keepAnsweredItems(order.current, waitingItems, Object.fromEntries(Object.entries(answered).map(([k, v]) => [k, v.item])));
+  order.current = shown.order;
+  const visibleItems = shown.items;
   const { main, inUseAnswers, cutItems } = partitionReviewItems(visibleItems);
   const totalVisible = visibleItems.length;
+  // The headline counts what still waits, not what was answered on this page.
+  const waitingMain = partitionReviewItems(waitingItems.filter((i) => !answered[i.key])).main;
   const { headline, detail } = formatReviewHeadline({
-    shownCount: main.length,
+    shownCount: waitingMain.length,
     unlockedByShown: q.data.unlockedByShown,
     partlyResolvedByShown: q.data.partlyResolvedByShown,
     waitingOnCut: q.data.waitingOnCut,
@@ -113,9 +132,10 @@ export function ReviewCard({ mode = "all", excludedKeys = [] }: { mode?: "all" |
           const items = main.filter(group.match);
           const showInUse = group.key === "answer" && inUseAnswers.length > 0;
           if (!items.length && !showInUse) return null;
-          const showConfirmAll = group.key === "fact" && items.length >= 2;
+          const open = items.filter((i) => !answered[i.key]);
+          const showConfirmAll = group.key === "fact" && open.length >= 2;
           const confirmableCount = showConfirmAll
-            ? items.filter((i) => i.sensitive !== true && (i.onFile ?? "").trim()).length
+            ? open.filter((i) => i.sensitive !== true && (i.onFile ?? "").trim()).length
             : 0;
           return (
             <div key={group.key} className="space-y-3">
@@ -125,14 +145,15 @@ export function ReviewCard({ mode = "all", excludedKeys = [] }: { mode?: "all" |
                 <div className="space-y-2">
                   <Button type="button" variant="outline" className="min-h-11"
                     disabled={!q.data.ready || bulkBusy || confirmableCount === 0}
-                    onClick={() => void confirmAssumedFacts(items)}>
+                    onClick={() => void confirmAssumedFacts(open)}>
                     {bulkBusy ? "Confirming…" : "These are all correct — confirm all"}
                   </Button>
                   {bulkError ? <p role="alert" className="break-words text-sm text-destructive">{bulkError}</p> : null}
                 </div>
               ) : null}
               {items.map((item) => (
-                <ReviewRow key={item.key} item={item} ready={q.data.ready} onSaved={setFeedback} />
+                <ReviewRow key={item.key} item={item} ready={q.data.ready} onSaved={setFeedback}
+                  answered={answered[item.key]?.answer ?? null} onAnswered={remember} />
               ))}
               {showInUse ? (
                 <details className="border border-border bg-card p-3">
@@ -141,7 +162,8 @@ export function ReviewCard({ mode = "all", excludedKeys = [] }: { mode?: "all" |
                   </summary>
                   <div className="mt-3 space-y-3">
                     {inUseAnswers.map((item) => (
-                      <ReviewRow key={item.key} item={item} ready={q.data.ready} onSaved={setFeedback} />
+                      <ReviewRow key={item.key} item={item} ready={q.data.ready} onSaved={setFeedback}
+                        answered={answered[item.key]?.answer ?? null} onAnswered={remember} />
                     ))}
                   </div>
                 </details>
@@ -159,7 +181,8 @@ export function ReviewCard({ mode = "all", excludedKeys = [] }: { mode?: "all" |
                 The employer's form cut these short; ApplyNow re-reads each one whole on its next try. You can still answer one you recognise.
               </p>
               {cutItems.map((item) => (
-                <ReviewRow key={item.key} item={item} ready={q.data.ready} onSaved={setFeedback} />
+                <ReviewRow key={item.key} item={item} ready={q.data.ready} onSaved={setFeedback}
+                  answered={answered[item.key]?.answer ?? null} onAnswered={remember} />
               ))}
             </div>
           </details>
@@ -170,29 +193,57 @@ export function ReviewCard({ mode = "all", excludedKeys = [] }: { mode?: "all" |
   );
 }
 
-function ReviewRow({ item, ready, onSaved }: { item: ReviewItem; ready: boolean; onSaved: (message: string) => void }) {
+/**
+ * One item. A choice saves on the click; a typed answer saves on leaving the box or pressing Enter, with a small
+ * "Saved" tick (owner's decision of 5 Dec 2026: no separate save or keep buttons). Once answered it stays, its
+ * answer chosen, and choosing another saves that one instead.
+ */
+function ReviewRow({ item, ready, onSaved, answered, onAnswered }: {
+  item: ReviewItem;
+  ready: boolean;
+  onSaved: (message: string) => void;
+  answered: string | null;
+  onAnswered: (item: ReviewItem, answer: string) => void;
+}) {
   const id = useId();
   const qc = useQueryClient();
   const save = useServerFn(saveReview);
-  const [draft, dispatch] = useReducer(questionnaireDraftReducer, undefined, emptyQuestionnaireDraft);
+  const [draft, setDraft] = useState(answered ?? "");
+  const [lastSaved, setLastSaved] = useState<string | null>(answered);
+  const [status, setStatus] = useState<"idle" | "saving" | "saved" | "failed">(answered !== null ? "saved" : "idle");
   const [error, setError] = useState<string | null>(null);
+  // Confirmed from outside the row ("These are all correct — confirm all"): shown as chosen too.
+  useEffect(() => {
+    if (answered !== null && answered !== lastSaved) {
+      setDraft(answered);
+      setLastSaved(answered);
+      setStatus("saved");
+    }
+  }, [answered, lastSaved]);
   const choices = item.kind === "choice" || item.kind === "yesno";
-  const disabled = reviewItemDisabled(item.source, ready);
+  // An item answered here that the server cannot take a second answer for keeps the one given.
+  const locked = lastSaved !== null && !correctable(item);
+  const disabled = reviewItemDisabled(item.source, ready) || locked;
   const isSelfId = item.reason === "selfid_preference";
   const showOnFile = item.onFile !== null && item.sensitive !== true;
 
   async function submit(answer: string, skip = false) {
-    if (draft.saving || disabled || (!skip && !answer.trim())) return;
-    dispatch({ type: "saving" });
+    const value = answer.trim();
+    if (status === "saving" || disabled || (!skip && !value)) return;
+    setStatus("saving");
     setError(null);
     try {
-      const result = await save({ data: skip ? { key: item.key, skip: true } : { key: item.key, answer } });
+      const result = await save({ data: skip ? { key: item.key, skip: true } : { key: item.key, answer: value } });
       if (!result.ok) {
-        dispatch({ type: "failed" });
+        setStatus("failed");
         setError(result.message);
         return;
       }
-      dispatch({ type: "saved" });
+      setStatus("saved");
+      if (!skip) {
+        setLastSaved(value);
+        onAnswered(item, value);
+      }
       onSaved(`${result.reconsidered} applications back in the queue`);
       await Promise.all([
         qc.refetchQueries({ queryKey: ["review"], type: "active" }),
@@ -205,15 +256,15 @@ function ReviewRow({ item, ready, onSaved }: { item: ReviewItem; ready: boolean;
       void qc.invalidateQueries({ queryKey: ["settings"] });
       void qc.invalidateQueries({ queryKey: ["journey"] });
     } catch (cause) {
-      dispatch({ type: "failed" });
+      setStatus("failed");
       setError(cause instanceof Error ? cause.message : "Could not save your answer. Please try again.");
     }
   }
 
   return (
     <form className="min-w-0 space-y-3 border border-border bg-card p-3" aria-labelledby={`${id}-question`}
-      onSubmit={(event) => { event.preventDefault(); void submit(draft.answer); }}>
-      <fieldset disabled={disabled || draft.saving} className="min-w-0 space-y-3">
+      onSubmit={(event) => { event.preventDefault(); if (shouldAutosave(draft, lastSaved)) void submit(draft); }}>
+      <fieldset disabled={disabled} className="min-w-0 space-y-3">
         <div className="space-y-2">
           {(item.employer || item.frees > 0) ? (
             <div className="flex flex-wrap items-center gap-2">
@@ -224,17 +275,18 @@ function ReviewRow({ item, ready, onSaved }: { item: ReviewItem; ready: boolean;
           <h4 id={`${id}-question`} className="break-words text-sm font-medium">{item.question}</h4>
           {item.source === "statement" ? <p className="break-words text-xs text-muted-foreground">One answer for every application that asks this, at any employer.</p> : null}
           {item.sensitive === true ? <p className="break-words text-xs text-muted-foreground">Only you can answer this; ApplyNow never guesses it.</p> : null}
-          {showOnFile ? <p className="break-words text-sm text-muted-foreground">{item.source === "fact" ? "On file, not sent until you confirm" : "Currently sent"}: {item.onFile}</p> : null}
-          {(item.source === "fact" || item.source === "statement" || isSelfId) && item.blocks > 0 ? <p className="text-xs text-muted-foreground">Holding up {item.blocks} application(s); answering frees {item.frees}</p> : null}
-          {item.source === "question" ? <p className="text-xs text-muted-foreground">Frees {item.frees} of {item.blocks}</p> : null}
+          {showOnFile && lastSaved === null ? <p className="break-words text-sm text-muted-foreground">{item.source === "fact" ? "On file, not sent until you confirm" : "Currently sent"}: {item.onFile}</p> : null}
+          {(item.source === "fact" || item.source === "statement" || isSelfId) && item.blocks > 0 && lastSaved === null ? <p className="text-xs text-muted-foreground">Holding up {item.blocks} application(s); answering frees {item.frees}</p> : null}
+          {item.source === "question" && lastSaved === null ? <p className="text-xs text-muted-foreground">Frees {item.frees} of {item.blocks}</p> : null}
         </div>
         {choices ? (
           <div role="group" aria-labelledby={`${id}-question`} className="flex flex-wrap gap-2">
             {item.options.map((option, index) => (
-              <Button key={`${index}-${option}`} type="button" variant={draft.answer === option ? "default" : "outline"}
-                aria-pressed={draft.answer === option}
+              <Button key={`${index}-${option}`} type="button" variant={draft === option ? "default" : "outline"}
+                aria-pressed={draft === option}
+                disabled={status === "saving"}
                 className="h-auto min-h-11 max-w-full whitespace-normal break-words text-left normal-case tracking-normal"
-                onClick={() => dispatch({ type: "edit", answer: option })}>
+                onClick={() => { if (option === lastSaved && status === "saved") return; setDraft(option); void submit(option); }}>
                 {option}
               </Button>
             ))}
@@ -242,25 +294,21 @@ function ReviewRow({ item, ready, onSaved }: { item: ReviewItem; ready: boolean;
         ) : (
           <Input type={item.kind === "number" ? "number" : "text"} inputMode={item.kind === "date" ? "numeric" : undefined}
             placeholder={item.kind === "date" ? "MM/DD/YYYY" : undefined} aria-labelledby={`${id}-question`}
-            autoComplete="off" value={draft.answer} className="min-h-11"
-            onChange={(event) => dispatch({ type: "edit", answer: event.target.value })} />
+            autoComplete="off" value={draft} className="min-h-11" enterKeyHint="done"
+            onChange={(event) => { setDraft(event.target.value); if (status === "saved" || status === "failed") setStatus("idle"); }}
+            onBlur={() => { if (shouldAutosave(draft, lastSaved)) void submit(draft); }} />
         )}
-        <div className="flex flex-wrap gap-2">
-          <Button type="submit" variant="outline" disabled={!draft.answer.trim()} className="min-h-11">
-            {draft.saving ? "Saving…" : "Save answer"}
-          </Button>
-          {showOnFile ? (
-            <Button type="button" variant="outline" className="h-auto min-h-11 max-w-full whitespace-normal break-words text-left"
-              onClick={() => void submit(item.onFile ?? "")}>
-              Keep: {item.onFile}
-            </Button>
-          ) : null}
-          {(item.skippable || item.sensitive === true) && item.source !== "statement" ? (
-            <Button type="button" variant="ghost" className="min-h-11" onClick={() => void submit("", true)}>
+        <div className="flex min-h-6 flex-wrap items-center gap-2">
+          {status === "saving" ? <span role="status" className="text-xs text-muted-foreground">Saving…</span> : null}
+          {status === "saved" ? <span role="status" className="text-xs text-success">Saved ✓</span> : null}
+          {!choices && status === "idle" && lastSaved === null ? <span className="text-xs text-muted-foreground">Saved when you leave the box or press Enter</span> : null}
+          {(item.skippable || item.sensitive === true) && item.source !== "statement" && lastSaved === null ? (
+            <Button type="button" variant="ghost" className="min-h-11" disabled={status === "saving"} onClick={() => void submit("", true)}>
               {item.sensitive === true ? "Skip (I prefer not to say)" : isSelfId ? "Skip for now" : "Skip (I prefer not to say)"}
             </Button>
           ) : null}
         </div>
+        {locked ? <p className="text-xs text-muted-foreground">To change this answer, use All saved answers.</p> : null}
       </fieldset>
       {error ? <p role="alert" className="break-words text-sm text-destructive">{error}</p> : null}
     </form>

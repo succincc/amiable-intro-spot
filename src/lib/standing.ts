@@ -169,3 +169,110 @@ export function withStanding(
   }
   return { ok: true, answers: out };
 }
+
+// ============================================================================
+// The owner's defaults (owner's decisions of 5 Dec 2026), as the engine's standingdefaults.mjs (unit.mjs holds the two
+// equal). Every member is taken to have given these answers until they change them in Profile; none is written to the
+// database and none is asked as a question (onboarding, the Questions page, "What we will say for you"). An answer the
+// person gave always wins.
+// ============================================================================
+
+/** From when a default counts: the time the complete-history wording came to name the larger company (answerpath.ts GROUP_WORDING_AT). */
+export const STANDING_DEFAULT_AT = "2026-11-30T14:00:00Z";
+
+export const STANDING_DEFAULTS: Partial<Record<StandingKey, string>> = {
+  unlisted_employers: "none",
+  relative_employers: "unsure",
+  relative_former_employers: "unsure",
+  contact_employers: "unsure",
+  accuracy_attestation: "Yes",
+  ai_screening: "Yes",
+  future_roles: "Yes",
+  interview_recording: "Yes",
+  how_heard: "Company website",
+};
+
+/** Profile, "Employment history statements": the four lists, in the order they are shown. */
+export const EMPLOYMENT_STATEMENT_KEYS: StandingKey[] = [
+  "unlisted_employers",
+  "relative_employers",
+  "relative_former_employers",
+  "contact_employers",
+];
+
+/** Profile, "Standing answers": the consents given at sign-up and how-heard, then the age read from the date of birth. */
+export const DEFAULT_STANDING_KEYS: StandingKey[] = [
+  "ai_screening",
+  "future_roles",
+  "interview_recording",
+  "accuracy_attestation",
+  "how_heard",
+];
+
+/** Answered from the date of birth on file, never asked while one is there (the engine's DOB_DERIVED_KEYS). */
+export const DOB_DERIVED_KEYS: StandingKey[] = ["age_21"];
+
+/** The one line where a member asks for an account (src/routes/index.tsx): the consents given on their behalf. */
+export const SIGNUP_CONSENT_LINE =
+  "By requesting access you authorize ApplyNow to agree on your behalf that employers may use automated tools to review your application, keep your details for other roles and record your interviews, and to certify that the information you provide is true. You can change these in Profile.";
+
+/** Profile's note above the employment history statements. */
+export const EMPLOYMENT_DEFAULTS_NOTE =
+  "ApplyNow assumes your résumé lists every employer you have worked for, and answers 'unsure' about where relatives and contacts work. Change these if they are not right for you.";
+
+/** The default for one key where the person said nothing, or null (none, or they said otherwise). As standingdefaults.mjs. */
+export function standingDefault(
+  key: StandingKey,
+  statements?: Record<string, string> | null,
+): (StandingEntry & { assumed: true }) | null {
+  const value = STANDING_DEFAULTS[key];
+  if (value === undefined) return null;
+  if (key === "unlisted_employers" && statements?.["resume_complete"] === "No") return null;
+  return { value, at: STANDING_DEFAULT_AT, assumed: true };
+}
+
+/** One answer as given: a value and a time that reads (as the engine's standingOf), else null. */
+export function givenStanding(raw: unknown, key: StandingKey): StandingEntry | null {
+  const all = raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
+  const e = all[key] as { value?: unknown; at?: unknown } | undefined;
+  if (!e || typeof e !== "object") return null;
+  const value = standingValue(key, e.value);
+  const at = String(e.at ?? "").trim();
+  if (value === null || !at || !Number.isFinite(Date.parse(at))) return null;
+  return { value, at };
+}
+
+/** The answer that stands for one key: the person's own, else the owner's default (`assumed`), else null. */
+export function effectiveStanding(
+  raw: unknown,
+  key: StandingKey,
+  statements?: Record<string, string> | null,
+): (StandingEntry & { assumed: boolean }) | null {
+  const own = givenStanding(raw, key);
+  if (own) return { ...own, assumed: false };
+  return standingDefault(key, statements);
+}
+
+/** Whether a standing key may be asked as a question: never one the owner's default answers, nor the age while a date of birth is on file. */
+export function standingAskable(key: string, { dobOnFile = false }: { dobOnFile?: boolean } = {}): boolean {
+  if (key in STANDING_DEFAULTS) return false;
+  if (dobOnFile && (DOB_DERIVED_KEYS as string[]).includes(key)) return false;
+  return true;
+}
+
+/** "Are you 21 or older?" from a date of birth (MM/DD/YYYY or YYYY-MM-DD) at `now`: "Yes", "No", or null without one. */
+export function age21FromBirth(dob: unknown, now = new Date()): "Yes" | "No" | null {
+  const m = String(dob ?? "")
+    .trim()
+    .match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$|^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+  if (!m) return null;
+  const [y, mo, d] = m[3]
+    ? [Number(m[3]), Number(m[1]), Number(m[2])]
+    : [Number(m[4]), Number(m[5]), Number(m[6])];
+  if (y < 1900 || mo < 1 || mo > 12 || d < 1 || d > 31) return null;
+  const born = new Date(Date.UTC(y, mo - 1, d));
+  if (born.getUTCMonth() !== mo - 1 || born.getTime() > now.getTime()) return null;
+  let age = now.getUTCFullYear() - y;
+  if (now.getUTCMonth() + 1 < mo || (now.getUTCMonth() + 1 === mo && now.getUTCDate() < d)) age--;
+  return age >= 21 ? "Yes" : "No";
+}

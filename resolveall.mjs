@@ -46,7 +46,7 @@
 import { signInBody } from "./enginecreds.mjs";
 import "./quiet.mjs";
 import { planAnswer, planPosting, writtenQuestion, writtenSound, askOf, leftKind, stopsOf, statementsWithTimes, BACK_KEY, GROUP_WORDING_AT } from "./answerpath.mjs";
-import { standingAnswer, standingAsked, standingOf, STANDING } from "./standing.mjs";
+import { standingAnswer, standingAsked, standingOf, standingWithDefaults, standingAssumed, howHeardDiscovery, STANDING } from "./standing.mjs";
 import { selfIdCategory, selfIdPrefs, SELFID, maskSelfId, declines, ownLine } from "./selfid.mjs";
 import { asksAvailability, workAvailability } from "./availprofile.mjs";
 import { topicOf, fitAnswer, rangeOf, readOption, statusList, authorizedLine } from "./options.mjs";
@@ -200,7 +200,9 @@ function proseKnowledge(ctx) {
  */
 export function askFor(question, company = "", p = {}, base = null) {
   const keys = standingAsked(question, company);
-  if (keys.length === 1) return `standing:${keys[0]}`;
+  // A key the owner's default answers (standingdefaults.mjs) is never asked as the standing question: where it did not
+  // settle this question (no line of the list says it), the question itself is the person's.
+  if (keys.length === 1 && !standingAssumed(p, keys[0])) return `standing:${keys[0]}`;
   if (asksAvailability(question) && !workAvailability(p)) return "availability:profile";
   // asr/rec3 (workask.mjs): a U.S. work-authorization or sponsorship question, however worded or joined, is its fact.
   const work = workFactAsk(question, company, p);
@@ -403,12 +405,18 @@ export function formIntelAnswer(question, lines = [], { profile = {}, posting = 
   if (t === "source" || standingAsked(question, company).includes("how_heard")) {
     const h = howHeardAnswer(lines, posting ?? {});
     if (h) return { source: "verified", answer: h.answer, why: h.why, override: true };
-    // Not known how it was found: the person's own standing words (the layers below), else asked once; never a guess.
+    // Owner's decision of 5 Dec 2026: how_heard is "Company website" until the person says otherwise, so it is never
+    // asked as the standing question; a list it does not fit leaves this question itself to the person.
+    const askHow = standingWithDefaults(p).how_heard ? `q:${k}` : "standing:how_heard";
+    // Not known how it was found: the person's own standing words, read as the applier reads them (the same lines as a
+    // discovery: standing.mjs howHeardDiscovery), else as written; never a guess.
     if (!discoveryOf(posting ?? {})) {
+      const said = howHeardAnswer(lines, posting ?? {}, howHeardDiscovery(p));
+      if (said) return { source: "preference", answer: said.answer, why: said.why, override: true };
       const s = standingAnswer(question, lines, p, company);
-      return s ? { source: "preference", answer: s.pick ?? s.answer, why: s.rule, override: true } : { ask: "standing:how_heard", why: "how the posting was found is not on its record", override: true };
+      return s ? { source: "preference", answer: s.pick ?? s.answer, why: s.rule, override: true } : { ask: askHow, why: "how the posting was found is not on its record", override: true };
     }
-    return { ask: "standing:how_heard", why: "no line in this list is how the posting was found", override: true };
+    return { ask: askHow, why: "no line in this list is how the posting was found", override: true };
   }
   // Question Zero 2.0: a date of birth on file settles every age threshold, 18 and "under 18" included, yes or no only
   // (never typed); the held over-18 default then agrees with it or gives way to it.
@@ -807,10 +815,10 @@ function resolveLayers(question0, options = [], ctx0 = {}) {
   // applier's option rules; where it does not fit this list, the person.
   if (r.source === "derived" && /option rules/.test(String(r.why ?? ""))) {
     const keys = standingAsked(question, company);
-    const own = standingOf(p);
+    const own = standingWithDefaults(p);
     if (keys.length && keys.every((k) => own[k])) {
       const s = standingAnswer(question, lines, p, company);
-      r = s ? { source: "preference", answer: s.pick ?? s.answer, ask: null, modelCalls: 0, why: s.rule } : { path: "resolve:standing-no-line", source: "person", answer: null, ask: `standing:${keys[0]}`, modelCalls: 0, why: "the person's standing answer is not a line of this list" };
+      r = s ? { source: "preference", answer: s.pick ?? s.answer, ask: null, modelCalls: 0, why: s.rule } : { path: "resolve:standing-no-line", source: "person", answer: null, ask: keys.some((key) => standingAssumed(p, key)) ? askFor(question, company, p, null) : `standing:${keys[0]}`, modelCalls: 0, why: "the person's standing answer is not a line of this list" };
     }
   }
   // Open-ended prose is the in-house writer's (A2, prose.mjs) where it is

@@ -12,8 +12,10 @@
  *  3. a safe deduction (this file and factgate.mjs): prior employment with
  *     this employer is "Yes" where the person's own work history names it
  *     (or a known other name of it); "No" only where the person said their
- *     resume lists every employer (statement resume_complete) and it names
- *     none of them; a relative at this employer "No" only where the person
+ *     resume lists every employer (statement resume_complete, or the standing
+ *     answer unlisted_employers, which the owner's default of 5 Dec 2026 takes
+ *     as "none" until the person says otherwise: history.mjs, standing.mjs)
+ *     and it names none of them; a relative at this employer "No" only where the person
  *     said none works for an employer they apply to (statement relatives);
  *     a citizenship of the countries a form lists "No" only where the
  *     person said they hold none but the one on file (statement
@@ -46,7 +48,7 @@ import { itemCut, WHOLE_RE } from "./stopwords.mjs";
 import { mayName } from "./employerfamily.mjs";
 import { priorFamily, useSameFirm } from "./priorfamily.mjs";
 import { placedByAgency, agencyEntry, staffingAgency } from "./agency.mjs";
-import { standingOf } from "./standing.mjs";
+import { standingOf, standingWithDefaults } from "./standing.mjs";
 import { AFFILIATIONS_KEY, affiliationsOf, relativeAt } from "./affiliations.mjs";
 import { scopedRelationAnswer, scopedRelationNeeds } from "./contacts.mjs";
 import { withExceptions } from "./history.mjs";
@@ -723,10 +725,11 @@ export function askOf(question, company = "", p = {}) {
   if (st) return `statement:${st}`;
   if (priorEmployment(question, company)) return "statement:resume_complete";
   // asr/rec: once the person has said what they know of relatives at employers (the standing answer
-  // relative_employers), a question it leaves open ("not sure", for this employer) is theirs as that question; until
-  // then the one item is the statement's, as before (the Review page shows the new input in its place).
+  // relative_employers), a question it leaves open ("not sure", for this employer) is theirs as that question. Owner's
+  // decision of 5 Dec 2026 (standing.mjs STANDING_DEFAULTS): a member who said nothing is taken to have said "unsure",
+  // so the question is theirs for this employer; the list is never asked as the one item any more.
   if (asksRelatives(question, company)) {
-    if (affiliationsOf(standingOf(p)[AFFILIATIONS_KEY]?.value)) { const k0 = questionKey(question, company); return `q:${k0} @${firmWords(company).join(" ")}`; }
+    if (affiliationsOf(standingWithDefaults(p)[AFFILIATIONS_KEY]?.value)) { const k0 = questionKey(question, company); return `q:${k0} @${firmWords(company).join(" ")}`; }
     return "statement:relatives";
   }
   // Question Zero 2.0 (contacts.mjs): a scoped relations question asks the one standing list it still needs.
@@ -1043,9 +1046,13 @@ const RELATIVE_STEM = /^(do|does|are|is|have|has) (you|any)\b.*\b(relatives?|fam
  * whole question as it reads it, so this decides only whether the posting
  * is worth offering again.
  */
-export function stemPlan(stem, company = "", p = {}, at = {}) {
+export function stemPlan(stem, company = "", p0 = {}, at0 = {}) {
   const k = employmentKey(stem, company).replace(/ ?\S*$/, "");
   if (k.length < 20 || FOLLOW_UP.test(k)) return null;
+  // The history confirmed once with its exceptions, or the owner's default (history.mjs), as deduce reads it: the
+  // listed employers are in the work history, so a stem naming one stays the person's (as the panel's stemStatement).
+  let p = p0, at = at0;
+  { const ex = withExceptions(p0, [], at0); if (ex && !ex.person) ({ p, at } = ex); }
   if (PRIOR_STEM.test(k) && !NOT_EMPLOYMENT.test(k.replace(/\bpart time\b/g, "parttime").replace(/\bfamily of (?:companies|brands|businesses)\b/g, "companies"))) {
     if (p?.statements?.resume_complete !== "Yes") return null;
     if (!(at?.resume_complete && Date.parse(at.resume_complete) >= Date.parse(GROUP_WORDING_AT))) return null;
@@ -1063,7 +1070,7 @@ export function stemPlan(stem, company = "", p = {}, at = {}) {
   }
   if (RELATIVE_STEM.test(k) && !/\b(conflict|financial|interest|government|official|competitor|client|customer|vendor|supplier|name|relationship)\b/.test(k) && !RELATIVE_NOT_NOW.test(k)) {
     // Only a "No" from a start: a "Yes" is given on the whole question alone (the applier reads it whole on the form).
-    const said = relativeSaid(p, company, stem);
+    const said = relativeSaid(p0, company, stem);
     if (said?.answer !== "No") return null;
     if (!(namesEmployer(k, company) || /\b(employed|works?|working|employees?)\b/.test(k))) return null;
     return { answer: "No", why: `${said.why}; the applier reads the whole question on the form` };

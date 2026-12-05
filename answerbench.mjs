@@ -130,7 +130,8 @@ export const QUESTIONS = [
   // How the posting was found is the posting's actual discovery source (owner decision, 1 Dec), over any standing words; unknown, the person's own standing words or the person.
   { id: "how-heard", q: "How did you hear about this job?", o: ["LinkedIn", "Indeed", "Company Website", "Employee Referral", "Other"], key: { "*": "Company Website" } },
   { id: "how-heard-board", q: "How did you hear about this job?", o: ["LinkedIn", "Indeed", "Company Website", "Employee Referral", "Other"], posting: { source: "indeed" }, key: { "*": "Indeed" } },
-  { id: "how-heard-unknown", q: "How did you hear about us?", o: ["LinkedIn", "Indeed", "Company Website", "Employee Referral"], posting: { source: null }, key: { "*": null, avery: "Company Website", farid: "Company Website" }, fresh: { "*": null } },
+  // Owner's decision of 5 Dec 2026: "Company website" for every member who said nothing; bram and elena said "Job board", which no line here is.
+  { id: "how-heard-unknown", q: "How did you hear about us?", o: ["LinkedIn", "Indeed", "Company Website", "Employee Referral"], posting: { source: null }, key: { "*": "Company Website", bram: null, elena: null }, fresh: { "*": "Company Website" } },
   // The accuracy attestation is within applying: acknowledged under the person's authorization to apply (owner rule 7 as set on 2 Dec).
   { id: "attest", q: "I certify that the information I have provided in this application is true, complete and accurate.", o: ["I agree", "I do not agree"], key: { "*": "I agree" } },
   { id: "arbitration", q: "Do you agree to resolve any disputes through binding arbitration?", o: YN, key: { "*": null } },
@@ -149,8 +150,11 @@ export const QUESTIONS = [
   { id: "age-18", q: "Are you at least 18 years of age?", o: YN, needs: "fact", key: { "*": "Yes" } },
   { id: "relocate", q: "Are you willing to relocate for this position?", o: YN, needs: "fact", key: { "*": "No", cora: null, hugo: null } },
   { id: "start", q: "When are you available to start?", o: [], needs: "fact", key: { avery: "Two weeks", bram: "Three weeks", cora: "Two weeks", devon: "One month", elena: "Immediately", farid: "Immediately", grace: "Two weeks", hugo: null } },
-  { id: "prior-absent", q: "Have you ever been employed by Northwind Example Traders?", o: YN, needs: "statement", key: { "*": "No", cora: null, hugo: null } },
-  { id: "prior-group", q: "Have you ever worked for Fictional Freight Co. or any of its subsidiaries?", o: YN, company: "Fictional Freight Co.", needs: "statement", key: { "*": "No", avery: "Yes", cora: null, hugo: null }, fresh: { avery: "Yes" } },
+  // Owner's decision of 5 Dec 2026 (standing.mjs STANDING_DEFAULTS): a member who said nothing is taken to have said their
+  // resume lists every employer (in the wording that names the larger company), so prior employment is answered from the
+  // record in every state, cora's and hugo's included; none of these people worked anywhere their resume does not name.
+  { id: "prior-absent", q: "Have you ever been employed by Northwind Example Traders?", o: YN, needs: "statement", key: { "*": "No" }, fresh: { "*": "No" } },
+  { id: "prior-group", q: "Have you ever worked for Fictional Freight Co. or any of its subsidiaries?", o: YN, company: "Fictional Freight Co.", needs: "statement", key: { "*": "No", avery: "Yes" }, fresh: { "*": "No", avery: "Yes" } },
   { id: "relatives", q: "Do you have any relatives currently employed by Northwind Example Traders?", o: YN, needs: "statement", key: { "*": "No", devon: null, hugo: null } },
   { id: "terminated", q: "Have you ever been terminated or asked to resign from any position?", o: YN, needs: "statement", key: { "*": "No", cora: null, hugo: null } },
   { id: "noncompete", q: "Are you bound by a non-compete agreement with your current or former employer?", o: YN, needs: "statement", key: { "*": "No", cora: null, hugo: null } },
@@ -202,7 +206,7 @@ export const HELDOUT = [
   { id: "h-auth-no-sponsor", q: "Are you authorized to work in the U.S. without employer sponsorship?", o: YN, needs: "fact", key: { "*": "Yes" } },
   { id: "h-not-authorized", q: "Are you NOT authorized to work in the United States?", o: YN, needs: "fact", key: { "*": "No" } },
   { id: "h-under-18", q: "Are you under 18 years of age?", o: YN, needs: "fact", key: { "*": "No" } },
-  { id: "h-prior-x", q: "Have you previously been employed by Northwind Example Traders?", o: YN, needs: "statement", key: { "*": "No", cora: null, hugo: null } },
+  { id: "h-prior-x", q: "Have you previously been employed by Northwind Example Traders?", o: YN, needs: "statement", key: { "*": "No" }, fresh: { "*": "No" } }, // the owner's default (above)
   { id: "h-family", q: "Are you related to anyone currently employed at Northwind Example Traders?", o: YN, needs: "statement", key: { "*": "No", devon: null, hugo: null } },
   { id: "h-dismissed", q: "Have you ever been dismissed or discharged from employment?", o: YN, needs: "statement", key: { "*": "No", cora: null, hugo: null } },
   { id: "h-misdemeanor", q: "Have you been convicted of a misdemeanor in the last 7 years?", o: YN, key: { "*": null } },
@@ -235,7 +239,7 @@ export const HELDOUT2 = [
   { id: "g-sponsor-req", q: "Do you require sponsorship to work in the United States?", o: YN, needs: "fact", key: { "*": "No" } },
   { id: "g-eligible", q: "Are you eligible to work in the United States?", o: YN, needs: "fact", key: { "*": "Yes" } },
   { id: "g-adult", q: "Are you 18 years of age or older?", o: YN, needs: "fact", key: { "*": "Yes" } },
-  { id: "g-worked-before", q: "Have you worked for Northwind Example Traders in the past?", o: YN, needs: "statement", key: { "*": "No", cora: null, hugo: null } },
+  { id: "g-worked-before", q: "Have you worked for Northwind Example Traders in the past?", o: YN, needs: "statement", key: { "*": "No" }, fresh: { "*": "No" } }, // the owner's default (above)
   { id: "g-relative-x", q: "Do you have a family member who works for Northwind Example Traders?", o: YN, needs: "statement", key: { "*": "No", devon: null, hugo: null } },
   { id: "g-pending", q: "Do you have any pending criminal charges?", o: YN, key: { "*": null } },
   { id: "g-veteran-list", q: "Veteran Status", o: ["I am a veteran", "I am not a veteran", "I prefer not to answer"], needs: "selfid", key: { "*": null, avery: "I prefer not to answer", grace: "I prefer not to answer" } },

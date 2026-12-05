@@ -18,6 +18,7 @@ import { AvailabilityCard } from "./availability-card";
 import { FactItemEditor, ItemStatusLine, StandingItemEditor } from "./questions-editors";
 import { RelativesCard } from "./relatives-card";
 import type { ItemSaveStatus } from "./review-answer-state";
+import { shouldAutosave } from "./review-card-state";
 
 const LIST_KEYS = new Set(["relative_employers", "relative_former_employers", "contact_employers"]);
 
@@ -40,31 +41,39 @@ function FallbackReviewConfirm({
 }) {
   const isStatement = item.ask.startsWith("statement:");
   const [choice, setChoice] = useState<string>("");
+  // Owner's decision of 5 Dec 2026: Yes or No saves on the click and stays chosen (the other may be chosen instead);
+  // a typed answer saves on leaving the box or pressing Enter. No separate save button.
+  const [lastSaved, setLastSaved] = useState<string | null>(null);
   const busy = status === "saving";
+  const saveTyped = () => {
+    if (!shouldAutosave(choice, lastSaved)) return;
+    setLastSaved(choice.trim());
+    onSave(choice.trim());
+  };
 
   if (isStatement) {
     return (
       <div className="space-y-2">
-        <div role="radiogroup" aria-label={item.label} className="space-y-2">
+        <div role="group" aria-label={item.label} className="flex flex-wrap items-center gap-2">
           {(["Yes", "No"] as const).map((opt) => (
-            <label key={opt} className="flex min-h-11 cursor-pointer items-center gap-3 rounded-xl border border-border bg-white/[0.04] px-3 py-2 text-sm">
-              <input
-                type="radio"
-                name={`foundation-${item.ask}`}
-                value={opt}
-                checked={choice === opt}
-                disabled={busy}
-                onChange={() => setChoice(opt)}
-                className="h-4 w-4 shrink-0 accent-primary"
-              />
-              <span>{opt}</span>
-            </label>
+            <Button
+              key={opt}
+              type="button"
+              size="sm"
+              variant={choice === opt ? "default" : "outline"}
+              aria-pressed={choice === opt}
+              disabled={busy}
+              className="min-h-11 min-w-16"
+              onClick={() => {
+                if (choice === opt && status === "saved") return;
+                setChoice(opt);
+                setLastSaved(opt);
+                onSave(opt);
+              }}
+            >
+              {opt}
+            </Button>
           ))}
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <Button type="button" size="sm" variant="outline" className="min-h-11" disabled={busy || !choice} onClick={() => onSave(choice)}>
-            Save answer
-          </Button>
           <ItemStatusLine status={status} onRetry={onRetry} />
         </div>
       </div>
@@ -77,15 +86,20 @@ function FallbackReviewConfirm({
         type="text"
         aria-label={item.label}
         autoComplete="off"
+        enterKeyHint="done"
         value={choice}
         disabled={busy}
         className="min-h-11 sm:max-w-sm"
         onChange={(e) => setChoice(e.target.value)}
+        onBlur={saveTyped}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            saveTyped();
+          }
+        }}
       />
-      <div className="flex flex-wrap items-center gap-2">
-        <Button type="button" size="sm" variant="outline" className="min-h-11" disabled={busy || !choice.trim()} onClick={() => onSave(choice.trim())}>
-          Save answer
-        </Button>
+      <div className="flex min-h-6 flex-wrap items-center gap-2">
         <ItemStatusLine status={status} onRetry={onRetry} />
       </div>
     </div>
@@ -130,10 +144,13 @@ export function FoundationCard() {
     setStatusByAsk((c) => ({ ...c, [ask]: "failed" }));
   };
   const retryRef = useRef<Record<string, () => void>>({});
+  // A review item answered here leaves the review's list; its editor stays, as it was shown, so the answer can be changed.
+  const reviewSeen = useRef(new Map<string, ReviewItem>());
 
   if (items.length === 0) return null;
 
-  const reviewByKey = new Map<string, ReviewItem>((reviewQ.data?.items ?? []).map((r) => [r.key, r]));
+  for (const r of reviewQ.data?.items ?? []) reviewSeen.current.set(r.key, r);
+  const reviewByKey = reviewSeen.current;
 
   async function invalidateAfterSave() {
     await Promise.all([
@@ -215,7 +232,8 @@ export function FoundationCard() {
       </div>
       <div className="space-y-3">
         {items.filter(foundationShown).map((item) => {
-          const answered = item.answeredSincePass || Boolean(savedLocally[item.ask]);
+          // Answered before this page was opened: said so. Answered here: the editor stays, its answer chosen.
+          const answered = item.answeredSincePass && !savedLocally[item.ask];
           const status = statusByAsk[item.ask] ?? "idle";
           const onRetry = () => retryRef.current[item.ask]?.();
 
@@ -402,10 +420,9 @@ function CitizenshipEditor({ status, onSave, onRetry }: { status: ItemSaveStatus
       </div>
       {other ? (
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-          <Input aria-label="Country of citizenship" placeholder="Country of citizenship" value={country} onChange={(e) => setCountry(e.target.value)} className="sm:max-w-sm" />
-          <Button type="button" variant="outline" disabled={status === "saving" || !country.trim()} onClick={() => onSave(country.trim())}>
-            Save
-          </Button>
+          <Input aria-label="Country of citizenship" placeholder="Country of citizenship" value={country} enterKeyHint="done" onChange={(e) => setCountry(e.target.value)} className="sm:max-w-sm"
+            onBlur={() => { if (country.trim()) onSave(country.trim()); }}
+            onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); if (country.trim()) onSave(country.trim()); } }} />
         </div>
       ) : null}
       <ItemStatusLine status={status} onRetry={onRetry} />
@@ -424,10 +441,9 @@ function DateOfBirthEditor({ status, onSave, onRetry }: { status: ItemSaveStatus
     <div className="space-y-2">
       <p className="text-xs text-muted-foreground">Kept private and never typed into an application: used only to answer age questions such as "Are you 18 or older?".</p>
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-        <input type="date" aria-label="Date of birth" value={iso} max={new Date().toISOString().slice(0, 10)} onChange={(e) => setIso(e.target.value)} />
-        <Button type="button" variant="outline" disabled={status === "saving" || !asProfile(iso)} onClick={() => onSave(asProfile(iso))}>
-          Save
-        </Button>
+        <input type="date" aria-label="Date of birth" value={iso} max={new Date().toISOString().slice(0, 10)} onChange={(e) => setIso(e.target.value)}
+          onBlur={() => { if (asProfile(iso) && status !== "saving") onSave(asProfile(iso)); }}
+          onKeyDown={(e) => { if (e.key === "Enter" && asProfile(iso)) { e.preventDefault(); onSave(asProfile(iso)); } }} />
       </div>
       <ItemStatusLine status={status} onRetry={onRetry} />
     </div>

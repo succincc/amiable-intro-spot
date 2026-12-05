@@ -66,6 +66,7 @@
 import {
   buildQuestionnaire,
   cleanAnswer,
+  confirmedHistory,
   firmOf,
   kindOf,
   PROFILE_FIELDS,
@@ -808,9 +809,13 @@ export function buildReview(input: {
       });
     }
   }
-  // 1b. The statements, once each, until the person answers them.
+  // 1b. The statements, once each, until the person answers them. Owner's decision of 5 Dec 2026: whether the resume
+  //     lists every employer is assumed ("none" not on it) until the person says otherwise in Profile, so it is asked
+  //     only where neither their own answer nor that default settles it (questionnaire.ts confirmedHistory).
+  const historySettled = confirmedHistory(qi.profile, qi.statements) !== null;
   for (const [id, label] of Object.entries(STATEMENT_LABELS)) {
     if (qi.statements[id] || skipped.has(`statement:${id}`)) continue;
+    if (id === "resume_complete" && historySettled) continue;
     const g = groupOf.get(`statement:${id}`);
     entries.push({
       key: `statement:${id}`,
@@ -1100,6 +1105,69 @@ export const publicItem = ({
  * kept exactly as it is; else an answer of the item's kind (questionnaire.ts
  * cleanAnswer).
  */
+/**
+ * A fact or a statement the person already answered, as the item it was when it waited, so a mis-click on the page it
+ * was answered on can be corrected (owner's decision of 5 Dec 2026: a confirm card stays after a click, and the other
+ * answer can be chosen). Only the facts the review saves (FACTS) and the statements it asks; null for anything else.
+ * Pure.
+ */
+export function correctionEntry(
+  key: string,
+  profile: Record<string, unknown> | null,
+): ReviewEntry | null {
+  const [kind, id = ""] = String(key ?? "").split(":");
+  const base = {
+    key,
+    conflicting: false,
+    blocks: 0,
+    frees: 0,
+    uses: 0,
+    employer: null,
+    cut: false,
+    wordings: 1,
+    group: null,
+    knowledge: null,
+    rowIds: [] as string[],
+  };
+  if (kind === "fact" && FACTS[id]) {
+    const spec = FACTS[id];
+    return {
+      ...base,
+      source: "fact",
+      reason: "default_fact",
+      provenance: "unverified",
+      question: spec.label,
+      onFile: String(profile?.[id] ?? "").trim() || null,
+      kind: spec.kind,
+      options: spec.options,
+      sensitive: spec.sensitive,
+      skippable: spec.sensitive,
+      saveTo: "profile",
+      profileField: id,
+      statement: null,
+    };
+  }
+  const label = STATEMENT_LABELS[id] ?? MORE_STATEMENT_LABELS[id];
+  if (kind === "statement" && label) {
+    return {
+      ...base,
+      source: "statement",
+      reason: "statement",
+      provenance: "missing",
+      question: label,
+      onFile: null,
+      kind: "yesno",
+      options: ["Yes", "No"],
+      sensitive: id === "other_citizenship",
+      skippable: false,
+      saveTo: "statement",
+      profileField: null,
+      statement: id,
+    };
+  }
+  return null;
+}
+
 export function reviewValue(
   item: Pick<ReviewItem, "kind" | "options" | "onFile">,
   raw: unknown,

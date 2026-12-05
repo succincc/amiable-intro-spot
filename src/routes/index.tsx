@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { supabase } from "@/integrations/supabase/client";
 import { signupProblem, standing, standingMessage } from "@/lib/access";
+import { SIGNUP_CONSENT_LINE } from "@/lib/standing";
 
 // The product introduction comes before the sign-up form (the owner, 5 Dec 2026): pressing
 // "Request access" opens it on its welcome card, and the form shows once it is finished or
@@ -254,6 +255,7 @@ function LoginPage() {
               <Input id="confirm" type="password" autoComplete="new-password" required value={confirm} onChange={(event) => setConfirm(event.target.value)} />
             </div>
           ) : null}
+          {mode === "up" ? <p className="text-xs text-muted-foreground">{SIGNUP_CONSENT_LINE}</p> : null}
           <Button type="submit" size="lg" className="w-full" disabled={busy}>
             {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : mode === "up" ? "Request access" : "Sign in"}
           </Button>

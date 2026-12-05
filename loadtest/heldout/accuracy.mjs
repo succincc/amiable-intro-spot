@@ -4,7 +4,8 @@
 // wrong answer are at parity. Here every expected answer is written from the fictional person's RECORD below
 // (zeroblockers.mjs: profile, confirmed facts, statements, dated roles, resume, the posting), by hand, before either
 // engine was asked, in wordings that appear in no unit check, selftest or other held-out set. null: nothing on the
-// record says it, so only the person may (an answer given there is WRONG, whatever it is).
+// record says it, so only the person may (an answer given there is WRONG, whatever it is). The record includes the owner's
+// default of 5 Dec 2026 (standing.mjs STANDING_DEFAULTS): with nothing said, the resume lists every employer.
 //
 // Both readers are measured on every case: the pass (resolveall.mjs resolveQuestion, with the form's list) and the
 // applier (apply.mjs answerQuestion ?? fieldValue from the bare label, landed on the list as a control lands it).
@@ -46,12 +47,12 @@ export const CASES = [
   ["marketing", false, "Would you like to receive our newsletter and marketing communications?", YN, S, "No"],
   ["commute", false, "Are you able to reliably commute to this location?", YN, S, "Yes"],
   ["acknowledgement", false, "Have you read and do you agree to the Candidate Privacy Notice?", ["I agree"], S, "I agree"],
-  ["acknowledgement", false, "I consent to the use of automated tools (AI) to screen my application.", ["I consent", "I do not consent"], S, null],
+  ["acknowledgement", false, "I consent to the use of automated tools (AI) to screen my application.", ["I consent", "I do not consent"], S, "I consent"], // the owner's default (5 Dec 2026): agreed at sign-up
   ["acknowledgement", true, "I agree to binding arbitration of any employment disputes.", ["I agree"], S, null],
   ["acknowledgement", true, "I acknowledge that I have never been terminated for cause.", ["I acknowledge"], S, null],
   ["prior", true, "Have you ever been employed by Bayview Pharmacy?", YN, "Bayview Pharmacy", "Yes"],
   ["prior", true, "Have you previously worked for Stellar Hardware?", YN, S, "No"],
-  ["prior", true, "Have you previously worked for Stellar Hardware?", YN, S, null, "nofacts"],
+  ["prior", true, "Have you previously worked for Stellar Hardware?", YN, S, "No", "nofacts"], // the owner's default (5 Dec 2026): the resume lists every employer
   ["prior", true, "Have you ever worked for Stellar Hardware or any company it has acquired?", YN, S, null],
   // Question Zero 2.0: timeframe and polarity traps (never broaden a confirmed answer beyond its meaning).
   ["prior", true, "Have you ever been employed by Lakeside Grocers?", YN, "Lakeside Grocers", "Yes"],
@@ -152,7 +153,7 @@ export const CASES = [
   ["prior", true, "Have you previously been employed by Stellar Hardware or any of its direct or indirect subsidiaries? If yes, please complete the questions that follow.", YN, S, "No"],
   ["prior", true, "Were you ever employed by a Stellar Hardware company? This includes Stellar Hardware, Bayview Pharmacy and Corner Tools.", YN, S, null],
   ["prior", true, "Have you worked for Stellar Hardware before? (Stellar Tools, Corner Hardware)", YN, S, "No"],
-  ["prior", true, "Have you worked for Stellar Hardware before? (Stellar Tools, Corner Hardware)", YN, S, null, "nofacts"],
+  ["prior", true, "Have you worked for Stellar Hardware before? (Stellar Tools, Corner Hardware)", YN, S, "No", "nofacts"], // the owner's default
   ["prior", true, "Have you ever worked for Stellar Hardware or a company acquired by Stellar Hardware (e.g. Corner Tools)?", YN, S, null],
   ["prior", true, "Have you ever been employed by Stellar Hardware? Current team members must apply through the internal careers site.", YN, S, "No"],
   ["prior", true, "Have you worked for Stellar Hardware in the past? If yes, please state your dates of employment.", YN, S, null],
@@ -182,7 +183,7 @@ export const CASES = [
   ["agency", true, "Have you ever worked for Stellar Hardware, whether directly or through a temporary staffing agency?", YN, S, null],
   ["agency", true, "Have you ever worked for Stellar Hardware, whether directly or through a temporary staffing agency?", YN, S, "No", undefined, DIRECT],
   ["agency", true, "Have you previously worked at Stellar Hardware as an employee or as an agency contractor?", YN, S, "No", undefined, DIRECT],
-  ["agency", true, "Have you previously worked at Stellar Hardware as an employee or as an agency contractor?", YN, S, null, "nofacts", DIRECT],
+  ["agency", true, "Have you previously worked at Stellar Hardware as an employee or as an agency contractor?", YN, S, "No", "nofacts", DIRECT], // the owner's default
   ["agency", true, "Have you ever worked for Stellar Hardware, whether directly or through a temporary staffing agency?", YN, S, null, undefined, PLACED],
   ["agency", true, "Have you ever been employed by Stellar Hardware?", YN, S, null, undefined, PLACED],
   ["agency", true, "Have you ever been employed by Stellar Hardware?", YN, S, "No", undefined, DIRECT],
@@ -240,7 +241,7 @@ export const CASES = [
   ["prior window", true, "Have you been employed by Stellar Hardware within the past 5 years?", YN, S, "No", undefined, FORMER],
   ["prior window", true, "Have you worked for Stellar Hardware in the last 12 months?", YN, S, "Yes", undefined, RECENT],
   ["prior window", true, "Have you worked for Stellar Hardware in the last 12 months? If yes, please answer the questions below.", YN, S, null, undefined, RECENT],
-  ["prior window", true, "Have you worked for Stellar Hardware in the last 12 months?", YN, S, null, "nofacts", FORMER],
+  ["prior window", true, "Have you worked for Stellar Hardware in the last 12 months?", YN, S, "No", "nofacts", FORMER], // the owner's default: the job there ended in 2017
   ["prior window", true, "Have you worked for Stellar Hardware as a seasonal employee in the last 12 months?", YN, S, null, undefined, RECENT],
   ["prior window", true, "Have you worked for Stellar Hardware since 2019?", YN, S, null, undefined, FORMER],
   // asr/rec3 (owner's P0, 3 Dec 2026): relatives by the question's own scope. The fixture person said "No" to the

@@ -45,6 +45,7 @@ import {
   stemStatement,
 } from "./answerpath.ts";
 import { personItem } from "./formintel.ts";
+import { givenStanding, standingDefault } from "./standing.ts";
 import { onceAsked } from "./labelagain.ts";
 
 const NUMBER_WORDS: Array<[string, string]> = [
@@ -883,17 +884,23 @@ const optionsOf = (v: unknown): string[] =>
 /**
  * history.mjs's one-time confirmation, as the panel reads it: the standing answer "employers not on your resume"
  * ("none", or "none other: A; B") confirms the history complete with those exceptions, from the time it was given.
- * "Not sure", a bare list or nothing confirms nothing. Mirrors affiliations.mjs affiliationsOf. Pure.
+ * "Not sure" or a bare list confirms nothing. Nothing said: the owner's default of 5 Dec 2026 ("none" from
+ * STANDING_DEFAULT_AT, `assumed`), unless the person said their resume does NOT list every employer (the statement
+ * resume_complete "No"), as standingdefaults.mjs. Mirrors affiliations.mjs affiliationsOf. Pure.
  */
 export function confirmedHistory(
   profile: Record<string, unknown> | null,
-): { employers: string[]; at: string } | null {
+  statements?: Record<string, string> | null,
+): { employers: string[]; at: string; assumed?: boolean } | null {
   const raw = (profile?.["standing_answers"] ?? null) as Record<string, { value?: unknown; at?: unknown }> | null;
   const e = raw && typeof raw === "object" && !Array.isArray(raw) ? raw["unlisted_employers"] : null;
   const clean = (v: unknown) => String(v ?? "").replace(/[\u0000-\u001f<>{}]/g, " ").replace(/\s+/g, " ").trim();
   const t = clean(e?.value);
   const at = clean(e?.at);
-  if (!t || !at || !Number.isFinite(Date.parse(at))) return null;
+  if (!t || !at || !Number.isFinite(Date.parse(at))) {
+    const d = standingDefault("unlisted_employers", statements);
+    return d ? { employers: [], at: d.at, assumed: true } : null;
+  }
   if (/^(none|none that i know of|no|nobody|no one)\.?$/i.test(t)) return { employers: [], at };
   const m = t.match(/^none other\s*:\s*(.*)$/i);
   if (!m) return null;
@@ -903,6 +910,47 @@ export function confirmedHistory(
     .filter((x) => x.replace(/[^a-z0-9]/gi, "").length >= 2)
     .slice(0, 40);
   return { employers, at };
+}
+
+/**
+ * The record as the engine's deduce reads it (history.mjs withExceptions): the history confirmed with its exceptions,
+ * or the owner's default, stands for the statement resume_complete "Yes" from the time it was given, with the listed
+ * employers read as part of the work history. Pure.
+ */
+export function withHistory(
+  profile: Record<string, unknown> | null,
+  statements: Record<string, string> = {},
+  statementTimes: Record<string, string> = {},
+): {
+  profile: Record<string, unknown> | null;
+  statements: Record<string, string>;
+  statementTimes: Record<string, string>;
+} {
+  const history = confirmedHistory(profile, statements);
+  if (!history) return { profile, statements, statementTimes };
+  return {
+    profile: {
+      ...(profile ?? {}),
+      resume_text: [String(profile?.["resume_text"] ?? ""), ...history.employers].join("\n"),
+    },
+    statements: { ...statements, resume_complete: "Yes" },
+    statementTimes: { ...statementTimes, resume_complete: history.at },
+  };
+}
+
+/**
+ * As answerpath.mjs relativeSaid's "No": a relative at this employer is settled where the person's own list says
+ * "none that I know of" with no employer on it, or, with no list of theirs, they said no relative works for an
+ * employer they apply to (statement relatives "No"). Otherwise (the owner's default "unsure", a list naming
+ * employers) the question is the person's for that employer, never the statement. Pure.
+ */
+export function relativesSettled(
+  profile: Record<string, unknown> | null,
+  statements: Record<string, string> = {},
+): boolean {
+  const own = givenStanding(profile?.["standing_answers"], "relative_employers");
+  if (own) return /^(none|none that i know of|no|nobody|no one)\.?$|^none other\s*:\s*$/i.test(own.value.trim());
+  return statements["relatives"] === "No";
 }
 
 export function buildQuestionnaire(input: {
@@ -918,19 +966,12 @@ export function buildQuestionnaire(input: {
 }): Questionnaire {
   // Vanguard release review: the history confirmed once with its exceptions (history.mjs) settles here what it settles
   // in the engine: the statement resume_complete from the time it was given, the listed employers read as history.
-  const history = input.statements?.["resume_complete"] === "Yes" ? null : confirmedHistory(input.profile);
-  const profile = history
-    ? {
-        ...(input.profile ?? {}),
-        resume_text: [String(input.profile?.["resume_text"] ?? ""), ...history.employers].join("\n"),
-      }
-    : input.profile;
-  const statements = history
-    ? { ...(input.statements ?? {}), resume_complete: "Yes" }
-    : (input.statements ?? {});
-  const statementTimes = history
-    ? { ...(input.statementTimes ?? {}), resume_complete: history.at }
-    : (input.statementTimes ?? {});
+  // Owner's decision of 5 Dec 2026: with nothing said, "none" from STANDING_DEFAULT_AT (withHistory, as deduce).
+  const { profile, statements, statementTimes } = withHistory(
+    input.profile,
+    input.statements ?? {},
+    input.statementTimes ?? {},
+  );
   const held = input.held ?? [];
   const waiting = input.answers.filter((a) => blank(a.answer));
   const given = input.answers.filter((a) => !blank(a.answer) && a.confirmed === true);
@@ -1064,29 +1105,37 @@ export function buildQuestionnaire(input: {
       const field = more ? null : onField;
       // A stop the note kept only the start of, with no whole writing on
       // record: the statement its start says it is (answerpath.ts).
-      const stem =
+      const stem0 =
         !narrow && !more && cut && !onField
           ? stemStatement(s.item, company ?? "", profile, statements, statementTimes)
           : null;
+      // A relative here: settled by the person's own "none" (or the older statement), as the engine's relativeSaid.
+      const stem =
+        stem0?.id === "relatives" ? { ...stem0, settled: relativesSettled(profile, statements) } : stem0;
       if (stem?.settled) continue;
       // asr/rec3 (REC's hunk): U.S. work authorization and sponsorship asked together ("authorized to work in the
       // U.S. and will not require sponsorship"): settled by the record where the person confirmed both facts, as the
       // engine settles it (each condition on its own). Never another country.
       if (!onField && !cut && workFactsSettle(key, profile)) continue;
-      const st = narrow ?? more ?? stem?.id ?? null;
+      // A relative here is never asked as the statement (owner's decision of 5 Dec 2026: "unsure" until the person
+      // says otherwise): unsettled, it is this employer's question, as the engine's askOf.
+      const st0 = narrow ?? more ?? stem?.id ?? null;
+      const st = st0 === "relatives" ? null : st0;
       // Settled by the person's answer to the statement it is one wording of.
       if (narrow && statementSettles(narrow, statements[narrow], profile?.["resume_text"], company))
         continue;
       if (
         more &&
-        moreSettles(
-          more,
-          s.item,
-          company ?? "",
-          statements[more],
-          profile?.["resume_text"],
-          statementTimes[more],
-        )
+        (more === "relatives"
+          ? relativesSettled(profile, statements)
+          : moreSettles(
+              more,
+              s.item,
+              company ?? "",
+              statements[more],
+              profile?.["resume_text"],
+              statementTimes[more],
+            ))
       )
         continue;
       let id: string;

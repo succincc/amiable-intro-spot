@@ -4,6 +4,7 @@ import { Input } from "@/components/ui/input";
 import type { StandingState } from "@/lib/resolveall.server";
 import type { ReviewItem } from "@/lib/review";
 import { isStandingConsent, type ItemSaveStatus } from "./review-answer-state";
+import { shouldAutosave } from "./review-card-state";
 
 export type StandingQuestion = StandingState["questions"][number];
 
@@ -47,6 +48,14 @@ export function FactItemEditor({
 }) {
   const id = useId();
   const [draft, setDraft] = useState(initialValue);
+  // Owner's decision of 5 Dec 2026: no separate save button; a choice saves on the click, a typed answer on leaving
+  // the box or pressing Enter, and the editor stays with the answer shown so it can be changed.
+  const [lastSaved, setLastSaved] = useState<string | null>(initialValue.trim() || null);
+  const saveTyped = () => {
+    if (!shouldAutosave(draft, lastSaved)) return;
+    setLastSaved(draft.trim());
+    onSave(draft.trim());
+  };
   const busy = status === "saving";
   const disabled = busy || (!ready && item.source !== "question");
   const hasOptions = item.options.length > 0;
@@ -111,7 +120,11 @@ export function FactItemEditor({
                     value={option}
                     checked={draft === option}
                     disabled={disabled}
-                    onChange={() => setDraft(option)}
+                    onChange={() => {
+                      setDraft(option);
+                      setLastSaved(option);
+                      onSave(option);
+                    }}
                     className="mt-1 h-4 w-4 shrink-0 accent-primary"
                   />
                   <span>{option}</span>
@@ -119,10 +132,7 @@ export function FactItemEditor({
               );
             })}
           </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <Button type="button" size="sm" variant="outline" className="min-h-11" disabled={disabled || !draft.trim()} onClick={() => onSave(draft.trim())}>
-              Save answer
-            </Button>
+          <div className="flex min-h-6 flex-wrap items-center gap-2">
             <ItemStatusLine status={status} onRetry={onRetry} />
           </div>
         </div>
@@ -134,15 +144,23 @@ export function FactItemEditor({
             placeholder={item.kind === "date" ? "MM/DD/YYYY" : undefined}
             aria-labelledby={`${id}-q`}
             autoComplete="off"
+            enterKeyHint="done"
             value={draft}
             disabled={disabled}
             className="min-h-11 sm:max-w-sm"
             onChange={(e) => setDraft(e.target.value)}
+            onBlur={saveTyped}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                saveTyped();
+              }
+            }}
           />
-          <div className="flex flex-wrap items-center gap-2">
-            <Button type="button" size="sm" variant="outline" className="min-h-11" disabled={disabled || !draft.trim()} onClick={() => onSave(draft.trim())}>
-              Save answer
-            </Button>
+          <div className="flex min-h-6 flex-wrap items-center gap-2">
+            {status === "idle" && lastSaved === null ? (
+              <span className="text-xs text-muted-foreground">Saved when you leave the box or press Enter</span>
+            ) : null}
             <ItemStatusLine status={status} onRetry={onRetry} />
           </div>
         </div>
@@ -181,6 +199,13 @@ export function StandingItemEditor({
   const consent = isStandingConsent(item.key, item.kind);
   const [draft, setDraft] = useState(item.value ?? "");
   const [selected, setSelected] = useState<string | null>(item.value);
+  // Owner's decision of 5 Dec 2026: saved on the click, or on leaving the box or pressing Enter; no separate button.
+  const [lastSaved, setLastSaved] = useState<string | null>(item.value);
+  const saveTyped = () => {
+    if (!shouldAutosave(draft, lastSaved)) return;
+    setLastSaved(draft.trim());
+    onSave(draft.trim());
+  };
   const busy = status === "saving";
   const disabled = busy || !ready;
   const isFreeText = item.kind === "number" || item.kind === "text";
@@ -195,7 +220,7 @@ export function StandingItemEditor({
           {!hideLabel ? <p className="break-words text-sm font-medium">{item.label}</p> : null}
           {consent ? (
             <p className="break-words text-xs text-muted-foreground">
-              Asked once. Choose Yes or No and confirm; until you do, forms requiring this wait for you.
+              Asked once. Your choice is saved when you tap it; until you choose, forms requiring this wait for you.
             </p>
           ) : null}
         </div>
@@ -211,17 +236,22 @@ export function StandingItemEditor({
             aria-label={item.label}
             placeholder={item.kind === "number" ? "pounds" : "Your answer"}
             autoComplete="off"
+            enterKeyHint="done"
             value={draft}
             disabled={disabled}
             className="min-h-11 sm:max-w-sm"
             onChange={(e) => setDraft(e.target.value)}
+            onBlur={saveTyped}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                saveTyped();
+              }
+            }}
           />
-          <div className="flex flex-wrap items-center gap-2">
-            <Button type="button" size="sm" variant="outline" className="min-h-11" disabled={disabled || !draft.trim()} onClick={() => onSave(draft.trim())}>
-              Save answer
-            </Button>
+          <div className="flex min-h-6 flex-wrap items-center gap-2">
             {allowClear && item.value !== null ? (
-              <Button type="button" size="sm" variant="ghost" className="min-h-11" disabled={disabled} onClick={() => { setDraft(""); onSave(null); }}>
+              <Button type="button" size="sm" variant="ghost" className="min-h-11" disabled={disabled} onClick={() => { setDraft(""); setLastSaved(null); onSave(null); }}>
                 Clear
               </Button>
             ) : null}
@@ -240,16 +270,17 @@ export function StandingItemEditor({
                 aria-pressed={selected === opt}
                 className="min-h-11"
                 disabled={disabled}
-                onClick={() => setSelected(opt)}
+                onClick={() => {
+                  if (selected === opt && status === "saved") return;
+                  setSelected(opt);
+                  onSave(opt);
+                }}
               >
                 {opt}
               </Button>
             ))}
           </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <Button type="button" size="sm" variant="outline" className="min-h-11" disabled={disabled || !selected} onClick={() => { if (selected) onSave(selected); }}>
-              Confirm answer
-            </Button>
+          <div className="flex min-h-6 flex-wrap items-center gap-2">
             {allowClear && item.value !== null ? (
               <Button type="button" size="sm" variant="ghost" className="min-h-11" disabled={disabled} onClick={() => { setSelected(null); onSave(null); }}>
                 Clear

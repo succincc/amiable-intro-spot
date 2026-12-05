@@ -12,19 +12,22 @@
  * the time windows): "ever worked for X or its companies" Yes where X or its known family is on the resume or the
  * list, No where none is and the family data knows X; an unknown family stays unknown. A listed employer has no
  * dates: a question about NOW or within a time window, about an employer related to one listed, stays the person's.
+ * Owner's decision of 5 Dec 2026 (standing.mjs STANDING_DEFAULTS): a member who gave no answer is taken to have said
+ * "none" from STANDING_DEFAULT_AT, unless they said their resume does NOT list every employer (resume_complete "No");
+ * their own answer, whatever it is, always wins.
  * Pure.
  */
 import { affiliationsOf } from "./affiliations.mjs";
-import { standingOf } from "./standing.mjs";
+import { standingWithDefaults } from "./standing.mjs";
 
 export const UNLISTED_KEY = "unlisted_employers";
 
-/** { employers, at } where the person confirmed the history (with exceptions), else null. */
+/** { employers, at, assumed } where the person confirmed the history (with exceptions), or the owner's default stands; else null. */
 export function historyWithExceptions(p = {}) {
-  const e = standingOf(p)[UNLISTED_KEY];
+  const e = standingWithDefaults(p)[UNLISTED_KEY];
   const aff = affiliationsOf(e?.value);
   if (!aff || aff.others !== "none") return null;
-  return { employers: aff.employers, at: e?.at ?? null };
+  return { employers: aff.employers, at: e?.at ?? null, assumed: e?.assumed === true };
 }
 
 /**

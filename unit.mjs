@@ -5628,11 +5628,13 @@ quiet.hideJob({ company: "ZQ" });
   const fs = await import("node:fs");
   const P = await import("./answerpath.mjs");
   const ex = JSON.parse(fs.readFileSync(new URL("./loadtest/answer-path.json", import.meta.url), "utf8"));
+  // An example's own standing answers ("standing": { key: value }), as the person would have given them (owner's defaults of 5 Dec 2026 otherwise).
+  const standingOfExample = (e) => Object.fromEntries(Object.entries(e.standing ?? {}).map(([k, v]) => [k, { value: v, at: "2026-12-03T00:00:00Z" }]));
   check("answer path: what a prior-employment question asks, in every wording the forms use; never a follow-up, another organisation, a time limit or a competitor", ex.prior.map((e) => { const r = P.priorEmployment(e.q, e.company); return [e.q, r ? { group: r.group, variant: r.variant } : null]; }), ex.prior.map((e) => [e.q, e.prior]));
   check("answer path: a relative at this employer, as one yes or no; never a follow-up, a conflict of interest or another organisation", ex.relatives.map((e) => [e.q, P.asksRelatives(e.q, e.company)]), ex.relatives.map((e) => [e.q, e.relatives]));
   check("answer path: a professional licence or registration asked of the person, never a driving licence, one to obtain later, a follow-up or a second condition", ex.licences.map((e) => [e.q, P.licenceAsked(e.q)?.terms ?? null]), ex.licences.map((e) => [e.q, e.terms]));
   check("answer path: the countries a citizenship question lists, read whole or not at all", ex.citizenship.map((e) => [e.q, P.citizenshipAsked(e.q)]), ex.citizenship.map((e) => [e.q, e.countries]));
-  check("answer path: prior employment Yes from the person's own work history, No only from resume_complete (the larger company only in its widened wording), a relative or another citizenship only from the person's statement", ex.deduce.map((e) => [e.q, e.statements, P.deduce(e.q, { posting_company: e.company, resume_text: e.resume, citizenship: e.citizenship ?? "", statements: e.statements }, [], { resume_complete: e.at })?.answer ?? null]), ex.deduce.map((e) => [e.q, e.statements, e.answer]));
+  check("answer path: prior employment Yes from the person's own work history, No only from resume_complete (the larger company only in its widened wording), a relative or another citizenship only from the person's statement", ex.deduce.map((e) => [e.q, e.statements, e.standing ?? null, P.deduce(e.q, { posting_company: e.company, resume_text: e.resume, citizenship: e.citizenship ?? "", statements: e.statements, standing_answers: standingOfExample(e) }, [], { resume_complete: e.at })?.answer ?? null]), ex.deduce.map((e) => [e.q, e.statements, e.standing ?? null, e.answer]));
   // The experience rows on file count as the work history too; a one-word name is never read inside a longer one.
   check("answer path: the experience rows on file are the person's work history", [
     P.deducePrior("Have you ever been employed by Acme Parts or any of its companies?", { posting_company: "Acme Parts", resume_text: "", statements: {} }, [{ company: "Acme Parts, Inc.", end_date: "2020-01" }])?.answer,
@@ -5650,7 +5652,7 @@ quiet.hideJob({ company: "ZQ" });
     P.askOf("Have you ever been terminated from a job?", ""),
     P.askOf("Are you 18 or older?", ""),
     P.askOf("What is your gender?", ""),
-  ], ["statement:resume_complete", "statement:resume_complete", "statement:relatives", "statement:relatives", "statement:other_citizenship", "profile:citizenship", "statement:terminated", "fact:over_18", "selfid:gender"]);
+  ], ["statement:resume_complete", "statement:resume_complete", "q:do you have relatives working at this employer @acme parts", "q:do you have a family member that is currently employed by this employer @beta foods", "statement:other_citizenship", "profile:citizenship", "statement:terminated", "fact:over_18", "selfid:gender"]);
   // A parked posting: answerable only where every question is; never one pressed, held, receipted, or cut short.
   const resume = "EXPERIENCE\nSales Associate, Acme Parts   Jan 2019 - Mar 2021\n";
   const job = (o = {}) => ({ id: "j", company: "Acme Parts", status: "needs_help", help_reason: "incomplete", last_error: "Filled 9 fields. Stopped before clicking: Have you ever been employed by Acme Parts or any of its companies?", applied_at: null, confirm_state: null, confirmed_at: null, submitted_at: null, send_hold: null, ...o });
@@ -5667,7 +5669,8 @@ quiet.hideJob({ company: "ZQ" });
     P.answerableNow(job({ last_error: `${job().last_error} [the same again after a retry: not retried again]` }), { ...ctx, reoffer: true }),
     P.answerableNow(job({ last_error: `${job().last_error} [the same again after a retry: not retried again]`, reoffered_for: P.BACK_KEY }), { ...ctx, reoffer: true }),
     P.answerableNow(job({ last_error: "Filled 9 fields. Stopped before clicking: Have you ever been employed by Acme Parts or any of" }), ctx),
-    P.answerableNow(job({ last_error: "Filled 9 fields. Stopped before clicking: Have you ever been employed by Delta Corp or any of its companies?", company: "Delta Corp" }), ctx),
+    // A person who said they are not sure of the complete history (the owner's default of 5 Dec 2026 does not stand).
+    P.answerableNow(job({ last_error: "Filled 9 fields. Stopped before clicking: Have you ever been employed by Delta Corp or any of its companies?", company: "Delta Corp" }), { profile: { ...ctx.profile, standing_answers: { unlisted_employers: { value: "unsure", at: "2026-12-03T00:00:00Z" } } } }),
   ], [true, false, false, false, false, false, false, false, true, false, false, false]);
   // The applier asks the path inside answerQuestion and puts back what it settles once a round.
   const src = fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
@@ -5682,10 +5685,10 @@ quiet.hideJob({ company: "ZQ" });
   // The counts reporter: counts and kinds, never words.
   process.env.ANSWERREACH_IMPORT_ONLY = "1";
   const R = await import("./answerreach.mjs");
-  const r = R.reach([job(), job({ id: "k", company: "Delta Corp", last_error: "Stopped on: Have you ever worked for Delta Corp?; Do you have relatives working at Delta Corp?; Why are you interested in this role?" })], ctx);
+  const r = R.reach([job(), job({ id: "k", company: "Delta Corp", last_error: "Stopped on: Have you ever worked for Delta Corp?; Do you have relatives working at Delta Corp?; Why are you interested in this role?" })], { profile: { ...ctx.profile, standing_answers: { unlisted_employers: { value: "unsure", at: "2026-12-03T00:00:00Z" } } } });
   check("answer path: the reporter counts postings answered by the furthest step, the items left by kind, and prints no question or employer", [
     r.postings, r.answerable, r.byStep.deduced, [...r.asks.keys()].sort(), R.askKind("q:have you ever worked for this employer @delta"), R.askKind("k:years:term:retail"), R.reachLines("now", r).some((l) => /delta|acme|relatives working/i.test(l)),
-  ], [2, 1, 1, ["statement:relatives", "statement:resume_complete"], "a question about one employer", "one fact several wordings come down to (knowledge)", false]);
+  ], [2, 1, 1, ["q:do you have relatives working at this employer @delta", "statement:resume_complete"], "a question about one employer", "one fact several wordings come down to (knowledge)", false]);
   // Step 4: a written answer is checked before it is typed, the model's and the template's alike.
   {
     const res = "EXPERIENCE\nSales Associate, Acme Parts   Jan 2019 - Mar 2021\n- sold parts\n";
@@ -5715,7 +5718,7 @@ quiet.hideJob({ company: "ZQ" });
     const late = { resume_complete: P.GROUP_WORDING_AT };
     check("answer path: a stop cut short is read from its start only for the statement-based No, and Workday's box id is its own question", [
       P.stemPlan("Are you a former employee (including as a co-op/intern but not including as a", "Delta Corp", p, late)?.answer ?? null,
-      P.stemPlan("Are you a former employee (including as a co-op/intern but not including as a", "Delta Corp", p, {})?.answer ?? null,
+      P.stemPlan("Are you a former employee (including as a co-op/intern but not including as a", "Delta Corp", { ...p, standing_answers: { unlisted_employers: { value: "unsure", at: "2026-12-03T00:00:00Z" } } }, {})?.answer ?? null,
       P.stemPlan("Have you ever been employed by Gamma Retail or any of its", "Gamma Retail", p, late)?.answer ?? null,
       P.stemPlan("do you have a relative or significant other that works for", "Delta Corp", p, {})?.answer ?? null,
       P.stemPlan("do you have a relative or significant other that works for", "Delta Corp", { ...p, statements: {} }, {})?.answer ?? null,
@@ -9387,7 +9390,10 @@ if (process.features?.typescript) {
     R("How did you hear about us? Search source", OPTS, {}, { company: "Acme Parts" }),
     R("How did you hear about us?", ["Company Careers Site", "Online Job Board", "Employee Referral"], {}, { company: "Acme Parts", source: "discover:board" }),
     fi.discoveryOf({ source: "jooble" })?.kind, fi.discoveryOf({}),
-  ], ["verified: Indeed", "verified: Company Website", "verified: LinkedIn", "ask standing:how_heard", "verified: Online Job Board", "board", null]);
+    // Unknown on the record: the person's standing words, "Company website" by the owner's default of 5 Dec 2026; theirs win.
+    R("How did you hear about us? Search source", OPTS, { standing_answers: { how_heard: { value: "LinkedIn", at: AT } } }, { company: "Acme Parts" }),
+    R("How did you hear about us? Search source", ["LinkedIn", "Indeed", "Employee Referral"], {}, { company: "Acme Parts" }),
+  ], ["verified: Indeed", "verified: Company Website", "verified: LinkedIn", "preference: Company Website", "verified: Online Job Board", "board", null, "preference: LinkedIn", "ask q:how did you hear about us search source"]);
   check("int2 case 2 and 7: a raw field name is read as its words; terms within applying are acknowledged under the person's authorization to apply, with their category and evidence; consents beyond applying only on a dated standing answer; arbitration, check authorization forms, third-party sharing, money and marketing never", [
     fi.cleanLabel("application[process_information]"), fi.cleanLabel("acceptTermsAndAgreements"),
     R("application[process_information]", ["Yes"]).split(":")[0], R("acceptTermsAndAgreements", ["Yes"]),
@@ -9395,13 +9401,13 @@ if (process.features?.typescript) {
     R("I agree to the arbitration agreement", ["Yes"]).startsWith("ask q:"),
     R("Are you bound by a non-compete agreement with your current employer?", ["Yes", "No"]).startsWith("ask"),
     R("I consent to my interviews being recorded and transcribed", ["Yes"]),
-    R("I consent to my interviews being recorded and transcribed", ["Yes"], { standing_answers: { interview_recording: { value: "Yes", at: AT } } }),
+    R("I consent to my interviews being recorded and transcribed", ["Yes"], { standing_answers: { interview_recording: { value: "No", at: AT } } }),
     fi.termsKind("I agree to the candidate consent"), fi.termsAuthorized({}, "I accept the privacy policy").ok, fi.termsAuthorized({}, "I accept the privacy policy").evidence.length,
     fi.termsAuthorized({}, "I agree to the terms", "Any dispute will be resolved by binding arbitration").ok,
     ["I authorize a background check", "I consent to a pre-employment drug test", "I consent to sharing my data with third parties", "I agree to receive text messages about jobs", "Join our talent community", "I authorize direct deposit to my bank"].map((x) => [fi.termsAuthorized({}, x).ok, fi.termsAuthorized({}, x).kind]),
     fi.termsAuthorized({}, "Prologis uses HiredScore, an AI-enabled tool, to review applications. I agree").key, fi.termsAuthorized({ standing_answers: { ai_screening: { value: "Yes", at: AT } } }, "Prologis uses HiredScore, an AI-enabled tool, to review applications. I agree").ok,
     fi.termsAuthorized({}, "Privacy statement", "We may run a background check after an offer, as the law allows.").ok,
-  ], ["process information", "accept terms and agreements", "derived", "derived: Yes", "derived: I agree", true, true, "ask standing:interview_recording", "preference: Yes",
+  ], ["process information", "accept terms and agreements", "derived", "derived: Yes", "derived: I agree", true, true, "preference: Yes", "ask standing:interview_recording",
     "privacy_notice", true, 12, false,
     [[false, "personal"], [false, "personal"], [false, "personal"], [false, "marketing"], [false, "marketing"], [false, "personal"]],
     "ai_screening", true, true]);
@@ -9445,7 +9451,7 @@ if (process.features?.typescript) {
   const cvs = { company: "CVS Health" };
   check("int2 case 13: previous employment with an employer or its affiliates: complete history and known relationships, otherwise asked once", [
     fi.priorPhraseQuestion("Previous employment with CVS Health or its affiliates"),
-    R("Previous employment with CVS Health or its affiliates", ["Yes", "No"], {}, cvs),
+    R("Previous employment with CVS Health or its affiliates", ["Yes", "No"], { standing_answers: { unlisted_employers: { value: "unsure", at: "2026-12-03T00:00:00Z" } } }, cvs), // not sure of the complete history: the owner's default does not stand
     R("Previous employment with CVS Health or its affiliates", ["Yes", "No"], { statements: { resume_complete: "Yes" } }, cvs, { at: { resume_complete: AT } }),
     R("Previous employment with CVS Health or its affiliates", ["Yes", "No"], { statements: { resume_complete: "Yes" }, resume_text: "Claims Analyst, Aetna, 2018 - 2020" }, cvs, { at: { resume_complete: AT }, roles: [{ title: "Claims Analyst", company: "Aetna", start_date: "2018-01", end_date: "2020-01" }] }),
   ], ["Have you previously been employed by CVS Health or its affiliates?", "ask statement:resume_complete", "deduced: No", "deduced: Yes"]);
@@ -9459,7 +9465,7 @@ if (process.features?.typescript) {
   ], ["declined: Decline to self-identify", "I do not wish to answer", null, false, true]);
   const src = (await import("node:fs")).readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
   check("int2: the applier reads the posting's discovery, never ticks terms nobody authorized, and skips boxes outside the application", [
-    /DISCOVERY\.now = discoveryOf\(job\?\.source === undefined \? \{ \.\.\.job, source: await postingSource\(job\) \} : job\);/.test(src) && /select=source`\)/.test(src), // Operation Renaissance: terms inside answerQuestion are the engine's (termsAuthorized through resolveQuestion); the applier's own rule there is a guard that withholds.
+    /DISCOVERY\.now = discoveryOf\(job\?\.source === undefined \? \{ \.\.\.job, source: await postingSource\(job\) \} : job\) \?\? howHeardDiscovery\(profile\);/.test(src) && /select=source`\)/.test(src), // Operation Renaissance: terms inside answerQuestion are the engine's (termsAuthorized through resolveQuestion); the applier's own rule there is a guard that withholds.
     /"interview process", "how we interview"\)\n[^\n]*\n\s*return null;\n  \}/.test(src) && !/return termsOk\(p, label\) \? "Yes" : null;/.test(src),
     (src.match(/termsOk\(profile/g) ?? []).length >= 7 && (src.match(/return termsOk\(p, (label|l)\) \? "Yes" : null;/g) ?? []).length === 1 && /used\(`terms, \$\{t\.kind\}: /.test(src), /notApplicationField\(hpLabel, place\)/.test(src),
     /return unchosenDecline\(label, prefs \?\? p\?\.selfid \?\? \{\}\);/.test((await import("node:fs")).readFileSync(new URL("./resolveall.mjs", import.meta.url), "utf8")),
@@ -11317,9 +11323,17 @@ if (process.features?.typescript) {
       T("I consent to sharing my data with third parties"), T("I consent to the use of AI to screen my application"), T("I consent to my interview being recorded"), T("Disputes go to binding arbitration"), T("I agree to Fixture Mutual retaining my data for other roles"),
       fi.termsAuthorized({}, "I consent to the processing of my personal data for future opportunities").ok,
       fi.termsAuthorized({}, "Privacy statement", "We may run a background check after an offer, as the law allows.").ok],
-    // Operation Renaissance: keeping the data for other roles is still never ticked on its own; it is now its own kind,
-    // asked once as the standing answer future_roles (below), not a new question on every posting.
-    ["true privacy_notice", "false marketing", "false personal", "false personal", "false ai_screening", "false interview_recording", "false personal", "false future_roles", false, true]);
+    // Operation Renaissance: keeping the data for other roles is its own kind, the standing answer future_roles (below).
+    // Owner's decision of 5 Dec 2026: AI screening, recording and other roles are agreed for every member at sign-up
+    // (standingdefaults.mjs, Yes) until they change it; marketing, a check, sharing and arbitration never.
+    ["true privacy_notice", "false marketing", "false personal", "false personal", "true ai_screening", "true interview_recording", "false personal", "true future_roles", true, true]);
+  {
+    const no = { standing_answers: Object.fromEntries(["ai_screening", "interview_recording", "future_roles"].map((k) => [k, { value: "No", at: "2026-12-05T00:00:00Z" }])) };
+    const TN = (t) => { const r = fi.termsAuthorized(no, L, t); return `${r.ok} ${r.kind}`; };
+    check("terms: a person's own No to AI screening, recording or other roles wins over the default, however the box is named",
+      [TN("I consent to the use of AI to screen my application"), TN("I consent to my interview being recorded"), TN("I agree to Fixture Mutual retaining my data for other roles"), fi.termsAuthorized({}, L, "I consent to the use of AI to screen my application").basis],
+      ["false ai_screening", "false interview_recording", "false future_roles", "the standing authorization every member gives at sign-up (ApplyNow's default; changeable in Profile)"]);
+  }
   {
     const AT9 = "2026-12-02T00:00:00Z";
     const st9 = await import("./standing.mjs");
@@ -11330,8 +11344,12 @@ if (process.features?.typescript) {
       [fi.termsAuthorized({}, Q9).key, fi.termsAuthorized({ standing_answers: { future_roles: { value: "Yes", at: AT9 } } }, Q9).ok, fi.termsAuthorized({ standing_answers: { future_roles: { value: "No", at: AT9 } } }, Q9).ok,
         st9.standingAsked(Q9), st9.standingAsked("I consent to the use of AI to screen my application"),
         ra9.resolveQuestion(Q9, [], { profile: {} }).ask, ra9.applierAnswer(Q9, {}), ra9.applierAnswer(Q9, { standing_answers: { future_roles: { value: "Yes", at: AT9 } } }),
-        ra9.resolveQuestion("I consent to the use of AI to screen my application", [], { profile: {} }).ask, ra9.applierAnswer("I consent to the use of AI to screen my application", { standing_answers: { ai_screening: { value: "Yes", at: AT9 } } })],
-      ["future_roles", true, false, ["future_roles"], ["ai_screening"], "standing:future_roles", null, "Yes", "standing:ai_screening", "Yes"]);
+        ra9.resolveQuestion("I consent to the use of AI to screen my application", [], { profile: {} }).ask, ra9.applierAnswer("I consent to the use of AI to screen my application", { standing_answers: { ai_screening: { value: "Yes", at: AT9 } } }),
+        // A No of the person's: asked once as the standing answer, never ticked.
+        ra9.resolveQuestion(Q9, [], { profile: { standing_answers: { future_roles: { value: "No", at: AT9 } } } }).ask, ra9.applierAnswer(Q9, { standing_answers: { future_roles: { value: "No", at: AT9 } } }),
+        ra9.resolveQuestion("I consent to the use of AI to screen my application", [], { profile: { standing_answers: { ai_screening: { value: "No", at: AT9 } } } }).ask],
+      // Owner's decision of 5 Dec 2026: Yes for every member until they change it (standingdefaults.mjs); asked as nothing.
+      ["future_roles", true, false, ["future_roles"], ["ai_screening"], null, "Yes", "Yes", null, "Yes", "standing:future_roles", null, "standing:ai_screening"]);
   }
   const src = (await import("node:fs")).readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
   process.env.RESOLVEALL_IMPORT_ONLY = "1";
@@ -11339,8 +11357,9 @@ if (process.features?.typescript) {
   check("apply: a box about processing the application's information is the engine's terms rule (termsAuthorized), never answered by a rule of the applier's own",
     [/\|\| \/\\bprocess\(ing\)\? \(of \)\?\(my \|personal \|the \)\?\(application \)\?\(information\|data\)\\b\|\\bdata processing\\b\/i\.test\(String\(label\)\)\) \{\n\s*return null;/.test(src),
       raT.applierAnswer("I agree to the processing of my personal information in accordance with the privacy policy", {}), raT.applierAnswer("I consent to the processing of my personal data for future opportunities", {}),
-      raT.applierAnswer("I consent to the use of AI to screen my application", {}), raT.applierAnswer("Would you accept an hourly rate of $22?", {}), raT.applierAnswer("I certify that I meet the minimum qualifications", {})],
-    [true, "Yes", null, null, null, null]);
+      raT.applierAnswer("I consent to the use of AI to screen my application", {}), raT.applierAnswer("Would you accept an hourly rate of $22?", {}), raT.applierAnswer("I certify that I meet the minimum qualifications", {}),
+      raT.applierAnswer("I consent to the use of AI to screen my application", { standing_answers: { ai_screening: { value: "No", at: "2026-12-05T00:00:00Z" } } })],
+    [true, "Yes", "Yes", "Yes", null, null, null]); // other roles and AI screening: the owner's default Yes (5 Dec 2026); the person's No wins
   process.env.STUCK_IMPORT_ONLY = "1";
   const st = await import("./stuck.mjs");
   process.env.HOLDREPORT_IMPORT_ONLY = "1";
@@ -11446,7 +11465,8 @@ if (process.features?.typescript) {
   const bl = await import("./backlogclass.mjs");
   const resume = "PAT EXAMPLE\nEXPERIENCE\nStore Manager | Northwind Traders | 2021 - Present\nAssistant Manager | Contoso Ltd | 2018 - 2021\n";
   const tables = {
-    profile: [{ id: 1, resume_text: resume }], review_marks: [], search_config: [{}],
+    // A person not sure their resume lists every employer (the owner's default of 5 Dec 2026 would settle prior employment).
+    profile: [{ id: 1, resume_text: resume, standing_answers: { unlisted_employers: { value: "unsure", at: "2026-12-03T00:00:00Z" } } }], review_marks: [], search_config: [{}],
     answers: [{ q_key: "what is your favourite colour", question: "What is your favourite colour?", answer: "Blue", confirmed: true, provenance: "person" }],
     experience: [{ company: "Northwind Traders", title: "Store Manager", start_date: "2021-01", end_date: null }],
     jobs: [
@@ -11478,6 +11498,8 @@ if (process.features?.typescript) {
   const resume = "PAT EXAMPLE\nEXPERIENCE\nStore Manager | Northwind Traders | 2021 - Present\nAssistant Manager | Contoso Ltd | 2018 - 2021\nSales Associate | Fabrikam Inc | 2015 - 2018\n";
   const roles = [{ company: "Northwind Traders", title: "Store Manager", start_date: "2021-01", end_date: "" }, { company: "Contoso Ltd", title: "Assistant Manager", start_date: "2018-01", end_date: "2021-01" }, { company: "Fabrikam Inc", title: "Sales Associate", start_date: "2015-01", end_date: "2018-01" }];
   const ctx = (company, statements = { resume_complete: "Yes" }, at = "2026-12-01T00:00:00Z") => ({ profile: { resume_text: resume, statements, posting_company: company }, roles, answers: [], selfid: {}, at: { resume_complete: at } });
+  // A person who said they are not sure of the complete history: the owner's default of 5 Dec 2026 ("none") does not stand.
+  const unsure = (c) => ({ ...c, profile: { ...c.profile, standing_answers: { unlisted_employers: { value: "unsure", at: "2026-12-03T00:00:00Z" } } } });
   const C = "Globex";
   const family = [
     `Have you previously worked for Globex as an employee (not as a contractor)?`, `Have you previously been employed or contracted by Globex Inc., or any of its affiliates?`,
@@ -11506,14 +11528,14 @@ if (process.features?.typescript) {
     [family.map((q) => no(q)), family.map((q) => no(q)), family.map((q) => Boolean(priorFamily(q, C) || ap.priorEmployment(q, C))), family.map((q) => ap.askOf(q, C))],
     [family.map(() => "No"), family.map((q) => applierSays(q)), family.map(() => true), family.map(() => "statement:resume_complete")]);
   check("priorfamily (ren/night): without the statement, or with the employer on the resume, a family wording stays the person's in the pass and the applier alike",
-    [no("Are you a former Globex team member?", ctx(C, {})), pa.priorFamilyAnswer("Are you a former Globex team member?", { posting_company: C, statements: {} }, [], null),
+    [no("Are you a former Globex team member?", unsure(ctx(C, {}))), pa.priorFamilyAnswer("Are you a former Globex team member?", { posting_company: C, statements: {} }, [], null),
       no("Are you a former Northwind team member?", ctx("Northwind"))],
     [null, null, no("Have you previously worked for Northwind?", ctx("Northwind")) === "No" ? "No" : no("Are you a former Northwind team member?", ctx("Northwind"))]);
   check("priorfamily: never acquisitions, predecessors, legacy organizations, a government, an application, relatives, a competitor, products, an agency, an interview, a request for details or a cut-short start",
     never.map((q) => no(q)), never.map(() => null));
   check("priorfamily: three employers on the resume and a plausible alias: never No for any of them (the person's own history says Yes, or doubt is the person's); the group wording only after it was shown",
     [no("Have you ever worked for Contoso Holdings?", ctx("Contoso Holdings")), no("Have you previously worked for Northwind?", ctx("Northwind")), no("Have you ever been employed by Fabrikam or any of its companies?", ctx("Fabrikam")),
-      no("Have you ever been employed by NT or any of its affiliates?", ctx("NT")), no("Have you previously been employed or contracted by Globex Inc., or any of its affiliates?", ctx(C, { resume_complete: "Yes" }, "2026-11-01T00:00:00Z")),
+      no("Have you ever been employed by NT or any of its affiliates?", ctx("NT")), no("Have you previously been employed or contracted by Globex Inc., or any of its affiliates?", unsure(ctx(C, { resume_complete: "Yes" }, "2026-11-01T00:00:00Z"))),
       no("Have you ever been employed by Globex Inc.?", ctx(C, { resume_complete: "Yes" }, "2026-11-01T00:00:00Z")), ap.askOf("Are you a former Globex team member?", C)],
     ["Yes", null, "Yes", null, null, "No", "statement:resume_complete"]);
 }
@@ -11792,7 +11814,7 @@ if (process.features?.typescript) {
   check("priorapply: the applier gets the family wordings through the pass's own call, with the person's statements and when they said them; nothing without the statement, never a wording it does not cover",
     [/applierAnswer\(label, p, [^\n]*said: HOLD\.more\.said, at: HOLD\.more\.at/.test(src) && !/priorFamilyAnswer\(/.test(src),
       family.map((q) => raP.applierAnswer(q, { resume_text: resume, posting_company: "Globex" }, {}, roles, { said: { resume_complete: "Yes" }, at: { resume_complete: at } })).filter((a) => a === "No").length,
-      family.map((q) => raP.applierAnswer(q, { resume_text: resume, posting_company: "Globex" }, {}, roles, {})).filter(Boolean).length,
+      family.map((q) => raP.applierAnswer(q, { resume_text: resume, posting_company: "Globex", standing_answers: { unlisted_employers: { value: "unsure", at: "2026-12-03T00:00:00Z" } } }, {}, roles, {})).filter(Boolean).length,
       never.map((q) => raP.applierAnswer(q, { resume_text: resume, posting_company: "Globex" }, {}, roles, { said: { resume_complete: "Yes" }, at: { resume_complete: at } })).filter(Boolean).length],
     [true, 14, 0, 0]);
 }
@@ -11926,10 +11948,10 @@ if (process.features?.typescript) {
     [null, null, null, null, null, null, null, null, "No", null, true, false, "Yes", null]);
   check("one engine: pay and a qualification are never ticked as terms; AI screening by automated tools waits on the standing authorization; a policy's consequences are no statement about the person",
     [A("Would you accept an hourly rate of $22?"), A("I certify that I meet the minimum qualifications"), P("I certify that I meet the minimum qualifications for this position.", ["I certify"]),
-      fi.termsKind("I consent to the use of automated tools (AI) to screen my application."), P("I consent to the use of automated tools (AI) to screen my application.", ["I consent", "I do not consent"]),
+      fi.termsKind("I consent to the use of automated tools (AI) to screen my application."), P("I consent to the use of automated tools (AI) to screen my application.", ["I consent", "I do not consent"]), // the owner's default Yes (5 Dec 2026)
       A("I certify that the information provided is true and complete; falsification may result in termination of employment."), A("I certify that I have never been terminated."),
       A("Have you read Acme Parts' code of conduct?"), A("Have you read the arbitration agreement?")],
-    [null, null, null, "ai_screening", null, "Yes", null, "Yes", null]);
+    [null, null, null, "ai_screening", "I consent", "Yes", null, "Yes", null]);
   check("plain rules: U.S. citizenship only from the confirmed citizenship and never beside a clearance; a non-citizen is not answered for 'or permanent resident'; referral, marketing, commuting and on-site; a schedule, a distance and a relative stay the person's",
     [plainAnswer("Are you a United States citizen?", p)?.answer, plainAnswer("Are you a United States citizen?", { ...p, citizenship: null }), plainAnswer("Are you a United States citizen?", { ...p, citizenship: "Canada" })?.answer,
       plainAnswer("Are you a U.S. citizen or permanent resident?", { ...p, citizenship: "Canada" }), plainAnswer("Are you a U.S. citizen and able to obtain a security clearance?", p),
@@ -12796,8 +12818,8 @@ if (process.features?.typescript) {
     ans(`${Q} Will you now or in the future require for visa status?`), ans("Will you now, or in the future, require visa sponsorship? The field Will you now, or in th"),
     ans(`${Q} Will you now or in the future require for visa status?`, { ...ctx, profile: { ...ctx.profile, needs_sponsorship: null }, facts: {} }),
     ans("Will you not require sponsorship and are you authorized to work? Will you require sponsorship and are you authorized to work?"),
-    ans(`${goOn}`),
-  ], ["No", "No", null, null, null]);
+    ans(`${goOn}`), ans(`${goOn}`, { ...ctx, profile: { ...ctx.profile, standing_answers: { unlisted_employers: { value: "unsure", at: "2026-12-03T00:00:00Z" } } } }),
+  ], ["No", "No", null, null, "No", null]); // the follow-on wording: No under the owner's default (5 Dec 2026), the person's where they are not sure
   // The person's own answer to a label as it was stored (said twice and all) still stands under those words.
   {
     const said = "Are you comfortable working in a freezer? Are you comfortable in a freezer?";
@@ -13322,7 +13344,7 @@ if (process.features?.typescript) {
     AP.relativeSaid(person("none", "Acme Parts").profile, "Acme Parts")?.answer ?? null,
     AP.askOf(Q("Acme Parts"), "Acme Parts", person(null, "Acme Parts").profile), AP.askOf(Q("Acme Parts"), "Acme Parts", person("unsure", "Acme Parts").profile),
     (() => { const r = ra.resolveQuestion("Do you have any relatives employed by Acme Parts? If yes, please give their name and relationship.", ["Yes", "No"], person("none other: Acme Parts", "Acme Parts")); return r.source === "person" ? null : r.answer; })(),
-  ], ["No", null, "No", "Yes", null, null, "Yes", null, null, "No", null, "No", "statement:relatives", "q:do you have any relatives currently employed by this employer @acme parts", null]);
+  ], ["No", null, "No", "Yes", null, null, "Yes", null, null, "No", null, "No", "q:do you have any relatives currently employed by this employer @acme parts", "q:do you have any relatives currently employed by this employer @acme parts", null]); // no list: the owner's default "unsure" (5 Dec 2026), the question per employer
   // Vanguard release review R1: a listed employer that may be this one under a longer or shorter name, or one of its
   // family, is never answered "No" (Vanguard's narrower identity had turned "Wells Fargo" listed into a "No" for
   // "Wells Fargo Bank"); an employer nowhere near the list still is.
@@ -14718,7 +14740,8 @@ if (process.features?.typescript) {
   const Q = await import("./qzero.mjs");
   const F = await import("./fieldanswer.mjs");
   const roles = [{ company: "Northwind Traders", title: "Store Manager", start_date: "2021-01", end_date: "" }];
-  const ctx = { profile: { full_name: "Pat Example", country: "United States", city: "Trenton", state: "NJ", resume_text: "PAT EXAMPLE\nStore Manager | Northwind Traders | 2021 - Present\n", statements: {} }, roles, at: {}, facts: {}, answers: [], selfid: {} };
+  // Not sure of the complete history (the owner's default of 5 Dec 2026 would settle the stop).
+  const ctx = { profile: { full_name: "Pat Example", country: "United States", city: "Trenton", state: "NJ", resume_text: "PAT EXAMPLE\nStore Manager | Northwind Traders | 2021 - Present\n", statements: {}, standing_answers: { unlisted_employers: { value: "unsure", at: "2026-12-03T00:00:00Z" } } }, roles, at: {}, facts: {}, answers: [], selfid: {} };
   const job = { id: 7, company: "Globex", status: "needs_help", help_reason: "incomplete", last_error: "Filled 9 fields, but 1 required items are still empty. Stopped before clicking: Have you previously worked for Globex?" };
   const plans = [{ job, plan: ra.resolvePosting(job, ctx) }];
   const w = Q.whatIf(plans, ctx, Q.historyComplete, ra.resolvePosting, ra.mayRelease);
@@ -14786,8 +14809,17 @@ if (process.features?.typescript) {
   check("foundation: each one-time item with its postings, what it alone releases, and what an answer tried without asking would release; the context unchanged; kept short for the panel", [
     list.map((f) => [f.ask, f.postings, f.alone, f.hypothesis?.value, f.hypothesis?.releasable]), ctx.profile.statements, ctx.profile.standing_answers ?? null,
     kept.map((k) => Object.keys(k).join(",")), F.hypothesisFor("profile:citizenship"), F.hypothesisFor("standing:how_heard"),
-  ], [[["standing:unlisted_employers", 2, 1, "none", 1], ["statement:resume_complete", 2, 1, "Yes", 1], ["standing:drug_screen", 2, 1, "Yes", 1]], {}, null,
-    ["ask,label,postings,alone,in_order,value,releasable,settled,partial", "ask,label,postings,alone,in_order,value,releasable,settled,partial", "ask,label,postings,alone,in_order,value,releasable,settled,partial"], null, null]);
+  ], [[["standing:drug_screen", 2, 2, "Yes", 2]], {}, null,
+    ["ask,label,postings,alone,in_order,value,releasable,settled,partial"], null, null]);
+  // Owner's decision of 5 Dec 2026: with nothing said, the complete history is assumed ("none"), so prior employment waits on
+  // nothing above. A person who said their resume does NOT list every employer is offered the list of the others first.
+  const ctxNo = { ...ctx, profile: { ...ctx.profile, statements: { resume_complete: "No" } } };
+  const plansNo = jobs.map((job) => ({ job, plan: ra.resolvePosting(job, ctxNo) }));
+  const cNo = ra.consolidate(plansNo);
+  const listNo = F.foundation(cNo.items, cNo.order, { plans: plansNo, ctx: ctxNo, resolvePosting: ra.resolvePosting, mayRelease: ra.mayRelease });
+  check("foundation: under the owner's default nothing is offered for prior employment; where the person said their resume is not complete, the list of the others first, tried as none", [
+    listNo.map((f) => [f.ask, f.answered, f.hypothesis?.value ?? null, f.hypothesis?.releasable ?? null]), F.foundationKept(listNo).map((k) => k.ask),
+  ], [[["standing:unlisted_employers", false, "none", 1], ["standing:drug_screen", false, "Yes", 1], ["statement:resume_complete", true, null, null]], ["standing:unlisted_employers", "standing:drug_screen"]]);
 }
 
 
@@ -15300,7 +15332,7 @@ if (process.features?.typescript) {
     R("Is a member of your family a government official?", all), R("In the past 7 years, have your family members been employed by Acme?", all),
     R("Have any of your friends previously worked at Acme?", all), R("Do any of your friends or relatives work for Acme or its subsidiaries?", { ...all, contact_employers: "none other: Beta" }),
     CT.scopedRelationNeeds("Have any of your relatives ever been employed by Acme?", "Acme", pr({ relative_employers: "none" })),
-  ], ["No", null, "Yes", null, "No", null, "No", "n/a", "n/a", "n/a", "n/a", null, "relative_former_employers"]);
+  ], ["No", null, "Yes", null, "No", null, "No", "n/a", "n/a", "n/a", "n/a", null, null]); // a list never given reads "unsure" (the owner's default): none is asked as the item
   check("foundation: the people-at-employers lists tried as none; the date of birth labelled as never typed", [FD.hypothesisFor("standing:contact_employers")?.value, FD.hypothesisFor("standing:relative_former_employers")?.value, /never typed/.test(FD.foundationLabel("profile:date_of_birth"))], ["none", "none", true]);
 }
 
@@ -16131,6 +16163,90 @@ if (process.features?.typescript) {
       ap.answerableNow(job, { profile: conf(both) }), ap.answerableNow(job, { profile: conf(none) }), ap.answerableNow(job, { profile: { work_availability: both } }),
       ap.planAnswer("What hours are you available to work?", ["Mornings", "Evenings"], { profile: conf({ ...both, shifts: undefined }) }).answer ?? null],
     ["7:30 AM - 8:00 PM", "verified", null, null, true, false, false, null]);
+}
+
+{
+  // Owner's decisions of 5 Dec 2026 (standingdefaults.mjs; the first beta tester): answers every member is taken to have
+  // given until they change them in Profile. Never written, never asked; an answer of the person's always wins.
+  process.env.RESOLVEALL_IMPORT_ONLY = "1";
+  const fs = await import("node:fs");
+  const SD = await import("./standingdefaults.mjs");
+  const st = await import("./standing.mjs");
+  const H = await import("./history.mjs");
+  const AP = await import("./answerpath.mjs");
+  const CT = await import("./contacts.mjs");
+  const FI = await import("./formintel.mjs");
+  const ra = await import("./resolveall.mjs");
+  const AT = "2026-12-05T00:00:00Z";
+  const own = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, { value: v, at: AT }]));
+  // The panel's copy (src/lib/standing.ts) holds the same defaults from the same time.
+  const ts = fs.readFileSync(new URL("./src/lib/standing.ts", import.meta.url), "utf8");
+  const tsBody = ts.slice(ts.indexOf("export const STANDING_DEFAULTS"), ts.indexOf("};", ts.indexOf("export const STANDING_DEFAULTS")));
+  const tsDefaults = Object.fromEntries([...tsBody.matchAll(/^  ([a-z_0-9]+): "([^"]*)",$/gm)].map((m) => [m[1], m[2]]));
+  check("defaults: the engine's and the panel's are the same answers from the same time, the complete-history wording's", [
+    tsDefaults, (ts.match(/export const STANDING_DEFAULT_AT = "([^"]+)"/) ?? [])[1], SD.STANDING_DEFAULT_AT === AP.GROUP_WORDING_AT,
+    Object.keys(SD.STANDING_DEFAULTS).every((k) => st.STANDING_KEYS.includes(k)), /DOB_DERIVED_KEYS: StandingKey\[\] = \["age_21"\]/.test(ts) && SD.DOB_DERIVED_KEYS.join() === "age_21",
+  ], [{ ...SD.STANDING_DEFAULTS }, SD.STANDING_DEFAULT_AT, true, true, true]);
+  const w = (p) => Object.fromEntries(Object.entries(st.standingWithDefaults(p)).map(([k, v]) => [k, `${v.value}${v.assumed ? " (assumed)" : ""}`]));
+  check("defaults: nothing said reads as the defaults; the person's own answer wins; 'none' is not assumed for a person who said their resume is not complete", [
+    w({}), w({ standing_answers: own({ unlisted_employers: "unsure", relative_employers: "none", ai_screening: "No", how_heard: "LinkedIn" }) }).unlisted_employers,
+    w({ standing_answers: own({ relative_employers: "none", ai_screening: "No", how_heard: "LinkedIn" }) }).relative_employers, w({ standing_answers: own({ ai_screening: "No" }) }).ai_screening,
+    w({ statements: { resume_complete: "No" } }).unlisted_employers ?? null, st.standingAssumed({}, "future_roles"), st.standingAssumed({ standing_answers: own({ future_roles: "Yes" }) }, "future_roles"),
+    st.standingOf({}), w({ standing_answers: { unlisted_employers: { value: "unsure" } } }).unlisted_employers,
+  ], [{ unlisted_employers: "none (assumed)", relative_employers: "unsure (assumed)", relative_former_employers: "unsure (assumed)", contact_employers: "unsure (assumed)", accuracy_attestation: "Yes (assumed)", ai_screening: "Yes (assumed)", future_roles: "Yes (assumed)", interview_recording: "Yes (assumed)", how_heard: "Company website (assumed)" },
+    "unsure", "none", "No", null, true, false, {}, "none (assumed)"]);
+  // (a) "none": the complete-history rule, from GROUP_WORDING_AT, so the group wordings too; never for "No" or "unsure".
+  const resume = "PAT EXAMPLE\nStore Manager | Northwind Traders | 2021 - Present\nClerk | Contoso Ltd | 2018 - 2020\n";
+  const roles = [{ company: "Northwind Traders", title: "Store Manager", start_date: "2021-01", end_date: "" }, { company: "Contoso Ltd", title: "Clerk", start_date: "2018-01", end_date: "2020-12" }];
+  const P = (o = {}) => ({ posting_company: "Globex", resume_text: resume, statements: {}, ...o });
+  const D = (q, p, at = {}) => AP.deduce(q, p, roles, at)?.answer ?? null;
+  const G = "Have you ever been employed by Globex or any of its subsidiaries or affiliates?";
+  check("defaults: (a) none counts as the complete-history statement Yes from GROUP_WORDING_AT, the group wording included; the person's No, unsure or list wins; a resume naming the employer stays Yes", [
+    H.historyWithExceptions(P()), H.historyWithExceptions(P({ statements: { resume_complete: "No" } })), H.historyWithExceptions(P({ standing_answers: own({ unlisted_employers: "unsure" }) })),
+    D("Have you ever worked for Globex?", P()), D(G, P()), D("Have you previously been employed or contracted by Globex Inc., or any of its affiliates?", P()),
+    D(G, P({ statements: { resume_complete: "No" } })), D(G, P({ standing_answers: own({ unlisted_employers: "unsure" }) })), D(G, P({ standing_answers: own({ unlisted_employers: "none other: Globex" }) })),
+    D("Have you ever been employed by Contoso Ltd?", P({ posting_company: "Contoso Ltd" })), D("Are you currently employed by Contoso Ltd?", P({ posting_company: "Contoso Ltd" })),
+    // An older Yes (before the group wording) is widened by the default; with "unsure" it is read in its own time as before.
+    D(G, P({ statements: { resume_complete: "Yes" } }), { resume_complete: "2026-11-01T00:00:00Z" }), D(G, P({ statements: { resume_complete: "Yes" }, standing_answers: own({ unlisted_employers: "unsure" }) }), { resume_complete: "2026-11-01T00:00:00Z" }),
+    AP.stemPlan("Have you ever been employed by Globex or any of its subsidi", "Globex", P(), {})?.answer ?? null, AP.stemPlan("Have you ever been employed by Globex or any of its subsidi", "Globex", P({ statements: { resume_complete: "No" } }), {})?.answer ?? null,
+    ra.applierAnswer(G, P(), {}, roles, {}), ra.applierAnswer(G, P(), {}, roles, { said: { resume_complete: "No" } }),
+  ], [{ employers: [], at: AP.GROUP_WORDING_AT, assumed: true }, null, null, "No", "No", "No", null, null, "Yes", "Yes", "No", "No", null, "No", null, "No", null]);
+  // (b)-(d) "unsure": a relatives or contacts question is the person's for that employer (or the form's own not-sure line), never a No.
+  const rel = "Do you have any relatives currently employed by Globex?";
+  const R = (q, p, lines = ["Yes", "No"]) => { const r = ra.resolveQuestion(q, lines, { profile: { ...P(), ...p }, facts: {}, roles, answers: [], selfid: {}, at: {}, posting: { company: "Globex" } }); return r.source === "person" ? `ask ${r.ask}` : r.answer; };
+  check("defaults: (b)-(d) unsure answers no relatives or contacts question and asks none of the lists; the person's none, a list, or the older statement No still answer", [
+    R(rel, {}), R("Have any of your relatives ever been employed by Globex?", {}), R("Do you have friends who work at Globex?", {}),
+    R(rel, { standing_answers: own({ relative_employers: "none" }) }), R(rel, { standing_answers: own({ relative_employers: "none other: Globex" }) }), R(rel, { statements: { relatives: "No" } }),
+    CT.scopedRelationNeeds("Have any of your relatives ever been employed by Globex?", "Globex", P()), AP.askOf(rel, "Globex", P()), AP.relativeSaid(P(), "Globex", rel),
+  ], ["ask q:do you have any relatives currently employed by this employer @globex", "ask q:have any of your relatives ever been employed by this employer @globex", "ask q:do you have friends who work at this employer @globex",
+    "No", "Yes", "No", null, "q:do you have any relatives currently employed by this employer @globex", null]);
+  // 1-4: the consents given at sign-up: Yes unless the person said No.
+  const AI = "Prologis uses HiredScore, an AI-enabled tool, to review applications. I agree";
+  const no = (k) => ({ standing_answers: own({ [k]: "No" }) });
+  check("defaults: AI screening, other roles, interview recording and the accuracy attestation are agreed for every member; their own No wins, asked once as the standing answer", [
+    FI.termsAuthorized({}, AI).ok, FI.termsAuthorized(no("ai_screening"), AI).ok,
+    FI.termsAuthorized({}, "I consent to the processing of my personal data for future opportunities").ok, FI.termsAuthorized(no("future_roles"), "I consent to the processing of my personal data for future opportunities").ok,
+    FI.termsAuthorized({}, "I consent to my interviews being recorded").ok, FI.termsAuthorized(no("interview_recording"), "I consent to my interviews being recorded").ok,
+    R("I certify that the information I have provided in this application is true, complete and accurate.", {}, ["I agree", "I do not agree"]),
+    R("I certify that the information I have provided in this application is true, complete and accurate.", no("accuracy_attestation"), ["I agree", "I do not agree"]),
+    R("I consent to the use of automated tools (AI) to screen my application.", {}, ["I consent", "I do not consent"]), R("I consent to the use of automated tools (AI) to screen my application.", no("ai_screening"), ["I consent", "I do not consent"]),
+    ra.applierAnswer("I consent to the use of AI to screen my application", {}), ra.applierAnswer("I consent to the use of AI to screen my application", no("ai_screening")),
+  ], [true, false, true, false, true, false, "I agree", "ask standing:accuracy_attestation", "I consent", "ask standing:ai_screening", "Yes", null]);
+  // 5: how-heard, "Company website" where the posting's record does not say; the record's own source, and the person's words, win.
+  const HH = "How did you hear about this job?";
+  const L = ["LinkedIn", "Indeed", "Company Website", "Employee Referral"];
+  const hh = (p, posting = { company: "Globex" }) => { const r = ra.resolveQuestion(HH, L, { profile: { ...P(), ...p }, facts: {}, roles, answers: [], selfid: {}, at: {}, posting }); return r.source === "person" ? `ask ${r.ask}` : r.answer; };
+  check("defaults: how-heard is Company website where the record does not say, as the applier's discovery reads it; a known source and the person's own words win", [
+    hh({}), hh({}, { company: "Globex", source: "indeed" }), hh({ standing_answers: own({ how_heard: "LinkedIn" }) }), st.howHeardDiscovery({}), st.howHeardDiscovery({ standing_answers: own({ how_heard: "Indeed" }) })?.name,
+    FI.howHeardWant(st.howHeardDiscovery({})), FI.sourcePrefsFor(st.howHeardDiscovery({}), ["company prefs"]).length,
+    ra.resolveQuestion(HH, [], { profile: P(), facts: {}, roles, answers: [], selfid: {}, at: {}, posting: { company: "Globex" } }).answer,
+    /\?\? howHeardDiscovery\(profile\);/.test(fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8")),
+  ], ["Company Website", "Indeed", "LinkedIn", { kind: "company", name: "Company website", from: "standing" }, "Indeed", "Company website", 1, "Company website", true]);
+  // 6: the age from the date of birth at the time of answering; without one, asked as before.
+  const age = (dob, q = "Are you 21 or older?") => R(q, dob ? { date_of_birth: dob } : {});
+  check("defaults: 21 or older (and every threshold) from the date of birth on file, yes or no; without one the standing question as before", [
+    age("01/02/1990"), age("2010-06-01"), age("01/02/1990", "Are you at least 18 years of age?"), age("2010-06-01", "Are you at least 18 years of age?"), age(null),
+  ], ["Yes", "No", "Yes", "No", "ask standing:age_21"]);
 }
 
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);

@@ -16,7 +16,15 @@
 // started.
 // ============================================================================
 
-import { STANDING, STANDING_KEYS, withStanding, type StandingAnswers } from "@/lib/standing";
+import {
+  age21FromBirth,
+  effectiveStanding,
+  STANDING,
+  STANDING_KEYS,
+  standingAskable,
+  withStanding,
+  type StandingAnswers,
+} from "@/lib/standing";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Db = any;
@@ -87,9 +95,18 @@ export type StandingState = {
     key: string;
     label: string;
     kind: string;
+    /** The person's own answer (null: none given). */
     value: string | null;
     at: string | null;
+    /** The answer that stands: theirs, else the owner's default (owner's decisions of 5 Dec 2026), else the age read from the date of birth. */
+    effective?: string | null;
+    /** `effective` is the owner's default ("default") or read from the date of birth ("birth"), not the person's own words. */
+    from?: "own" | "default" | "birth" | null;
+    /** Whether it is asked as a question at all (never a default, nor the age with a date of birth on file). */
+    askable?: boolean;
   }[];
+  /** Whether a date of birth is on file (it answers every age question; never shown here). */
+  dobOnFile?: boolean;
 };
 
 type PassRow = {
@@ -327,25 +344,54 @@ export async function markRequested(db: Db): Promise<boolean> {
   return !error;
 }
 
-export async function readStanding(db: Db): Promise<StandingState> {
-  const { data, error } = await db
+export async function readStanding(db: Db, now = new Date()): Promise<StandingState> {
+  let { data, error } = await db
     .from("profile")
-    .select("standing_answers")
+    .select("standing_answers, date_of_birth")
     .limit(1)
     .maybeSingle();
+  // An older database without the date of birth: the standing answers alone, as before.
+  if (error)
+    ({ data, error } = await db.from("profile").select("standing_answers").limit(1).maybeSingle());
   const own: StandingAnswers =
     !error && data?.standing_answers && typeof data.standing_answers === "object"
       ? (data.standing_answers as StandingAnswers)
       : {};
+  // The complete-history statement, where the person answered it: a "No" there means "none" is not assumed.
+  let statements: Record<string, string> = {};
+  try {
+    const { data: marks } = await db
+      .from("review_marks")
+      .select("item, state, value")
+      .eq("item", "statement:resume_complete")
+      .eq("state", "confirmed")
+      .limit(1);
+    const said = String((marks as { value?: unknown }[] | null)?.[0]?.value ?? "").trim();
+    statements = /^n/i.test(said) ? { resume_complete: "No" } : /^y/i.test(said) ? { resume_complete: "Yes" } : {};
+  } catch {
+    statements = {};
+  }
+  const dob = (data as { date_of_birth?: unknown } | null)?.date_of_birth ?? null;
+  const dobOnFile = Boolean(String(dob ?? "").trim());
+  const age21 = age21FromBirth(dob, now);
   return {
     ready: !error,
-    questions: STANDING_KEYS.map((key) => ({
-      key,
-      label: STANDING[key].label,
-      kind: STANDING[key].kind,
-      value: own[key]?.value ?? null,
-      at: own[key]?.at ?? null,
-    })),
+    dobOnFile,
+    questions: STANDING_KEYS.map((key) => {
+      const e = effectiveStanding(own, key, statements);
+      // The age is read from the date of birth whenever one is on file, as the engine reads it (eligibility.mjs).
+      const birth = key === "age_21" && age21 ? age21 : null;
+      return {
+        key,
+        label: STANDING[key].label,
+        kind: STANDING[key].kind,
+        value: own[key]?.value ?? null,
+        at: own[key]?.at ?? null,
+        effective: birth ?? e?.value ?? null,
+        from: birth ? "birth" : e ? (e.assumed ? "default" : "own") : null,
+        askable: standingAskable(key, { dobOnFile }),
+      };
+    }),
   };
 }
 

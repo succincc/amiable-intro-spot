@@ -120,6 +120,8 @@ const given = (question: string, answer: string): Q.AnswerRow => ({
   answer,
   confirmed: true,
 });
+// Not sure the resume lists every employer (said once): the owner's default of 5 Dec 2026 ("none") does not stand, so
+// prior employment is asked as its statement here; the default itself is tested below.
 const profile = {
   over_18: "Yes",
   work_authorized: "Yes",
@@ -127,6 +129,7 @@ const profile = {
   citizenship: null,
   date_of_birth: null,
   years_experience: null,
+  standing_answers: { unlisted_employers: { value: "unsure", at: "2026-12-03T00:00:00Z" } },
 };
 
 describe("the questionnaire", () => {
@@ -231,6 +234,16 @@ describe("the questionnaire", () => {
         .filter((g) => g.key.startsWith("have you ever worked for this employer"))
         .map((g) => g.employer),
     ).toEqual(["Acme Parts"]);
+  });
+
+  it("with nothing said, the owner's default (the resume lists every employer) settles prior employment; a No of the person's does not", () => {
+    const { standing_answers: _unsure, ...nothingSaid } = profile;
+    const d = Q.buildQuestionnaire({ jobs, answers, profile: nothingSaid });
+    expect(d.groups.some((g) => /worked for this employer|resume_complete/.test(g.key))).toBe(false);
+    const no = Q.buildQuestionnaire({ jobs, answers, profile: nothingSaid, statements: { resume_complete: "No" } });
+    expect(no.groups.filter((g) => g.key.startsWith("have you ever worked for this employer")).map((g) => g.employer).sort()).toEqual(["Acme Parts", "Beta Foods"]);
+    expect(Q.confirmedHistory(nothingSaid)).toEqual({ employers: [], at: "2026-11-30T14:00:00Z", assumed: true });
+    expect(Q.confirmedHistory(nothingSaid, { resume_complete: "No" })).toBeNull();
   });
 
   it("puts one age question's writings together, and never another age", () => {
