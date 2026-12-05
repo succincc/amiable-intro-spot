@@ -11791,8 +11791,11 @@ if (process.features?.typescript) {
     [1, ["form", "form read by the fall-back reader", "form the fall-back reader found sent after a way on"], 1, true, true, true]);
   // The other press in the repository (the assessment lane's own begin_submit) reads the page back first too.
   const ar = fs.readFileSync(new URL("./assessrun.mjs", import.meta.url), "utf8");
+  // A personality deck (owner, 5 Dec 2026) types no form before its first answer: its press is the gate alone, and is
+  // the only other one.
   check("formverify: the assessment lane reads the page back before its begin_submit",
-    ar.indexOf("await verifyForm(page)") > 0 && ar.indexOf("await verifyForm(page)") < ar.indexOf("await db.beginSubmit(task.id)"), true);
+    [ar.indexOf("await verifyForm(page)") > 0 && ar.indexOf("await verifyForm(page)") < ar.indexOf("const verdict = await db.beginSubmit(task.id)"),
+      (ar.match(/await db\.beginSubmit\(/g) ?? []).length, /const deckVerdict = await db\.beginSubmit\(task\.id\)/.test(ar)], [true, 2, true]);
   // The roots: a native list holds its own answer and a container holding another field holds that field's
   // (fin/int read the next list's choice as this one's); react-select under a class prefix draws "single-value".
   check("formverify: the required check reads a list by its own value and a react-select by its own container",
@@ -16230,6 +16233,29 @@ if (process.features?.typescript) {
       a("What is your preferred method of contact?", ["Phone", "Email", "Text"]), a("Preferred contact method"), a("What email address should we use to contact you?"),
       a("Do you consent to receive text messages?", ["Yes", "No"]), a("Reference email"),
     ], ["No", "No", "N/A", null, "Email", "Email", "member@example.com", null, null]);
+  }
+  {
+    // Work style (owner, 5 Dec 2026): personality questionnaires answered only from the member's own description.
+    const WS = await import("./workstyle.mjs");
+    const X = await import("./assessexec.mjs");
+    const fs = await import("node:fs");
+    const ts = fs.readFileSync(new URL("./src/lib/workstyle.ts", import.meta.url), "utf8");
+    const panel = [...ts.matchAll(/^  \["([a-z_]+)", "([^"]+)"\],$/gm)].map((m) => [m[1], m[2]]);
+    const all = (v) => ({ standing_answers: { work_style: { value: Object.fromEntries(WS.TRAITS.map(([k], i) => [k, i % 3 ? "me" : "not_me"])), at: v } } });
+    const few = { standing_answers: { work_style: { value: { organized: "me" }, at: "2026-12-05T00:00:00Z" } } };
+    const style = WS.workStyleOf(all("2026-12-05T00:00:00Z"));
+    check("work style: one list in the engine and the panel; only a dated, full enough description answers; a card is matched by its whole wording, never a shared word", [
+      JSON.stringify(panel) === JSON.stringify(WS.TRAITS), WS.TRAITS.length,
+      Boolean(style), WS.workStyleOf(few), WS.workStyleOf(all(undefined)),
+      ["Future Oriented", "Shy", "I am organized", "Detail-Oriented", "Big Thinker", "I enjoy solving puzzles"].map(WS.traitOf),
+      X.styleOption({ label: "I am organized", options: ["Strongly disagree", "Disagree", "Neutral", "Agree", "Strongly agree"] }, { organized: "me" }),
+      X.styleOption({ label: "I am organized", options: ["Strongly disagree", "Disagree", "Neutral", "Agree", "Strongly agree"] }, { organized: "not_me" }),
+      X.styleOption({ label: "I like puzzles", options: ["Strongly disagree", "Strongly agree"] }, { organized: "me" }),
+      X.beforeOpening({ link: "https://x.traitify.com/t", test_kind: "personality" }, { authorized: true }).reason,
+      X.beforeOpening({ link: "https://x.traitify.com/t", test_kind: "personality" }, { authorized: true, styleReady: true }).reason,
+      X.beforeOpening({ link: "https://x.traitify.com/t", test_kind: "personality", ai_stance: "prohibited" }, { authorized: true, styleReady: true }).reason,
+      /^The person describes themselves as: /.test(WS.styleWords(style)) && !/@/.test(WS.styleWords(style)),
+    ], [true, 40, true, null, null, ["plans_ahead", "reserved", "organized", "detail", null, null], "Strongly agree", "Strongly disagree", null, "no_work_style", "own_work_style", "ai_prohibited", true]);
   }
   {
     // The down alert (owner, 5 Dec 2026): told after about half an hour down, once; closed when the database answers.

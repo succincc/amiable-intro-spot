@@ -18,6 +18,7 @@
 // Pure: no network, nothing printed.
 
 import { consentAllOn } from "./consentall.mjs";
+import { workStyleOf } from "./workstyle.mjs";
 
 export const SET_ASIDE = "set aside: personal assessment required";
 export const SET_ASIDE_WHY = "set_aside_personal";
@@ -28,7 +29,8 @@ export const PERSONAL_KINDS = new Set(["cognitive", "skills_test", "coding", "pe
 export function personalKindsFor(profile) {
   const kinds = [...PERSONAL_KINDS];
   const on = profile?.assess_delegate === false ? false : profile?.assess_delegate === true || consentAllOn(profile);
-  return on ? kinds.filter((k) => k !== "work_sample" && k !== "written_questions") : kinds;
+  // A personality questionnaire too, where the member's own work style is on file (workstyle.mjs).
+  return on ? kinds.filter((k) => k !== "work_sample" && k !== "written_questions" && !(k === "personality" && workStyleOf(profile))) : kinds;
 }
 
 /** The member's switch: on only when their record says exactly true (no column: off). */

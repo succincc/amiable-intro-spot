@@ -33,6 +33,7 @@
 // obeyed, and only de-identified text ever goes to a model.
 // ============================================================================
 
+import { cardAnswer } from "./workstyle.mjs";
 import { consentAllOn } from "./consentall.mjs";
 import { questionOf } from "./formkit.mjs";
 import { PERSON_TOPIC, factClass } from "./factgate.mjs";
@@ -46,7 +47,12 @@ export const { providerOf, testKindOf, statementsIn, executorFor, pageStatus, ev
 /** Kinds that test an ability: done here only with both permissions in writing. */
 export const ABILITY = new Set(["cognitive", "skills_test", "coding", "work_sample", "written_questions"]);
 /** Kinds that are the person's whatever is said. */
-export const THEIRS = new Set(["video_interview", "personality", "background_check", "reference_check"]);
+export const THEIRS = new Set(["video_interview", "background_check", "reference_check"]);
+/**
+ * A personality questionnaire asks what the person is like ("answer honestly, just be you"): answered only from the
+ * member's own work style, given in onboarding or Profile (workstyle.mjs), never made up (owner, 5 Dec 2026).
+ */
+export const SELF_REPORT = new Set(["personality"]);
 /**
  * gen/assess: a test that measures the candidate's own ability (reasoning,
  * a skill, coding) is the person's whatever the employer permits: no AI
@@ -226,7 +232,7 @@ export function laneMode(v) {
  * already holds both permissions in writing; its link is the person's
  * otherwise and is handed over unopened.
  */
-export function beforeOpening(a, { authorized = false } = {}) {
+export function beforeOpening(a, { authorized = false, styleReady = false } = {}) {
   if (!a?.link) return { open: false, reason: "no_link" };
   if (!/^https?:\/\//i.test(String(a.link))) return { open: false, reason: "no_link" };
   // Stopped at "Take Assessment" inside the employer's hiring system: the test lives in the person's account there.
@@ -235,6 +241,13 @@ export function beforeOpening(a, { authorized = false } = {}) {
   const kind = a.test_kind ?? "unknown";
   if (THEIRS.has(kind) || (provider && THEIRS.has(provider.kind) && kind === "unknown")) return { open: false, reason: kind === "unknown" ? `${provider.kind}_by_provider` : "measures_the_person" };
   const both = a.ai_stance === "permitted" && a.delegation === "permitted";
+  // A personality questionnaire: answered from the member's own work style, with their consent, unless forbidden.
+  if (SELF_REPORT.has(kind) || (provider && SELF_REPORT.has(provider.kind) && kind === "unknown")) {
+    if (a.delegation === "prohibited" || a.ai_stance === "prohibited") return { open: false, reason: a.delegation === "prohibited" ? "delegation_prohibited" : "ai_prohibited" };
+    if (!styleReady) return { open: false, reason: "no_work_style" };
+    if (!authorized) return { open: false, reason: "member_not_authorized" };
+    return { open: true, reason: "own_work_style" };
+  }
   if (ABILITY.has(kind) || (provider && kind === "unknown")) {
     if (a.delegation === "prohibited" || a.ai_stance === "prohibited") return { open: false, reason: a.delegation === "prohibited" ? "delegation_prohibited" : "ai_prohibited" };
     // gen/assess: a test of the person's own ability is theirs whatever is permitted: handed over unopened, with a
@@ -448,7 +461,7 @@ export function deidentify(text, p = {}) {
  * page says it was completed), "expired", or "handoff" (the person's).
  * answers: [{ field, value, by: "fact" | "model" }]; left: [{ label, why }].
  */
-export function planFor({ assessment = {}, snap = {}, facts = {}, qzAnswers = null, model = false, authorized = false } = {}) {
+export function planFor({ assessment = {}, snap = {}, facts = {}, qzAnswers = null, model = false, authorized = false, style = null } = {}) {
   const text = String(snap.text ?? "");
   const st = pageStatus(text);
   if (st === "completed") return { method: "done", reason: "page_says_completed", answers: [], left: [] };
@@ -486,6 +499,29 @@ export function planFor({ assessment = {}, snap = {}, facts = {}, qzAnswers = nu
   const base = { kind, ai, delegation, requirements: req };
   if (req.walls.length) return { ...base, method: "handoff", reason: req.walls[0], answers: [], left: [] };
   if (THEIRS.has(kind)) return { ...base, method: "handoff", reason: "measures_the_person", answers: [], left: [] };
+  if (SELF_REPORT.has(kind) || (snap.deck && kind !== "screening_questionnaire")) {
+    // A personality questionnaire: the member's own work style answers it, or it is theirs.
+    const personal = { ...base, kind: "personality" };
+    if (ai === "prohibited" || delegation === "prohibited") return { ...personal, method: "handoff", reason: delegation === "prohibited" ? "delegation_prohibited" : "ai_prohibited", answers: [], left: [] };
+    if (!style) return { ...personal, method: "handoff", reason: "no_work_style", answers: [], left: [] };
+    if (!authorized) return { ...personal, method: "handoff", reason: "member_not_authorized", answers: [], left: [] };
+    // A deck of cards (Traitify and its like): answered card by card (assessrun.mjs runDeck).
+    if (snap.deck) return { ...personal, method: "deck", reason: "own_work_style", answers: [], left: [] };
+    // Statements on a scale (agree / disagree; like me / not like me): each from the member's own description.
+    const scale = fields.filter((f) => (f.options ?? []).length >= 2);
+    if (!scale.length) return { ...personal, method: "handoff", reason: "nothing_to_answer", answers: [], left: [] };
+    const answers = [];
+    const left = [];
+    for (const f of fields) {
+      if (!(f.options ?? []).length) { if (f.required) left.push({ label: f.label, why: "not_a_statement" }); continue; }
+      const own = styleOption(f, style);
+      if (own !== null) answers.push({ field: f, value: own, by: "style" });
+      else if (model) answers.push({ field: f, by: "model", style: true });
+      else left.push({ label: f.label, why: "no_model" });
+    }
+    if (left.length) return { ...personal, method: "handoff", reason: "needs_their_answer", answers: [], left };
+    return { ...personal, method: "agent", reason: "own_work_style", answers, left };
+  }
   if (!fields.length && !files.length) return { ...base, method: "handoff", reason: "nothing_to_answer", answers: [], left: [] };
 
   if (kind === "screening_questionnaire" && factual) {
@@ -563,6 +599,7 @@ export async function runMultiPageSteps({
   qzAnswers = null,
   model = false,
   authorized = false,
+  style = null,
   maxPages = 8,
   maxRetries = 2,
   autopilot = async () => true,
@@ -603,7 +640,7 @@ export async function runMultiPageSteps({
     }
     seenPages.add(fp);
 
-    const plan = planFor({ assessment, snap, facts, qzAnswers, model, authorized });
+    const plan = planFor({ assessment, snap, facts, qzAnswers, model, authorized, style });
     if (plan.method === "done") return { outcome: "done", reason: plan.reason, pagesCompleted, totalFieldsAnswered, retries, lastPlan: plan, lastSnap: snap };
     if (plan.method === "expired") return { outcome: "expired", reason: plan.reason, pagesCompleted, totalFieldsAnswered, retries, lastPlan: plan, lastSnap: snap };
     if (plan.method === "handoff") return { outcome: "handoff", reason: plan.reason, pagesCompleted, totalFieldsAnswered, retries, lastPlan: plan, lastSnap: snap };
@@ -646,6 +683,22 @@ export async function runMultiPageSteps({
     return { outcome: "handoff", reason: "no_submit", pagesCompleted, totalFieldsAnswered, retries, lastPlan: plan, lastSnap: snap };
   }
   return { outcome: "handoff", reason: "max_pages_exceeded", pagesCompleted, totalFieldsAnswered, retries, lastPlan: null, lastSnap: null };
+}
+
+/**
+ * For a statement on a scale that names one of the member's traits plainly: the option at the end of the scale that
+ * says what they said of themselves ("Strongly agree" / "Very accurate" for Me; the other end for Not Me). Null where
+ * the statement names no trait plainly, or the scale has no such ends (the model then matches it). Pure.
+ */
+export function styleOption(field, style) {
+  const opts = field?.options ?? [];
+  const own = cardAnswer(field?.label ?? "", style);
+  if (!own || opts.length < 2) return null;
+  const YES = /\b(strongly agree|very accurate|very much like me|exactly like me|always|completely agree|totally agree)\b/i;
+  const NO = /\b(strongly disagree|very inaccurate|not at all like me|not like me at all|never|completely disagree|totally disagree)\b/i;
+  const yes = opts.find((o) => YES.test(o)) ?? (opts.length === 2 && /\b(yes|agree|me|true|like me)\b/i.test(opts[0]) ? opts[0] : null);
+  const no = opts.find((o) => NO.test(o)) ?? (opts.length === 2 && /\b(no|disagree|not me|false|not like me)\b/i.test(opts[1]) ? opts[1] : null);
+  return own === "me" ? yes : no;
 }
 
 /**

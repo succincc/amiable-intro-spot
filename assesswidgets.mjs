@@ -19,6 +19,7 @@ const SKIP_WORDS = /\b(back|previous|cancel|sign in|log ?in|save (?:for|and) lat
 const SUBMIT_WORDS = /\b(submit|send|finish|complete|done)\b/i;
 const NEXT_WORDS = /\b(next|continue|ok|proceed|go on|onward|save and continue)\b/i;
 const START_WORDS = /\b(start|begin|get started|let'?s go|take the survey|take the questionnaire)\b/i;
+const DECK_WORDS = /^(me|not me|like me|not like me|that'?s me|that'?s not me|this is me|this is not me)$/i;
 
 /** In the page (one frame): every field and choice, however drawn, marked so the fill finds it again. */
 function readFrameInPage(prefix) {
@@ -148,9 +149,33 @@ function readFrameInPage(prefix) {
     fields.push({ key: mark(r), kind: "rich", type: "textarea", tag: "textarea", label, required: required(r, label), multiple: false, options: [] });
   }
 
+  // A deck of cards answered "Me" or "Not Me" (Traitify and its like): the card's title and its two buttons.
+  let deck = null;
+  {
+    const words = (e) => text(e) || e.getAttribute("aria-label") || e.value || "";
+    const btns = [...document.querySelectorAll("button, [role=button], input[type=button], a")].filter(vis);
+    const me = btns.find((b) => /^(me|like me|that'?s me|this is me)$/i.test(words(b).trim()));
+    const notMe = btns.find((b) => /^(not me|not like me|that'?s not me|this is not me)$/i.test(words(b).trim()));
+    if (me && notMe) {
+      const top = Math.min(me.getBoundingClientRect().top, notMe.getBoundingClientRect().top);
+      // The title: the nearest short heading above the buttons (never the instructions' own).
+      const heads = [...document.querySelectorAll("h1, h2, h3, h4, [role=heading], [class*=caption i], [class*=title i]")]
+        .filter(vis)
+        .filter((h) => !h.contains(me) && h.getBoundingClientRect().top < top)
+        .map((h) => ({ h, t: text(h) }))
+        .filter((x) => x.t && x.t.length <= 60 && !/^(instructions|before you begin|how will this work)/i.test(x.t));
+      heads.sort((x, y) => y.h.getBoundingClientRect().top - x.h.getBoundingClientRect().top);
+      const img = [...document.querySelectorAll("img[alt]")].filter(vis).map((i) => i.getAttribute("alt").trim()).find((t) => t && t.length <= 60);
+      const title = heads[0]?.t || img || "";
+      const modal = [...document.querySelectorAll("[role=dialog], [class*=modal i], [class*=instructions i]")].some((d) => vis(d) && /instructions|before you begin|let'?s go/i.test(text(d)));
+      deck = { title, me: mark(me), notMe: mark(notMe), modal };
+    }
+  }
+
   return {
     url: location.href,
     text: document.body?.innerText?.slice(0, 20000) ?? "",
+    deck,
     fields,
     password: [...document.querySelectorAll("input[type=password]")].some(vis),
     media: Boolean(window.__askedCamera),
@@ -161,7 +186,7 @@ function readFrameInPage(prefix) {
 /** Every frame of the page, read: the main page's text first, then each frame's; fields carry their frame. */
 export async function readPage(page, { visibleCaptcha = null } = {}) {
   const frames = page.frames();
-  const out = { url: page.url(), text: "", fields: [], password: false, media: false, timer: false, frames: 0 };
+  const out = { url: page.url(), text: "", fields: [], password: false, media: false, timer: false, frames: 0, deck: null };
   for (let i = 0; i < frames.length && i < 8; i++) {
     const fr = frames[i];
     const got = await fr.evaluate(readFrameInPage, `f${i}`).catch(() => null);
@@ -172,6 +197,7 @@ export async function readPage(page, { visibleCaptcha = null } = {}) {
     out.password ||= got.password;
     out.media ||= got.media;
     out.timer ||= got.timer;
+    if (got.deck && !out.deck) out.deck = { ...got.deck, frame: i, frameUrl: fr.url() };
     for (const f of got.fields) out.fields.push({ ...f, frame: i, frameUrl: fr.url() });
   }
   out.text = out.text.slice(0, 30000);
@@ -328,7 +354,7 @@ export async function findControl(page, { allowStart = false } = {}) {
       if (!(await el.isVisible().catch(() => false))) continue;
       if (await el.evaluate((e) => e.disabled === true || e.getAttribute("aria-disabled") === "true" || e.hasAttribute("aria-pressed")).catch(() => true)) continue;
       const words = String((await el.innerText().catch(() => "")) || (await el.getAttribute("value").catch(() => "")) || (await el.getAttribute("aria-label").catch(() => "")) || "").replace(/\s+/g, " ").trim();
-      if (!words || words.length > 40 || SKIP_WORDS.test(words)) continue;
+      if (!words || words.length > 40 || SKIP_WORDS.test(words) || DECK_WORDS.test(words)) continue;
       const kind = SUBMIT_WORDS.test(words) ? "submit" : NEXT_WORDS.test(words) ? "next" : START_WORDS.test(words) ? "start" : null;
       if (!kind) continue;
       found.push({ frame: fr, locator: el, words, actionKind: kind });
@@ -344,8 +370,9 @@ export async function findControl(page, { allowStart = false } = {}) {
  * Whether a welcome screen's Start may be pressed: a questionnaire, a written exercise or a work sample, or a page that
  * says it is a survey or a form of questions and nothing about a test. Never a test of the person. Pure.
  */
-export function introAllowed(kind, text) {
+export function introAllowed(kind, text, { style = null } = {}) {
   if (["screening_questionnaire", "written_questions", "work_sample"].includes(kind)) return true;
+  if (kind === "personality") return Boolean(style);
   if (kind !== "unknown") return false;
   const t = String(text ?? "");
   return /\b(questionnaire|survey|form|a few (?:quick )?questions|application questions|questions about)\b/i.test(t) && !/\b(test|exam|quiz|timed|timer|reasoning|aptitude|cognitive|personality|video|record)\b/i.test(t);

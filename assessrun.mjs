@@ -56,6 +56,7 @@ import { visibleCaptcha } from "./humancheck.mjs";
 import { verifyForm } from "./formverify.mjs"; // closure REL: read back before the press
 import { readPage, fillFields, readBack, findControl, introAllowed, textPdf, signIn, asksForCode } from "./assesswidgets.mjs";
 import { sealKeys, openPasswordsIn } from "./sealed.mjs";
+import { workStyleOf, cardAnswer, styleWords } from "./workstyle.mjs";
 import { fenceRefuses, holdToFixtures, fenceFor } from "./testfence.mjs";
 
 const COUNTS = () => ({ rehearsed: 0, typed: 0, forms: [], open: 0, considered: 0, unopened: 0, opened: 0, filled: 0, agent: 0, sent: 0, confirmed: 0, unconfirmed: 0, handoff: 0, resumed: 0, stopped: 0, reused: 0, multiPage: 0, progress: [], gate: {}, reasons: {}, kinds: {} });
@@ -85,6 +86,58 @@ async function prepareUploads(page, answers, resume) {
   }
 }
 
+/**
+ * A personality deck (Traitify and its like), answered card by card from the member's own work style: the card's
+ * trait where it is one of theirs, else the free model matches the card against how they describe themselves (never
+ * a guess: no answer, and the deck stops for them). Instructions in front of the first card are closed with their own
+ * button. STOP is read before every card. { outcome: "finished" | "stopped" | "handoff", reason, answered }.
+ */
+async function runDeck(page, { style, answer = null, autopilot = async () => true, maxCards = 250 }) {
+  let answered = 0;
+  let last = null;
+  let same = 0;
+  let closes = 0;
+  for (let i = 0; i < maxCards; i++) {
+    if ((await autopilot()) !== true) return { outcome: "stopped", reason: "stop", answered };
+    const snap = await snapshot(page);
+    const deck = snap.deck;
+    if (!deck) {
+      if (!answered) return { outcome: "handoff", reason: "deck_not_found", answered };
+      // The cards are done: the provider's own thanks, or results, or simply no card left.
+      return { outcome: "finished", reason: confirmedAfter(snap.text) ? "deck_confirmed" : "deck_finished", answered };
+    }
+    if ((deck.modal || !deck.title) && closes < 3) {
+      const ctl = await findControl(page, { allowStart: true });
+      if (ctl && ctl.actionKind !== "submit") {
+        closes++;
+        await ctl.locator.click({ timeout: 8000 }).catch(() => {});
+        await page.waitForTimeout(700);
+        continue;
+      }
+      if (!deck.title) return { outcome: "handoff", reason: "deck_card_unreadable", answered };
+    }
+    if (deck.title === last) {
+      if (++same > 4) return { outcome: "handoff", reason: "deck_stuck", answered };
+      await page.waitForTimeout(600);
+      continue;
+    }
+    same = 0;
+    let pick = cardAnswer(deck.title, style);
+    if (!pick && answer) {
+      const got = await answer({ question: `Does "${deck.title}" describe this person, going only by how they describe themselves?`, options: ["Me", "Not Me"], resume: styleWords(style), written: false }).catch(() => null);
+      pick = got === "Me" ? "me" : got === "Not Me" ? "not_me" : null;
+    }
+    if (!pick) return { outcome: "handoff", reason: "deck_unmatched", answered };
+    const fr = page.frames()[deck.frame] ?? page.mainFrame();
+    const clicked = await fr.locator(pick === "me" ? deck.me : deck.notMe).first().click({ timeout: 8000 }).then(() => true, () => false);
+    if (!clicked) return { outcome: "handoff", reason: "deck_click_failed", answered };
+    answered++;
+    last = deck.title;
+    await page.waitForTimeout(500);
+  }
+  return { outcome: "handoff", reason: "deck_too_long", answered };
+}
+
 /** The control that leads on or sends, in any frame and however drawn (assesswidgets.mjs findControl). */
 async function submitControl(page) {
   return (await findControl(page))?.locator ?? null;
@@ -107,6 +160,8 @@ export async function runLane({ db, context, mode = "off", limit = 3, profile = 
   const facts = factsFrom(profile, marks);
   // gen/assess: delegated completion only with the member's own explicit authorization (default OFF).
   const authorized = delegationAuthorized(profile);
+  // The member's own work style (onboarding or Profile): what answers a personality questionnaire, or nothing does.
+  const style = workStyleOf(profile);
   const open = (await db.openAssessments()).filter((a) => !a.submission);
   const completed = Array.isArray(completedAssessments)
     ? completedAssessments
@@ -130,7 +185,7 @@ export async function runLane({ db, context, mode = "off", limit = 3, profile = 
       }
       continue;
     }
-    const first = beforeOpening(a, { authorized });
+    const first = beforeOpening(a, { authorized, styleReady: Boolean(style) });
     if (!first.open) {
       c.unopened++; c.handoff++; bump(c.reasons, first.reason); bump(c.kinds, a.test_kind ?? "unknown");
       // Paused for the member, with the reason on the record: the hourly pass tells them once (owner, 5 Dec 2026:
@@ -175,8 +230,8 @@ export async function runLane({ db, context, mode = "off", limit = 3, profile = 
       // work sample alone (introAllowed), never on a test of the person, never where the page forbids AI or anyone
       // else, and never in a rehearsal. At most twice.
       for (let k = 0; k < 2 && mode === "on"; k++) {
-        const pre = planFor({ assessment: a, snap, facts, qzAnswers: resolvedQz, model: Boolean(answer), authorized });
-        if (pre.reason !== "nothing_to_answer" || pre.ai === "prohibited" || pre.delegation === "prohibited" || pre.requirements?.timed || !introAllowed(pre.kind, snap.text)) break;
+        const pre = planFor({ assessment: a, snap, facts, qzAnswers: resolvedQz, model: Boolean(answer), authorized, style });
+        if (pre.reason !== "nothing_to_answer" || pre.ai === "prohibited" || pre.delegation === "prohibited" || pre.requirements?.timed || !introAllowed(pre.kind, snap.text, { style })) break;
         const ctl = await findControl(page, { allowStart: true });
         if (!ctl || ctl.actionKind === "submit") break;
         await ctl.locator.click({ timeout: 10000 }).catch(() => {});
@@ -185,7 +240,7 @@ export async function runLane({ db, context, mode = "off", limit = 3, profile = 
         snap = await snapshot(page);
         bump(c.reasons, "welcome_screen_passed");
       }
-      const plan = planFor({ assessment: a, snap, facts, qzAnswers: resolvedQz, model: Boolean(answer), authorized });
+      const plan = planFor({ assessment: a, snap, facts, qzAnswers: resolvedQz, model: Boolean(answer), authorized, style });
       bump(c.kinds, plan.kind ?? a.test_kind ?? "unknown");
       // cert/assess, the rehearsal: a factual questionnaire or form is filled from the verified record and left there,
       // unsent (nothing is pressed, nothing claimed or recorded); each field's outcome is printed masked.
@@ -206,9 +261,36 @@ export async function runLane({ db, context, mode = "off", limit = 3, profile = 
         if (mode === "on") await db.handOff(a, plan);
         continue;
       }
+      if (plan.method === "deck") {
+        // A personality deck: each card answered from the member's own work style. The first answer is the send
+        // (the provider keeps each as it is given), so the gate is passed before it: STOP, the daily cap, once only.
+        if (mode === "rehearse") { c.agent++; bump(c.reasons, "deck_rehearsed"); continue; }
+        task = await db.taskJob(a);
+        if (!task || !(await db.claim(task.id))) { task = null; bump(c.reasons, "claimed_elsewhere"); continue; }
+        if ((await db.autopilot()) !== true) { c.stopped++; await giveBack(); task = null; break; }
+        // No form is typed before a deck's first answer, so there is nothing to read back: the gate alone (STOP, the
+        // daily cap, once only) stands before it, as for every send.
+        const deckVerdict = await db.beginSubmit(task.id);
+        bump(c.gate, deckVerdict);
+        if (deckVerdict !== "go") { if (deckVerdict === "stopped") c.stopped++; await giveBack(); task = null; continue; }
+        const d = await runDeck(page, { style, answer, autopilot: () => db.autopilot() });
+        c.sent++;
+        bump(c.reasons, d.reason);
+        c.deckCards = (c.deckCards ?? 0) + d.answered;
+        const confirmed = d.outcome === "finished";
+        confirmed ? c.confirmed++ : c.unconfirmed++;
+        await db.finishJob(task.id, confirmed);
+        task = null;
+        if (d.outcome === "stopped") { c.stopped++; break; }
+        if (confirmed) {
+          await db.complete(a, completionPatch({ plan, evidence: [], at: now().toISOString(), confirmed: true, method: "agent" }), { ...plan, method: "agent" });
+          if (await db.resume(a)) c.resumed++;
+        } else await db.handOff(a, { ...plan, reason: d.reason });
+        continue;
+      }
       // Written answers (and a permitted test's items): the free model, from de-identified words only.
       for (const ans of plan.answers.filter((x) => x.by === "model")) {
-        const got = await answer({ question: deidentify(ans.upload ? `${ans.field.label}\n\n${String(snap.text ?? "").slice(0, 1500)}` : ans.field.label, profile ?? {}), options: ans.field.options ?? [], resume: deidentify(resume, profile ?? {}), written: ans.written }).catch(() => null);
+        const got = await answer(ans.style ? { question: `How well does this statement describe the person, going only by how they describe themselves? "${ans.field.label}"`, options: ans.field.options ?? [], resume: styleWords(style), written: false } : { question: deidentify(ans.upload ? `${ans.field.label}\n\n${String(snap.text ?? "").slice(0, 1500)}` : ans.field.label, profile ?? {}), options: ans.field.options ?? [], resume: deidentify(resume, profile ?? {}), written: ans.written }).catch(() => null);
         if (got === null || got === undefined || got === "" || (ans.field.options?.length && !ans.field.options.includes(got))) { ans.value = undefined; }
         else ans.value = got;
       }
@@ -235,6 +317,7 @@ export async function runLane({ db, context, mode = "off", limit = 3, profile = 
         qzAnswers: resolvedQz,
         model: Boolean(answer),
         authorized,
+        style,
         // One question a screen (Typeform and its like) takes a screen for each.
         maxPages: 25,
         maxRetries: 2,
@@ -248,7 +331,7 @@ export async function runLane({ db, context, mode = "off", limit = 3, profile = 
         fillStep: async (answers) => {
           for (const ans of answers.filter((x) => x.by === "model" && x.value === undefined)) {
             const got = answer
-              ? await answer({ question: deidentify(ans.field.label, profile ?? {}), options: ans.field.options ?? [], resume: deidentify(resume, profile ?? {}), written: ans.written }).catch(() => null)
+              ? await answer(ans.style ? { question: `How well does this statement describe the person, going only by how they describe themselves? "${ans.field.label}"`, options: ans.field.options ?? [], resume: styleWords(style), written: false } : { question: deidentify(ans.field.label, profile ?? {}), options: ans.field.options ?? [], resume: deidentify(resume, profile ?? {}), written: ans.written }).catch(() => null)
               : null;
             if (got !== null && got !== undefined && got !== "" && (!ans.field.options?.length || ans.field.options.includes(got))) {
               ans.value = got;

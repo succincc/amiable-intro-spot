@@ -102,6 +102,22 @@ document.getElementById('go').addEventListener('click', show);
 <form method="post" enctype="multipart/form-data" action="/up/sample"><p><label for="f">Upload your response</label><input id="f" type="file" name="f" accept=".pdf" required></p><button type="submit">Submit</button></form>`),
   // A questionnaire behind the employer's sign-in: the account ApplyNow made when it applied there.
   "/lg/login": page("Candidate home", `<h1>Sign in to complete your questionnaire</h1><form method="post" action="/lg/login"><p><label for="em">Email address</label><input id="em" type="email" name="em"></p><p><label for="pw">Password</label><input id="pw" type="password" name="pw"></p><button type="submit">Sign in</button></form>`),
+  // A personality deck shaped like Traitify's: instructions in front of the first card, then "Me" / "Not Me" cards.
+  "/tr/deck": page("Personality", `<div id="cardbox"><h2 id="title"></h2><div class="img">[image]</div><button id="me">Me</button><button id="no">Not Me</button></div>
+<div id="modal" role="dialog" style="position:fixed;inset:0;background:#fff"><h1>Instructions</h1><p>Before you begin: go with your gut and answer honestly. There is not one right answer.</p><button id="go">OK! Let's go!</button></div>
+<script>
+const cards = ['Future Oriented', 'Adventurous', 'Shy', 'Organized', 'Big Thinker', 'Social']; const got = []; let i = 0;
+const show = () => { document.getElementById('title').textContent = cards[i]; };
+document.getElementById('go').addEventListener('click', () => document.getElementById('modal').remove());
+const pick = async (v) => { got.push(v); i++; if (i < cards.length) return show(); await fetch('/tr/deck', { method: 'POST', body: JSON.stringify(got) }); document.body.innerHTML = '<p>Thank you! Your responses have been recorded.</p>'; };
+document.getElementById('me').addEventListener('click', () => pick('Me'));
+document.getElementById('no').addEventListener('click', () => pick('Not Me'));
+show();
+</script>`),
+  // A personality questionnaire on a scale.
+  "/tr/scale": page("Work style questionnaire", `<h1>Personality questionnaire</h1><p>Answer honestly; there are no right answers.</p><form method="post" action="/tr/scale">
+${[["s1", "I am organized"], ["s2", "I am adventurous"], ["s3", "I enjoy solving puzzles"]].map(([n, q]) => `<fieldset><legend>${q}</legend>${["Strongly disagree", "Disagree", "Neutral", "Agree", "Strongly agree"].map((o, k) => `<label><input type="radio" name="${n}" value="${k}">${o}</label>`).join("")}</fieldset>`).join("")}
+<button type="submit">Submit</button></form>`),
   "/q/silent": page("Availability form", `<h1>Availability</h1><form method="post" action="/q/silent"><p><label for="pay">What are your hourly pay expectations?</label><input id="pay" name="pay" required></p><button type="submit">Send</button></form>`),
   "/q/offsite": page("Availability form", `<h1>Availability</h1><form method="post" action="http://collector.invalid/collect"><p><label for="pay">What are your hourly pay expectations?</label><input id="pay" name="pay" required></p><button type="submit">Submit</button></form>`),
   "/q/steps": page("Questions", `<h1>Questions, page 1 of 3</h1><form method="post" action="/q/steps"><input type="hidden" name="step" value="1"><p><label for="pay">What are your hourly pay expectations?</label><input id="pay" name="pay" required></p><button type="submit">Next</button></form>`),
@@ -173,6 +189,9 @@ const RESUME = "Sam Fixture, sam@example.test, 555 010 0199. Customer service as
 const asked = [];
 const model = async ({ question, options, resume }) => {
   asked.push(`${question}\n${resume}`);
+  // A personality card or statement no trait names plainly: matched against the member's own description.
+  if (options?.includes("Me") && options?.includes("Not Me")) return /describes themselves as: [^.]*Big-picture thinker/.test(resume) ? "Me" : "Not Me";
+  if (options?.includes("Agree")) return "Agree";
   if (options?.length) return options.find((o) => /check the account/i.test(o)) ?? null;
   return "I would apologise, explain the cause plainly and give the new time, then follow up when it is resolved.";
 };
@@ -374,6 +393,32 @@ try {
     check(got("/rt/rich").length === 1 && /apologise/.test(rb.get("body") ?? "") && S("rich").status === "completed", `a written exercise in a rich text box: written and sent (${why("rich")})`);
     check(got("/up/sample").length === 1 && /%PDF-/.test(got("/up/sample")[0]?.body ?? "") && S("upload").status === "completed", `a work sample asking for a file: the response made as a PDF and uploaded (${why("upload")})`);
     await ctx4.close();
+
+    // Personality (owner, 5 Dec 2026): answered only from the member's own work style; without it, paused for them.
+    {
+      const NOT = new Set(["adventurous", "reserved", "spontaneous", "risk_taker", "worrier", "works_alone", "big_picture"]);
+      const { TRAITS } = await import("./workstyle.mjs");
+      const styled = { ...consented, standing_answers: { ...consented.standing_answers, work_style: { value: Object.fromEntries(TRAITS.map(([k]) => [k, NOT.has(k) ? "not_me" : "me"])), at: "2026-12-05T12:00:00Z" } } };
+      const rows6 = [row("deck", "/tr/deck", { job_id: "app-d" }), row("scale", "/tr/scale", { test_kind: "personality", job_id: "app-s" })];
+      const db6 = fakeDb({ assessments: rows6, jobs: [{ id: "app-d", status: "needs_help", help_reason: "assessment", submitted_at: null }, { id: "app-s", status: "needs_help", help_reason: "assessment", submitted_at: null }] });
+      const ctx6 = await browser.newContext();
+      const b6 = POSTS.length;
+      const c6 = await runLane({ db: db6, context: ctx6, mode: "on", limit: 5, profile: styled, resume: RESUME, answer: model });
+      const deckBody = (() => { try { return JSON.parse(POSTS.slice(b6).find((x) => x.path === "/tr/deck")?.body ?? "[]"); } catch { return []; } })();
+      // Future Oriented: plans ahead (Me); Adventurous (Not Me); Shy: reserved (Not Me); Organized (Me); Big Thinker:
+      // no trait by name, matched by the model to "Big-picture thinker" (Not Me); Social: outgoing (Me).
+      check(JSON.stringify(deckBody) === JSON.stringify(["Me", "Not Me", "Not Me", "Me", "Not Me", "Me"]) && db6.A.get("deck").status === "completed" && db6.J.get("app-d").status === "queued", `a Traitify-style deck: instructions closed, each card answered from the member's own work style, completed (${JSON.stringify(deckBody)} ${db6.A.get("deck").status}/${db6.A.get("deck").executor_reason ?? ""} ${JSON.stringify(c6.reasons)})`);
+      const sc = new URLSearchParams(POSTS.slice(b6).find((x) => x.path === "/tr/scale")?.body ?? "");
+      check(sc.get("s1") === "4" && sc.get("s2") === "0" && sc.get("s3") === "3" && db6.A.get("scale").status === "completed", `a personality scale: the member's own traits at the scale's ends, the rest matched to their description (${sc.toString()} ${db6.A.get("scale").status}/${db6.A.get("scale").executor_reason ?? ""})`);
+      await ctx6.close();
+      // No work style on file: nothing answered; paused for the member, who is asked for it.
+      const db7 = fakeDb({ assessments: [row("deck2", "/tr/deck"), row("deck3", "/tr/deck", { test_kind: "personality" })], jobs: [] });
+      const ctx7 = await browser.newContext();
+      const b7 = POSTS.length;
+      await runLane({ db: db7, context: ctx7, mode: "on", limit: 5, profile: consented, resume: RESUME, answer: model });
+      check(!POSTS.slice(b7).some((x) => x.path === "/tr/deck") && db7.A.get("deck2").executor_reason === "no_work_style" && db7.A.get("deck3").executor_reason === "no_work_style", `without the member's work style, a personality questionnaire is paused for them (${db7.A.get("deck2").executor_reason}, ${db7.A.get("deck3").executor_reason})`);
+      await ctx7.close();
+    }
 
     // Sign-in: the account ApplyNow made on the employer's site when it applied; a wrong one is refused and paused.
     for (const [pw, want] of [["Portal-Pass-7", "completed"], ["wrong", "invited"]]) {

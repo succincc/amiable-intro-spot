@@ -300,12 +300,16 @@ export function stanceOf(evidence: Evidence[], about: Evidence["about"]): Stance
 export type Executor = "person" | "form_engine" | "agent";
 export type Decision = { executor: Executor; reason: string };
 
-/** Kinds that measure the person themselves: never anyone else's, whatever is permitted. */
-const ONLY_THEIRS: TestKind[] = ["video_interview", "personality"];
+/** Kinds that are the person themselves on camera: never anyone else's, whatever is permitted. */
+const ONLY_THEIRS: TestKind[] = ["video_interview"];
 /** Tests of the person's own ability: theirs whatever is permitted (assessexec.mjs MEASURES_THEM). */
 const MEASURES_ABILITY: TestKind[] = ["cognitive", "skills_test", "coding"];
-/** A written exercise or a work sample: done for the member unless the employer forbids it in writing (assessexec.mjs DELEGABLE). */
-const DELEGABLE_KINDS: TestKind[] = ["work_sample", "written_questions"];
+/**
+ * Done for the member unless the employer forbids it in writing (assessexec.mjs DELEGABLE): a written exercise, a work
+ * sample, and a personality questionnaire, which is answered only from the member's own work style (workstyle.mjs;
+ * without it on file, the lane hands it back to them: no_work_style).
+ */
+const DELEGABLE_KINDS: TestKind[] = ["work_sample", "written_questions", "personality"];
 /** Not tests, and theirs for another reason: consent and identity details never typed for them; the names of their own referees. */
 const THEIRS_BY_NATURE: Partial<Record<TestKind, string>> = { background_check: "consent_and_identity", reference_check: "their_referees" };
 
@@ -410,6 +414,13 @@ const PAUSED_WORDS: Record<string, string> = {
   would_not_open: "its page would not open",
   human_check: "it shows a check that only a person may complete",
   verification_code: "it asks for a code sent to you, which only you can enter",
+  no_work_style: "it is a personality questionnaire, and ApplyNow answers those only the way you describe yourself. Add your work style in Profile, Standing answers (about two minutes) and ApplyNow will answer these for you",
+  deck_unmatched: "one of its cards could not be matched to how you describe yourself",
+  deck_stuck: "its cards stopped moving on",
+  deck_not_found: "its cards could not be read",
+  deck_card_unreadable: "its cards could not be read",
+  deck_click_failed: "its answer buttons could not be pressed",
+  deck_too_long: "it was much longer than a personality questionnaire usually is",
   no_account_for_site: "it needs a sign-in ApplyNow has no account for",
   sign_in_refused: "the sign-in ApplyNow has for this site was refused",
 };

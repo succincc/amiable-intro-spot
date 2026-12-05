@@ -8,6 +8,7 @@ import { FLOW_KEY, LATER_KEY } from "./flow-keys";
 import { AddressFields } from "./address-fields";
 import { PayFields } from "./pay-fields";
 import { ConsentAllChoice } from "./consent-all-choice";
+import { WorkStyleChoice } from "./work-style-choice";
 import { OutreachChoice } from "./outreach-choice";
 import { GmailStep, useGmailConnect, useGmailConnection } from "./gmail-step";
 import { LiquidScene } from "@/components/liquid-scene";
@@ -821,6 +822,7 @@ function StepBody({
             </Label>
           </div>
           <ConsentAllChoice className={`p-4 ${GLASS}`} />
+          <WorkStyleChoice className={`p-4 ${GLASS}`} />
         </div>
       );
     case "enter":

@@ -117,9 +117,13 @@ describe("what the employer permits, in writing, and who does it", () => {
       expect(executorFor({ ...base, test_kind: k, ai: "permitted", delegation: "permitted", agentLive: true })).toEqual({ executor: "person", reason: "measures_the_person" });
       expect(executorFor({ ...base, test_kind: k, agentLive: true })).toEqual({ executor: "person", reason: "measures_the_person" });
     }
-    for (const k of ["video_interview", "personality"] as const) {
+    for (const k of ["video_interview"] as const) {
       expect(executorFor({ ...base, test_kind: k, ai: "permitted", delegation: "permitted", agentLive: true })).toEqual({ executor: "person", reason: "measures_the_person" });
     }
+    // Owner (5 Dec 2026): a personality questionnaire is answered from the member's own work style unless forbidden
+    // (without it on file, the lane hands it back: no_work_style).
+    expect(executorFor({ ...base, test_kind: "personality", agentLive: true })).toEqual({ executor: "agent", reason: "not_prohibited" });
+    expect(executorFor({ ...base, test_kind: "personality", ai: "prohibited", agentLive: true })).toEqual({ executor: "person", reason: "ai_prohibited" });
   });
 });
 
