@@ -20,13 +20,19 @@ export const errorLogReport = createServerFn({ method: "POST" })
     const admin = supabaseAdmin as any;
     const now = new Date();
     const since = new Date(now.getTime() - ERROR_WINDOW_HOURS * 3_600_000).toISOString();
-    const { data, error: readError } = await admin
-      .from("jobs")
-      .select("user_id, ats, status, help_reason, last_error, updated_at")
-      .eq("status", "needs_help")
-      .gte("updated_at", since)
-      .order("updated_at", { ascending: false })
-      .limit(5000);
-    if (readError) return { ok: false, message: `Could not read the stops: ${String(readError.message ?? readError).slice(0, 120)}` };
-    return { ok: true, log: buildErrorLog((data ?? []) as StopRow[], now) };
+    // The database answers at most 1,000 rows a request: the window is read a page at a time, newest first, up to 5,000.
+    const rows: StopRow[] = [];
+    for (let from = 0; from < 5000; from += 1000) {
+      const { data, error: readError } = await admin
+        .from("jobs")
+        .select("user_id, ats, status, help_reason, last_error, updated_at")
+        .eq("status", "needs_help")
+        .gte("updated_at", since)
+        .order("updated_at", { ascending: false })
+        .range(from, from + 999);
+      if (readError) return { ok: false, message: `Could not read the stops: ${String(readError.message ?? readError).slice(0, 120)}` };
+      rows.push(...((data ?? []) as StopRow[]));
+      if ((data ?? []).length < 1000) break;
+    }
+    return { ok: true, log: buildErrorLog(rows, now) };
   });

@@ -263,7 +263,7 @@ async function main() {
       if (!person.boards.has(`${c.token}|${c.site}`)) continue;
       const keep = keepFor(person, c, fresh);
       if (APPLY && keep.length) {
-        const saved = await person.db("jobs?on_conflict=user_id,url", { method: "POST", headers: { Prefer: "resolution=ignore-duplicates,return=representation" }, body: JSON.stringify(keep) }).catch(() => null);
+        const saved = await person.db("jobs?on_conflict=user_id,url&select=id", { method: "POST", headers: { Prefer: "resolution=ignore-duplicates,return=representation" }, body: JSON.stringify(keep) }).catch(() => null);
         person.tally.saved += saved?.length ?? 0;
       }
     }

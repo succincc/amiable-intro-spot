@@ -193,7 +193,7 @@ if (process.env.ADPMYJOBS_IMPORT_ONLY !== "1") {
         url: r.href, apply_url: r.route.route === "auto" ? r.route.url : r.href, title: r.title, company: name, location: r.location, remote: r.remote, description: r.description, source: "adp-myjobs", ats: r.route.route === "auto" ? null : "adp", posted_at: r.posted_at,
         ...(r.route.route === "auto" ? { status: "new" } : { status: "needs_help", help_reason: "apply_yourself", last_error: myjobsHandoffNote(r.route.reason) }),
       }));
-      const saved = await db("jobs?on_conflict=user_id,url", { method: "POST", headers: { Prefer: "resolution=ignore-duplicates,return=representation" }, body: JSON.stringify(body) }).catch(() => []);
+      const saved = await db("jobs?on_conflict=user_id,url&select=id", { method: "POST", headers: { Prefer: "resolution=ignore-duplicates,return=representation" }, body: JSON.stringify(body) }).catch(() => []);
       tally.saved += saved?.length ?? 0;
     } catch (e) {
       console.log(`  ?  ${name} — not read (${String(e?.message ?? e).slice(0, 50)})`);

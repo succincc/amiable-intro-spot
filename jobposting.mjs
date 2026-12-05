@@ -549,7 +549,7 @@ if (process.env.JOBPOSTING_IMPORT_ONLY !== "1") {
     if (!APPLY || !keep.length) continue;
 
     try {
-      const saved = await db("jobs?on_conflict=user_id,url", {
+      const saved = await db("jobs?on_conflict=user_id,url&select=id", {
         method: "POST",
         headers: { Prefer: "resolution=ignore-duplicates,return=representation" },
         body: JSON.stringify(

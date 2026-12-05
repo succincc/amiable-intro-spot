@@ -2202,10 +2202,18 @@ quiet.hideJob({ company: "ZQ" });
   // The database answers a thousand rows at most: a list longer than that is asked for in turns.
   const table = Array.from({ length: 2746 }, (_, i) => ({ id: i }));
   const asked = [];
-  const fake = async (path) => { asked.push(path); const off = Number((path.match(/offset=(\d+)/) ?? [])[1]); return table.slice(off, off + 1000); };
-  check("pages: every row of a long list is read, a thousand at a time, in a stated order", [
-    (await allRows(fake, "company_candidates?select=name")).length, asked.length, asked[0], (await allRows(fake, "emails?select=a&order=received_at.desc", 1500)).length, asked[3],
-  ], [2746, 3, "company_candidates?select=name&order=id.asc&offset=0&limit=1000", 1500, "emails?select=a&order=received_at.desc&offset=0&limit=1000"]);
+  // By id after the last one read (5 Dec 2026: paging by offset re-read every row before each page); a list with an
+  // order of its own is still read by offset.
+  const fake = async (path) => {
+    asked.push(path);
+    const after = (path.match(/id=gt\.(\d+)/) ?? [])[1];
+    const off = Number((path.match(/offset=(\d+)/) ?? [])[1] ?? 0);
+    const rows = after === undefined ? table : table.filter((r) => r.id > Number(after));
+    return rows.slice(off, off + 1000);
+  };
+  check("pages: every row of a long list is read, a thousand at a time, in a stated order, by id after the last one read", [
+    (await allRows(fake, "company_candidates?select=name")).length, asked.length, asked[0], asked[1], (await allRows(fake, "emails?select=a&order=received_at.desc", 1500)).length, asked[3],
+  ], [2746, 3, "company_candidates?select=name,id&order=id.asc&limit=1000", "company_candidates?select=name,id&id=gt.999&order=id.asc&limit=1000", 1500, "emails?select=a&order=received_at.desc&offset=0&limit=1000"]);
   // A read that fails for a passing reason is asked again; a refusal is not, and neither is a fourth time.
   {
     const { readAgain, passing } = await import("./pages.mjs");
@@ -6344,7 +6352,7 @@ quiet.hideJob({ company: "ZQ" });
   ], [
     0, "fixture-key-0123", "keyholder.fixture@mail.test", "Fixtureville, New Jersey", "28", "Supply Technician", "100",
     [["https://www.usajobs.gov/job/1", "usajobs", "usajobs", "new", false, true, 40.2]],
-    "?on_conflict=user_id,url", "Bearer fixture-session",
+    "?on_conflict=user_id,url&select=id", "Bearer fixture-session", // saved postings answer with the id alone (database load, 5 Dec 2026)
     true,
     0, 1, true,
     0, true,
@@ -16761,6 +16769,19 @@ if (process.features?.typescript) {
     /BREAKER_STATE="\$\{BREAKER_STATE\}" BREAKER_ENV="\$RUNNER_TEMP\/breaker\.env" STARTED="\$started" KEEP_S=1500 node breaker\.mjs wait/.test(wf),
     /if \(RADIUS > 0 && LEADS_THE_ROUND\)/.test(src), /for \(const st of LEADS_THE_ROUND \? \["queued"/.test(src), /const skipped = !LEADS_THE_ROUND \? \[\] :/.test(src),
   ], [true, true, true, true]);
+}
+
+{
+  // The database's own top queries (5 Dec 2026): saving found postings answered with every saved row, description and
+  // all (6,193 inserts), and long lists were paged by offset (2,691 scans at 211 ms). Every engine file that saves
+  // postings asks for the id alone, and allRows pages by id; a new reader that forgets fails here.
+  const fsx = await import("node:fs");
+  const files = fsx.readdirSync(new URL(".", import.meta.url)).filter((f) => f.endsWith(".mjs") && f !== "unit.mjs");
+  const whole = files.filter((f) => /["`]jobs\?on_conflict=user_id,url["`]/.test(fsx.readFileSync(new URL(`./${f}`, import.meta.url), "utf8")));
+  const pages = fsx.readFileSync(new URL("./pages.mjs", import.meta.url), "utf8");
+  check("database load: postings saved answer with the id alone; long lists paged by id after the last one read", [
+    whole, /id=gt\.\$\{after\}/.test(pages),
+  ], [[], true]);
 }
 
 {

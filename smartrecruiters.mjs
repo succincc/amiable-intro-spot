@@ -150,7 +150,7 @@ if (process.env.SR_IMPORT_ONLY !== "1") {
       body.push({ url: r.href, apply_url: r.href, title: r.title, company: e.name, location: r.location, remote: r.remote, description, source: "smartrecruiters", ats: "smartrecruiters", posted_at: r.posted_at, status: "new" });
     }
     try {
-      const saved = await db("jobs?on_conflict=user_id,url", { method: "POST", headers: { Prefer: "resolution=ignore-duplicates,return=representation" }, body: JSON.stringify(body) });
+      const saved = await db("jobs?on_conflict=user_id,url&select=id", { method: "POST", headers: { Prefer: "resolution=ignore-duplicates,return=representation" }, body: JSON.stringify(body) });
       tally.saved += saved?.length ?? 0;
     } catch (err) { console.log(`     could not save ${e.name}: ${String(err.message).slice(0, 120)}`); }
   }

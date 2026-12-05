@@ -115,7 +115,7 @@ export const UNIVERSAL_FOUNDATION: { ask: string; label: string }[] = [
   ...UNIVERSAL_STANDING.map((k) => ({ ask: `standing:${k}`, label: STANDING[k].label })),
   // Owner, 5 Dec 2026: "Desired start date ... default to buttons like immediately, two weeks, one month, other";
   // the applier writes the date it comes to from the day of the application (apply.mjs startDateFrom).
-  { ask: "profile:earliest_start", label: "When could you start a new job?" },
+  { ask: "fact:earliest_start", label: "When could you start a new job?" },
   {
     ask: "profile:date_of_birth",
     label:
@@ -198,7 +198,7 @@ export function withUniversal(
       !chosen.has(u.ask) &&
       !(u.ask.startsWith("selfid:") && !selfId) &&
       !(u.ask === "profile:date_of_birth" && dobOnFile) &&
-      !(u.ask === "profile:earliest_start" && startOnFile),
+      !(u.ask === "fact:earliest_start" && startOnFile),
   ).map((u) => ({
     ask: u.ask,
     label: u.label,
@@ -245,7 +245,10 @@ export async function readFoundation(db: Db): Promise<FoundationState> {
       .maybeSingle();
     const row = (prof ?? null) as ({ date_of_birth?: unknown; earliest_start?: unknown; standing_answers?: unknown } & Record<string, unknown>) | null;
     dobOnFile = Boolean(String(row?.date_of_birth ?? "").trim());
-    startOnFile = Boolean(String(row?.earliest_start ?? "").trim());
+    // A start date the member chose (answeredAt has its confirmation), or one other than the "Immediately" every new
+    // profile starts with: on file. The pre-filled default alone is not an answer, so the question is still asked.
+    const start = String(row?.earliest_start ?? "").trim();
+    startOnFile = Boolean(start) && !/^immediately$/i.test(start);
     chosen = selfIdChosen(row, answered);
     profileRead = row !== null;
     const { data: marks } = await db

@@ -376,8 +376,8 @@ export function FoundationCard() {
                 />
               ) : item.ask === "profile:citizenship" ? (
                 <CitizenshipEditor status={status} onSave={(v) => void handleProfile(item.ask, "citizenship", v)} onRetry={onRetry} />
-              ) : item.ask === "profile:earliest_start" ? (
-                <StartDateEditor status={status} onSave={(v) => void handleProfile(item.ask, "earliest_start", v)} onRetry={onRetry} />
+              ) : item.ask === "fact:earliest_start" ? (
+                <StartDateEditor status={status} onSave={(v) => void handleReview(item.ask, v)} onRetry={onRetry} />
               ) : item.ask === "profile:date_of_birth" ? (
                 <DateOfBirthEditor status={status} onSave={(v) => void handleProfile(item.ask, "date_of_birth", v)} onRetry={onRetry} />
               ) : item.ask.startsWith("statement:") || item.ask.startsWith("fact:") || item.ask.startsWith("selfid:") ? (

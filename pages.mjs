@@ -19,11 +19,29 @@
 export async function allRows(db, path, max = 60000) {
   const out = [];
   const sep = path.includes("?") ? "&" : "?";
-  const order = /[?&]order=/.test(path) ? "" : "order=id.asc&";
-  for (let from = 0; from < max; from += 1000) {
-    const rows = (await db(`${path}${sep}${order}offset=${from}&limit=1000`)) ?? [];
+  // A path with an order of its own is paged as before. Otherwise by id, each page starting after the last id read
+  // (5 Dec 2026, the database's own top queries: paging by "offset" re-reads every row before the page, so a read of
+  // ten thousand rows read fifty-five thousand; the id is added to what is selected so the next page can start from it).
+  if (/[?&]order=/.test(path)) {
+    for (let from = 0; from < max; from += 1000) {
+      const rows = (await db(`${path}${sep}offset=${from}&limit=1000`)) ?? [];
+      out.push(...rows);
+      if (rows.length < 1000) break;
+    }
+    return out.length > max ? out.slice(0, max) : out;
+  }
+  const sel = /[?&]select=([^&]*)/.exec(path);
+  const withId = sel && sel[1] !== "*" && !sel[1].split(",").some((c) => c.trim() === "id" || c.trim().startsWith("id:"))
+    ? path.replace(/([?&]select=)([^&]*)/, (_, k, cols) => `${k}${cols},id`)
+    : path;
+  let after = null;
+  while (out.length < max) {
+    const from = after ? `id=gt.${after}&` : "";
+    const rows = (await db(`${withId}${sep}${from}order=id.asc&limit=1000`)) ?? [];
     out.push(...rows);
     if (rows.length < 1000) break;
+    after = rows[rows.length - 1]?.id;
+    if (!after) break;
   }
   return out.length > max ? out.slice(0, max) : out;
 }
