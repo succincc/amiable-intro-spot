@@ -5,6 +5,7 @@ import { useServerFn } from "@tanstack/react-start";
 
 import { Btn, ErrorLine } from "@/components/mission-control/async-state";
 import { BetaReportsCard } from "@/components/mission-control/beta-reports-card";
+import { ErrorLogCard } from "@/components/mission-control/error-log-card";
 import { QueueWatchCard } from "@/components/mission-control/queue-watch-card";
 import { supabase } from "@/integrations/supabase/client";
 import { FILTERS, ago, missing, narrow, totals, type Filter, type Person, type Sort } from "@/lib/admin";
@@ -202,6 +203,7 @@ function Admin() {
         {tile("interviews and offers", sum.interviews)}
       </div>
 
+      <ErrorLogCard />
       <AiCapacityCard />
 
       {/* GENESIS (GEN-PANEL): the technical diagnostics moved from Home, and the Beta problem reports; owner only, on the server. */}
