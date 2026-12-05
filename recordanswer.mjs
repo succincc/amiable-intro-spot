@@ -82,6 +82,13 @@ export function recordAnswer(question, lines = [], p = {}, roles = [], now = new
       return fit(s === code ? "Yes" : "No", "the state on the person's profile, against the state asked");
     }
   }
+  // Residence in the United States (5 Dec 2026, a beta tester's rounds: "Are you currently based in the U.S. or Canada?"
+  // went to the member with the country on file): Yes from a United States country on the profile; never a No (another
+  // country is the person's to say).
+  {
+    const m = k.match(/^(?:do you|are you) (?:currently |presently )?(?:live|reside|living|residing|located|based|a resident)(?: in| of| within)? (?:the )?(?:us|u s|usa|u s a|united states(?: of america)?)(?: or [a-z ]{2,30})?$/);
+    if (m && (!L.length || yn) && US.test(questionKey(p?.country ?? ""))) return fit("Yes", "the country on the person's profile (the United States)");
+  }
   if (/^(what|which) (city|town) do you (currently )?(live|reside) in$|^(current )?city of residence$/.test(k)) return fit(text(p.city), "the city on the person's profile");
   if (/^((current |home |street |mailing )?address( line 1)?|street|what is your (current |home |mailing )?address)$/.test(k) && !L.length) return fit(text(p.address || p.street), "the street address on the person's profile");
   if (/^(preferred (first )?name|nickname|what (name )?do you (prefer|go by)|name you go by)$/.test(k) && !L.length) return fit(text(p.preferred_name), "the preferred name on the person's profile");

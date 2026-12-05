@@ -16733,6 +16733,23 @@ if (process.features?.typescript) {
 }
 
 {
+  // Questions a beta tester was asked with the answer on file (5 Dec 2026): "based in the U.S. (or Canada)?" from the
+  // country (Yes only; never a No), and "reliable access to a vehicle and a valid driver license?" from the two standing
+  // answers when both say the same.
+  process.env.RESOLVEALL_IMPORT_ONLY = "1";
+  const ra = await import("./resolveall.mjs");
+  const st = (v) => ({ value: v, at: "2026-12-05T20:00:00Z" });
+  const mk = (country, sa) => ({ profile: { full_name: "Lin Test", country, state: "NJ", resume_text: "x", standing_answers: sa }, facts: {}, roles: [], answers: [], selfid: {}, at: {}, posting: { company: "Initech" } });
+  const both = { reliable_transportation: st("Yes"), drivers_license: st("Yes") };
+  const r = (q, c) => { const x = ra.resolveQuestion(q, ["Yes", "No"], c); return x.source === "person" ? "asked" : x.answer; };
+  const vehicle = "Do you have reliable access to a vehicle and a valid driver license?";
+  check("on file: based in the U.S. from the country (never a No); a vehicle and a licence from both standing answers alike", [
+    r("Are you currently based in the U.S. or Canada?", mk("United States", both)), r("Do you live in the United States?", mk("United States", both)), r("Are you currently based in the U.S. or Canada?", mk("Canada", both)),
+    r(vehicle, mk("United States", both)), r(vehicle, mk("United States", { reliable_transportation: st("Yes"), drivers_license: st("No") })), r("Do you have reliable transportation?", mk("United States", both)),
+  ], ["Yes", "Yes", "asked", "Yes", "asked", "Yes"]);
+}
+
+{
   // Reset to new (owner, 5 Dec 2026): the owner only, never an owner's account; every posting sent or perhaps sent is
   // remembered for good BEFORE anything is deleted (never applied to twice); the approval, the archive's fingerprints
   // and the employer portal accounts are kept; the starting rows made again; the login and files are not the

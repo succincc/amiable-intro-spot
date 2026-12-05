@@ -70,7 +70,11 @@ export const STANDING = {
   reliable_transportation: {
     label: "Do you have reliable transportation to and from work?",
     kind: "yesno",
-    asks: (k) => /\b(reliable|dependable|consistent) (means of |form of |source of |mode of )?(transportation|transport)\b|\btransportation to and from (work|the job|the jobsite|your shifts?)\b/.test(k) && /^(do|will|can|are) you\b/.test(k) && !/\b(own vehicle|personal vehicle|your own car|insured|insurance|company vehicle|drivers? licen[cs]e|public transportation only)\b/.test(k),
+    asks: (k) =>
+      (/\b(reliable|dependable|consistent) (means of |form of |source of |mode of )?(transportation|transport)\b|\btransportation to and from (work|the job|the jobsite|your shifts?)\b/.test(k) && /^(do|will|can|are) you\b/.test(k) && !/\b(own vehicle|personal vehicle|your own car|insured|insurance|company vehicle|drivers? licen[cs]e|public transportation only)\b/.test(k)) ||
+      // "Do you have reliable access to a vehicle and a valid driver license?" (5 Dec 2026, asked of a beta tester with
+      // both answers on file): reliable access to a vehicle is reliable transportation; the licence is its own key.
+      (/\breliable access to (a |an )?(vehicle|car|automobile)\b/.test(k) && /^(do|will|can|are) you\b/.test(k) && !/\b(insured|insurance|company vehicle|commercial)\b/.test(k)),
   },
   drivers_license: {
     label: "Do you hold a valid driver's license?",
