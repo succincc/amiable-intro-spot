@@ -16672,6 +16672,24 @@ if (process.features?.typescript) {
 }
 
 {
+  // A Workday phone box holding the member's own number with the country's 1 in front (kept by the portal from an
+  // earlier attempt) is given the national digits; never a code, extension or device box, never another site, never a
+  // different number (apply.mjs cannot be imported here: the function is read from it, with phone.mjs's nationalPhone).
+  const src = (await import("node:fs")).readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
+  const { nationalPhone } = await import("./phone.mjs");
+  const body = src.match(/export function workdayPhoneHeldWithCode[\s\S]*?\n}\n/)?.[0] ?? "";
+  const held = body ? new Function("nationalPhone", `${body.replace("export ", "")}; return workdayPhoneHeldWithCode;`)(nationalPhone) : () => null;
+  const wd = "https://acme.wd5.myworkdayjobs.com/en-US/careers/job/x/apply/applyManually";
+  check("workday phone: the member's own number held with its country code is given its national digits; nothing else touched", [
+    held("12015550123", "(201) 555-0123", "phone number phoneNumber--phoneNumber", wd), held("+1 201-555-0123", "+12015550123", "Phone Number", wd),
+    held("2015550123", "(201) 555-0123", "phone number", wd), held("19735550199", "(201) 555-0123", "phone number", wd),
+    held("12015550123", "(201) 555-0123", "country phone code", wd), held("12015550123", "(201) 555-0123", "phone extension", wd),
+    held("12015550123", "(201) 555-0123", "phone number", "https://boards.greenhouse.io/acme/jobs/1"),
+    /workdayPhoneHeldWithCode\(existing, profile\.phone, label, page\.url\(\)\)/.test(src),
+  ], [true, true, false, false, false, false, false, true]);
+}
+
+{
   // Reset to new (owner, 5 Dec 2026): the owner only, never an owner's account; every posting sent or perhaps sent is
   // remembered for good BEFORE anything is deleted (never applied to twice); the approval, the archive's fingerprints
   // and the employer portal accounts are kept; the starting rows made again; the login and files are not the

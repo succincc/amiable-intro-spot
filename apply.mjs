@@ -1636,6 +1636,18 @@ function answerQuestion(label, p) {
 }
 
 /**
+ * Whether a Workday phone-number box holds the member's own number with the North American country code in front
+ * ("+1 201 555 0123", "12015550123"), where the portal wants the national digits beside a dialling-code list of its
+ * own. Never a code, extension or device-type box, never another site, never a number that is not the member's. Pure.
+ */
+export function workdayPhoneHeldWithCode(held, ownPhone, label = "", url = "") {
+  if (!/myworkday/i.test(String(url)) || !/phone ?number|phonenumber/i.test(String(label)) || /code|extension|device|type/i.test(String(label))) return false;
+  const digits = String(held ?? "").replace(/\D/g, "");
+  const own = String(nationalPhone(ownPhone)).replace(/\D/g, "");
+  return own.length === 10 && /^1\d{10}$/.test(digits) && digits.slice(1) === own;
+}
+
+/**
  * The button that accepts a statement a portal makes the person open (SuccessFactors' Terms of Use, its data privacy
  * statement): "Accept", "I agree", "Accept Terms", "I accept the Terms of Use", "Agree and continue", "I have read and
  * accept ...", "OK". Never "Decline", "Do not accept", "Cancel" or "Close". Pure.
@@ -6530,8 +6542,9 @@ async function waitForVerificationLink(host, attempts = 8, gapMs = 8000, kind = 
       const data = await res.json();
       if (data?.error) console.log(`    verification link lookup said: ${String(data.error).slice(0, 120)}`);
       // The mailbox's own allowance spent for the minute ("Quota exceeded ... Total Query Cost"): asking again at
-      // once only spends it again. The next look waits out the rest of the minute.
-      if (data?.error && /quota|rate ?limit|429/i.test(String(data.error)) && i < attempts - 1) await new Promise((r) => setTimeout(r, 15000));
+      // once only spends it again. The next look waits out the minute, at a moment of its own: a beta tester's round
+      // (5 Dec 2026) had up to ten lanes looking in one mailbox together, each waiting the same 15 s and refused again.
+      if (data?.error && /quota|rate ?limit|429/i.test(String(data.error)) && i < attempts - 1) await new Promise((r) => setTimeout(r, 30000 + Math.floor(Math.random() * 20000)));
       if (data?.url) {
         // A panel that predates "kind" answers every request with an
         // activation link; that is not the one a reset is waiting for.
@@ -13498,6 +13511,20 @@ async function applyToJobOnce(context, job, profile, answers) {
             console.log(`    paylocity: how the posting was heard of — ${hh?.how ?? "could not be read"}`);
             if (hh?.ok) filled++; else skips.no_answer++;
             continue;
+          }
+          // A beta tester's Workday rounds (5 Dec 2026, after the dialling-code fix): "The number is not valid for this
+          // region" on every screen whose phone box held the member's own number with the country's 1 in front (11
+          // digits, kept by the portal's profile from an earlier attempt) and was skipped as already filled, while
+          // the country code beside it is chosen apart. The national digits go in its place; a different number is
+          // the member's own and is left.
+          if (existing && workdayPhoneHeldWithCode(existing, profile.phone, label, page.url())) {
+            await el.fill(String(nationalPhone(profile.phone)).replace(/\D/g, ""), { timeout: 3000 }).catch(lost("box"));
+            filled++;
+            console.log("    workday: the phone box held the number with its country code in front; the national digits put in its place");
+            continue;
+          }
+          if (existing && existing.trim() && /myworkday/i.test(page.url()) && /phone ?number|phonenumber/i.test(String(label)) && !/code|extension|device|type/i.test(String(label))) {
+            console.log(`    workday: the phone box already holds ${existing.replace(/\D/g, "").length} digit(s); left as it is`);
           }
           if (existing && existing.trim()) { skips.prefilled++; continue; }
           // cert/qz2 (QZERO's hunk; owner's standing rule): a date of birth, or its day, month or year, is never typed.
