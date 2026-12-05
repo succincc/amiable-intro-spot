@@ -247,12 +247,20 @@ answered with that minimum (pay.mjs).
 
 ## Consents and AI review (owner's rules, 5 Dec 2026)
 
-- "Do you consent ...": Yes (the list's own yes line), including text messages from the employer and a plain
-  "Do you consent to a background check / drug test?". A member's own No always wins. Consents with their own
-  standing answers (AI screening, interview recording, other roles, the accuracy attestation) follow those, Yes
-  by default. What binds the member in law or money is never consented to for them: arbitration, a waiver or
-  release, a non-compete, an e-signature, a background-check authorization form or credit report, data sold or
-  shared with third parties, anything financial (formintel.mjs termsKind "personal").
+- "Consent to all options on my behalf" (consentall.mjs): one choice the member makes on onboarding's review step,
+  beside the authorization to apply, or in Profile, Standing answers, with "What is this?" under it explaining it.
+  Kept as their dated standing answer `consent_all`. Ticked, every consent an application asks for is Yes (the
+  list's own yes line, or the box ticked): to apply, to be contacted (calls, texts, email), to the use and sharing
+  of their data, background checks and drug tests including the authorization forms, AI screening, interview
+  recording, other roles, and agreements an employer requires to apply (arbitration, a non-compete, an electronic
+  signature). Never anything that costs money or asks for bank, card or payment details (consentall.mjs MONEY),
+  never marketing (newsletters, promotions, talent communities, job alerts: they would fill the inbox ApplyNow
+  reads for the employer's answer), and never a fact (a conviction, work authorization), which is not a consent. A member's own No to one kind of
+  consent still wins over it.
+- Not ticked: what applying itself needs (a privacy notice, terms of use, an acknowledgement) is given under their
+  authorization to apply; consents with their own standing answers (AI screening, interview recording, other
+  roles, the accuracy attestation) follow those, Yes by default; every other consent waits for the member
+  (formintel.mjs termsKind "personal" and the rest).
 - "Would you like to opt out of AI review?": No (the list's line that keeps AI review on), unless the member's
   own standing answer to AI screening is No.
 

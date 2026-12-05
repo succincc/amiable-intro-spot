@@ -41,6 +41,7 @@
  * from it. Pure: nothing printed, read or written but the country data.
  */
 import { standingDefault } from "./standingdefaults.mjs";
+import { coveredByConsentAll } from "./consentall.mjs";
 import { factAsked } from "./legaltopic.mjs";
 import { questionKey } from "./normalize.mjs";
 import { citizenshipOnFile } from "./countries.mjs";
@@ -523,8 +524,18 @@ export function termsAuthorized(p = {}, label = "", text = "") {
     if (fact) return { ok: false, kind: "personal", key: null, basis: `a legally significant fact (${fact}): the person's own answer, never an acknowledgement`, evidence: createHash("sha256").update(`${String(label ?? "")}\n${String(text ?? "")}`).digest("hex").slice(0, 12) };
   }
   // Not recognisably an agreement at all: never ticked for the person on a guess.
-  const kind = termsKind(label, text) ?? "personal";
+  const recognised = termsKind(label, text);
+  const kind = recognised ?? "personal";
   const evidence = createHash("sha256").update(`${String(label ?? "")}\n${String(text ?? "")}`).digest("hex").slice(0, 12);
+  // The member's consent to all (consentall.mjs, owner 5 Dec 2026): every recognised agreement but money, their own
+  // standing No to one kind still winning. The words judged for money are the box's own (and short terms beside it),
+  // so a long privacy page that mentions payments does not hold back the box under it.
+  if (recognised && coveredByConsentAll(p, `${String(label ?? "")} ${String(text ?? "").length <= 600 ? String(text ?? "") : ""}`)) {
+    const key = termsStandingKey(recognised);
+    const own = key ? p?.standing_answers?.[key] : null;
+    const said = String((own && typeof own === "object" ? own.value : own) ?? "").trim().toLowerCase();
+    if (said !== "no") return { ok: true, kind, key, basis: "the person's consent to all, given in onboarding or Settings", evidence };
+  }
   if (kind === "marketing") return { ok: false, kind, key: null, basis: "never: marketing, SMS or a talent community", evidence };
   if (APPLYING_KINDS.has(kind)) return { ok: true, kind, key: null, basis: "within applying: the person's authorization to apply covers what a submission requires", evidence };
   const key = termsStandingKey(kind);

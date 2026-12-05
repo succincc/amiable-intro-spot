@@ -16213,11 +16213,48 @@ if (process.features?.typescript) {
     const OR = await import("./ownerrules.mjs");
     const pr = { email: "member@example.com", resume_text: "Shift Supervisor, Target" };
     const a = (q, lines = []) => OR.ownerRuleAnswer(q, { profile: pr, company: "Stripe", lines })?.answer ?? null;
-    check("owner rules: interviewed before No (details N/A); contact by email at the panel's email; a text consent Yes; never a reference or a scheduled interview", [
+    check("owner rules: interviewed before No (details N/A); contact by email at the panel's email; a text consent is the member's without consent to all; never a reference or a scheduled interview", [
       a("Have you previously interviewed with Stripe?"), a("Have you ever interviewed with us?", ["Yes", "No"]), a("If yes, when did you interview and for which role?"), a("Are you available to interview next week?"),
       a("What is your preferred method of contact?", ["Phone", "Email", "Text"]), a("Preferred contact method"), a("What email address should we use to contact you?"),
       a("Do you consent to receive text messages?", ["Yes", "No"]), a("Reference email"),
-    ], ["No", "No", "N/A", null, "Email", "Email", "member@example.com", "Yes", null]); // texts: every consent Yes (owner, 5 Dec 2026)
+    ], ["No", "No", "N/A", null, "Email", "Email", "member@example.com", null, null]);
+  }
+  {
+    // "Consent to all options on my behalf" (owner, 5 Dec 2026; consentall.mjs): one dated choice in onboarding or
+    // Profile. With it, every consent and required agreement is Yes; never money; a member's own No to one kind wins.
+    const OR = await import("./ownerrules.mjs");
+    const FI = await import("./formintel.mjs");
+    const CA = await import("./consentall.mjs");
+    const ST = await import("./src/lib/standing.ts");
+    const all = { value: "Yes", at: "2026-12-05T12:00:00Z" };
+    const off = { standing_answers: {} };
+    const on = { standing_answers: { consent_all: all } };
+    const ownNo = { standing_answers: { consent_all: all, ai_screening: { value: "No", at: "2026-12-01T00:00:00Z" } } };
+    const YN = ["Yes", "No"];
+    const qs = ["Do you consent to receive text messages?", "Do you consent to a background check?", "Do you agree to resolve disputes through binding arbitration?", "Do you consent to pay a $25 application fee?", "Do you consent to the use of AI tools to screen your application?", "Do you consent to us sharing your data with our partners?", "Do you agree to sign electronically?", "Do you agree to work weekends?"];
+    const ans = (p) => qs.map((q) => OR.ownerRuleAnswer(q, { profile: p, company: "Stripe", lines: YN })?.answer ?? null);
+    const boxes = ["I agree to the arbitration agreement", "I agree to receive SMS messages about my application", "I agree to pay the processing fee", "I consent to AI screening of my application"];
+    const ticks = (p) => boxes.map((l) => FI.termsAuthorized(p, l, "")?.ok === true);
+    check("consent to all: off, consents beyond applying wait for the member; on, every consent and required agreement Yes but money and marketing; their own No wins; only a dated Yes counts", [
+      ans(off), ans(on), ans(ownNo), ticks(off), ticks(on), ticks(ownNo),
+      CA.consentAllOn(on), CA.consentAllOn(off), CA.consentAllOn({ standing_answers: { consent_all: "Yes" } }), CA.consentAllOn({ standing_answers: { consent_all: { value: "No", at: all.at } } }),
+      CA.coveredByConsentAll(on, "I authorize you to debit my bank account"), CA.coveredByConsentAll(on, "I consent to a drug test"),
+      OR.ownerRuleAnswer("Do you consent to receive marketing emails and newsletters?", { profile: on, company: "Stripe", lines: YN })?.answer ?? null,
+      FI.termsAuthorized(on, "Sign me up for job alerts and our talent community", "")?.ok === true,
+    ], [
+      [null, null, null, null, null, null, null, null],
+      ["Yes", "Yes", "Yes", null, "Yes", "Yes", "Yes", null],
+      ["Yes", "Yes", "Yes", null, null, "Yes", "Yes", null],
+      [false, false, false, true], [true, true, false, true], [true, true, false, false],
+      true, false, false, false, false, true,
+      null, false,
+    ]);
+    {
+      const w = ST.withConsentAll({ ai_screening: { value: "No", at: "x" } }, true, all.at);
+      check("consent to all (panel): saved as the member's dated answer beside their others, and read the same way as the applier reads it", [
+        w, ST.consentAllOn({ standing_answers: w }), CA.consentAllOn({ standing_answers: w }), ST.consentAllOn({ standing_answers: ST.withConsentAll(w, false, all.at) }),
+      ], [{ ai_screening: { value: "No", at: "x" }, consent_all: { value: "Yes", at: all.at } }, true, true, false]);
+    }
   }
   {
     const B = await import("./leaveblank.mjs");

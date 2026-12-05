@@ -309,3 +309,22 @@ export function withOptOut(standing: unknown, key: string, on: boolean, at = new
 export function withAccountsChoice(standing: unknown, on: boolean, at = new Date().toISOString()): Record<string, unknown> {
   return withOptOut(standing, ACCOUNTS_OPT_OUT, on, at);
 }
+
+/**
+ * "Consent to all options on my behalf" (owner, 5 Dec 2026; consentall.mjs is the engine's copy). The member's dated
+ * choice, kept as their standing answer `consent_all`: with it, every consent an application asks for is given for
+ * them, except anything that costs money or asks for payment details; their own No to one consent still wins.
+ */
+export const CONSENT_ALL = "consent_all";
+export function consentAllOn(profile: Row): boolean {
+  const raw = profile?.["standing_answers"] as Record<string, unknown> | null | undefined;
+  const o = raw && typeof raw === "object" ? (raw[CONSENT_ALL] as { value?: unknown; at?: unknown } | undefined) : undefined;
+  const v = o && typeof o === "object" ? o.value : o;
+  const at = o && typeof o === "object" ? Date.parse(String(o.at ?? "")) : NaN;
+  return String(v ?? "").trim().toLowerCase() === "yes" && Number.isFinite(at);
+}
+export function withConsentAll(standing: unknown, on: boolean, at = new Date().toISOString()): Record<string, unknown> {
+  const base = standing && typeof standing === "object" && !Array.isArray(standing) ? { ...(standing as Record<string, unknown>) } : {};
+  base[CONSENT_ALL] = { value: on ? "Yes" : "No", at };
+  return base;
+}

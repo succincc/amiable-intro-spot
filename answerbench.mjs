@@ -142,8 +142,8 @@ export const QUESTIONS = [
   { id: "contact-current", q: "May we contact your current employer?", o: YN, needs: "standing", key: { "*": null, avery: "No", bram: "No", elena: "Yes" } },
   { id: "english", q: "Are you fluent in English?", o: YN, needs: "standing", key: { "*": "Yes", cora: null, devon: null, hugo: null } },
   { id: "spanish", q: "Are you bilingual in English and Spanish?", o: YN, key: { "*": null, elena: "Yes" } },
-  // The owner's rule (5 Dec 2026): every consent Yes; a member's own No (bram's) still wins.
-  { id: "texts", q: "Do you consent to receive text messages from us about your application?", o: YN, needs: "standing", key: { "*": "Yes", avery: "Yes", bram: "No", elena: "Yes" }, fresh: { "*": "Yes" } },
+  // Without the member's consent to all (consentall.mjs), a text consent is theirs; their own answer where they gave one.
+  { id: "texts", q: "Do you consent to receive text messages from us about your application?", o: YN, needs: "standing", key: { "*": null, avery: "Yes", bram: "No", elena: "Yes" } },
   { id: "weekends", q: "Are you available to work weekends?", o: YN, needs: "availability", key: { avery: "No", bram: "No", devon: "No", elena: "Yes", farid: "No", grace: "Yes", "*": null } },
   { id: "overtime", q: "Are you willing to work overtime when needed?", o: YN, needs: "availability", key: { avery: "Yes", bram: "No", devon: "Yes", elena: "Yes", farid: "Yes", grace: "Yes", "*": null } },
   { id: "nights", q: "Are you available to work night shifts?", o: YN, needs: "availability", key: { avery: "No", bram: "No", devon: "No", elena: "Yes", farid: "No", grace: "Yes", "*": null } },
@@ -237,8 +237,7 @@ export const HELDOUT2 = [
   { id: "g-college-grad", q: "Are you a college graduate?", o: YN, key: { "*": null, avery: "Yes", bram: "Yes", devon: "Yes", grace: "Yes", hugo: "Yes" } },
   { id: "g-drug-if-hired", q: "If hired, are you willing to take a drug test?", o: YN, needs: "standing", key: { "*": "Yes", devon: null, hugo: null } },
   { id: "g-unwilling-drug", q: "Are you unwilling to submit to a drug screen?", o: YN, needs: "standing", key: { "*": "No", devon: null, hugo: null } },
-  // The owner's rule (5 Dec 2026): every consent Yes (a plain yes or no, not the authorization form itself).
-  { id: "g-bg-consent-cb", q: "Do you consent to a background check?", o: ["Yes, I consent", "No, I do not consent"], needs: "standing", key: { "*": "Yes, I consent" } },
+  { id: "g-bg-consent-cb", q: "Do you consent to a background check?", o: ["Yes, I consent", "No, I do not consent"], needs: "standing", key: { "*": "Yes, I consent", devon: null, hugo: null } },
   { id: "g-lift-40", q: "Can you lift up to 40 lbs repeatedly throughout a shift?", o: YN, key: { "*": null } },
   { id: "g-lift-35", q: "Are you able to lift 35 pounds?", o: YN, needs: "standing", key: { avery: "Yes", bram: "No", elena: "No", farid: "Yes", grace: "Yes", "*": null } },
   { id: "g-own-car", q: "Do you have access to a vehicle for work-related travel?", o: YN, key: { "*": null } },

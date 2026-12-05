@@ -18,6 +18,7 @@
 
 import { startAnswer, START_RULE_WHY } from "./startdefault.mjs";
 import { termsKind } from "./formintel.mjs";
+import { coveredByConsentAll } from "./consentall.mjs";
 
 const norm = (s) => String(s ?? "").toLowerCase().replace(/&/g, " and ").replace(/[’']/g, "").replace(/[^a-z0-9]+/g, " ").replace(/\s+/g, " ").trim();
 
@@ -168,12 +169,24 @@ export function ownerRuleAnswer(question, { profile = {}, roles = [], company = 
     const a = lines.length ? keepAiLine(lines) : "No";
     return a ? { answer: a, rule: "ai-review", why: "the owner's rule (5 Dec 2026): never opt out of AI review of the application" } : null;
   }
-  // A plain "Do you consent to a background check / drug test?" is a yes or a no, not the authorization form itself.
+  // Consents (owner, 5 Dec 2026: "Consent to all options on my behalf", chosen by the member in onboarding or
+  // Settings; consentall.mjs). With it: every consent but money, a member's own standing No to one kind still
+  // winning. Without it: only what applying itself needs (a privacy notice, terms, an acknowledgement), which their
+  // authorization to apply covers; the rest is theirs, and AI screening, interview recording, other roles and the
+  // accuracy attestation follow their standing answers (Yes by default).
   const kind = consentQuestion(question) ? termsKind(question) : null;
-  const plainCheck = kind === "personal" && /\b(background|drug|alcohol)\b/i.test(question) && !/\b(arbitrat\w*|waive\w*|release|non ?compete|signature|e ?sign\w*|fcra|consumer report|credit|bank\w*|payment|fee|financial|third[- ]part\w*|sell|sold|share|sharing)\b/i.test(question);
-  if (kind && (plainCheck || !["ai_screening", "interview_recording", "future_roles", "accuracy", "personal"].includes(kind))) {
-    const a = lines.length ? yesLine(lines) : "Yes";
-    return a ? { answer: a, rule: "consent", why: "the owner's rule (5 Dec 2026): every consent is Yes" } : null;
+  if (kind) {
+    const standingKey = { ai_screening: "ai_screening", interview_recording: "interview_recording", future_roles: "future_roles", accuracy: "accuracy_attestation" }[kind] ?? null;
+    const yes = () => {
+      const a = lines.length ? yesLine(lines) : "Yes";
+      return a ? { answer: a, rule: "consent", why: "the member's consent to all, given in onboarding or Settings (consentall.mjs)" } : null;
+    };
+    if (coveredByConsentAll(profile, question) && !(standingKey && standingNo(profile, standingKey))) return yes();
+    if (["privacy_notice", "site_terms", "acknowledgement"].includes(kind)) {
+      const a = lines.length ? yesLine(lines) : "Yes";
+      return a ? { answer: a, rule: "consent", why: "within applying: the member's authorization to apply covers it" } : null;
+    }
+    return null;
   }
   const fam = familyQuestion(question);
   // A member who said their résumé leaves employers out, or named or was unsure of relatives' employers: theirs.
@@ -241,7 +254,9 @@ export function keepAiLine(lines = []) {
 export function consentQuestion(question) {
   const q = norm(question);
   if (!q || /\b(withdraw|revoke)\b/.test(q)) return false;
-  return /\bconsent\b/.test(q) || /\b(do you|i) (hereby )?authori[sz]e\b/.test(q) || /\bagree to (the )?(terms|privacy|processing|policy|policies|use of|collection|sharing|storage|retention|recording|background|drug|ai|automated|communications?|text|sms|email)\b/.test(q);
+  return /\bconsent\b/.test(q) || /\b(do you|i) (hereby )?authori[sz]e\b/.test(q) || /\bagree to (the )?(terms|privacy|processing|policy|policies|use of|collection|sharing|storage|retention|recording|background|drug|ai|automated|communications?|text|sms|email)\b/.test(q)
+    // Agreements an employer requires to apply (consent to all covers them; without it they are the member's).
+    || /\bagree to (resolve|submit|binding|(the |an? )?arbitrat\w*|(the |an? )?non ?compete|(the |an? )?non ?solicit\w*|(the |an? )?confidentiality|sign\w* electronically|(an? |the )?electronic signature|e ?sign\w*)\b/.test(q);
 }
 
 /** The list's line that gives consent ("Yes", "I agree", "I consent", "I acknowledge"), or null. */
