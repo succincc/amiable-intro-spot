@@ -16750,6 +16750,20 @@ if (process.features?.typescript) {
 }
 
 {
+  // The database stopped answering for an hour (5 Dec 2026, evening): the breaker opened, but its wait never saw the
+  // open state (breaker.env is sourced, not exported, and node reads process.env), so every clock run handed on
+  // "closed" and released everything onto a database still down. The wait is given the state it is to keep; and the
+  // queue census, read by every lane of a round for every person (~15,000 rows each), is read by the round's lead only.
+  const fsx = await import("node:fs");
+  const wf = fsx.readFileSync(new URL("./.github/workflows/watch.yml", import.meta.url), "utf8");
+  const src = fsx.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
+  check("database load: the breaker's wait is handed the state it keeps; the queue census is the round lead's alone", [
+    /BREAKER_STATE="\$\{BREAKER_STATE\}" BREAKER_ENV="\$RUNNER_TEMP\/breaker\.env" STARTED="\$started" KEEP_S=1500 node breaker\.mjs wait/.test(wf),
+    /if \(RADIUS > 0 && LEADS_THE_ROUND\)/.test(src), /for \(const st of LEADS_THE_ROUND \? \["queued"/.test(src), /const skipped = !LEADS_THE_ROUND \? \[\] :/.test(src),
+  ], [true, true, true, true]);
+}
+
+{
   // Reset to new (owner, 5 Dec 2026): the owner only, never an owner's account; every posting sent or perhaps sent is
   // remembered for good BEFORE anything is deleted (never applied to twice); the approval, the archive's fingerprints
   // and the employer portal accounts are kept; the starting rows made again; the login and files are not the

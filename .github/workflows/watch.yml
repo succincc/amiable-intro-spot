@@ -590,7 +590,7 @@ jobs:
           # shellcheck disable=SC1091
           [ -f "$RUNNER_TEMP/breaker.env" ] && . "$RUNNER_TEMP/breaker.env"
           if [ -n "${BREAKER_STATE}" ] && [ "${BREAKER_HANDON_NOW}" != "1" ]; then
-            BREAKER_ENV="$RUNNER_TEMP/breaker.env" STARTED="$started" KEEP_S=1500 node breaker.mjs wait \
+            BREAKER_STATE="${BREAKER_STATE}" BREAKER_ENV="$RUNNER_TEMP/breaker.env" STARTED="$started" KEEP_S=1500 node breaker.mjs wait \
               && . "$RUNNER_TEMP/breaker.env" || echo "breaker: the wait could not be kept; the state is handed on as it was"
           fi
           left=$(( started + 25 * 60 - $(date -u +%s) ))

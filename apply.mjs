@@ -18302,8 +18302,10 @@ const main = async () => {
       for (const r of rows) by[r.ats ?? "none"] = (by[r.ats ?? "none"] ?? 0) + 1;
       return { total: rows.length, by };
     };
+    // The census below is read once a round, by the lane that leads it (5 Dec 2026: the database stopped answering for
+    // an hour after rounds of ten lanes each read the same ~15,000 rows of it per person, for these log lines alone).
     // How much of the queue is actually within reach.
-    if (RADIUS > 0) {
+    if (RADIUS > 0 && LEADS_THE_ROUND) {
       const rows =
         (await db("jobs?status=eq.queued&select=ats,remote,distance_miles,posted_at&limit=3000").catch(() => null)) ?? [];
       const reach = {};
@@ -18323,7 +18325,7 @@ const main = async () => {
       console.log(`queue within ${RADIUS} mi: ${JSON.stringify(reach)}`);
       console.log(`of those in reach, posted within ${FRESH_DAYS} days: ${JSON.stringify(age)}`);
     }
-    for (const st of ["queued", "new", "review", "needs_help", "skipped"]) {
+    for (const st of LEADS_THE_ROUND ? ["queued", "new", "review", "needs_help", "skipped"] : []) {
       const c = await census(st);
       if (c.total) console.log(`queue ${st}: ${c.total} ${JSON.stringify(c.by)}`);
     }
@@ -18334,7 +18336,7 @@ const main = async () => {
     // whole queue. If the reason is distance that is the filter working; if
     // it is anything else it is hundreds of applications being thrown away
     // every run, and the two need opposite responses.
-    const skipped =
+    const skipped = !LEADS_THE_ROUND ? [] :
       (await db("jobs?status=eq.skipped&select=ats,skip_reason&limit=2000").catch(() => null)) ??
       [];
     const reasons = {};
