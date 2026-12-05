@@ -730,6 +730,7 @@ stays where it is, restyled. "Move" = same control and backend, new place.
 | `decideMember` | `@/lib/members.functions` | `{ user_id, status: "approved" \| "denied" }` (owner only) | `{ ok, message? }` |
 | `syncAccessHolds` | `@/lib/members.functions` | none (owner only) | `{ ok, held, released, failed, message? }` |
 | `provisionReport` | `@/lib/provision.functions` | none (owner only) | `{ ok: true, report: { providers: [{ name, state, perDay, docs }], poolPerDay, activePeople, sharePerPerson, peopleWithOwnKey, capacity, estimatedCostUsd: 0 } }` or `{ ok: false, message }`; never a key |
+| `errorLogReport` | `@/lib/errorlog.functions` | none (owner only) | `{ ok: true, log: { since, total, members, byReason, bySystem, top: [{ sig, reason, n, systems, members, last }], blanks: [{ question, n }] } }` or `{ ok: false, message }`; masked, counts only, never a name |
 | `resumeModeStatus`, `saveResumeMode`, `saveOpenAiKey`, `clearOpenAiKey` | `@/lib/resumemode.functions` | none; `{ mode, scope?, capUsd?, model?, priceIn?, priceOut? }`; `{ key }`; none | `{ ok: true, mode, scope, capUsd, model, priceIn, priceOut, keySaved, connectedAvailable, ledger, spentThisMonthUsd, callsThisMonth, tokensThisMonth }`; `{ ok, message? }`; never a key. Settings "Resumes" card (docs/completion/st-resume.md) |
 | `saveAnthropicKey`, `clearAnthropicKey` | `@/lib/resumemode.functions` | `{ key }`; none | `{ ok, message? }`; never a key. `resumeModeStatus` adds `anthropicKeySaved` and `provider` ("anthropic" for a `claude-` model, else "openai"). Settings "Resumes" card, premium section (docs/NEXUS-INTELLIGENCE-2026-12-03.md) |
 | `saveAiWorkloads` | `@/lib/resumemode.functions` | `{ workloads: ("answers" \| "letters" \| "mail")[] }` | `{ ok, message? }`. `resumeModeStatus` adds `aiWorkloads` (none by default) and `aiWorkloadsAvailable` (false before migration 20261213120000). Settings "Resumes" card, premium section (docs/NEXUS-INTELLIGENCE-2026-12-03.md, NEXUS 3) |
@@ -1072,3 +1073,10 @@ read (`getFoundation`, from the cache only, never fetched by Home; `foundationSh
 small pill; the `ProductIntro` dots are 40px wide each. The Google Fonts stylesheet no longer blocks the first
 paint: preloaded, applied as print media and switched to all media once loaded (`__root.tsx`), with the system
 fonts in `styles.css` meanwhile.
+
+## 25. Error log (owner, 5 Dec 2026)
+
+Admin opens with `ErrorLogCard` (`error-log-card.tsx`, `errorLogReport`): every application that stopped in the last
+76 hours across members, grouped by kind of stop (most frequent first, with systems, members reached and last seen),
+totals by reason and system, the questions most often left blank, and "Copy report" to paste the whole log as text.
+Owner only; emails, links, numbers and digits masked; a member counted, never named.

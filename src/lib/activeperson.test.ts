@@ -54,12 +54,13 @@ describe("the server's client is for an active person only", () => {
   it("no server function reaches the server's client for the signed-in person except through the helper", () => {
     const dir = __dirname;
     // Files that use the server's client for something else, each behind its own check, read here:
-    //   members, provision: the owner only (is_app_owner, asked as the signed-in person);
+    //   members, provision, errorlog: the owner only (is_app_owner, asked as the signed-in person);
     //   companies: the shared catalogue, for the owner or an active member (catalogueAccess);
     //   visibility: a page the person chose to publish, read by its public address.
     const others: Record<string, RegExp> = {
       "members.functions.ts": /rpc\("is_app_owner"\)/,
       "provision.functions.ts": /rpc\("is_app_owner"\)/,
+      "errorlog.functions.ts": /rpc\("is_app_owner"\)/,
       "companies.functions.ts": /catalogueAccess\(/,
       "visibility.functions.ts": /publicPortfolio\(supabaseAdmin, data\.slug\)/,
     };
