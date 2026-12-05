@@ -1,0 +1,170 @@
+// ownerrules.mjs: two answers the owner set for every member, never asked of anyone (owner, 5 Dec 2026, after the
+// first beta tester was asked them again: "Have you ever been employed by us? It doesn't say it on the résumé, so NO.
+// Default it to NO on every single user and résumé and never show that question again"; "Do your relatives work at
+// XYZ: default to NO on every question like this, or anything about family").
+//
+//   1. Earlier or current employment at an employer the résumé and work history do not name: "No". Where the
+//      employer, or any word of its name, does appear there, this says nothing (the engine's own rules answer a
+//      "Yes" from the work history; anything less certain stays the person's).
+//   2. Relatives, family, household members, a close personal relationship, or anyone the person knows at the
+//      employer (and a referral by one of its employees): "No". A follow-up asking for their names: "N/A".
+//
+// The resolver (resolveall.mjs resolveLayers) reaches this only where nothing else answered: an answer the member
+// gave (their answer bank, their standing answers, their confirmed statements) always comes first. Pure.
+
+const norm = (s) => String(s ?? "").toLowerCase().replace(/&/g, " and ").replace(/[’']/g, "").replace(/[^a-z0-9]+/g, " ").replace(/\s+/g, " ").trim();
+
+/** Words that never name an employer on their own. */
+const NOT_A_NAME = new Set(("a an the and or of its it their this that these our us we you your any all other such " +
+  "inc incorporated llc llp lp ltd limited corp corporation co company companies group holdings holding plc na sa ag gmbh " +
+  "affiliate affiliates affiliated subsidiary subsidiaries parent family entity entities related brand brands franchise " +
+  "franchisee location locations store stores organization organisation firm business businesses predecessor successor " +
+  "employee employees associate associates team member members staff worker workers contractor contractors intern interns " +
+  "current currently former formerly previous previously past present prior ever been employed employment worked work working " +
+  "for by at with in as either here now time any one division divisions office offices site sites global international usa us america " +
+  "including include includes etc or s").split(" "));
+
+/** A question a yes or a no does not answer ("How long did you work at X?", "Which relatives...?"). */
+const OPEN_QUESTION = /^(how|what|when|where|which|who|whom|whose|why|list|describe|explain|name|enter|provide|tell|give|state|specify)\b/;
+const EMPLOYEE = "employee|employees|associate|associates|team member|team members|staff member|staff|worker|contractor|intern|teammate";
+/** This employer, in a form's own words (never a bare "us", which is also the United States, outside "by/for us"). */
+const THIS_EMPLOYER = /\b(our company|our organi[sz]ation|this company|this organi[sz]ation|this employer|the company|the organi[sz]ation|the employer|this firm|our firm|this bank|our bank|this hospital|our hospital|this location|our stores?|this store)\b/;
+/** Never a prior-employment question, whatever else it says: work rights, the law, the person's conduct, a skill. */
+const NOT_PRIOR = /\b(authori[sz]\w*|sponsor\w*|visa|citizen\w*|eligible to work|legally|permit|clearance|convict\w*|terminat\w*|fired|discharg\w*|dismiss\w*|disciplin\w*|resign\w*|background|drug|licen[cs]\w*|years old|age of|at least \d+|experience|skills?|familiar|proficien\w*|applied|application|interview\w*|non ?compete|agreement|relative|family|related to)\b/;
+/** Words of a sector or a kind of employer, not one employer: "a startup", "the federal government". */
+const GENERIC = /\b(government|federal|state|county|city|municipal|military|armed forces|public sector|private sector|non ?profit|startup|start up|agency|agencies|hospital|school|university|college|retail|restaurant|competitor|competitors|vendor|vendors|customer|customers|client|clients|supplier|suppliers|similar|another|other|same|industry|field|company that|organi[sz]ation that|employer that)\b/;
+
+/** The employer names a prior-employment question asks about, or null where it is not one. Pure. */
+export function priorEmploymentNames(question, company = "") {
+  const q = norm(question);
+  if (!q || NOT_PRIOR.test(q) || OPEN_QUESTION.test(q)) return null;
+  // A follow-up for details is not the question itself (priorFollowUp answers those).
+  if (/^(if (yes|so)|please (list|provide|specify|explain|describe|indicate|enter|give)|when did|what (was|were)|who was|dates?\b|start date|end date|reason for leaving|employee id|manager)/.test(q)) return null;
+  const employmentWords = /\b(employ\w*|worked (for|at|here)|work (for|at|here)|working (for|at|here)|employee|associate|team member|contractor|intern|staff member)\b/;
+  if (!employmentWords.test(q)) return null;
+  const asks =
+    /\b(have|had|did) you (ever )?(previously |formerly |once |already )?(been )?(work(ed)?|employed|an? (employee|associate|team member|contractor|intern)|contract(ed)?|intern(ed)?)\b/.test(q) ||
+    /\b(are|were) you (ever )?(an? )?(current(ly)?|former(ly)?|previous(ly)?|past|present(ly)?|prior)\b/.test(q) ||
+    /\bare you (currently )?(employed|working) (by|for|at|with)\b/.test(q) ||
+    /\b(previous(ly)?|prior|former(ly)?) (employment|employed|worked)\b/.test(q) ||
+    /\b(current|former|previous|past|prior) (or (current|former|previous|past|prior) )?(employee|associate|team member|contractor|intern)\b/.test(q);
+  if (!asks) return null;
+  const names = [];
+  const add = (s) => {
+    const n = norm(s).split(" ").filter((w) => w && !NOT_A_NAME.has(w)).join(" ");
+    if (n && !GENERIC.test(n) && !names.includes(n)) names.push(n);
+  };
+  const STOP = "(?=\\s+(?:or any|or one|or a|or an|or its|or their|including|in the|in any|as an?|during|within|before|prior|since|at any|either|and (?:are|were|have|did))|$)";
+  // "employed by X", "worked for X", "employed with X": never "worked with X" (a tool, a client) or "worked in X" (a field).
+  for (const m of q.matchAll(new RegExp(`\\b(?:employed|employee|hired|contracted|interned|engaged|worked|work|working|been)\\s+(?:directly\\s+|previously\\s+|ever\\s+)?(?:by|for|at)\\s+(.+?)${STOP}`, "g"))) {
+    const raw = m[1];
+    if (/^(us|you)\b/.test(raw) || THIS_EMPLOYER.test(raw)) { add(company); continue; }
+    if (/^(a|an|any|some)\b/.test(raw)) continue;
+    add(raw);
+  }
+  for (const m of q.matchAll(new RegExp(`\\bemployed\\s+with\\s+(.+?)${STOP}`, "g"))) { if (THIS_EMPLOYER.test(m[1]) || /^us\b/.test(m[1])) add(company); else if (!/^(a|an|any|some)\b/.test(m[1])) add(m[1]); }
+  for (const m of q.matchAll(new RegExp(`\\b(?:current|former|previous|past|prior|present)\\s+(?:or\\s+(?:current|former|previous|past|prior|present)\\s+)?(.+?)\\s+(?:${EMPLOYEE})\\b`, "g"))) add(m[1]);
+  for (const m of q.matchAll(/\b(?:or|an?)\s+(.+?)\s+(?:affiliate|subsidiary)\b/g)) add(m[1]);
+  if (THIS_EMPLOYER.test(q) || /\b(worked|work|working|employed) here\b/.test(q)) add(company);
+  // "Are you a current or former employee?" on an employer's own form: of that employer.
+  if (!names.length && /\b(current|former|previous|past|prior)\b( or (current|former|previous|past|prior))? (employee|associate|team member)\b/.test(q)) add(company);
+  const real = names.filter((n) => n.replace(/\s/g, "").length >= 2);
+  return real.length ? real : null;
+}
+
+/** A follow-up asking the details of earlier employment at the employer ("If yes, the dates and your manager"). Pure. */
+export function priorFollowUp(question) {
+  const q = norm(question);
+  return /^(if (yes|so))\b/.test(q) && /\b(employ\w*|worked|dates? of employment|employee (id|number)|manager|supervisor|position held|positions held|job title|location)\b/.test(q) && !NOT_PRIOR.test(q.replace(/\bterminat\w*\b/g, "x"));
+}
+
+/** Whether a name, or any distinctive word of it, appears on the résumé or the work history. Pure. */
+export function namedOnRecord(name, resume = "", roles = []) {
+  const text = ` ${norm(resume)} ${(roles ?? []).map((r) => norm(r?.company ?? "")).join(" ")} `;
+  const n = norm(name);
+  if (!n) return false;
+  if (text.includes(` ${n} `)) return true;
+  const words = n.split(" ").filter((w) => w.length >= 3 && !NOT_A_NAME.has(w));
+  if (words.some((w) => text.includes(` ${w} `))) return true;
+  // Initials (BofA, HP): the name's initials as a word of the record.
+  const initials = n.split(" ").filter((w) => !NOT_A_NAME.has(w)).map((w) => w[0]).join("");
+  if (initials.length >= 2 && text.includes(` ${initials} `)) return true;
+  // The question's short name as the initials of two to four words of the record ("NT" for Northwind Traders).
+  const short = n.replace(/\s/g, "");
+  if (short.length >= 2 && short.length <= 5 && !n.includes(" ")) {
+    const ws = text.trim().split(" ").filter((w) => w && !NOT_A_NAME.has(w));
+    for (let i = 0; i < ws.length; i++) for (let k = 2; k <= 4 && i + k <= ws.length; k++) if (ws.slice(i, i + k).map((w) => w[0]).join("") === short) return true;
+  }
+  return false;
+}
+
+/** What the member said themselves, which always wins over the owner's default: a list, "unsure", or a statement No. */
+function ownWord(profile = {}, key) {
+  const e = profile?.standing_answers?.[key];
+  const v = String((e && typeof e === "object" ? e.value : e) ?? "").trim().toLowerCase();
+  return v && !/^(none|none that i know of|no|nobody|no one)\.?$/.test(v) ? v : null;
+}
+const PRIOR_OWN = (p) => ownWord(p, "unlisted_employers") || p?.statements?.resume_complete === "No";
+const FAMILY_OWN = (p) => ownWord(p, "relative_employers") || ownWord(p, "relative_former_employers") || ownWord(p, "contact_employers") || p?.statements?.relatives === "Yes";
+
+const RELATIVES = /\b(relatives?|family members?|immediate family|household members?|members? of (your|my) (family|household)|in ?laws?|spouse|spouses|domestic partner|significant other|your family|in your family|my family)\b/;
+const RELATION = /\b(related to|relative of|close personal relationship|personal relationship|romantic\w* (relationship|involved|relationship with)|dating|married to)\b/;
+const AT_EMPLOYER = /\b(work|works|worked|working|employ\w*|staff|associate|associates|team members?|director|directors|officer|officers|board|company|organi[sz]ation|firm|bank|here|subsidiar\w*|affiliat\w*|official|officials|position of authority|supervis\w*|report to|vendor|supplier|customer|client|competitor)\b/;
+const KNOWS = /\b(do you know|are you acquainted with|are you friends with)\s+(anyone|someone|any (one|current|employees?|staff|team members?|people|person)|a (current )?(employee|staff member|team member))\b/;
+const REFERRED = /\b(were you|have you been) referred (to this (job|position|role|opportunity) )?by (a|an|any) (current )?(employee|associate|team member|staff member)\b/;
+
+/** Whether a question is about relatives, family, a close relationship or someone the person knows at the employer. Pure. */
+export function familyQuestion(question) {
+  const q = norm(question);
+  if (!q) return null;
+  if (/\b(emergency contact|family (and|&) medical leave|fmla|family name|household income|size of (your )?household|dependents?|benefits|insurance|experience|childcare|child care|caregiver|care for)\b/.test(q)) return null;
+  const family = RELATIVES.test(q) || RELATION.test(q);
+  const startsAsQuestion = /^(are|do|is|have|has|were|was|does|did|will|would|could|can)\b/.test(q);
+  // "If yes, the name and relationship of your relative": the details of a "No", wherever the form prints them.
+  const followUp = !startsAsQuestion && /^(if (yes|so)|please (list|provide|specify|explain|describe|indicate|identify|enter|give|state|name)|names?\b|who\b|what is (their|his|her)|relationship\b|their names?)/.test(q);
+  if (followUp && family) return { followUp: true };
+  const about = (family && AT_EMPLOYER.test(q)) || KNOWS.test(q) || REFERRED.test(q);
+  if (!about || OPEN_QUESTION.test(q)) return null;
+  return { followUp };
+}
+
+const NO_LINE = [/^\s*no\b/i, /^\s*none\b/i, /^\s*i (do not|don't|have not|haven't|am not|was not|wasn't)\b/i, /^\s*neither\b/i, /^\s*never\b/i, /^\s*not applicable\b/i, /^\s*n\/?a\b/i, /^\s*none of the above\b/i];
+const NA_LINE = [/^\s*n\/?a\b/i, /^\s*not applicable\b/i, /^\s*none\b/i, /^\s*no\b/i];
+
+/** The form's own line for a no, or null where it offers none (nothing is forced onto a list). Pure. */
+export function noLine(lines = [], prefer = NO_LINE) {
+  for (const re of prefer) { const hit = lines.find((l) => re.test(String(l ?? ""))); if (hit) return hit; }
+  return null;
+}
+
+/**
+ * The owner's answer for a question, or null where neither rule applies. p: the profile (resume_text, posting_company);
+ * roles: the work history rows; lines: the form's options ([] for a text box).
+ * { answer, why, rule } where it answers. Pure.
+ */
+export function ownerRuleAnswer(question, { profile = {}, roles = [], company = "", lines = [] } = {}) {
+  const co = String(company || profile?.posting_company || "");
+  const fam = familyQuestion(question);
+  // A member who said their résumé leaves employers out, or named or was unsure of relatives' employers: theirs.
+  if (fam && FAMILY_OWN(profile)) return null;
+  if (fam) {
+    if (fam.followUp) {
+      const a = lines.length ? noLine(lines, NA_LINE) : "N/A";
+      return a ? { answer: a, rule: "family", why: "the owner's rule (5 Dec 2026): no relatives, family or close relationships at the employer, so nothing to name" } : null;
+    }
+    const a = lines.length ? noLine(lines) : "No";
+    return a ? { answer: a, rule: "family", why: "the owner's rule (5 Dec 2026): relatives, family and close relationships at the employer are No for every member unless they say otherwise" } : null;
+  }
+  if (PRIOR_OWN(profile) && (priorFollowUp(question) || priorEmploymentNames(question, co))) return null;
+  if (priorFollowUp(question)) {
+    const a = lines.length ? noLine(lines, NA_LINE) : "N/A";
+    return a ? { answer: a, rule: "prior", why: "the owner's rule (5 Dec 2026): no earlier employment at this employer, so no details to give" } : null;
+  }
+  const names = priorEmploymentNames(question, co);
+  if (names) {
+    if (names.some((n) => namedOnRecord(n, profile?.resume_text ?? "", roles))) return null;
+    const a = lines.length ? noLine(lines) : "No";
+    return a ? { answer: a, rule: "prior", why: "the owner's rule (5 Dec 2026): the résumé and work history name every employer, and this one is not among them" } : null;
+  }
+  return null;
+}

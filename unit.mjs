@@ -2095,7 +2095,8 @@ quiet.hideJob({ company: "ZQ" });
   const body = src.slice(src.indexOf("async function ukgAccount("), src.indexOf("const UKG_LOOKED"));
   check("ukg recovery: every reset in the UKG account path is gated by the person's switch", [
     /profile\.account_recovery\s*===\s*true/.test(body),
-    (body.match(/ukgRecovery\(\{ allowed: profile\.account_recovery/g) ?? []).length,
+    // The switch is read through recoveryOn (on unless the person turned it off: owner, 5 Dec 2026).
+    (body.match(/ukgRecovery\(\{ allowed: recoveryOn\(profile\)/g) ?? []).length,
     /mayReset && \(await press\(\/create or reset your password/.test(body),
     /if \(recovery\.go\) \{[\s\S]{0,900}resetPassword\(page, key/.test(body),
     /recovery\.why === "off"\) return \{ ok: false, reason: "recovery_off" \}/.test(body),
@@ -11533,7 +11534,9 @@ if (process.features?.typescript) {
       no("Are you a former Northwind team member?", ctx("Northwind"))],
     [null, null, no("Have you previously worked for Northwind?", ctx("Northwind")) === "No" ? "No" : no("Are you a former Northwind team member?", ctx("Northwind"))]);
   check("priorfamily: never acquisitions, predecessors, legacy organizations, a government, an application, relatives, a competitor, products, an agency, an interview, a request for details or a cut-short start",
-    never.map((q) => no(q)), never.map(() => null));
+    // The owner's rule of 5 Dec 2026 (ownerrules.mjs): predecessors, acquisitions, legacy organizations, relatives, a
+    // request for details after the question and a cut-short start are No where the résumé names none of the employer's.
+    never.map((q) => no(q)), ["No", "No", "No", null, null, "No", null, null, null, null, "No", "No", "No"]);
   check("priorfamily: three employers on the resume and a plausible alias: never No for any of them (the person's own history says Yes, or doubt is the person's); the group wording only after it was shown",
     [no("Have you ever worked for Contoso Holdings?", ctx("Contoso Holdings")), no("Have you previously worked for Northwind?", ctx("Northwind")), no("Have you ever been employed by Fabrikam or any of its companies?", ctx("Fabrikam")),
       no("Have you ever been employed by NT or any of its affiliates?", ctx("NT")), no("Have you previously been employed or contracted by Globex Inc., or any of its affiliates?", unsure(ctx(C, { resume_complete: "Yes" }, "2026-11-01T00:00:00Z"))),
@@ -11817,7 +11820,7 @@ if (process.features?.typescript) {
       family.map((q) => raP.applierAnswer(q, { resume_text: resume, posting_company: "Globex" }, {}, roles, { said: { resume_complete: "Yes" }, at: { resume_complete: at } })).filter((a) => a === "No").length,
       family.map((q) => raP.applierAnswer(q, { resume_text: resume, posting_company: "Globex", standing_answers: { unlisted_employers: { value: "unsure", at: "2026-12-03T00:00:00Z" } } }, {}, roles, {})).filter(Boolean).length,
       never.map((q) => raP.applierAnswer(q, { resume_text: resume, posting_company: "Globex" }, {}, roles, { said: { resume_complete: "Yes" }, at: { resume_complete: at } })).filter(Boolean).length],
-    [true, 14, 0, 0]);
+    [true, 14, 0, 5]); // the owner's rule of 5 Dec 2026: of the six, only "applied before" stays unanswered
 }
 // closure REL (blankscreen.mjs, phasecap.mjs): the production holds report's two largest defect classes. A screen with
 // nothing to press or type into is given its time and a reload before it is called anything, and then it is the
@@ -13345,7 +13348,7 @@ if (process.features?.typescript) {
     AP.relativeSaid(person("none", "Acme Parts").profile, "Acme Parts")?.answer ?? null,
     AP.askOf(Q("Acme Parts"), "Acme Parts", person(null, "Acme Parts").profile), AP.askOf(Q("Acme Parts"), "Acme Parts", person("unsure", "Acme Parts").profile),
     (() => { const r = ra.resolveQuestion("Do you have any relatives employed by Acme Parts? If yes, please give their name and relationship.", ["Yes", "No"], person("none other: Acme Parts", "Acme Parts")); return r.source === "person" ? null : r.answer; })(),
-  ], ["No", null, "No", "Yes", null, null, "Yes", null, null, "No", null, "No", "q:do you have any relatives currently employed by this employer @acme parts", "q:do you have any relatives currently employed by this employer @acme parts", null]); // no list: the owner's default "unsure" (5 Dec 2026), the question per employer
+  ], ["No", null, "No", "Yes", null, null, "Yes", null, "No", "No", null, "No", "q:do you have any relatives currently employed by this employer @acme parts", "q:do you have any relatives currently employed by this employer @acme parts", null]); // no list: the owner's default, now "none" (5 Dec 2026, second report): No
   // Vanguard release review R1: a listed employer that may be this one under a longer or shorter name, or one of its
   // family, is never answered "No" (Vanguard's narrower identity had turned "Wells Fargo" listed into a "No" for
   // "Wells Fargo Bank"); an employer nowhere near the list still is.
@@ -13602,7 +13605,7 @@ if (process.features?.typescript) {
     ans("Do you have a relative who works here?", "none"), ans("Is anyone in your immediate family employed by Acme Parts?", "none other: Acme Parts"),
     AP.relativesThenDetails(details, "Acme Parts"), AP.relativesThenDetails("Do you have any relatives at Acme Parts? Do you have a conflict of interest?", "Acme Parts"),
     AP.asksRelatives("Do you have friends or relatives working for Acme Parts?", "Acme Parts"), AP.asksRelatives("Do you have a relative who works here?", "Acme Parts"),
-  ], [null, null, null, "No", null, "Yes", "No", "No", null, null, "No", "Yes", true, false, false, true]);
+  ], ["No", "No", "No", "No", null, "Yes", "No", "No", null, null, "No", "Yes", true, false, false, true]); // the owner's default of 5 Dec 2026 (second report): no list is "none"
 }
 
 {
@@ -15333,7 +15336,7 @@ if (process.features?.typescript) {
     R("Is a member of your family a government official?", all), R("In the past 7 years, have your family members been employed by Acme?", all),
     R("Have any of your friends previously worked at Acme?", all), R("Do any of your friends or relatives work for Acme or its subsidiaries?", { ...all, contact_employers: "none other: Beta" }),
     CT.scopedRelationNeeds("Have any of your relatives ever been employed by Acme?", "Acme", pr({ relative_employers: "none" })),
-  ], ["No", null, "Yes", null, "No", null, "No", "n/a", "n/a", "n/a", "n/a", null, null]); // a list never given reads "unsure" (the owner's default): none is asked as the item
+  ], ["No", "No", "Yes", "No", "No", null, "No", "n/a", "n/a", "n/a", "n/a", null, null]); // a list never given reads "none" (the owner's default of 5 Dec 2026, second report): No
   check("foundation: the people-at-employers lists tried as none; the date of birth labelled as never typed", [FD.hypothesisFor("standing:contact_employers")?.value, FD.hypothesisFor("standing:relative_former_employers")?.value, /never typed/.test(FD.foundationLabel("profile:date_of_birth"))], ["none", "none", true]);
 }
 
@@ -15714,7 +15717,8 @@ if (process.features?.typescript) {
 
   const mig = fs.readFileSync(new URL("./supabase/migrations/20261215100000_submitted_resume_files.sql", import.meta.url), "utf8");
   const code = mig.replace(/--[^\n]*/g, "");
-  const newest = fs.readdirSync(new URL("./supabase/migrations/", import.meta.url)).filter((f) => f.endsWith(".sql")).sort().at(-1);
+  // It applies after everything it depends on (migrations added later sort after it, as 20261216100000 does).
+  const newest = fs.readdirSync(new URL("./supabase/migrations/", import.meta.url)).filter((f) => f.endsWith(".sql") && f <= "20261215100000_submitted_resume_files.sql").sort().at(-1);
   const shape = new RegExp((code.match(/name ~ '([^']+)'/) ?? [])[1] ?? "^$");
   check("sent file: the migration is one INSERT-only storage policy, made again if there: the owner's login or a listed engine, acting for the person, only into their own folder under sent/<one of their own applications>/<sha256>.<pdf|docx>; nothing else changes", [
     newest, /^set lock_timeout = '5s';$/m.test(code),
@@ -16194,7 +16198,7 @@ if (process.features?.typescript) {
     w({ standing_answers: own({ relative_employers: "none", ai_screening: "No", how_heard: "LinkedIn" }) }).relative_employers, w({ standing_answers: own({ ai_screening: "No" }) }).ai_screening,
     w({ statements: { resume_complete: "No" } }).unlisted_employers ?? null, st.standingAssumed({}, "future_roles"), st.standingAssumed({ standing_answers: own({ future_roles: "Yes" }) }, "future_roles"),
     st.standingOf({}), w({ standing_answers: { unlisted_employers: { value: "unsure" } } }).unlisted_employers,
-  ], [{ unlisted_employers: "none (assumed)", relative_employers: "unsure (assumed)", relative_former_employers: "unsure (assumed)", contact_employers: "unsure (assumed)", accuracy_attestation: "Yes (assumed)", ai_screening: "Yes (assumed)", future_roles: "Yes (assumed)", interview_recording: "Yes (assumed)", how_heard: "Company website (assumed)" },
+  ], [{ unlisted_employers: "none (assumed)", relative_employers: "none (assumed)", relative_former_employers: "none (assumed)", contact_employers: "none (assumed)", accuracy_attestation: "Yes (assumed)", ai_screening: "Yes (assumed)", future_roles: "Yes (assumed)", interview_recording: "Yes (assumed)", how_heard: "Company website (assumed)" },
     "unsure", "none", "No", null, true, false, {}, "none (assumed)"]);
   // (a) "none": the complete-history rule, from GROUP_WORDING_AT, so the group wordings too; never for "No" or "unsure".
   const resume = "PAT EXAMPLE\nStore Manager | Northwind Traders | 2021 - Present\nClerk | Contoso Ltd | 2018 - 2020\n";
@@ -16219,7 +16223,7 @@ if (process.features?.typescript) {
     R(rel, {}), R("Have any of your relatives ever been employed by Globex?", {}), R("Do you have friends who work at Globex?", {}),
     R(rel, { standing_answers: own({ relative_employers: "none" }) }), R(rel, { standing_answers: own({ relative_employers: "none other: Globex" }) }), R(rel, { statements: { relatives: "No" } }),
     CT.scopedRelationNeeds("Have any of your relatives ever been employed by Globex?", "Globex", P()), AP.askOf(rel, "Globex", P()), AP.relativeSaid(P(), "Globex", rel),
-  ], ["ask q:do you have any relatives currently employed by this employer @globex", "ask q:have any of your relatives ever been employed by this employer @globex", "ask q:do you have friends who work at this employer @globex",
+  ], ["No", "No", "No", // the owner's default of 5 Dec 2026 (second report): relatives, past relatives and friends "none"
     "No", "Yes", "No", null, "q:do you have any relatives currently employed by this employer @globex", null]);
   // 1-4: the consents given at sign-up: Yes unless the person said No.
   const AI = "Prologis uses HiredScore, an AI-enabled tool, to review applications. I agree";
@@ -16250,5 +16254,79 @@ if (process.features?.typescript) {
   ], ["Yes", "No", "Yes", "No", "ask standing:age_21"]);
 }
 
+
+{
+  // Owner (5 Dec 2026, a major bug: Tim's J&J Workday stop at a sign-in page): employer accounts are made for every
+  // member, existing ones included, unless they turned it off in Settings. The column's old default (false) no longer
+  // decides; only the recorded opt-out does, in the engine and the panel alike.
+  const st = await import("./standing.mjs");
+  const { readFileSync } = await import("node:fs");
+  const read = (f) => readFileSync(new URL(f, import.meta.url), "utf8");
+  const src = read("./apply.mjs");
+  const panel = read("./src/lib/standing.ts");
+  const ctl = read("./src/components/mission-control/settings-controls.tsx");
+  const mig = read("./supabase/migrations/20261216100000_accounts_default_on.sql");
+  const off = { accounts_opt_out: { value: "Yes", at: "2026-12-05T00:00:00Z" } };
+  const roff = { recovery_opt_out: { value: "Yes", at: "2026-12-05T00:00:00Z" } };
+  check("accounts and password recovery: on for every member (no row, null, the old false) unless they turned it off; the applier reads only accountsOn and recoveryOn; the panel and the migration agree", [
+    st.accountsOn({}), st.accountsOn({ create_accounts: null }), st.accountsOn({ create_accounts: false }), st.accountsOn({ create_accounts: true }),
+    st.accountsOn({ create_accounts: false, standing_answers: off }), st.accountsOn({ create_accounts: false, standing_answers: roff }),
+    st.recoveryOn({}), st.recoveryOn({ account_recovery: false }), st.recoveryOn({ account_recovery: false, standing_answers: roff }), st.recoveryOn({ account_recovery: false, standing_answers: off }),
+    /profile\.account_recovery\b/.test(src.replace(/^\s*\/\/.*$/gm, "")), (src.match(/recoveryOn\(profile\)/g) ?? []).length >= 3,
+    /useState\(recoveryOn\(/.test(ctl) && /withOptOut\(now\?\.standing_answers[^;]*RECOVERY_OPT_OUT/.test(ctl),
+    /alter column account_recovery set default true/.test(mig) && /standing_answers \? 'recovery_opt_out'/.test(mig),
+    st.accountsOn({ standing_answers: { accounts_opt_out: { value: "No" } } }), st.accountsOn({ standing_answers: { how_heard: { value: "LinkedIn", at: "2026-12-01T00:00:00Z" } } }),
+    /create_accounts\s*(?:!==|===)\s*(?:true|false)/.test(src), (src.match(/accountsOn\(profile\)/g) ?? []).length >= 5, /Turn on account creation in "/.test(src),
+    /export function accountsOn/.test(panel) && /export function withAccountsChoice/.test(panel) && /ACCOUNTS_OPT_OUT = "accounts_opt_out"/.test(panel),
+    /useState\(accountsOn\(/.test(ctl) && /"standing_answers"/.test(ctl) && /withAccountsChoice\(now\?\.standing_answers/.test(ctl),
+    /alter column create_accounts set default true/.test(mig) && /standing_answers \? 'accounts_opt_out'/.test(mig) && /set lock_timeout/.test(mig) && !/\bgrant\b|\bpolicy\b|auth\.users/i.test(mig.replace(/^--.*$/gm, "")),
+  ], [true, true, true, true, false, true, true, true, false, true, false, true, true, true, true, true, false, true, false, true, true, true]);
+}
+
+{
+  // The postings parked under the old default (account creation off) are offered once more (refixed.mjs
+  // accounts-default-on); a stop under the new words, or one already offered for it, is not.
+  const r = await import("./refixed.mjs");
+  const old = { status: "needs_help", help_reason: "login", ats: "workday", updated_at: "2026-12-04T20:00:00Z", last_error: `This portal needs an account. Turn on account creation in Settings to let the applier register. ${r.MARK}` };
+  check("accounts: postings parked because account creation was off by default are offered once more, never twice, never a new stop", [
+    r.refixedStop(old)?.key, r.refixedStop({ ...old, ats: "none", last_error: `This portal needs an account. Turn on account creation in Settings → applying to let the applier register. ${r.MARK}` })?.key,
+    r.refixedStop({ ...old, updated_at: "2026-12-05T08:00:00Z", last_error: `This portal needs an account. Account creation is turned off in your Settings; turn it on to let ApplyNow register for you. ${r.MARK}` })?.key ?? null,
+    r.refixedStop({ ...old, reoffered_for: "accounts-default-on" })?.key ?? null, r.markedOfferable(old), r.markedOfferable({ ...old, submitted_at: "2026-12-04T19:00:00Z" }),
+  ], ["accounts-default-on", "accounts-default-on", null, null, true, false]);
+}
+
+{
+  // The owner's rules (ownerrules.mjs, 5 Dec 2026, Tim's second report): earlier employment at an employer the résumé
+  // does not name, and relatives or family at the employer, are No for every member and never shown; what is not one
+  // of those (work rights, a skill, a duration, a sector, the law) is never touched; the member's own word wins.
+  process.env.RESOLVEALL_IMPORT_ONLY = "1";
+  const o = await import("./ownerrules.mjs");
+  const ra = await import("./resolveall.mjs");
+  const profile = { resume_text: "Tim Test\nEXPERIENCE\nAnalyst, Globex Corp, 2020 - Present\nIntern, Northwind Traders, 2019 - 2020\nSKILLS: Salesforce, Python. Worked with families.", posting_company: "Pathward" };
+  const roles = [{ company: "Globex Corp" }, { company: "Northwind Traders" }];
+  const say = (q, p = profile, lines = []) => o.ownerRuleAnswer(q, { profile: p, roles, company: "Pathward", lines })?.answer ?? null;
+  const tim = [
+    "are you a current or previous pathward employee? are you a current or previous pathward employee?",
+    "are you related to, or are you in a close personal relationship with, any current pathward employee? are you related to, or are you in a close personal relationship with, any current pathward employee?",
+    "have you ever been employed by stripe or a stripe affiliate? have you ever been employed by stripe or a stripe affiliate?",
+    "Have you ever been employed by us?", "Have you ever worked here?", "Have you ever worked for Johnson & Johnson or any of its affiliates?", "Are you a current or former employee?",
+    "Do any of your family members work at Stripe?", "Is anyone in your family employed by the company?", "Are you a relative of a current employee?", "Do you know anyone who currently works at Pathward?",
+  ];
+  const never = [
+    "Are you currently authorized to work in the US?", "Will you require sponsorship?", "Are you currently employed?", "Have you worked with Salesforce?", "Have you worked in retail before?",
+    "Do you have experience working with children and families?", "Have you ever worked for a startup?", "Have you ever been employed by the federal government?", "Have you ever been terminated from a job?",
+    "Have you ever been convicted of a felony?", "Have you ever worked for Globex?", "Have you ever been employed by NT?", "Do you know Python?", "Have you previously applied to Pathward?", "If yes, please explain.",
+    "How long did you work at Northgate Tools?", "How many relatives work here?", "Are you eligible for family and medical leave?", "Have you ever been employed by a competitor?", "Why do you want to work for us?",
+  ];
+  const timCtx = { profile: { full_name: "Tim Test", resume_text: profile.resume_text, posting_company: "Pathward" }, facts: {}, roles, answers: [], selfid: {}, at: {}, posting: { company: "Pathward" } };
+  check("owner's rules: Tim's wordings (said twice, any employer named, us, here) No through the one resolver, never asked; nothing else touched; the form's own no line; the member's own word wins", [
+    tim.map((q) => say(q)), never.map((q) => say(q)).filter(Boolean).length,
+    tim.map((q) => { const r = ra.resolveQuestion(q, ["Yes", "No"], timCtx); return r.source === "person" ? `asked (${r.ask})` : r.answer; }),
+    say("Are you a current or previous Pathward employee?", profile, ["Current employee", "Former employee", "Neither"]), say("Do you have relatives working here?", profile, ["Yes", "No, I do not"]), say("Do you have relatives working here?", profile, ["Yes", "Maybe"]),
+    say("If yes, please list the name and relationship of your relative."), say("If yes, please provide your dates of employment and manager."),
+    say("Have you ever been employed by us?", { ...profile, standing_answers: { unlisted_employers: { value: "unsure", at: "2026-12-05T00:00:00Z" } } }),
+    say("Do you have relatives working here?", { ...profile, standing_answers: { relative_employers: { value: "Pathward", at: "2026-12-05T00:00:00Z" } } }),
+  ], [tim.map(() => "No"), 0, tim.map(() => "No"), "Neither", "No, I do not", null, "N/A", "N/A", null, null]);
+}
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

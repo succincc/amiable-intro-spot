@@ -31,9 +31,9 @@ describe("the owner's defaults, the panel's copy against the engine's", () => {
     expect(S.DOB_DERIVED_KEYS).toEqual([...engineDefaults.DOB_DERIVED_KEYS]);
     expect(S.STANDING_DEFAULTS).toMatchObject({
       unlisted_employers: "none",
-      relative_employers: "unsure",
-      relative_former_employers: "unsure",
-      contact_employers: "unsure",
+      relative_employers: "none",
+      relative_former_employers: "none",
+      contact_employers: "none",
       ai_screening: "Yes",
       future_roles: "Yes",
       interview_recording: "Yes",

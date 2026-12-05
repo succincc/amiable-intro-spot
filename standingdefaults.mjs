@@ -9,10 +9,11 @@
  *                                          "No"); from STANDING_DEFAULT_AT, the time the complete-history wording came to
  *                                          name the larger company (answerpath.mjs GROUP_WORDING_AT), so it settles the
  *                                          group wordings too (history.mjs)
- *   relative_employers           "unsure"  where relatives or household members work now
- *   relative_former_employers    "unsure"  where they worked in the past
- *   contact_employers            "unsure"  where friends and contacts work now
- *   ("unsure" answers nothing: a relatives or contacts question stays the person's for that employer, never a "No").
+ *   relative_employers           "none"    where relatives or household members work now
+ *   relative_former_employers    "none"    where they worked in the past
+ *   contact_employers            "none"    where friends and contacts work now
+ *   (owner, 5 Dec 2026, second report: "Do your relatives work at XYZ: default to NO on every question like this, or
+ *   anything about family", replacing "unsure"; ownerrules.mjs answers the wordings these lists do not reach).
  * Standing answers, disclosed once where the member asks for an account (src/routes/index.tsx):
  *   accuracy_attestation, ai_screening, future_roles, interview_recording   "Yes" (formintel.mjs termsAuthorized)
  *   how_heard                    "Company website" where the posting's record does not say how it was found
@@ -23,9 +24,9 @@
 export const STANDING_DEFAULT_AT = "2026-11-30T14:00:00Z";
 export const STANDING_DEFAULTS = Object.freeze({
   unlisted_employers: "none",
-  relative_employers: "unsure",
-  relative_former_employers: "unsure",
-  contact_employers: "unsure",
+  relative_employers: "none",
+  relative_former_employers: "none",
+  contact_employers: "none",
   accuracy_attestation: "Yes",
   ai_screening: "Yes",
   future_roles: "Yes",

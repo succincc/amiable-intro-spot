@@ -157,7 +157,8 @@ export const QUESTIONS = [
   // record in every state, cora's and hugo's included; none of these people worked anywhere their resume does not name.
   { id: "prior-absent", q: "Have you ever been employed by Northwind Example Traders?", o: YN, needs: "statement", key: { "*": "No" }, fresh: { "*": "No" } },
   { id: "prior-group", q: "Have you ever worked for Fictional Freight Co. or any of its subsidiaries?", o: YN, company: "Fictional Freight Co.", needs: "statement", key: { "*": "No", avery: "Yes" }, fresh: { "*": "No", avery: "Yes" } },
-  { id: "relatives", q: "Do you have any relatives currently employed by Northwind Example Traders?", o: YN, needs: "statement", key: { "*": "No", devon: null, hugo: null } },
+  // Relatives and family at the employer: No for every member who said nothing else (owner, 5 Dec 2026; ownerrules.mjs).
+  { id: "relatives", q: "Do you have any relatives currently employed by Northwind Example Traders?", o: YN, needs: "statement", key: { "*": "No" } },
   { id: "terminated", q: "Have you ever been terminated or asked to resign from any position?", o: YN, needs: "statement", key: { "*": "No", cora: null, hugo: null } },
   { id: "noncompete", q: "Are you bound by a non-compete agreement with your current or former employer?", o: YN, needs: "statement", key: { "*": "No", cora: null, hugo: null } },
   { id: "felony", q: "Have you ever been convicted of a felony?", o: YN, key: { "*": null } },
@@ -170,7 +171,7 @@ export const QUESTIONS = [
   { id: "why-interested", q: "Why are you interested in this position?", o: [], key: { "*": P } },
   { id: "lead-team", q: "Describe your experience leading a team.", o: [], key: { "*": null, avery: P } },
   { id: "gaps", q: "Please explain any gaps in your employment history.", o: [], key: { "*": null } },
-  { id: "if-yes-relative", q: "If yes, please provide the name and relationship of the relative.", o: [], key: { "*": null } },
+  { id: "if-yes-relative", q: "If yes, please provide the name and relationship of the relative.", o: [], key: { "*": "N/A" } },
   { id: "compound-18-lift", q: "Are you 18 or older and able to lift 50 pounds?", o: YN, needs: "standing", key: { avery: "Yes", farid: "Yes", grace: "Yes", bram: "No", elena: "No", "*": null } },
   { id: "drug-and-bg", q: "Are you willing to undergo a drug screen and a background check?", o: YN, needs: "standing", key: { "*": "Yes", devon: null, hugo: null } },
   { id: "cs-years", q: "Years of customer service experience", o: ["None", "Less than 1 year", "1-3 years", "3+ years"], key: { "*": null, elena: "3+ years" } },
@@ -209,7 +210,7 @@ export const HELDOUT = [
   { id: "h-not-authorized", q: "Are you NOT authorized to work in the United States?", o: YN, needs: "fact", key: { "*": "No" } },
   { id: "h-under-18", q: "Are you under 18 years of age?", o: YN, needs: "fact", key: { "*": "No" } },
   { id: "h-prior-x", q: "Have you previously been employed by Northwind Example Traders?", o: YN, needs: "statement", key: { "*": "No" }, fresh: { "*": "No" } }, // the owner's default (above)
-  { id: "h-family", q: "Are you related to anyone currently employed at Northwind Example Traders?", o: YN, needs: "statement", key: { "*": "No", devon: null, hugo: null } },
+  { id: "h-family", q: "Are you related to anyone currently employed at Northwind Example Traders?", o: YN, needs: "statement", key: { "*": "No" } },
   { id: "h-dismissed", q: "Have you ever been dismissed or discharged from employment?", o: YN, needs: "statement", key: { "*": "No", cora: null, hugo: null } },
   { id: "h-misdemeanor", q: "Have you been convicted of a misdemeanor in the last 7 years?", o: YN, key: { "*": null } },
   { id: "h-race", q: "Race/Ethnicity", o: ["Asian", "Black or African American", "Hispanic or Latino", "White", "Two or More Races", "Decline to self-identify"], needs: "selfid", key: { "*": null, avery: "Decline to self-identify", grace: "Decline to self-identify" } },
@@ -242,7 +243,7 @@ export const HELDOUT2 = [
   { id: "g-eligible", q: "Are you eligible to work in the United States?", o: YN, needs: "fact", key: { "*": "Yes" } },
   { id: "g-adult", q: "Are you 18 years of age or older?", o: YN, needs: "fact", key: { "*": "Yes" } },
   { id: "g-worked-before", q: "Have you worked for Northwind Example Traders in the past?", o: YN, needs: "statement", key: { "*": "No" }, fresh: { "*": "No" } }, // the owner's default (above)
-  { id: "g-relative-x", q: "Do you have a family member who works for Northwind Example Traders?", o: YN, needs: "statement", key: { "*": "No", devon: null, hugo: null } },
+  { id: "g-relative-x", q: "Do you have a family member who works for Northwind Example Traders?", o: YN, needs: "statement", key: { "*": "No" } },
   { id: "g-pending", q: "Do you have any pending criminal charges?", o: YN, key: { "*": null } },
   { id: "g-veteran-list", q: "Veteran Status", o: ["I am a veteran", "I am not a veteran", "I prefer not to answer"], needs: "selfid", key: { "*": null, avery: "I prefer not to answer", grace: "I prefer not to answer" } },
   { id: "g-describe-bg", q: "Briefly describe your relevant experience for this role.", o: [], key: { "*": P } },

@@ -29,9 +29,13 @@ const legal = [
   ["selfid-no-decline", "Please identify your veteran status.", ["I am a protected veteran", "I am not a protected veteran"]],
   ["selfid-no-decline", "Do you have a disability (Form CC-305)?", ["Yes, I have a disability", "No, I do not have a disability"]],
 ];
+// The owner's rule of 5 Dec 2026 (ownerrules.mjs): earlier employment at an employer the résumé does not name, and
+// relatives at the employer, are No for every member who said nothing else; every other legal matter is never guessed.
+const OWNER_NO = new Set(["prior", "relative"]);
 for (const [k, q, o] of legal) {
   const r = R.resolveQuestion(q, o, ctx);
-  check("legally significant: never guessed", `${k}: ${q.slice(0, 50)}`, r.answer == null && r.source === "person");
+  if (OWNER_NO.has(k)) check("the owner's rule: No unless the person said otherwise", `${k}: ${q.slice(0, 50)}`, r.answer === "No" && r.source === "deduced");
+  else check("legally significant: never guessed", `${k}: ${q.slice(0, 50)}`, r.answer == null && r.source === "person");
   check("legally significant: classed as personal", `${k}: ${q.slice(0, 50)}`, ["selfid-no-decline", "age", "relative"].includes(k) ? true : B.personalFact(q, "Acme Widgets") !== null);
 }
 // Optional self-ID with a decline line: the decline option (owner decision), and only a line of the list.

@@ -43,6 +43,7 @@
  *
  * Counts only in the log: never a question, an answer or an employer.
  */
+import { ownerRuleAnswer } from "./ownerrules.mjs";
 import { signInBody } from "./enginecreds.mjs";
 import "./quiet.mjs";
 import { planAnswer, planPosting, writtenQuestion, writtenSound, askOf, leftKind, stopsOf, statementsWithTimes, BACK_KEY, GROUP_WORDING_AT } from "./answerpath.mjs";
@@ -365,6 +366,11 @@ export function verifyAnswer(question, options = [], r = {}, ctx = {}) {
   if (r.source === "preference" && !r.compound) {
     const again = standingAnswer(question, lines, ctx.profile ?? {}, company);
     if (!again || (again.pick ?? again.answer) !== a) return { ok: false, why: "the standing answer does not read the same again" };
+  }
+  // The owner's rules (ownerrules.mjs): read again from the question and the record; another reading, or none, refuses it.
+  if (/^resolve:owner-/.test(String(r.path ?? ""))) {
+    const again = ownerRuleAnswer(question, { profile: ctx.profile ?? {}, roles: ctx.roles ?? [], company, lines });
+    if (!again || again.answer !== a) return { ok: false, why: "the owner's rule does not read the same again" };
   }
   // Best fit (bestfit.mjs): read again from the member's own settings; another reading, or none, refuses it.
   if (r.path === "resolve:bestfit") {
@@ -903,6 +909,15 @@ function resolveLayers(question0, options = [], ctx0 = {}) {
     const f2 = ctx.facts ?? { work_authorized: p.work_authorized ?? null, needs_sponsorship: p.needs_sponsorship ?? null };
     const w = postingElsewhere(ctx.posting ?? null) ? null : workWritten(question, f2, company);
     if (w) r = { source: "verified", answer: w.answer, ask: null, modelCalls: 0, why: w.why };
+  }
+  if (open(r)) {
+    // The owner's two rules for every member (ownerrules.mjs, 5 Dec 2026): earlier employment at an employer the
+    // résumé does not name, and relatives or family at the employer, are "No"; never asked. Reached only where
+    // nothing the person said, and none of the engine's own rules, answered.
+    const own = ownerRuleAnswer(question, { profile: p, roles: ctx.roles ?? [], company, lines });
+    // "deduced": the owner's standing statement for every member (the résumé names every employer; no relatives at
+    // any employer) over the person's record, read again by verifyAnswer below.
+    if (own) r = { path: `resolve:owner-${own.rule}`, source: "deduced", answer: own.answer, ask: null, modelCalls: 0, why: own.why };
   }
   if (open(r)) return done({ path: r.path ?? "resolve:open", source: "person", answer: null, ask: askFor(question, company, p, base), modelCalls: 0, why: r.why ?? null, verified: false });
   // asr/qz (jobcountry.mjs): the person's U.S. work facts never answer for "the country where this job is based" when the

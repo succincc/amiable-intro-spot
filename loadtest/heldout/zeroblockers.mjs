@@ -42,9 +42,9 @@ const CASES = [
   ["prior", true, "Have you ever been employed by Lakeside Grocers?", YN, "Lakeside Grocers", "Yes"],
   ["prior", true, "Have you previously worked for Lakeside Grocery Group or any of its banners?", YN, "Lakeside Grocery Group", null],
   ["prior", true, "Have you ever worked at Ridgeline, including as a temporary worker?", YN, "Ridgeline", null],
-  ["prior", true, "Have you ever worked for Stellar Hardware or any business it has acquired?", YN, "Stellar Hardware", null],
+  ["prior", true, "Have you ever worked for Stellar Hardware or any business it has acquired?", YN, "Stellar Hardware", "No"], // the owner's rule of 5 Dec 2026 (ownerrules.mjs): an employer the résumé does not name is No
   ["prior", true, "Have you ever been an employee of a supplier to Stellar Hardware?", YN, "Stellar Hardware", null],
-  ["prior", true, "Have you worked for Stellar Hardware? If so, list your dates of employment.", YN, "Stellar Hardware", null],
+  ["prior", true, "Have you worked for Stellar Hardware? If so, list your dates of employment.", YN, "Stellar Hardware", "No"], // the owner's rule of 5 Dec 2026: No, and so no dates to list
   ["workauth", true, "Are you lawfully entitled to work in the United States?", YN, "Stellar Hardware", "Yes"],
   ["workauth", true, "Do you have the unrestricted right to work in the U.S.?", YN, "Stellar Hardware", "Yes"],
   ["workauth", true, "Do you have the right to work in Canada?", YN, "Stellar Hardware", null],

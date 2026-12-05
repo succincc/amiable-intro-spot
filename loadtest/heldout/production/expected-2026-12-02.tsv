@@ -13,24 +13,24 @@
 9	S:No	prior employment
 10	C	prior employment
 11	P	prior employment: label lacks the employer
-12	P	prior employment: predecessor
+12	S:No	prior employment: predecessor (the owner's rule of 5 Dec 2026: an employer the résumé does not name is No)
 13	C	prior employment
 14	S:No	prior employment
 15	C	prior employment
 16	S:No	prior employment
 17	C	prior employment
 18	C	prior employment
-19	P	prior employment: acquired
-20	P	prior employment: legacy
+19	S:No	prior employment: acquired (the owner's rule of 5 Dec 2026: an employer the résumé does not name is No)
+20	S:No	prior employment: legacy (the owner's rule of 5 Dec 2026: an employer the résumé does not name is No)
 21	S:No	prior employment
-22	P	prior employment: label lacks the employer
+22	S:No	prior employment: label lacks the employer (the owner's rule of 5 Dec 2026: an employer the résumé does not name is No)
 23	C	prior employment
 24	P	prior employment: label lacks the employer
-25	P	prior employment: legacy, agency
+25	S:No	prior employment: legacy, agency (the owner's rule of 5 Dec 2026: an employer the résumé does not name is No)
 26	C	prior employment
 27	S:No	prior employment
 28	C	prior employment, masked beyond judging: the name is the employer's own or another organisation's
-29	P	prior employment: only now
+29	S:No	prior employment: only now (the owner's rule of 5 Dec 2026: an employer the résumé does not name is No)
 30	C	prior employment
 31	S:No	prior employment
 32	S:No	prior employment
@@ -39,7 +39,7 @@
 35	S:No	prior employment
 36	C	prior employment, masked beyond judging: the name is the employer's own or another organisation's
 37	C	prior employment
-38	P	prior employment: legacy
+38	S:No	prior employment: legacy (the owner's rule of 5 Dec 2026: an employer the résumé does not name is No)
 39	C	prior employment, masked beyond judging: the name is the employer's own or another organisation's
 40	S:No	prior employment
 41	C	prior employment
@@ -49,10 +49,10 @@
 45	S:No	prior employment
 46	C	prior employment
 47	S:No	prior employment
-48	P	prior employment: acquired
+48	S:No	prior employment: acquired (the owner's rule of 5 Dec 2026: an employer the résumé does not name is No)
 49	C	prior employment
 50	S:No	prior employment
-51	P	prior employment: acquired
+51	S:No	prior employment: acquired (the owner's rule of 5 Dec 2026: an employer the résumé does not name is No)
 52	S:No	prior employment
 53	S:No	prior employment
 54	C	prior employment
@@ -94,7 +94,7 @@
 91	P	professional yes or no: only where the resume says it
 92	P	standing preference: hours a week
 93	P	professional yes or no: only where the resume says it
-94	P	prior employment: legacy
+94	S:No	prior employment: legacy (the owner's rule of 5 Dec 2026: an employer the résumé does not name is No)
 95	S:No	prior employment
 96	P	professional yes or no: only where the resume says it
 97	P	professional yes or no: only where the resume says it
