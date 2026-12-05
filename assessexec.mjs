@@ -33,6 +33,7 @@
 // obeyed, and only de-identified text ever goes to a model.
 // ============================================================================
 
+import { consentAllOn } from "./consentall.mjs";
 import { questionOf } from "./formkit.mjs";
 import { PERSON_TOPIC, factClass } from "./factgate.mjs";
 
@@ -49,15 +50,22 @@ export const THEIRS = new Set(["video_interview", "personality", "background_che
 /**
  * gen/assess: a test that measures the candidate's own ability (reasoning,
  * a skill, coding) is the person's whatever the employer permits: no AI
- * takes it for them. Only a written exercise or a work sample may ever be
- * completed by ApplyNow, and only with BOTH written employer permissions AND
- * the member's own explicit authorization (delegationAuthorized, default OFF).
+ * takes it for them. A written exercise or a work sample is completed by
+ * ApplyNow unless the employer says in writing that AI may not be used or
+ * that nobody else may complete it (owner, 5 Dec 2026: "tackled for the user
+ * unless the assessment says explicitly that tools or AI cannot be used"),
+ * and unless the member turned it off (delegationAuthorized, default ON).
  */
 export const MEASURES_THEM = new Set(["cognitive", "skills_test", "coding"]);
 export const DELEGABLE = new Set(["work_sample", "written_questions"]);
-/** The member's own explicit authorization for delegated completion: OFF unless their record says exactly true (no column, no consent). */
+/**
+ * The member's authorization for delegated completion: part of their consent to all, given in onboarding or Profile
+ * (owner, 5 Dec 2026: "this would also be part of the user consent during onboarding"; consentall.mjs), or their own
+ * explicit switch. An explicit No wins.
+ */
 export function delegationAuthorized(profile) {
-  return profile?.assess_delegate === true;
+  if (profile?.assess_delegate === false) return false;
+  return profile?.assess_delegate === true || consentAllOn(profile);
 }
 
 // ----------------------------------------------------------------------------
@@ -229,13 +237,15 @@ export function beforeOpening(a, { authorized = false } = {}) {
   const both = a.ai_stance === "permitted" && a.delegation === "permitted";
   if (ABILITY.has(kind) || (provider && kind === "unknown")) {
     if (a.delegation === "prohibited" || a.ai_stance === "prohibited") return { open: false, reason: a.delegation === "prohibited" ? "delegation_prohibited" : "ai_prohibited" };
-    if (!both) return { open: false, reason: a.delegation !== "permitted" ? "delegation_not_stated" : "ai_not_stated" };
-    // gen/assess: both permissions in writing are not enough. A test of the person's own ability is theirs; a delegable
-    // exercise waits for the member's own authorization (default OFF).
+    // A written exercise or work sample: done unless forbidden in writing (owner, 5 Dec 2026). Anything else: both
+    // permissions in writing, as before.
+    if (!both && !DELEGABLE.has(kind)) return { open: false, reason: a.delegation !== "permitted" ? "delegation_not_stated" : "ai_not_stated" };
+    // gen/assess: a test of the person's own ability is theirs whatever is permitted; a delegable exercise follows the
+    // member's own switch (default ON).
     if (MEASURES_THEM.has(kind)) return { open: false, reason: "measures_the_person" };
     if (!authorized) return { open: false, reason: "member_not_authorized" };
   }
-  return { open: true, reason: kind === "screening_questionnaire" ? "questionnaire" : both ? "both_permitted" : "read_the_page" };
+  return { open: true, reason: kind === "screening_questionnaire" ? "questionnaire" : both ? "both_permitted" : DELEGABLE.has(kind) ? "not_prohibited" : "read_the_page" };
 }
 
 // ----------------------------------------------------------------------------
@@ -499,7 +509,8 @@ export function planFor({ assessment = {}, snap = {}, facts = {}, qzAnswers = nu
     return { ...base, method: "fill", reason: "factual_form", answers, left };
   }
 
-  // A test of ability: only with both permissions in writing, and a model to answer with.
+  // A test of ability: a written exercise or work sample unless forbidden in writing; anything else only with both
+  // permissions in writing; and a model to answer with.
   const d = executorFor({ test_kind: ABILITY.has(kind) ? kind : "unknown", link: assessment.link ?? snap.url ?? null, ai, delegation, agentLive: true });
   if (d.executor !== "agent" || !ABILITY.has(kind)) return { ...base, method: "handoff", reason: req.timed && d.executor !== "agent" ? `timed_${d.reason}` : d.reason, answers: [], left: [] };
   // gen/assess: never a test of the person's own ability, and never without the member's own authorization.
@@ -522,7 +533,7 @@ export function planFor({ assessment = {}, snap = {}, facts = {}, qzAnswers = nu
     } else answers.push({ field: f, by: "model", written: !(f.options ?? []).length });
   }
   if (left.length) return { ...base, method: "handoff", reason: left.some((l) => l.why === "sensitive") ? "sensitive_question" : "needs_their_answer", answers: [], left };
-  return { ...base, method: "agent", reason: "both_permitted", answers, left };
+  return { ...base, method: "agent", reason: d.reason, answers, left };
 }
 
 /**

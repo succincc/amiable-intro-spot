@@ -17,15 +17,18 @@
 //
 // Pure: no network, nothing printed.
 
+import { consentAllOn } from "./consentall.mjs";
+
 export const SET_ASIDE = "set aside: personal assessment required";
 export const SET_ASIDE_WHY = "set_aside_personal";
 
 /** Kinds the member must take personally (AI never takes them). */
 export const PERSONAL_KINDS = new Set(["cognitive", "skills_test", "coding", "personality", "video_interview", "work_sample", "written_questions"]);
-/** A work sample or written exercise stays open (the lane may complete it) when the member authorized delegated completion. */
+/** A work sample or written exercise stays open (the lane completes it) where the member authorized it: their consent to all, or their own switch (assessexec.mjs delegationAuthorized). */
 export function personalKindsFor(profile) {
   const kinds = [...PERSONAL_KINDS];
-  return profile?.assess_delegate === true ? kinds.filter((k) => k !== "work_sample" && k !== "written_questions") : kinds;
+  const on = profile?.assess_delegate === false ? false : profile?.assess_delegate === true || consentAllOn(profile);
+  return on ? kinds.filter((k) => k !== "work_sample" && k !== "written_questions") : kinds;
 }
 
 /** The member's switch: on only when their record says exactly true (no column: off). */

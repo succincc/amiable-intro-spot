@@ -302,6 +302,10 @@ export type Decision = { executor: Executor; reason: string };
 
 /** Kinds that measure the person themselves: never anyone else's, whatever is permitted. */
 const ONLY_THEIRS: TestKind[] = ["video_interview", "personality"];
+/** Tests of the person's own ability: theirs whatever is permitted (assessexec.mjs MEASURES_THEM). */
+const MEASURES_ABILITY: TestKind[] = ["cognitive", "skills_test", "coding"];
+/** A written exercise or a work sample: done for the member unless the employer forbids it in writing (assessexec.mjs DELEGABLE). */
+const DELEGABLE_KINDS: TestKind[] = ["work_sample", "written_questions"];
 /** Not tests, and theirs for another reason: consent and identity details never typed for them; the names of their own referees. */
 const THEIRS_BY_NATURE: Partial<Record<TestKind, string>> = { background_check: "consent_and_identity", reference_check: "their_referees" };
 
@@ -325,10 +329,16 @@ export function executorFor(a: { test_kind: TestKind; link: string | null; ai: S
   if (ONLY_THEIRS.includes(a.test_kind)) return { executor: "person", reason: "measures_the_person" };
   if (a.delegation === "prohibited") return { executor: "person", reason: "delegation_prohibited" };
   if (a.ai === "prohibited") return { executor: "person", reason: "ai_prohibited" };
-  if (a.delegation !== "permitted") return { executor: "person", reason: "delegation_not_stated" };
-  if (a.ai !== "permitted") return { executor: "person", reason: "ai_not_stated" };
-  if (a.agentLive !== true) return { executor: "person", reason: "both_permitted_agent_not_live" };
-  return { executor: "agent", reason: "both_permitted" };
+  // A test of the person's own ability (reasoning, a skill, coding) is theirs, whatever is permitted.
+  if (MEASURES_ABILITY.includes(a.test_kind)) return { executor: "person", reason: "measures_the_person" };
+  // A written exercise or a work sample: done for the member unless forbidden in writing (owner, 5 Dec 2026: "unless
+  // the assessment says explicitly that tools or AI cannot be used").
+  const delegable = DELEGABLE_KINDS.includes(a.test_kind);
+  if (!delegable && a.delegation !== "permitted") return { executor: "person", reason: "delegation_not_stated" };
+  if (!delegable && a.ai !== "permitted") return { executor: "person", reason: "ai_not_stated" };
+  const both = a.delegation === "permitted" && a.ai === "permitted";
+  if (a.agentLive !== true) return { executor: "person", reason: both ? "both_permitted_agent_not_live" : "agent_not_live" };
+  return { executor: "agent", reason: both ? "both_permitted" : "not_prohibited" };
 }
 
 // ----------------------------------------------------------------------------
@@ -369,6 +379,8 @@ const REASON_WORDS: Record<string, string> = {
   delegation_not_stated: "the employer does not say anyone else may complete it",
   ai_not_stated: "the employer does not say AI help is allowed",
   both_permitted_agent_not_live: "the employer allows help, but this program does not take tests",
+  agent_not_live: "ApplyNow could not complete this one for you",
+  member_not_authorized: "you turned off having written exercises completed for you",
   no_link: "it came without a link that can be opened for you",
   consent_and_identity: "it asks for your own consent and identity details, which are never entered for you",
   their_referees: "it asks for your referees, who are yours to name",

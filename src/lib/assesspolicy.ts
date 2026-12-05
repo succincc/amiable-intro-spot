@@ -1,3 +1,4 @@
+import { consentAllOn } from "./standing";
 // ============================================================================
 // assesspolicy.ts — cert/assess: "Never show me assessments"
 // (profile.assess_never_show, migration 20261213141500). The panel's words and
@@ -18,11 +19,15 @@ export const PERSONAL_TEST_KINDS = [
   "work_sample",
   "written_questions",
 ];
-/** A work sample or written exercise stays open (the lane may complete it) when the member authorized delegated completion. */
+/** A work sample or written exercise stays open (the lane completes it) where the member authorized it: their consent to all, or their own switch. */
 export function personalKindsFor(
-  profile: { assess_delegate?: unknown } | null | undefined,
+  profile: { assess_delegate?: unknown; standing_answers?: unknown } | null | undefined,
 ): string[] {
-  return profile?.assess_delegate === true
+  const on =
+    profile?.assess_delegate === false
+      ? false
+      : profile?.assess_delegate === true || consentAllOn((profile ?? {}) as Record<string, unknown>);
+  return on
     ? PERSONAL_TEST_KINDS.filter((k) => k !== "work_sample" && k !== "written_questions")
     : PERSONAL_TEST_KINDS;
 }

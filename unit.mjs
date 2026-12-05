@@ -7249,7 +7249,7 @@ if (process.features?.typescript) {
     X.laneMode(undefined), X.laneMode("rehearse"), X.laneMode("ON"),
     C.coverage([{ status: "invited", test_kind: "personality", provider_key: "traitify", has_link: true }, { status: "invited", test_kind: "screening_questionnaire", has_link: true }, { status: "invited", test_kind: "unknown", source: "portal", has_link: true }]).totals,
   // gen/assess: a cognitive test is the person's even with both written permissions (third value, was true).
-  ], [false, "delegation_not_stated", false, true, "delegation_not_stated", "sensitive", "5+", "no_fact", "no_option", "sign_in_wall", "proctored", "timed_delegation_not_stated", false, "sensitive_question", "fill", "off", "rehearse", "on", { execute_if_facts_verified: 1, open_and_read: 0, handoff_unopened: 2 }]);
+  ], [false, "delegation_not_stated", false, true, "delegation_not_stated", "sensitive", "5+", "no_fact", "no_option", "sign_in_wall", "proctored", "timed_measures_the_person", false, "sensitive_question", "fill", "off", "rehearse", "on", { execute_if_facts_verified: 1, open_and_read: 0, handoff_unopened: 2 }]);
 }
 {
   // natcat.mjs: the national catalogue from public lists and from discovery's own finds.
@@ -15262,8 +15262,9 @@ if (process.features?.typescript) {
     { postings: 3, excluded: 2, by_family: { rn: 1, cna: 1 }, by_status: { queued: 1, needs_help: 1 }, by_source: { title: 2, text: 0 } }]);
 }
 if (process.features?.typescript) {
-  // gen/assess: the lane never takes a test of the person's own ability; a delegable exercise needs the member's own
-  // authorization (default OFF) on top of both written employer permissions; the reconciliation prints masked lines.
+  // gen/assess: the lane never takes a test of the person's own ability; a delegable exercise (a written exercise, a
+  // work sample) is done unless the employer forbids AI or anyone else in writing, or the member turned it off
+  // (owner, 5 Dec 2026: default ON); the reconciliation prints masked lines.
   const X = await import("./assessexec.mjs");
   const R = await import("./assessrecon.mjs");
   const C = await import("./src/lib/assesscat.ts");
@@ -15281,9 +15282,16 @@ if (process.features?.typescript) {
     X.planFor({ assessment: { test_kind: "work_sample", link: "https://x.test/w", ...both }, snap, model: true }).reason,
     X.planFor({ assessment: { test_kind: "work_sample", link: "https://x.test/w", ...both }, snap, model: true, authorized: true }).method,
     X.planFor({ assessment: { test_kind: "skills_test", link: "https://x.test/s", ...both }, snap, model: true, authorized: true }).method,
-    X.delegationAuthorized({}), X.delegationAuthorized({ assess_delegate: "true" }), X.delegationAuthorized({ assess_delegate: true }),
+    X.delegationAuthorized({}), X.delegationAuthorized({ assess_delegate: false, standing_answers: { consent_all: { value: "Yes", at: "2026-12-05T00:00:00Z" } } }), X.delegationAuthorized({ standing_answers: { consent_all: { value: "Yes", at: "2026-12-05T00:00:00Z" } } }),
+    // Nothing said either way: a written exercise is done (with the member's consent); a word against AI or anyone else
+    // keeps it the member's; a test of their own ability is always theirs.
+    X.beforeOpening({ link: "https://x.test/q", test_kind: "written_questions", ai_stance: "not stated", delegation: "not stated" }, { authorized: true }).reason,
+    X.beforeOpening({ link: "https://x.test/q", test_kind: "written_questions", ai_stance: "prohibited", delegation: "not stated" }, { authorized: true }).reason,
+    X.beforeOpening({ link: "https://x.test/c", test_kind: "cognitive", ai_stance: "not stated", delegation: "not stated" }, { authorized: true }).reason,
+    X.planFor({ assessment: { test_kind: "work_sample", link: "https://x.test/w", ai_stance: "not stated", delegation: "not stated" }, snap: { ...snap, text: "Work sample." }, model: true, authorized: true }).method,
     lines[1], /^  #1 portal_stop assessment workday\/unknown -> personal \(inside_their_account\); go to: portal_task/.test(lines[3]), lines.join("\n").includes("traitify.com"),
   ], ["member_not_authorized", true, "measures_the_person", "member_not_authorized", "agent", "handoff", false, false, true,
+    "not_prohibited", "ai_prohibited", "delegation_not_stated", "agent",
     '  by category {"personal":1,"expired_duplicate":1}', true, false]);
 }
 

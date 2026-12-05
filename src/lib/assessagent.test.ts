@@ -92,13 +92,27 @@ describe("what the employer permits, in writing, and who does it", () => {
     expect(executorFor({ ...base, test_kind: "screening_questionnaire", delegation: "prohibited" }).executor).toBe("person");
     expect(executorFor({ ...base, test_kind: "screening_questionnaire", ai: "prohibited" }).executor).toBe("person");
     expect(executorFor({ ...base, test_kind: "screening_questionnaire", link: null }).reason).toBe("no_link");
-    for (const k of ["cognitive", "skills_test", "coding", "work_sample", "unknown"] as const) {
+    // A kind not told apart: both permissions in writing, as before.
+    for (const k of ["unknown"] as const) {
       expect(executorFor({ ...base, test_kind: k })).toEqual({ executor: "person", reason: "delegation_not_stated" });
       expect(executorFor({ ...base, test_kind: k, delegation: "permitted" })).toEqual({ executor: "person", reason: "ai_not_stated" });
       expect(executorFor({ ...base, test_kind: k, ai: "permitted" })).toEqual({ executor: "person", reason: "delegation_not_stated" });
       // Both permitted: still the person's while no agent that takes tests exists.
       expect(executorFor({ ...base, test_kind: k, ai: "permitted", delegation: "permitted" })).toEqual({ executor: "person", reason: "both_permitted_agent_not_live" });
       expect(executorFor({ ...base, test_kind: k, ai: "permitted", delegation: "permitted", agentLive: true }).executor).toBe("agent");
+    }
+    // Owner (5 Dec 2026): a written exercise or work sample is done for the member unless forbidden in writing.
+    for (const k of ["work_sample", "written_questions"] as const) {
+      expect(executorFor({ ...base, test_kind: k, agentLive: true })).toEqual({ executor: "agent", reason: "not_prohibited" });
+      expect(executorFor({ ...base, test_kind: k, ai: "permitted", delegation: "permitted", agentLive: true })).toEqual({ executor: "agent", reason: "both_permitted" });
+      expect(executorFor({ ...base, test_kind: k, ai: "prohibited", agentLive: true })).toEqual({ executor: "person", reason: "ai_prohibited" });
+      expect(executorFor({ ...base, test_kind: k, delegation: "prohibited", agentLive: true })).toEqual({ executor: "person", reason: "delegation_prohibited" });
+      expect(executorFor({ ...base, test_kind: k })).toEqual({ executor: "person", reason: "agent_not_live" });
+    }
+    // A test of the person's own ability: theirs whatever is permitted.
+    for (const k of ["cognitive", "skills_test", "coding"] as const) {
+      expect(executorFor({ ...base, test_kind: k, ai: "permitted", delegation: "permitted", agentLive: true })).toEqual({ executor: "person", reason: "measures_the_person" });
+      expect(executorFor({ ...base, test_kind: k, agentLive: true })).toEqual({ executor: "person", reason: "measures_the_person" });
     }
     for (const k of ["video_interview", "personality"] as const) {
       expect(executorFor({ ...base, test_kind: k, ai: "permitted", delegation: "permitted", agentLive: true })).toEqual({ executor: "person", reason: "measures_the_person" });
