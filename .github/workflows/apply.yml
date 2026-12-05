@@ -568,6 +568,12 @@ jobs:
           # cannot overshoot. At four workers and ~65s a job a run of 60 takes
           # about 16 minutes, against a 330-minute timeout.
           MAX_JOBS: ${{ github.event.inputs.max_jobs || github.event.client_payload.max_jobs || '60' }}
+          # A round's time, shared among the people in it (forusers.mjs shareOfTime / parallelShare; was 300 min).
+          # Owner, 5 Dec 2026, "increase speed heavy": Workday lanes ran 80 minutes and more on one large queue, the
+          # next round could not start behind them (one group), and a member who had just pressed START waited out
+          # the whole of it. Fifty minutes a round: rounds turn over on the hour, everyone's turn comes round within
+          # it, and a round's applications are each finished before its time is up (the applier checks between them).
+          RUN_BUDGET_MIN: "50"
           # People applied for side by side in a lane, three at a time
           # (forusers.mjs). Measured on the form fixtures, a runner-sized
           # machine: one run 261 s, two at once 261 s, three at once 260 s,
