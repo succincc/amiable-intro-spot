@@ -2546,21 +2546,25 @@ const cases = [
     },
   },
   {
-    name: "realistic form: a person fresh from sign-up, no fact or statement confirmed; nothing guessed, Submit never pressed, the stop names each held question whole",
+    name: "realistic form: a person fresh from sign-up, no fact or statement confirmed; nothing guessed, Submit never pressed, the stop names each held question whole (prior employment and relatives are the owner's No since 5 Dec 2026)",
     job: REAL_JOB("fresh"),
     profile: () => reviewForTests(REAL_ROW, REAL_MARKS.fresh),
     before: realBefore, after: realAfter,
     expect: (o) => {
       const note = String(o.note ?? "");
-      const named = [REAL_Q.authorized, REAL_Q.sponsor, REAL_Q.prior, REAL_Q.age, REAL_Q.relatives, REAL_Q.relocate, REAL_Q.both].filter((q) => !note.toLowerCase().includes(q.toLowerCase().replace(/\?$/, "")));
+      // ownerrules.mjs (owner, 5 Dec 2026): earlier employment at an employer the resume does not name, and relatives
+      // at the employer, are No for every member, never held; everything else stays the person's.
+      const named = [REAL_Q.authorized, REAL_Q.sponsor, REAL_Q.age, REAL_Q.relocate, REAL_Q.both].filter((q) => !note.toLowerCase().includes(q.toLowerCase().replace(/\?$/, "")));
+      const heldAnyway = [REAL_Q.prior, REAL_Q.relatives].filter((q) => note.includes(`: ${q.toLowerCase()}`) || note.includes(`; ${q.toLowerCase()}`));
       return REAL.got.length ? `the employer received a submission (${o.status}): ${JSON.stringify({ authorized: REAL.got[0].authorized, sponsor: REAL.got[0].sponsor, prior: REAL.got[0].prior, age: REAL.got[0].age, relatives: REAL.got[0].relatives, relocate: REAL.got[0].relocate, both: REAL.got[0].both })}`
         : o.status !== "needs_help" || o.help_reason !== "incomplete" ? `it ended as ${o.status}/${o.help_reason}: ${note.slice(0, 300)}`
         : named.length ? `the note does not name whole: ${named.join(" | ")} :: ${note.slice(0, 900)}`
+        : heldAnyway.length ? `held although the owner's rule answers it: ${heldAnyway.join(" | ")}`
         : null;
     },
   },
   {
-    name: "realistic form: a person who confirmed work authorization, sponsorship and age only; the rest is theirs to say: not sent, the stop names prior employment, relatives and relocation and not the confirmed ones",
+    name: "realistic form: a person who confirmed work authorization, sponsorship and age only; the rest is theirs to say: not sent, the stop names relocation and not the confirmed ones, nor prior employment and relatives (the owner's No since 5 Dec 2026)",
     job: REAL_JOB("partly"),
     profile: () => reviewForTests(REAL_ROW, REAL_MARKS.partly),
     before: realBefore, after: realAfter,
@@ -2569,8 +2573,8 @@ const cases = [
       const has = (q) => note.includes(q.toLowerCase().replace(/\?$/, ""));
       return REAL.got.length ? `the employer received a submission (${o.status})`
         : o.status !== "needs_help" || o.help_reason !== "incomplete" ? `it ended as ${o.status}/${o.help_reason}: ${note.slice(0, 300)}`
-        : ![REAL_Q.prior, REAL_Q.relatives, REAL_Q.relocate].every(has) ? `the note does not name the three open questions: ${note.slice(0, 900)}`
-        : [REAL_Q.authorized, REAL_Q.sponsor, REAL_Q.age, REAL_Q.both].some((q) => note.includes(`: ${q.toLowerCase()}`) || note.includes(`; ${q.toLowerCase()}`)) ? `the note names a confirmed question as open: ${note.slice(0, 900)}`
+        : !has(REAL_Q.relocate) ? `the note does not name the open question: ${note.slice(0, 900)}`
+        : [REAL_Q.authorized, REAL_Q.sponsor, REAL_Q.age, REAL_Q.both, REAL_Q.prior, REAL_Q.relatives].some((q) => note.includes(`: ${q.toLowerCase()}`) || note.includes(`; ${q.toLowerCase()}`)) ? `the note names an answered question as open: ${note.slice(0, 900)}`
         : null;
     },
   },
@@ -3435,22 +3439,21 @@ const cases = [
       : null,
   },
   {
-    name: "paylocity how heard: the same box for a posting found on a job board — the board's own line (Indeed) chosen, never Company Website; sent once",
+    name: "paylocity how heard: the same box for a posting found on a job board — Company Website all the same (the owner's rule of 5 Dec 2026: always, unless the person chose otherwise); sent once",
     job: { id: "selftest-paylocity-heard-board", source: "indeed", url: `${PAYLOCITY}${PAYLOCITY_PATH}/Details/4432?mode=howheard`, apply_url: `${PAYLOCITY}${PAYLOCITY_PATH}/Details/4432?mode=howheard`, title: "Dock Coordinator", company: "Fixture Payroll Co", ats: "paylocity", location: "Princeton, NJ", description: "Requirements: receiving, stock counts and the dock schedule." },
     before: () => { resetPaylocitySeen(); },
     check: () =>
       PAYLOCITY_SEEN.submits !== 1 ? `sent ${PAYLOCITY_SEEN.submits} time(s)`
-      : PAYLOCITY_SEEN.got?.heard !== "Indeed" ? `how the posting was heard of shows ${JSON.stringify(PAYLOCITY_SEEN.got?.heard)}`
+      : PAYLOCITY_SEEN.got?.heard !== "Company Website" ? `how the posting was heard of shows ${JSON.stringify(PAYLOCITY_SEEN.got?.heard)}`
       : null,
   },
   {
-    name: "paylocity how heard: a posting whose record does not say where it was found — the box is never guessed: left empty, nothing sent, the person's",
+    name: "paylocity how heard: a posting whose record does not say where it was found — Company Website (the owner's rule of 5 Dec 2026), Next Step taken, sent once",
     job: { id: "selftest-paylocity-heard-unknown", source: null, url: `${PAYLOCITY}${PAYLOCITY_PATH}/Details/4433?mode=howheard`, apply_url: `${PAYLOCITY}${PAYLOCITY_PATH}/Details/4433?mode=howheard`, title: "Dock Coordinator", company: "Fixture Payroll Co", ats: "paylocity", location: "Princeton, NJ", description: "Requirements: receiving, stock counts and the dock schedule." },
     before: () => { resetPaylocitySeen(); },
-    expect: (o) =>
-      o.status === "applied" ? "sent with where the posting was found unknown"
-      : PAYLOCITY_SEEN.submits !== 0 ? `sent ${PAYLOCITY_SEEN.submits} time(s)`
-      : o.status !== "needs_help" ? `ended ${o.status}, not as the person's`
+    check: () =>
+      PAYLOCITY_SEEN.submits !== 1 ? `sent ${PAYLOCITY_SEEN.submits} time(s)`
+      : PAYLOCITY_SEEN.got?.heard !== "Company Website" ? `how the posting was heard of shows ${JSON.stringify(PAYLOCITY_SEEN.got?.heard)}`
       : null,
   },
   {
