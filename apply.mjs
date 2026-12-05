@@ -1636,6 +1636,18 @@ function answerQuestion(label, p) {
 }
 
 /**
+ * The button that accepts a statement a portal makes the person open (SuccessFactors' Terms of Use, its data privacy
+ * statement): "Accept", "I agree", "Accept Terms", "I accept the Terms of Use", "Agree and continue", "I have read and
+ * accept ...", "OK". Never "Decline", "Do not accept", "Cancel" or "Close". Pure.
+ */
+export function sfAcceptWords(text) {
+  const t = String(text ?? "").replace(/\s+/g, " ").trim().toLowerCase();
+  if (!t || t.length > 80 || /\b(decline|do not|don'?t|not accept|reject|disagree|cancel|close)\b/.test(t)) return false;
+  return /^(i )?(accept|agree)( (and|&) (continue|close|proceed))?( to)?( (the|these|this))?( (terms( of use| and conditions)?|privacy( statement| policy| notice)?|data privacy statement|statement|conditions|policy))?$/.test(t)
+    || /^ok(ay)?$/.test(t) || /^i have read (and|&) (accept|agree)\b/.test(t) || /^(accept|agree) (and|&) (continue|close|proceed)$/.test(t);
+}
+
+/**
  * One component of a date, because Workday splits a date into three boxes.
  *
  * "When are you available to start" came back as three required items —
@@ -2660,13 +2672,58 @@ async function successFactorsAccount(page, profile, job) {
   const links = formLinks ? await formLinks.getProperties().catch(() => new Map()) : new Map();
   let opened = 0;
   let accepted = 0;
+  // A beta tester's three SuccessFactors registrations (5 Dec 2026) stopped on "Please open the Terms of Use": the
+  // link was pressed, and no button reading exactly "Accept" was found after it. The statement's own Accept is read
+  // by more of its wordings (sfAcceptWords), after its dialog is scrolled to the end (some keep Accept off until it
+  // is read), and in a window of its own where the link opens one; what the dialog offered is said when none is found.
+  const acceptIn = async (where) => {
+    for (const f of where.frames()) {
+      await f.evaluate(() => {
+        for (const d of document.querySelectorAll('[role=dialog], [role=alertdialog], .sapMDialog, .modal, [class*="dialog" i], [class*="overlay" i]')) {
+          for (const e of [d, ...d.querySelectorAll("*")]) if (e.scrollHeight > e.clientHeight + 4) e.scrollTop = e.scrollHeight;
+        }
+      }).catch(() => {});
+    }
+    await where.waitForTimeout(500).catch(() => {});
+    for (const f of where.frames()) {
+      for (const c of await f.$("button, a, input[type=button], input[type=submit], [role=button]").catch(() => [])) {
+        if (!(await c.isVisible().catch(() => false))) continue;
+        const t = plainWords(((await c.innerText().catch(() => "")) || (await c.getAttribute("value").catch(() => "")) || (await c.getAttribute("aria-label").catch(() => "")) || ""));
+        if (!sfAcceptWords(t)) continue;
+        await c.click({ timeout: 5000 }).catch(() => c.evaluate((n) => n.click()).catch(() => {}));
+        return true;
+      }
+    }
+    return false;
+  };
+  const offered = async (where) => {
+    const seen = [];
+    for (const f of where.frames()) {
+      seen.push(...(await f.evaluate(() => {
+        const vis = (e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
+        return Array.from(document.querySelectorAll('[role=dialog] button, [role=dialog] a, .sapMDialog button, .modal button, [class*="dialog" i] button, [class*="dialog" i] a')).filter(vis)
+          .map((e) => (e.innerText || e.getAttribute("aria-label") || "").replace(/\s+/g, " ").trim().slice(0, 30)).filter(Boolean).slice(0, 8);
+      }).catch(() => [])));
+    }
+    return seen;
+  };
   for (const h of links.values()) {
     const link = h.asElement();
     if (!link) continue;
+    const popup = page.context().waitForEvent("page", { timeout: 3000 }).catch(() => null);
     await link.click({ timeout: 4000 }).catch(() => link.evaluate((n) => n.click()).catch(() => {}));
     opened++;
     await page.waitForTimeout(1500);
-    if (await pressNamed(/^(accept|i accept|agree|i agree|ok)$/i, "button, a, input[type=button]")) accepted++;
+    const own = await popup;
+    let ok = false;
+    if (own) {
+      await own.waitForLoadState("domcontentloaded", { timeout: 8000 }).catch(() => {});
+      ok = await acceptIn(own);
+      await own.close().catch(() => {});
+    }
+    if (!ok) ok = await acceptIn(page);
+    if (ok) accepted++;
+    else console.log(`    successfactors: a statement was opened${own ? " in a window of its own" : ""}; no Accept among ${JSON.stringify(await offered(page))}`);
     await page.waitForTimeout(1200);
   }
   if (opened) privacy = `${accepted} of ${opened} statement(s) accepted`;

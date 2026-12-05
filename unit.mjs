@@ -16659,6 +16659,19 @@ if (process.features?.typescript) {
 }
 
 {
+  // A statement a portal makes the person open (SuccessFactors' Terms of Use): its Accept read by more wordings, never
+  // a decline, a cancel, a close or a cookie banner (apply.mjs cannot be imported here: the function is read from it).
+  const src = (await import("node:fs")).readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
+  const body = src.match(/export function sfAcceptWords[\s\S]*?\n}\n/)?.[0] ?? "";
+  const sfAcceptWords = body ? new Function(`${body.replace("export ", "")}; return sfAcceptWords;`)() : () => null;
+  const yes = ["Accept", "I Agree", "Accept Terms", "I accept the Terms of Use", "Agree and Continue", "I have read and accept the data privacy statement", "OK"];
+  const no = ["Decline", "Do not accept", "Cancel", "Close", "Accept cookies", "Terms of Use", "I do not agree"];
+  check("statement accept words: a statement's own Accept in its wordings; never a decline, cancel, close or cookie banner; the dialog scrolled and a window of its own read", [
+    yes.map(sfAcceptWords), no.map(sfAcceptWords), /waitForEvent\("page"/.test(src) && /scrollTop = e\.scrollHeight/.test(src) && /no Accept among/.test(src),
+  ], [yes.map(() => true), no.map(() => false), true]);
+}
+
+{
   // Reset to new (owner, 5 Dec 2026): the owner only, never an owner's account; every posting sent or perhaps sent is
   // remembered for good BEFORE anything is deleted (never applied to twice); the approval, the archive's fingerprints
   // and the employer portal accounts are kept; the starting rows made again; the login and files are not the
