@@ -16,7 +16,10 @@ import type { WorkAvailabilityState } from "@/lib/workavailability.server";
 //                                (morning, afternoon, evening, overnight) are
 //                                required; hours {min,max}, full_time,
 //                                part_time, overtime, rotating, travel
-//                                (none | some | frequent) are optional
+//                                (none | some | frequent) and times
+//                                {earliest, latest} ("HH:MM") are optional;
+//                                draft: true keeps it unconfirmed (the card's
+//                                autosave before the first Confirm)
 //
 // Own session only (row-level security on profile). Until it is confirmed,
 // the applier assumes nothing: a form that asks waits for the person. Once
@@ -33,7 +36,9 @@ export const getWorkAvailability = createServerFn({ method: "POST" })
 export const setWorkAvailability = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => d)
-  .handler(async ({ context, data }): Promise<{ ok: boolean; error?: string }> => {
-    const { saveWorkAvailability } = await import("@/lib/workavailability.server");
-    return saveWorkAvailability(context.supabase, data);
-  });
+  .handler(
+    async ({ context, data }): Promise<{ ok: boolean; error?: string; confirmed?: boolean }> => {
+      const { saveWorkAvailability } = await import("@/lib/workavailability.server");
+      return saveWorkAvailability(context.supabase, data);
+    },
+  );

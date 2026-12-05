@@ -16101,5 +16101,37 @@ if (process.features?.typescript) {
 }
 
 
+{
+  // acc-avail: the start and end times on the "When can you work?" card (availprofile.mjs times), read only once confirmed, never guessed.
+  const av = await import("./availprofile.mjs");
+  const ap = await import("./answerpath.mjs");
+  const conf = (a) => ({ work_availability: a, work_availability_at: "2026-12-05T02:00:00Z" });
+  const both = { days: ["mon", "tue"], shifts: ["morning", "afternoon"], times: { earliest: "07:30", latest: "20:00" } };
+  const endOnly = { days: ["mon"], shifts: ["morning"], times: { latest: "20:00" } };
+  const none = { days: ["mon"], shifts: ["morning"] };
+  check("availtimes: what hours / what times / the latest / the start of a shift, from the confirmed times; nothing where unsaid",
+    [av.availabilityTimes("What hours are you available to work?", both), av.availabilityTimes("What times are you available to work?", both),
+      av.availabilityTimes("What are your available hours?", both), av.availabilityTimes("What is the latest time you are available to work?", both),
+      av.availabilityTimes("What time can you start your shift?", both), av.availabilityTimes("What hours are you available to work?", endOnly),
+      av.availabilityTimes("What time can you start your shift?", endOnly), av.availabilityTimes("What hours are you available to work?", none),
+      av.availabilityTimes("What hours are you available to work?", null), av.clockWords("00:00"), av.clockWords("12:30"), av.clockWords("7:30")],
+    ["7:30 AM - 8:00 PM", "7:30 AM - 8:00 PM", "7:30 AM - 8:00 PM", "8:00 PM", "7:30 AM", "Until 8:00 PM", null, null, null, "12:00 AM", "12:30 PM", null]);
+  check("availtimes: never hours a week, a start date, a yes or no, days or shifts, or a bare \"Hours available\"",
+    [av.availabilityTimes("Desired hours (per week)", both), av.availabilityTimes("How many hours are you available per week?", both),
+      av.availabilityTimes("When are you available to start?", both), av.availabilityTimes("When are you available to work?", both),
+      av.availabilityTimes("Are you available to work 8am to 5pm?", both), av.availabilityTimes("What days and times are you available?", both),
+      av.availabilityTimes("What shifts are you available to work?", both), av.availabilityTimes("Hours available", both),
+      av.availabilityAnswer("What hours are you available to work?", both)],
+    [null, null, null, null, null, null, null, null, null]);
+  const note = "Filled 7 fields, but 1 required item is still empty — submitting would be rejected. Stopped before clicking: What hours are you available to work?";
+  const job = { status: "needs_help", help_reason: "incomplete", company: "Acme", last_error: note };
+  const plan = (p) => ap.planAnswer("What hours are you available to work?", [], { profile: p });
+  check("availtimes: the answer path types the confirmed times into a written box; unconfirmed or unsaid, the person answers; a list is not answered from them",
+    [plan(conf(both)).answer, plan(conf(both)).source, plan(conf(none)).answer, plan({ work_availability: both }).answer,
+      ap.answerableNow(job, { profile: conf(both) }), ap.answerableNow(job, { profile: conf(none) }), ap.answerableNow(job, { profile: { work_availability: both } }),
+      ap.planAnswer("What hours are you available to work?", ["Mornings", "Evenings"], { profile: conf({ ...both, shifts: undefined }) }).answer ?? null],
+    ["7:30 AM - 8:00 PM", "verified", null, null, true, false, false, null]);
+}
+
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

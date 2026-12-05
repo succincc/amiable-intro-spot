@@ -71,20 +71,38 @@ export async function readWorkAvailability(db: Db): Promise<WorkAvailabilityStat
   };
 }
 
-/** Saves what the person said and marks it confirmed now. Days and times of day are required: the rest is optional. */
+/**
+ * Saves what the person said and marks it confirmed now. Days and times of
+ * day are required: the rest is optional.
+ *
+ * `draft: true` (the card's autosave before the person has ever confirmed):
+ * what they have ticked so far is kept on their profile and confirmed
+ * stays null, so the applier reads none of it (availprofile.mjs
+ * workAvailability) until they press Confirm. Once confirmed, a draft is
+ * saved and confirmed like any other change (the applier already reads it).
+ */
 export async function saveWorkAvailability(
   db: Db,
   input: unknown,
-): Promise<{ ok: boolean; error?: string }> {
+): Promise<{ ok: boolean; error?: string; confirmed?: boolean }> {
+  const draft = Boolean(
+    input && typeof input === "object" && (input as Record<string, unknown>)["draft"] === true,
+  );
   const a = normalizeAvailability(input);
+  const probe = await db.from("profile").select("work_availability, work_availability_at").limit(1);
+  if (probe.error) return { ok: false, error: "Saving availability is not switched on yet." };
+  const confirmed = Boolean(Array.isArray(probe.data) && probe.data[0]?.work_availability_at);
+  if (draft && !confirmed) {
+    const { error } = await db.from("profile").update({ work_availability: a }).eq("id", 1);
+    if (error) return { ok: false, error: "Your availability could not be saved." };
+    return { ok: true, confirmed: false };
+  }
   if (!availabilityComplete(a))
     return { ok: false, error: "Choose at least one day and one time of day you can work." };
-  const probe = await db.from("profile").select("work_availability").limit(1);
-  if (probe.error) return { ok: false, error: "Saving availability is not switched on yet." };
   const { error } = await db
     .from("profile")
     .update({ work_availability: a, work_availability_at: new Date().toISOString() })
     .eq("id", 1);
   if (error) return { ok: false, error: "Your availability could not be saved." };
-  return { ok: true };
+  return { ok: true, confirmed: true };
 }

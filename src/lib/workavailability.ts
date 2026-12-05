@@ -25,7 +25,11 @@ export type WorkAvailability = {
   overtime?: boolean;
   rotating?: boolean;
   travel?: (typeof TRAVEL)[number];
+  /** The earliest start and latest end on a work day, 24-hour "HH:MM" (either may be left out). */
+  times?: { earliest?: string; latest?: string };
 };
+
+const CLOCK = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 /** The parts of what a page sends that make a valid availability: anything else is dropped. Pure. */
 export function normalizeAvailability(input: unknown): WorkAvailability {
@@ -53,6 +57,17 @@ export function normalizeAvailability(input: unknown): WorkAvailability {
   const travel = d["travel"];
   if (typeof travel === "string" && (TRAVEL as readonly string[]).includes(travel))
     out.travel = travel as (typeof TRAVEL)[number];
+  // The earliest start and latest end on a work day: only a 24-hour "HH:MM"
+  // (availability-input.ts parseClockTime makes it); the same time twice says nothing.
+  const t = d["times"] as Record<string, unknown> | undefined;
+  if (t && typeof t === "object" && !Array.isArray(t)) {
+    const earliest =
+      typeof t["earliest"] === "string" && CLOCK.test(t["earliest"]) ? t["earliest"] : undefined;
+    const latest =
+      typeof t["latest"] === "string" && CLOCK.test(t["latest"]) ? t["latest"] : undefined;
+    if ((earliest || latest) && earliest !== latest)
+      out.times = { ...(earliest ? { earliest } : {}), ...(latest ? { latest } : {}) };
+  }
   return out;
 }
 

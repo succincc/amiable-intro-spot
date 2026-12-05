@@ -72,5 +72,7 @@ describe("questions page three-section partitioning", () => {
   it("formats availability summary compactly", () => {
     expect(formatAvailabilitySummary({ days: ["mon", "tue"], shifts: ["morning"], hours: { min: 20, max: 40 }, travel: "some" }))
       .toBe("Mon, Tue · morning · 20–40 hrs/wk · travel: some");
+    expect(formatAvailabilitySummary({ days: ["mon"], shifts: ["morning"], times: { earliest: "07:30", latest: "20:00" } }))
+      .toBe("Mon · morning · 7:30 AM to 8:00 PM");
   });
 });
