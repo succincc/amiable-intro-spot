@@ -16140,6 +16140,52 @@ if (process.features?.typescript) {
     /if: steps\.read\.outputs\.again == '1' && github\.ref == 'refs\/heads\/main'/.test(yml) && /echo "again=/.test(yml),
   ], [{ budget: 1500, backBudget: 600 }, true, true, ["runs", "catch_up", 403, "running", 40, 2000], [2403, "done", 100, true], true]);
   {
+    // 5 Dec 2026: "Why are you leaving your current position?" is its own kind, answered looking ahead from the record.
+    const PR = await import("./prose.mjs");
+    const kinds = ["Why are you leaving your most recent or current position?", "Reason for leaving", "Why are you looking for a new opportunity?", "Why do you want to work at Staples?", "What is your current title?", "Were you ever terminated?"].map((q) => PR.classifyQuestion(q)?.intent ?? null);
+    const person = { profile: { full_name: "Jordan Example", resume_text: "EXPERIENCE\nShift Supervisor, Target (2021 - Present)\n- Led a team of 8 associates on closing shifts" }, roles: [{ title: "Shift Supervisor", company: "Target", start_date: "2021-03-01", end_date: null, description: "Led a team of 8 associates on closing shifts" }], search: {}, confirmed: [] };
+    const said = PR.writeAnswer({ question: "Why are you leaving your current position?", posting: { company: "Staples", title: "Retail Sales Associate", description: "Assist customers." }, knowledge: person, limits: { model: false } })?.text ?? "";
+    check("prose: why leaving answered looking ahead, naming only the record's role and the posting's employer; no reason made up", [
+      kinds, /Target/.test(said) && /Staples/.test(said), /laid off|layoff|fired|let go|manager|pay|money|hours|commute/i.test(said),
+    ], [["leaving", "leaving", "leaving", "why_company", "generic", null], true, false]);
+  }
+  {
+    // 5 Dec 2026: Greenhouse's employment rows were answered as "when can you start?"; each row is a job on the record.
+    const ER = await import("./employmentrows.mjs");
+    const roles = [{ company: "Best Buy", title: "Sales Associate", start_date: "2019-06-01", end_date: "2021-02-28" }, { company: "Target", title: "Shift Supervisor", start_date: "2021-03-01", end_date: null }];
+    const now = new Date("2026-12-05T12:00:00Z");
+    const ans = (l) => ER.employmentAnswer(l, roles, now);
+    check("employment rows: each box from the work history, most recent job first; a job still held ends this month; other labels untouched", [
+      ans("company name company name company-name-0"), ans("title title title-0"), ans("start date month start-date-month-0 start date m"), ans("start date year start date year start-date-year-"), ans("start date year start-date-year-0"),
+      ans("end date month end-date-month-0 end date month"), ans("end date year end date year end-date-year-0"),
+      ans("company-name-1"), ans("start-date-month-1"), ans("end-date-year-1"), ans("start-date-month-2"),
+      ans("When can you start?"), ans("Job title"),
+    ], ["Target", "Shift Supervisor", "March", "2021", "2021", "December", "2026", "Best Buy", "June", "2021", null, undefined, undefined]);
+  }
+  {
+    // Owner's base answers (basis.mjs): only the written questions nothing else answered; never a fact or a yes/no.
+    const BA = await import("./basis.mjs");
+    const fam = (q, multiline = true) => BA.basisFamily(q, { multiline });
+    const a = BA.basisAnswer({ question: "Why are you leaving your current position?", role: "Retail Sales Associate", company: "Staples", tailored: "I am a Shift Supervisor at Target. I led a team of 8 associates on closing shifts; trained 12 new hires.", seed: "x" });
+    const short = BA.basisAnswer({ question: "Why are you leaving your current position?", role: "Retail Sales Associate", company: "Staples", tailored: "I am a Shift Supervisor at Target. I led a team.", maxChars: 200, seed: "x" });
+    check("base answers: the owner's wording, tailored to the posting and the record; never a fact, a yes/no or a pick", [
+      fam("Why are you leaving your current position?"), fam("Tell us about a time you handled a difficult customer."), fam("What is your greatest weakness?"), fam("Where do you see yourself in five years?", false),
+      fam("Do you have reliable transportation?", false), fam("What is your desired salary?"), fam("How did you hear about us?"), fam("What is your nationality?", false), fam("Which store location are you applying to?", false), fam("Date available"),
+      /Staples/.test(a?.text) && /Retail Sales Associate/.test(a?.text) && /As a Shift Supervisor at Target, I led a team of 8 associates on closing shifts, and trained 12 new hires\./.test(a?.text) && /long-term fit/.test(a?.text),
+      !!short && short.text.length <= 200,
+    ], ["motivation", "situation", "growth", "goals", null, null, null, null, null, null, true, true]);
+  }
+  {
+    const B = await import("./leaveblank.mjs");
+    const boxes = [{ label: "LinkedIn Profile *", mandatory: true }, { label: "Which languages do you speak fluently?", mandatory: false }, { label: "Website", mandatory: false }];
+    const sorted = B.askOnlyMandatory([{ question: "LinkedIn Profile" }, { question: "Which languages do you speak fluently?" }, { question: "How did you hear about this role from a friend?" }], boxes);
+    check("leave blank (owner rule): only mandatory questions are asked of the person; an optional one with no answer is left blank; one not told apart is still asked", [
+      B.LEAVE_BLANK, B.requiredByLabel("LinkedIn Profile *"), B.requiredByLabel("Email (required)"), B.requiredByLabel("Anything else you'd like to share?"), B.requiredByLabel("Pronouns (optional)"),
+      sorted.keep.map((u) => u.question), sorted.skipped.map((u) => u.question),
+      B.sameQuestion("Which languages do you speak fluently? *", "which languages do you speak fluently"), B.sameQuestion("Website", "Web"),
+    ], [true, true, true, false, false, ["LinkedIn Profile", "How did you hear about this role from a friend?"], ["Which languages do you speak fluently?"], true, false]);
+  }
+  {
     const L = await import("./linkedinlink.mjs");
     check("linkedin link: the person's own, from their resume where Settings has none; never made up", [
       L.linkedinFrom("Tim Doe | linkedin.com/in/tim-doe-123 | 555"), L.linkedinFrom("https://www.linkedin.com/in/TimD/"), L.linkedinFrom("LinkedIn: Tim Doe"),

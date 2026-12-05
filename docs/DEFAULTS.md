@@ -205,6 +205,38 @@ A date of birth is read for an age and never returned. Self-identification,
 citizenship, sponsorship, clearance, criminal history, prior employment,
 termination and conflicts stay with the rules above.
 
+## Left blank by the owner's rule (5 Dec 2026)
+
+"With questions we should skip as many as we can and the default is to leave it blank"; "Only fields marked
+mandatory can't be skipped, but any others if bot can't answer should be skipped and not require answer"
+(leaveblank.mjs):
+
+- A question the form marks mandatory (its own required mark, a star, "(required)") is answered from the record,
+  or stops the application and is asked of the person once, as before.
+- Any other question nothing on file answers is left blank: the application goes on, and the person is never
+  asked it. Only a box the form shows as optional is treated so; a question whose box cannot be told apart is
+  still asked.
+- Written questions ("Why do you want to work at Staples?", "What makes you a great fit?", "Why are you leaving
+  your current position?") are answered with a response written for that posting from the person's own record
+  and the posting (prose.mjs), in a text area or a single-line box alike. "Why are you leaving" looks ahead
+  (the next step from the role on the record) and never gives a reason the person did not give.
+- The owner's base answers (basis.mjs): a mandatory written question nothing else could answer (it would have
+  gone to the person's Questions page or stopped the application) gets the owner's own wording, tailored to the
+  posting's role and employer and to a passage from the person's record. The model answer, for "Why are you
+  leaving your current position?" and every question like it: "I came across this opportunity and was
+  immediately drawn to the position and what the company has to offer. After reviewing the role in greater
+  detail, I found it particularly interesting and believe it could be an excellent long-term fit, offering
+  meaningful opportunities for professional growth, development, and contribution to the organization." Kinds:
+  motivation, a time/situation, growth (weakness), goals. Never for a fact (pay, dates, work rights, self-id,
+  the law, references, contact details, schooling, numbers), a yes/no question, or a pick from a list.
+- An optional open-ended box is written only from what the program composes itself; no free model is asked, so
+  the free allowance goes to what a form requires.
+- Nothing is made up: a blank is no answer. `APPLY_LEAVE_BLANK=false` turns the rule off.
+
+Alongside it: the person's own LinkedIn link is read from their own resume when Settings has none
+(linkedinlink.mjs), and onboarding's minimum pay is their pay floor; with no hoped-for figure, "desired salary" is
+answered with that minimum (pay.mjs).
+
 ## Where this is enforced
 
 - `factgate.mjs`: held facts, statements, person-only questions, the note that

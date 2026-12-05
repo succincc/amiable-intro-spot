@@ -78,6 +78,8 @@ const INTENT_RULES = [
   ["objectives", /career (goals?|objectives?|aspirations?|plans?|path)|where do you see yourself|long[- ]term (goals?|plans?)|professional (goals?|objectives?|aspirations?)|(five|5|ten|10) years from now|goals? for (the|your) (future|career)|your objectives?/],
   ["leadership", /\bleader(ship)?\b|\blead(ing)? (a |the )?(team|people|others|staff|group|project)|\bmanag(e|ed|ing) (a team|people|others|staff|direct reports)|\bsupervis(e|ed|ing|ory)\b|direct reports/],
   ["why_company", /why (you('re| are)|are you) applying to (work )?(here|with us|for us|at our)|why you want to (work|join) (here|us|for us|with us)|why (do|would) you (want|like|wish) to (work|join|be part of|be a part of)\b(?! (in )?(this|the) (role|position|job))|why (are you interested in|did you choose|do you want to join) (working|joining)\b|why (do you want to )?work (for|at|with)\b|why (do you|would you|are you interested in|are you applying to|did you apply to)?\s*(want|like|wish|choose|chose)?\s*(to )?(work|join|be part of)?\s*(for|at|with)?\s*(us|our (company|organi[sz]ation|firm|team|bank|hospital|practice|mission|store)|this (company|organi[sz]ation|firm|employer|bank|hospital|practice)|here)\b|what (interests|attracts|draws|excites|appeals to|motivates) you (about|to) (us|our|this (company|organi[sz]ation|firm|employer))|why (do you want to )?join|what do you know about (us|our)|why (us|our company)\b|our mission|our values|mean to you/],
+  // 5 Dec 2026: "Why are you leaving your most recent or current position?" was answered as "why this role".
+  ["leaving", /why (are you|did you|do you want to|would you|are you looking to) (be )?(leav\w*|left|move on|moving on)|reasons? for (leaving|wanting to leave|your (departure|move))|why (are you )?(looking|seeking|searching) (for )?(a )?(new|another|different) (job|role|position|opportunit\w*|employer)|why (do you want|are you looking) (to|for a) (make a )?(change|move|new (job|role|position|opportunity))/],
   ["why_role", /why (are you|do you want|are you interested in|would you like)\b.*\b(position|role|job|opportunity)|what (interests|interested|excites|excited|attracts|attracted|draws|drew|appeals to|appealed to|motivates|motivated) you (about|to|in) (this|the) (role|position|job|opportunity)|why (this|the) (role|position|job)|why did you apply|why are you applying|interest(ed)? in (this|the) (role|position|job|opportunity)|why (are you )?interested/],
   ["strong_candidate", /(strong|good|great|ideal|best|right|qualified|successful) (candidate|fit|match|choice|hire)|why should we (hire|choose|select)|what makes you|why (are you|would you be|you are) (a |the )?(good|great|strong|right|qualified|best|ideal)|qualif(y|ies) you|stand out|set(s)? you apart|why you\b/],
   ["strengths", /\bstrengths?\b|what are you (good|best) at|key skills|top skills|greatest (asset|skill)|skills (do you|would you) bring/],
@@ -694,7 +696,7 @@ function compose(intent, also, person, posting, pick, seed = "") {
     if (!L.length) {
       return pick(`track0-${slot}`, [
         `I bring ${tenure ? `${tenure}, ` : "my experience "}most recently as ${A} at ${E}, to ${theRole}.`,
-        `My background is ${held.current ? "" : "most recently "}${A} at ${E}${tenure ? `, with ${tenure} in all` : ""}, and that is what I bring to ${theRole}.`,
+        `My experience is ${held.current ? "" : "most recently "}as ${A} at ${E}${tenure ? `, with ${tenure} in all` : ""}, and that is what I bring to ${theRole}.`,
       ]);
     }
     const now = held.current;
@@ -705,7 +707,18 @@ function compose(intent, also, person, posting, pick, seed = "") {
     ]);
   };
 
-  if (intent === "why_company" || intent === "why_role") {
+  if (intent === "leaving") {
+    // Looking ahead, never back: no reason for leaving is given that the person did not give (no layoff, no
+    // complaint about an employer); only that this role is the next step from the work on the record.
+    const at = C ? ` at ${C}` : "";
+    push("open", pick("leaving", [
+      `I am looking for my next step, and ${theRole}${at} is a strong one. It builds on the work I have done as ${A} at ${E}.`,
+      `I want to keep growing from the work I have done as ${A} at ${E}, and ${theRole}${at} is the right next step for that.`,
+      `I am ready to take what I have built as ${A} at ${E} into ${theRole}${at}.`,
+    ]), 0, [roleSrc(held)], `I am looking for my next step, and this role builds on my work as ${A} at ${E}.`);
+    addEvidence(evidence(m, 1, null, new Set(), (l) => (l.ri === 0 ? 1 : 0)), "leave");
+    out.push(closing("leave"));
+  } else if (intent === "why_company" || intent === "why_role") {
     const about = intent === "why_company" ? aboutOf(posting) : [];
     const fit = similarity(posting?.title, held.title) > 0 || person.roles.some((r) => similarity(posting?.title, r.title) > 0);
     const opening = L.length
@@ -823,7 +836,7 @@ function compose(intent, also, person, posting, pick, seed = "") {
   return out.filter((x) => x.text);
 }
 
-const DEFAULT_WORDS = { why_company: 120, why_role: 100, strong_candidate: 110, strengths: 110, leadership: 110, alignment: 110, contribution: 110, experience: 130, objectives: 90, about_you: 110, achievement: 100, customer: 100, teamwork: 100, problem_solving: 100, generic: 100 };
+const DEFAULT_WORDS = { leaving: 80, why_company: 120, why_role: 100, strong_candidate: 110, strengths: 110, leadership: 110, alignment: 110, contribution: 110, experience: 130, objectives: 90, about_you: 110, achievement: 100, customer: 100, teamwork: 100, problem_solving: 100, generic: 100 };
 
 /** The sentences that fit: the opening always, then by importance; whole sentences only; reading order kept. */
 function fit(sents, { maxChars = null, words = null, sentences = null, minChars = null } = {}, intent, finish = (xs) => xs) {

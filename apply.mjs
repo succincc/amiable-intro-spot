@@ -18,6 +18,9 @@
 // person "First Name".
 // ============================================================================
 
+import { LEAVE_BLANK, requiredByLabel, askOnlyMandatory } from "./leaveblank.mjs";
+import { basisAnswer } from "./basis.mjs";
+import { employmentAnswer } from "./employmentrows.mjs";
 import { withResumeLinkedin } from "./linkedinlink.mjs";
 import { login, memberActAs, ownerRound, signInEmail } from "./enginecreds.mjs";
 import { sendsReviewBand, storedReviewChoice } from "./reviewband.mjs";
@@ -116,7 +119,7 @@ import { sharedLine } from "./sharedintel.mjs"; // NEXUS 3: counts only
 import { provisionRound } from "./provision.mjs";
 import { sealKeys, sealPasswordsIn, openPasswordsIn } from "./sealed.mjs";
 import { isCoverLetter, writeCoverLetter } from "./coverletter.mjs";
-import { writeAnswer as writeProse, standsUp } from "./prose.mjs";
+import { writeAnswer as writeProse, standsUp, classifyQuestion } from "./prose.mjs";
 import { jobKey } from "./samejob.mjs";
 import { claimPages, stableOrder, pageWindow, passTally, nothingTriedTail } from "./claimpage.mjs";
 import { frameGoneOutcome } from "./framegone.mjs";
@@ -1653,6 +1656,12 @@ function fieldValue(label, p) {
   // wording (how heard, a start date, pay, notice, a signature, years) keep `has`.
   const head = fieldWords(label);
   const field = (_l, ...needles) => has(head, ...needles);
+  // An employment section's own rows (employmentrows.mjs, 5 Dec 2026): "start-date-month-0" is the first job's start
+  // month from the work history, never the person's availability.
+  {
+    const emp = employmentAnswer(label, ROLE_ROWS);
+    if (emp !== undefined) return emp ?? undefined;
+  }
   if (field(label, "first name", "given name", "forename")) return p.first_name;
   if (field(label, "last name", "surname", "family name")) return p.last_name;
   if (field(label, "preferred name", "nickname")) return p.preferred_name || p.first_name;
@@ -11883,6 +11892,38 @@ async function readPosting(page, job) {
   }).catch(() => {});
 }
 
+/**
+ * The form's boxes as the person reads them, each with whether the form marks it mandatory (its own required marks,
+ * its label's star or "(required)", a group's question's): what leaveblank.mjs askOnlyMandatory sorts by. Visible
+ * boxes only; at most 120.
+ */
+async function boxesByNeed(form) {
+  const out = [];
+  for (const el of (await form.$$("input, select, textarea")).slice(0, 120)) {
+    try {
+      const type = (await el.getAttribute("type")) || "";
+      if (["hidden", "submit", "button", "image", "reset", "file"].includes(type)) continue;
+      if (!(await el.isVisible().catch(() => false))) continue;
+      const label = String((await el.evaluate(readLabel).catch(() => "")) || "");
+      const group = type === "radio" || type === "checkbox" ? String((await el.evaluate(readGroupQuestion).catch(() => null))?.ask ?? "") : "";
+      const marked = (await el.getAttribute("required")) !== null || (await el.getAttribute("aria-required")) === "true";
+      const mandatory = marked || requiredByLabel(label) || (group ? requiredByLabel(group) : false);
+      if (label) out.push({ label, mandatory });
+      if (group) out.push({ label: group, mandatory });
+    } catch {
+      /* a box that cannot be read is no evidence either way */
+    }
+  }
+  return out;
+}
+
+/** Whether the form requires this box: its own required marks, or its label's (leaveblank.mjs requiredByLabel). */
+async function boxRequired(el, label) {
+  const req = await el.getAttribute("required").catch(() => null);
+  const aria = await el.getAttribute("aria-required").catch(() => null);
+  return req !== null || aria === "true" || requiredByLabel(label);
+}
+
 /** The profile as one posting's answers read it: marked with the posting's place where that is outside the United States (screening.mjs aboutUS), and with its employer (factgate.mjs statementAnswer). */
 function forPosting(profile, job) {
   const elsewhere = postingCountry(job?.location);
@@ -14301,9 +14342,17 @@ async function applyToJobOnce(context, job, profile, answers) {
           // questions that otherwise stall an application, and asking a human
           // to fill them in is the thing this system exists to avoid.
           const maxLen = Number(await el.getAttribute("maxlength").catch(() => null)) || null;
-          const looksOpenEnded = tag === "TEXTAREA" || (maxLen && maxLen >= 200);
+          // 5 Dec 2026: a single-line box that asks a written question ("Why are you leaving your current position?",
+          // "Please share what interests you about this opportunity") is answered in writing too; on many forms these
+          // are not text areas, and ~25 a night stopped on them empty. A box for one fact, or a question of no clear
+          // kind, is not (prose.mjs classifyQuestion).
+          const writtenAsk = tag === "INPUT" && ["", "text"].includes(String((await el.getAttribute("type").catch(() => "")) ?? "").toLowerCase()) && (!maxLen || maxLen >= 80) && !oneFactBox(label) && !["generic", undefined].includes(classifyQuestion(label)?.intent);
+          const looksOpenEnded = tag === "TEXTAREA" || (maxLen && maxLen >= 200) || writtenAsk;
 
           if (looksOpenEnded) {
+            // Owner rule (leaveblank.mjs): an open-ended box the form does not mark mandatory is written only from what
+            // the program composes itself; no free model is asked for it, and where nothing is composed it stays blank.
+            const optionalBox = LEAVE_BLANK && !(await boxRequired(el, label));
             // The model is the better writer where it is available, and it is
             // not always available: the key can be absent and the daily quota
             // runs out. The whole block used to be gated on the key existing,
@@ -14335,10 +14384,11 @@ async function applyToJobOnce(context, job, profile, answers) {
             // sized to the box; a free model only polishes it where one has
             // allowance, and its polish is held to the same checks.
             const proseKnow = { profile, roles: ROLE_ROWS, search: KNOW.search, confirmed: CONFIRMED_QUALS };
-            const inHouse = oneFact ? null : await Promise.resolve(writeProse({ question: label, posting: job, knowledge: proseKnow, limits: { maxChars: maxLen, model: Boolean(process.env.GEMINI_API_KEY) && !modelSpent() } })).catch(() => null);
+            const inHouse = oneFact ? null : await Promise.resolve(writeProse({ question: label, posting: job, knowledge: proseKnow, limits: { maxChars: maxLen, model: Boolean(process.env.GEMINI_API_KEY) && !modelSpent() && !optionalBox } })).catch(() => null);
             if (inHouse) used(inHouse.method === "model" ? "open-ended answer written in-house, polished by a free model" : "open-ended answer written in-house");
-            if (process.env.GEMINI_API_KEY && !oneFact && !inHouse) askedNoting(label);
-            const written = process.env.GEMINI_API_KEY && !oneFact && !inHouse
+            if (process.env.GEMINI_API_KEY && !oneFact && !inHouse && !optionalBox) askedNoting(label);
+            if (optionalBox && !inHouse) used("optional open-ended box: no model asked (owner rule)");
+            const written = process.env.GEMINI_API_KEY && !oneFact && !inHouse && !optionalBox
               ? await (used("model asked for an answer"), generateAnswer)({
                   question: label,
                   job,
@@ -14396,6 +14446,30 @@ async function applyToJobOnce(context, job, profile, answers) {
               if (written?.cacheable && answer === written.answer) {
                 await saveGeneratedAnswer(label, written.answer, tag === "TEXTAREA" ? "longtext" : "text");
               }
+              continue;
+            }
+          }
+
+          // Owner rule (basis.mjs, 5 Dec 2026): a mandatory question asked in words that nothing above could answer
+          // gets the owner's base answer, tailored to this posting and this person's record, instead of stopping the
+          // application or going to the person's Questions page. Never for a fact only the person has.
+          if (LEAVE_BLANK && (tag === "TEXTAREA" || (tag === "INPUT" && ["", "text"].includes(String((await el.getAttribute("type").catch(() => "")) ?? "").toLowerCase()))) && (await boxRequired(el, label))) {
+            const limit = Number(await el.getAttribute("maxlength").catch(() => null)) || null;
+            const knowB = { profile, roles: ROLE_ROWS, search: KNOW.search, confirmed: CONFIRMED_QUALS };
+            let passage = "";
+            try {
+              passage = String((await Promise.resolve(writeProse({ question: "Tell us about yourself.", posting: job, knowledge: knowB, limits: { maxChars: 400, model: false } })))?.text ?? "");
+            } catch {
+              passage = "";
+            }
+            const base = basisAnswer({ question: label, role: job?.title ?? "", company: job?.company ?? "", tailored: passage, maxChars: limit, multiline: tag === "TEXTAREA", seed: `${profile?.full_name ?? ""}|${job?.company ?? ""}|${job?.title ?? ""}` });
+            const sound = (t) => t && writtenSound(t, { resume: [job.tailored_resume, profile.resume_text].filter(Boolean).join("\n"), job, maxLength: limit });
+            const plain = base && !sound(base.text) ? basisAnswer({ question: label, role: job?.title ?? "", company: job?.company ?? "", tailored: "", maxChars: limit, multiline: tag === "TEXTAREA", seed: `${profile?.full_name ?? ""}|${job?.company ?? ""}|${job?.title ?? ""}` }) : null;
+            const text = base && sound(base.text) ? base.text : plain && sound(plain.text) ? plain.text : null;
+            if (text && (await fillField(el, text, label))) {
+              filled++;
+              used(`written question answered from the owner's base answer (${base.family}), tailored`);
+              console.log(`    base answer (${base.family}) for "${label.slice(0, 40)}"`);
               continue;
             }
           }
@@ -14871,6 +14945,17 @@ async function applyToJobOnce(context, job, profile, answers) {
     if (hidden.length) console.log(`    skipped as invisible: ${JSON.stringify(hidden)}`);
     if (unanswered.length) console.log(`    required but no answer: ${JSON.stringify(unanswered)}`);
 
+    // Owner rule (leaveblank.mjs): a question nothing on file answers whose box the form shows as optional is left
+    // blank and never handed to the person; one marked mandatory, or not told apart, is asked as before.
+    if (unknown.length && LEAVE_BLANK) {
+      const boxes = await boxesByNeed(form).catch(() => []);
+      const { keep, skipped } = askOnlyMandatory(unknown, boxes);
+      if (skipped.length) {
+        used("optional question nothing on file answers, left blank and not asked (owner rule)", skipped.length);
+        console.log(`    ${skipped.length} optional question(s) with no answer on file left blank, not asked (owner rule)`);
+        unknown.splice(0, unknown.length, ...keep);
+      }
+    }
     if (unknown.length) await recordUnknowns(unknown, job.id);
 
     // Oracle draws its address boxes after the country is chosen, which is
