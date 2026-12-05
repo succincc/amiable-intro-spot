@@ -141,6 +141,8 @@ for (const fn of ["admin_overview", "engine_members", "storage_usage", "storage_
 }
 const mrst = await call(MEMBER, "POST", "/rpc/admin_reset_workspace", { p_user: OTHER });
 expect(mrst.status >= 400, "member token reset another person's workspace");
+const mrst2 = await call(MEMBER, "POST", "/rpc/admin_reset_member", { p_user: OTHER });
+expect(mrst2.status >= 400, "member token reset another person's account");
 const mlist = await call(MEMBER, "GET", `/members?select=user_id&user_id=neq.${MEMBER}`);
 expect(rows(mlist) === 0, "member token read the list of other people");
 const mappr = await call(MEMBER, "PATCH", `/members?user_id=eq.${PENDING}`, { status: "approved" });

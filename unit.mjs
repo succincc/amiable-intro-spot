@@ -16328,5 +16328,48 @@ if (process.features?.typescript) {
     say("Do you have relatives working here?", { ...profile, standing_answers: { relative_employers: { value: "Pathward", at: "2026-12-05T00:00:00Z" } } }),
   ], [tim.map(() => "No"), 0, tim.map(() => "No"), "Neither", "No, I do not", null, "N/A", "N/A", null, null]);
 }
+
+{
+  // Reset to new (owner, 5 Dec 2026): the owner only, never an owner's account; every posting sent or perhaps sent is
+  // remembered for good BEFORE anything is deleted (never applied to twice); the approval, the archive's fingerprints
+  // and the employer portal accounts are kept; the starting rows made again; the login and files are not the
+  // database's to touch. The panel calls it through one owner-only server function, never directly.
+  const require_fs = await import("node:fs");
+  const { readFileSync } = require_fs;
+  const read = (f) => readFileSync(new URL(f, import.meta.url), "utf8");
+  const mig = read("./supabase/migrations/20261216110000_member_reset.sql");
+  const code = mig.replace(/^--.*$/gm, "");
+  const fn = read("./src/lib/members.functions.ts");
+  const admin = read("./src/routes/_authenticated/admin.tsx");
+  const at = (re) => code.search(re);
+  check("reset to new: owner only, fingerprints first, the approval and portal accounts kept, starting rows made again, one server function", [
+    /set lock_timeout/.test(code), /security definer/.test(code) && /set search_path = public/.test(code),
+    /if not coalesce\(public\.is_app_owner\(\), false\) then\s+raise exception 'owner only'/.test(code), /an owner is never reset/.test(code), /not a member/.test(code),
+    at(/insert into public\.posting_seen/) > 0 && at(/insert into public\.posting_seen/) < at(/delete from public\.[a-z_]+ where user_id = p_user/),
+    /'archived'/.test(code) && /submitted_at/.test(code) && /send_hold/.test(code) && /'unconfirmed', 'interrupted'/.test(code),
+    // Every table with a user_id (the baseline schema and every migration) is wiped by name or kept on purpose.
+    (() => {
+      const KEEP = ["members", "app_owner", "archive_ledger", "archive_stubs", "site_accounts", "posting_seen"];
+      const wiped = new Set([...code.matchAll(/delete from public\.([a-z_]+) where user_id = p_user/g)].map((m) => m[1]));
+      const schema = JSON.parse(read("./supabase/baseline/schema.json"));
+      const tables = new Set(Object.entries(schema.tables).filter(([, t]) => (t.columns ?? []).some((c) => c.name === "user_id")).map(([n]) => n));
+      const { readdirSync } = require_fs;
+      for (const f of readdirSync(new URL("./supabase/migrations/", import.meta.url)).filter((x) => x.endsWith(".sql"))) {
+        const sql = read(`./supabase/migrations/${f}`).replace(/--[^\n]*/g, "");
+        for (const m of sql.matchAll(/create table (?:if not exists )?(?:public\.)?([a-z_]+)\s*\(([\s\S]*?)\n\);/gi)) if (/\buser_id\b/.test(m[2])) tables.add(m[1]);
+        for (const m of sql.matchAll(/alter table (?:only )?(?:if exists )?(?:public\.)?([a-z_]+)\s+add column (?:if not exists )?user_id\b/gi)) tables.add(m[1]);
+      }
+      const missing = [...tables].filter((t) => !wiped.has(t) && !KEEP.includes(t)).sort();
+      const stray = [...wiped].filter((t) => !tables.has(t)).sort();
+      return missing.length === 0 && stray.length === 0 && wiped.size >= 40 ? true : { missing, stray, wiped: wiped.size };
+    })(),
+    /perform public\.make_workspace\(p_user\)/.test(code), /revoke all on function public\.admin_reset_member\(uuid\) from public, anon/.test(code),
+    !/grant[^;]*\banon\b/i.test(code) && !/auth\.users/.test(code) && !/delete from auth\./.test(code),
+    /perform public\.admin_reset_member\(p_user\)/.test(code),
+    /export const resetMember/.test(fn) && /rpc\("is_app_owner"\)/.test(fn.slice(fn.indexOf("export const resetMember"))) && /id === context\.userId/.test(fn.slice(fn.indexOf("export const resetMember"))),
+    /removePersonFiles\(supabaseAdmin, id, \["artifacts", "support"\]\)/.test(fn),
+    /useServerFn\(resetMember\)/.test(admin) && !/rpc\("admin_reset_workspace"/.test(admin),
+  ], [true, true, true, true, true, true, true, true, true, true, true, true, true, true, true]);
+}
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

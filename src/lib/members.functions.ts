@@ -1,6 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import { removalRefusal, removeLeftovers } from "./memberremoval";
+import { isPersonId, removalRefusal, removeLeftovers } from "./memberremoval";
 
 // Only the app owner removes a person, and never themselves. The login is
 // deleted with the service key (which never leaves this server function);
@@ -54,6 +54,45 @@ export const removeMember = createServerFn({ method: "POST" })
         message: `The login is removed; some of the person's records could not be: ${failed.join(", ")}. Nobody signed in can read them; remove the person again to finish.`,
       };
     return { ok: true as const };
+  });
+
+// Back to the day the person was approved (owner, 5 Dec 2026): everything on the account is wiped but the login and
+// the approval, and the person goes through onboarding again. Owner only; never the owner's own account. The rows go
+// in one transaction in the database, as the owner (admin_reset_member, migration 20261216110000: every posting
+// applied to, or perhaps sent, remembered for good first, so no employer gets the same application twice); then the
+// person's files, with the server's key (the owner's login only reads members' files). Counts only come back.
+export const resetMember = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: { user_id: string }) => d)
+  .handler(async ({ context, data }) => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const sb = context.supabase as any;
+    const { data: owner, error } = await sb.rpc("is_app_owner");
+    if (error || owner !== true)
+      return { ok: false as const, message: "Only the owner can do this." };
+    const id = String(data?.user_id ?? "");
+    if (!isPersonId(id) || id === context.userId)
+      return { ok: false as const, message: "Not an account that can be reset." };
+    const { data: done, error: failed } = await sb.rpc("admin_reset_member", { p_user: id });
+    if (failed) {
+      const m = String(failed.message ?? failed);
+      return {
+        ok: false as const,
+        message: /admin_reset_member|schema cache|does not exist/i.test(m)
+          ? "The reset is not switched on yet: apply migration 20261216110000_member_reset.sql."
+          : `Nothing was reset: ${m.slice(0, 160)}`,
+      };
+    }
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { removePersonFiles } = await import("@/lib/memberpurge.server");
+    const files = await removePersonFiles(supabaseAdmin, id, ["artifacts", "support"]);
+    const remembered = Number((done as { remembered?: unknown } | null)?.remembered ?? 0) || 0;
+    if (files.problems.length)
+      return {
+        ok: false as const,
+        message: `The account is reset; some of their files could not be removed (${files.problems.join("; ")}). Reset again to finish.`,
+      };
+    return { ok: true as const, remembered, files: files.files };
   });
 
 // The owner's answer to a request, and the login following it at once

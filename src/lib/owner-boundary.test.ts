@@ -49,8 +49,9 @@ describe("the panel never hands the owner's session another person's rows", () =
   it("the owner's page reads the list of people, the overview's accounts and counts, and nothing else of anybody's", () => {
     const admin = noComments(all.find((f) => f.path === "routes/_authenticated/admin.tsx")!.text);
     expect([...new Set([...admin.matchAll(/\.from\("([a-z_]+)"/g)].map((m) => m[1]))]).toEqual(["members"]);
-    expect([...new Set([...admin.matchAll(/\.rpc\("([a-z_]+)"/g)].map((m) => m[1]))].sort()).toEqual(["admin_overview", "admin_reset_workspace"]);
-    expect([...new Set([...admin.matchAll(/useServerFn\(([A-Za-z]+)\)/g)].map((m) => m[1]))].sort()).toEqual(["decideMember", "provisionReport", "removeMember"]);
+    expect([...new Set([...admin.matchAll(/\.rpc\("([a-z_]+)"/g)].map((m) => m[1]))].sort()).toEqual(["admin_overview"]);
+    // The reset (owner, 5 Dec 2026) is a server function: admin_reset_member in the database, counts only back.
+    expect([...new Set([...admin.matchAll(/useServerFn\(([A-Za-z]+)\)/g)].map((m) => m[1]))].sort()).toEqual(["decideMember", "provisionReport", "removeMember", "resetMember"]);
     expect(admin).not.toMatch(/\.storage\b|archive_rows|resume_text|refresh_token|password/);
   });
 

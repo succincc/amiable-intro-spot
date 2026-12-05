@@ -8,7 +8,7 @@ import { BetaReportsCard } from "@/components/mission-control/beta-reports-card"
 import { QueueWatchCard } from "@/components/mission-control/queue-watch-card";
 import { supabase } from "@/integrations/supabase/client";
 import { FILTERS, ago, missing, narrow, totals, type Filter, type Person, type Sort } from "@/lib/admin";
-import { decideMember, removeMember } from "@/lib/members.functions";
+import { decideMember, removeMember, resetMember } from "@/lib/members.functions";
 import { provisionReport } from "@/lib/provision.functions";
 import type { ProviderState } from "@/lib/provision";
 
@@ -105,6 +105,7 @@ function AiCapacityCard() {
 function Admin() {
   const qc = useQueryClient();
   const remove = useServerFn(removeMember);
+  const reset = useServerFn(resetMember);
   const decideRequest = useServerFn(decideMember);
   const [filter, setFilter] = useState<Filter>("all");
   const [sort, setSort] = useState<Sort>("newest");
@@ -281,10 +282,9 @@ function Admin() {
                       {p.status !== "approved" ? <Btn variant="primary" disabled={busy === p.user_id} onClick={() => void decide(p, "approved")}>approve</Btn> : null}
                       {p.status !== "denied" ? <Btn disabled={busy === p.user_id} onClick={() => void decide(p, "denied")}>{p.status === "approved" ? "suspend" : "deny"}</Btn> : null}
                       {p.status === "approved" ? <Btn disabled={busy === p.user_id} onClick={() => {
-                        if (!window.confirm(`Empty ${p.email}'s workspace? Their profile, resume, jobs, applications, answers, mail and connected accounts are deleted. Their login, name and email stay. This cannot be undone.`)) return;
-                        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                        void act(p.user_id, () => (supabase as any).rpc("admin_reset_workspace", { p_user: p.user_id }));
-                      }}>full reset</Btn> : null}
+                        if (!window.confirm(`Reset ${p.email} to the day they were approved?\n\nEverything on the account is wiped: profile, resume, onboarding, jobs and applications, answers, mail, connected accounts and files. They keep their login and approval and go through onboarding again.\n\nJobs they already applied to are remembered out of sight, so ApplyNow never applies to the same job twice. This cannot be undone.`)) return;
+                        void act(p.user_id, async () => { const r = await reset({ data: { user_id: p.user_id } }); return r.ok ? undefined : { error: { message: r.message } }; });
+                      }}>reset to new</Btn> : null}
                       <Btn disabled={busy === p.user_id} onClick={() => {
                         if (!window.confirm(`Remove ${p.email} altogether? Their login and everything in their workspace are deleted and cannot be brought back.`)) return;
                         void act(p.user_id, async () => { const r = await remove({ data: { user_id: p.user_id } }); return r.ok ? undefined : { error: { message: r.message } }; });

@@ -667,7 +667,7 @@ stays where it is, restyled. "Move" = same control and backend, new place.
 | `/jobs` | text / score / miles filters, sort, status chips, row details, `ReconsiderControl`, skip, open, block, paging | `jobs` (`*, full_description`), `search_config.exclude_companies` | Keep, linked from Advanced; fix 13.3 |
 | `/answers` | tabs, search, option buttons, save, delete | `answers` | Keep, linked from Advanced; fix 13.1 |
 | `/practice` | job picker, speak, hear again, next, timer, run again | `jobs`, `profile`, the browser's speech | Keep |
-| `/admin` | filters, sort, search, approve, deny/suspend, rename, full reset, remove | `admin_overview()` (rpc), `members`, `admin_reset_workspace(p_user)` (rpc), `removeMember({ user_id })` | Keep |
+| `/admin` | filters, sort, search, approve, deny/suspend, rename, reset to new, remove | `admin_overview()` (rpc), `members`, `resetMember({ user_id })`, `removeMember({ user_id })` | Keep |
 | `/` | sign in, ask to be let in | `supabase.auth.signInWithPassword`, `POST /api/public/access/request`, `standing()` | Keep |
 | Shell | nav, unread badge, agent indicator, sign out | `v_email_stats`, `agent`, `answers` count | Keep the nav and badge; remove the agent indicator and the answers count (section 2) |
 
@@ -723,6 +723,7 @@ stays where it is, restyled. "Move" = same control and backend, new place.
 | `callingStatus`, `saveCallingKeys`, `clearCallingKeys` | `@/lib/calling.functions` | none; the five keys and `call_jurisdiction`; none | `{ ok, voice, voiceId, phone, number, jurisdiction }`; `{ ok, saved }`; `{ ok }` |
 | `searchTowns`, `zipsFor` | `@/lib/places.functions` | `{ q }`; `{ city, state }` | lists of places and postal codes |
 | `removeMember` | `@/lib/members.functions` | `{ user_id }` (owner only) | `{ ok, message? }` |
+| `resetMember` | `@/lib/members.functions` | `{ user_id }` (owner only; never the owner's own account) | `{ ok, remembered?, files?, message? }` |
 | `decideMember` | `@/lib/members.functions` | `{ user_id, status: "approved" \| "denied" }` (owner only) | `{ ok, message? }` |
 | `syncAccessHolds` | `@/lib/members.functions` | none (owner only) | `{ ok, held, released, failed, message? }` |
 | `provisionReport` | `@/lib/provision.functions` | none (owner only) | `{ ok: true, report: { providers: [{ name, state, perDay, docs }], poolPerDay, activePeople, sharePerPerson, peopleWithOwnKey, capacity, estimatedCostUsd: 0 } }` or `{ ok: false, message }`; never a key |

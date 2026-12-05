@@ -50,6 +50,35 @@ async function filesUnder(
   return out;
 }
 
+/**
+ * The person's files removed, in every place of FILE_PLACES or only the buckets named (a reset keeps the yearly
+ * archive, whose ledger it keeps). `admin` is the server's own client. Counts and problems only.
+ */
+export async function removePersonFiles(
+  admin: any,
+  id: string,
+  buckets: string[] | null = null,
+): Promise<{ files: number; problems: string[] }> {
+  const out = { files: 0, problems: [] as string[] };
+  if (!admin?.storage) return out;
+  for (const [bucket, folder] of FILE_PLACES(id)) {
+    if (buckets && !buckets.includes(bucket)) continue;
+    try {
+      const files = await filesUnder(admin.storage, bucket, folder);
+      for (let i = 0; i < files.length; i += 100) {
+        const { error } = await admin.storage.from(bucket).remove(files.slice(i, i + 100));
+        if (error) throw new Error(`${bucket}: ${String(error.message ?? error).slice(0, 120)}`);
+      }
+      out.files += files.length;
+    } catch (e) {
+      // A bucket that does not exist holds nothing of the person.
+      if (!/not found|does not exist/i.test(String((e as Error).message)))
+        out.problems.push(String((e as Error).message));
+    }
+  }
+  return out;
+}
+
 export type PurgeResult = {
   ok: boolean;
   rows: Record<string, number>;
@@ -73,22 +102,9 @@ export async function purgePerson(
       out.problems.push(`${t}: ${String(error.message ?? error).slice(0, 120)}`);
     else out.rows[t] = count ?? 0;
   }
-  if (admin.storage) {
-    for (const [bucket, folder] of FILE_PLACES(id)) {
-      try {
-        const files = await filesUnder(admin.storage, bucket, folder);
-        for (let i = 0; i < files.length; i += 100) {
-          const { error } = await admin.storage.from(bucket).remove(files.slice(i, i + 100));
-          if (error) throw new Error(`${bucket}: ${String(error.message ?? error).slice(0, 120)}`);
-        }
-        out.files += files.length;
-      } catch (e) {
-        // A bucket that does not exist holds nothing of the person.
-        if (!/not found|does not exist/i.test(String((e as Error).message)))
-          out.problems.push(String((e as Error).message));
-      }
-    }
-  }
+  const f = await removePersonFiles(admin, id);
+  out.files += f.files;
+  out.problems.push(...f.problems);
   // Rows and files that could not be removed: the login stays, so the owner can try again.
   if (out.problems.length) return out;
   const gone = await deleteLogin(id);
