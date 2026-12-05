@@ -80,16 +80,25 @@ export async function loadProfile(supabase: Db) {
   return (p ?? null) as Record<string, unknown> | null;
 }
 
+/**
+ * The newest parked postings, at most PARKED_READ (Tim, 5 Dec: the questions step did not load, and every page's
+ * shell rebuilt the review each minute from every parked posting). The questions are the same; only the count each
+ * answer would free stops at this many. Nothing the engine reads changes.
+ */
+export const PARKED_READ = 2000;
 export async function loadParked(supabase: Db) {
-  return pages<WaitingJob>((from) =>
-    supabase
-      .from("jobs")
-      .select("id,company,last_error,status,help_reason,applied_at,confirm_state")
-      .eq("status", "needs_help")
-      .eq("help_reason", "incomplete")
-      .is("applied_at", null)
-      .order("id", { ascending: true })
-      .range(from, from + 999),
+  return pages<WaitingJob>(
+    (from) =>
+      supabase
+        .from("jobs")
+        .select("id,company,last_error,status,help_reason,applied_at,confirm_state")
+        .eq("status", "needs_help")
+        .eq("help_reason", "incomplete")
+        .is("applied_at", null)
+        .order("updated_at", { ascending: false })
+        .order("id", { ascending: true })
+        .range(from, from + 999),
+    PARKED_READ,
   );
 }
 

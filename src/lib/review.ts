@@ -1179,3 +1179,21 @@ export function reviewValue(
   if (!c.ok) return c;
   return { ok: true, value: c.value, same: item.onFile !== null && c.value === item.onFile };
 }
+
+/**
+ * The facts not yet the person's own (unverified or missing), exactly as buildReview classes them: the facts depend
+ * on the profile and the marks only, so onboarding reads these two and not the whole review (jobs, answers,
+ * employers, the questionnaire), which it was reading on every Continue. Pure.
+ */
+export function openFactNames(
+  profile: Record<string, unknown> | null,
+  marks: Mark[],
+  now: Date = new Date(),
+): string[] {
+  const out: string[] = [];
+  for (const f of [...FACT_ORDER, ...OWN_FACTS]) {
+    const cls = factClass(f, profile, marks, now).cls;
+    if (cls === "unverified" || cls === "missing") out.push(f);
+  }
+  return out;
+}

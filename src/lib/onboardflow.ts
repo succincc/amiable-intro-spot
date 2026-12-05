@@ -362,9 +362,26 @@ export function patchFor(
 }
 
 /** What a step shows already filled in, from what is on the record (never a protected answer). */
+/**
+ * Years of work from the work history (Tim, 5 Dec: "first job 2020 to now 2026, even in different roles, is 6
+ * years"): from the earliest start year on record to this year; null without a dated role. Pure.
+ */
+export function yearsFromHistory(
+  roles: Array<{ start_date?: unknown }> | null | undefined,
+  now: Date = new Date(),
+): number | null {
+  const years = (roles ?? [])
+    .map((r) => Number((String(r?.start_date ?? "").match(/\b(19[5-9]\d|20\d\d)\b/) ?? [])[1]))
+    .filter((y) => Number.isFinite(y) && y <= now.getFullYear());
+  if (!years.length) return null;
+  return Math.max(0, now.getFullYear() - Math.min(...years));
+}
+
 export function prefill(
   profile: Record<string, unknown> | null,
   search: Record<string, unknown> | null,
+  history: Array<{ start_date?: unknown }> | null = null,
+  now: Date = new Date(),
 ): Partial<Record<StepId, Record<string, unknown>>> {
   const pick = (src: Record<string, unknown> | null, keys: string[] = []) =>
     Object.fromEntries(
@@ -376,7 +393,12 @@ export function prefill(
     );
   const out: Partial<Record<StepId, Record<string, unknown>>> = {};
   for (const s of STEPS) {
-    const v = { ...pick(profile, s.profile), ...pick(search, s.search) };
+    const v: Record<string, unknown> = { ...pick(profile, s.profile), ...pick(search, s.search) };
+    // Years of experience from the work history where the person has not said.
+    if (s.profile?.includes("years_experience") && v["years_experience"] === undefined) {
+      const y = yearsFromHistory(history, now);
+      if (y !== null) v["years_experience"] = y;
+    }
     if (Object.keys(v).length) out[s.id] = v;
   }
   return out;

@@ -6,7 +6,8 @@ import { OnboardingRedirect } from "@/components/onboarding/onboarding-redirect"
 import { FirstLoginIntro } from "@/components/onboarding/first-login-intro";
 import { Button } from "@/components/ui/button";
 import { supabase } from "@/integrations/supabase/client";
-import { standing, standingMessage } from "@/lib/access";
+import { CHECK_MS, standing, standingMessage } from "@/lib/access";
+import { Loader2 } from "lucide-react";
 
 // The door is checked in full when the panel is opened (a typed address, a
 // reload, a new tab: this module starts empty) and again after ADMITTED_FOR.
@@ -46,7 +47,7 @@ export const Route = createFileRoute("/_authenticated")({
     // they come in. Until the database can do that, an approved person has
     // a login and nothing behind it, and is told so.
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const made = await (supabase as any).rpc("ensure_workspace");
+    const made = await (supabase as any).rpc("ensure_workspace").abortSignal(AbortSignal.timeout(CHECK_MS));
     const ready = !made.error && made.data === "ready";
     const context = { user: data.user, access, ready };
     // Only a full welcome is reused; "not ready yet" is asked again on the next page.
@@ -56,7 +57,21 @@ export const Route = createFileRoute("/_authenticated")({
     return context;
   },
   component: AuthenticatedLayout,
+  // While the door is checked: the wordmark and a word, never an empty page (Tim, 5 Dec).
+  pendingComponent: Opening,
+  pendingMs: 300,
 });
+
+function Opening() {
+  return (
+    <main className="flex min-h-dvh flex-col items-center justify-center gap-6 px-4" aria-busy="true">
+      <Wordmark size="lg" />
+      <p className="flex items-center gap-2 text-sm text-muted-foreground">
+        <Loader2 className="size-4 animate-spin motion-reduce:animate-none" aria-hidden /> Opening ApplyNow…
+      </p>
+    </main>
+  );
+}
 
 function AuthenticatedLayout() {
   const { access, ready } = Route.useRouteContext();

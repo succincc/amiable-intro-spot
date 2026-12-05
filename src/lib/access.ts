@@ -11,10 +11,17 @@ import { supabase } from "@/integrations/supabase/client";
 export type Standing = "owner" | "approved" | "pending" | "denied" | "unknown";
 
 /** Where the signed-in person stands. Files their request the first time it is asked. */
+/** How long an access check may take before the person is told it is unavailable. */
+export const CHECK_MS = 12_000;
+
 export async function standing(fullName = ""): Promise<Standing> {
   // request_access is newer than the generated types.
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const { data, error } = await (supabase as any).rpc("request_access", { p_full_name: fullName });
+  // At most 12 s (Tim, 5 Dec: the panel stood blank for minutes while the database was slow): past that the person
+  // is told the check is unavailable and may try again, never left looking at an empty page.
+  const { data, error } = await (supabase as any)
+    .rpc("request_access", { p_full_name: fullName })
+    .abortSignal(AbortSignal.timeout(CHECK_MS));
   if (error) return "unknown";
   return data === "owner" || data === "approved" || data === "pending" || data === "denied" ? data : "unknown";
 }

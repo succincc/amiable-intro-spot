@@ -335,3 +335,17 @@ describe("Home's setup list: each item's exact fix, never a generic Settings pag
     }
   });
 });
+
+import { yearsFromHistory, prefill as prefillYears } from "./onboardflow";
+describe("years of experience from the work history", () => {
+  const now = new Date("2026-12-05T12:00:00Z");
+  it("counts from the first start year to now, whatever the roles", () => {
+    expect(yearsFromHistory([{ start_date: "2022" }, { start_date: "Jul 2020" }, { start_date: "2024-03" }], now)).toBe(6);
+    expect(yearsFromHistory([], now)).toBeNull();
+    expect(yearsFromHistory([{ start_date: "" }, { start_date: "Present" }], now)).toBeNull();
+  });
+  it("prefills only where the person has not said", () => {
+    expect(prefillYears({}, null, [{ start_date: "2020" }], now).background?.["years_experience"]).toBe(6);
+    expect(prefillYears({ years_experience: 3 }, null, [{ start_date: "2020" }], now).background?.["years_experience"]).toBe(3);
+  });
+});

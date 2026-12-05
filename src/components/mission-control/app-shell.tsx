@@ -62,14 +62,15 @@ export function AppShell({
   const journey = useQuery({
     queryKey: ["journey"],
     queryFn: () => loadJourney(),
-    refetchInterval: 60_000,
+    // Every two minutes (it rebuilds the person's review); a hidden tab does not ask at all.
+    refetchInterval: 120_000,
     refetchOnWindowFocus: true,
     staleTime: 15_000,
   });
   const activity = useQuery({
     queryKey: ["activity"],
     queryFn: () => loadActivity({ data: { days: 14, limit: 100 } }),
-    refetchInterval: 60_000,
+    refetchInterval: 120_000,
     refetchOnWindowFocus: true,
     staleTime: 15_000,
   });

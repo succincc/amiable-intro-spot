@@ -67,9 +67,19 @@ async function facts(db: Db) {
     .select("titles,employment_types,radius_miles,include_remote,remote_only")
     .eq("id", 1)
     .maybeSingle();
+  // The work history's start dates, for the years of experience where the person has not said (prefill).
+  // Never in the way: without the table (or the read), there is simply no suggestion.
+  let history: unknown[] = [];
+  try {
+    const r = await db.from("experience").select("start_date").limit(60);
+    history = (r?.data ?? []) as unknown[];
+  } catch {
+    history = [];
+  }
   return {
     profile: (profile ?? null) as Record<string, unknown> | null,
     search: (search ?? null) as Record<string, unknown> | null,
+    history: (history ?? []) as Array<{ start_date?: unknown }>,
   };
 }
 
@@ -77,13 +87,14 @@ async function facts(db: Db) {
 async function openFoundation(db: Db | null): Promise<string[]> {
   if (!db) return [];
   try {
-    const { loadReview } = await import("@/lib/review.server");
-    const { review } = await loadReview(db);
-    const out: string[] = [];
-    for (const [k, v] of Object.entries((review.facts ?? {}) as Record<string, unknown>)) {
-      // "verified" (the person's own) and "derived" (implied by what they said) are settled.
-      if (v === "unverified" || v === "missing") out.push(k);
-    }
+    // The facts only (profile and marks): the same classes as the whole review's, without reading every parked
+    // posting, answer and employer on each step (Tim, 5 Dec: Continue was slow).
+    const [{ loadProfile, loadMarks }, { openFactNames }] = await Promise.all([
+      import("@/lib/review.server"),
+      import("@/lib/review"),
+    ]);
+    const [profile, marks] = await Promise.all([loadProfile(db), loadMarks(db)]);
+    const out: string[] = openFactNames(profile, marks.marks);
     // Question Zero 2.0: the same one-time facts as "Confirm these once" (the pass's, and the universal ones a new
     // member confirms before any pass), by their ask, most applications released first.
     try {
@@ -205,7 +216,7 @@ function view(
     current: state.step,
     completedAt: state.completedAt,
     introSeen,
-    prefill: prefill(w.f.profile, w.f.search) as Record<string, Record<string, PrefillValue>>,
+    prefill: prefill(w.f.profile, w.f.search, w.f.history) as Record<string, Record<string, PrefillValue>>,
     foundationOpen: w.open,
   };
 }
