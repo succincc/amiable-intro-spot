@@ -7,6 +7,7 @@ import { CheckCircle2, ChevronLeft, Loader2 } from "lucide-react";
 import { FLOW_KEY, LATER_KEY } from "./flow-keys";
 import { AddressFields } from "./address-fields";
 import { PayFields } from "./pay-fields";
+import { OutreachChoice } from "./outreach-choice";
 import { GmailStep, useGmailConnect, useGmailConnection } from "./gmail-step";
 import { BACKDROP, GLASS, HEADLINE, PRIMARY, STEP_IN, TILE, TILE_OFF, TILE_ON } from "./look";
 import { useWorkAuth, workAuthAnswered, WorkAuthStep } from "./work-auth-step";
@@ -748,7 +749,12 @@ function StepBody({
         </div>
       );
     case "gmail":
-      return <GmailStep note={mailNote} connectError={mailError} />;
+      return (
+        <div className="space-y-4">
+          <GmailStep note={mailNote} connectError={mailError} />
+          <OutreachChoice />
+        </div>
+      );
     case "boards":
       return (
         <Glass>

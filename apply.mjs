@@ -2251,10 +2251,17 @@ async function renderResumePdf(page, text, name, path) {
     trimmed++;
   }
   if (!used) await page.setContent(resumeHtml(body, name, { pt: 8.4, margin }), { waitUntil: "load" });
-  const pdf = await page.pdf({ format: "Letter", printBackground: true, ...(path ? { path } : {}) });
+  let pdf = await page.pdf({ format: "Letter", printBackground: true, ...(path ? { path } : {}) });
   // What was in fact printed (older bullets may have been left off to fit), for the read-back (resumeverify.mjs).
   if (path) { PRINTED.set(path, body); if (PRINTED.size > 50) PRINTED.delete(PRINTED.keys().next().value); }
-  const pages = (pdf.toString("latin1").match(/\/Type\s*\/Page(?![s\w])/g) ?? []).length;
+  let pages = (pdf.toString("latin1").match(/\/Type\s*\/Page(?![s\w])/g) ?? []).length;
+  // The owner's rule (5 Dec 2026): every resume written here is one page at most. Where nothing was left to trim and
+  // it still ran over, only the first page is printed (the read-back then holds it to what that page says).
+  if (pages > 1) {
+    pdf = await page.pdf({ format: "Letter", printBackground: true, pageRanges: "1", ...(path ? { path } : {}) });
+    used("resume held to one page by printing its first page only");
+    pages = 1;
+  }
   console.log(`    resume: ${pages || "?"} page(s) at ${used ?? 8.4}pt${trimmed ? `, ${trimmed} bullet(s) left off the older roles to fit` : ""}`);
   return pdf;
 }
@@ -10636,7 +10643,8 @@ async function attachResumeOnly(context, page, form, profile, job) {
   let kind = "pdf";
   try {
     if (wantsDocx(await fileInputs[0].getAttribute("accept").catch(() => null))) {
-      const docx = await docxBeside({ text: finalText, profile, pdfPath: pdf });
+      // The Word copy carries what the one-page PDF printed (older bullets left off to fit), not the longer text.
+      const docx = await docxBeside({ text: PRINTED.get(pdf) ?? finalText, profile, pdfPath: pdf });
       if (docx) { file = docx.path; kind = "docx"; }
       console.log(`    the file box takes Word, not PDF: ${docx ? "the resume as a .docx (read back: passes)" : "the .docx did not read back whole; the PDF is offered"}`);
     }

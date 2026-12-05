@@ -303,6 +303,28 @@ export async function saveStep(
       };
     }
   }
+  // The owner's rule (5 Dec 2026): work experience and education are required in onboarding (a resume that filled
+  // them in has already met it). At least one job (part-time, seasonal, babysitting and volunteering count); the
+  // highest level of education and the years of work (0 is an answer).
+  if (input.action === "continue" && input.step === "history") {
+    const { count, error } = await db.from("experience").select("id", { count: "exact", head: true });
+    if (!error && !count) {
+      return {
+        ok: false,
+        message:
+          "Add at least one job first. Part-time, seasonal, babysitting and volunteering all count, and Expand this job writes it up for you.",
+      };
+    }
+  }
+  if (input.action === "continue" && input.step === "background") {
+    const { data, error } = await db.from("profile").select("education_level,years_experience").eq("id", 1).maybeSingle();
+    if (!error && !String(data?.education_level ?? "").trim()) {
+      return { ok: false, message: "Choose your highest level of education first (high school counts)." };
+    }
+    if (!error && (data?.years_experience === null || data?.years_experience === undefined)) {
+      return { ok: false, message: "Enter your years of work experience first (0 is fine)." };
+    }
+  }
   if (input.action === "continue" && input.step === "search_mode") {
     const mode = String(input.values?.["mode"] ?? w.row?.search_mode ?? "targeted");
     const { setMode } = await import("@/lib/eligible.server");
