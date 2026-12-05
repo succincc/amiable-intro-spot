@@ -15830,5 +15830,121 @@ if (process.features?.typescript) {
 }
 
 
+{
+  // The mailbox's turn on the clock (mailclock.mjs, 5 Dec 2026). Over a day the panel's clock came round 50 times,
+  // median 25 min, longest 122 (schedule.mjs): the clock hands on every 25 min plus GitHub's start-up and asks after
+  // its look, against the panel's 25-minute claim (tick.ts), so an ask a few seconds short was "not due" and the
+  // mailbox waited a whole run more. The clock now waits the seconds until the turn the run before took comes round,
+  // asks again in its own wait where the turn was still taken, and hands on mail_at; the hand-on is tried again.
+  const M = await import("./mailclock.mjs");
+  const fsM = await import("node:fs");
+  const osM = await import("node:os");
+  const pathM = await import("node:path");
+  const { spawnSync } = await import("node:child_process");
+  const T0 = 1_765_000_000;
+  check("mail clock: the wait before the ask (only the few seconds to the turn, never a long one, nothing without a time), the answer read, and the ask again (at the turn's due time, else every 5 min, never past the hand-on)", [
+    M.waitBeforeAsk(String(T0 - 1500), T0), M.waitBeforeAsk(String(T0 - 1600), T0), M.waitBeforeAsk(String(T0 - 1200), T0), M.waitBeforeAsk("", T0), M.waitBeforeAsk("soon", T0), M.waitBeforeAsk(String(T0 + 3600), T0),
+    M.said({ ok: true, mail: "done" }), M.said({ ok: true, mail: "failed: x" }), M.said({ ok: true, mail: "not due" }), M.said({ ok: false, error: "x" }), M.said(null),
+    M.nextAsk({ mailAt: String(T0 - 1200), now: T0, started: T0 - 1000 }), M.nextAsk({ mailAt: "", now: T0, started: T0 - 1000 }), M.nextAsk({ mailAt: String(T0 - 1600), now: T0, started: T0 - 1000 }),
+    M.nextAsk({ mailAt: "", now: T0, started: T0 - 1300 }), M.nextAsk({ mailAt: String(T0 - 100), now: T0, started: T0 - 200 }),
+    [M.TURN_S, M.POLL_S, M.KEEP_S],
+  ], [30, 0, 0, 0, 0, 0, "taken", "taken", "not due", "unknown", "unknown", 330, 300, 300, null, null, [1500, 300, 1500]]);
+
+  // A month of the clock, simulated: a look of 40-240 s before the ask, the panel taking the turn 1-20 s into the ask
+  // (a reading 40 s), GitHub starting the next run 10-120 s after the hand-on (a tenth of the time 90 s more for the
+  // second look), and, in the second pair, someone else taking the turn every 30-120 min. Before: about one gap in
+  // three over 30 min and the longest near 55. Now: the longest near 31, and the panel asked no more often.
+  const sim = ({ kept, others }) => {
+    let x = 7;
+    const r = (a, b) => { x = (x * 1103515245 + 12345) % 2147483648; return a + Math.floor((x / 2147483648) * (b - a + 1)); };
+    let tc = -1e12, S = T0, mailAt = "", asks = 0, other = T0 + r(0, 7200);
+    const claims = [];
+    const ask = (now) => {
+      while (others && other < now) { if (other - tc >= 1500) { tc = other; claims.push(other); } other += r(1800, 7200); }
+      asks++;
+      const t = now + r(1, 20);
+      const took = t - tc >= 1500;
+      if (took) { tc = t; claims.push(t); }
+      return { took, back: t + (took ? 40 : 1) };
+    };
+    while (S < T0 + 30 * 86400) {
+      let now = S + r(40, 240);
+      if (kept) now += M.waitBeforeAsk(mailAt, now);
+      let out = mailAt, a = ask(now), at = now;
+      now = a.back;
+      if (a.took) out = String(at);
+      for (let i = 0; kept && !a.took && i < 6; i++) {
+        const n = M.nextAsk({ mailAt, now, started: S });
+        if (n === null) break;
+        at = now + n; a = ask(at); now = a.back;
+        if (a.took) out = String(at);
+      }
+      mailAt = out;
+      S = Math.max(S + 1500, now) + r(10, 120) + (r(0, 9) === 0 ? 90 : 0);
+    }
+    const g = claims.slice(1).map((c, i) => (c - claims[i]) / 60).sort((p, q) => p - q);
+    return { longest: g[g.length - 1], over30: g.filter((v) => v > 30.5).length / g.length, asksPerDay: asks / 30 };
+  };
+  const was = sim({ kept: false, others: false }), now = sim({ kept: true, others: false });
+  const wasO = sim({ kept: false, others: true }), nowO = sim({ kept: true, others: true });
+  check("mail clock: a simulated month: before, gaps near 55 min; now the longest under 32, almost none over 30.5, and no more asks a day than before (a few more only after someone else took the turn)", [
+    was.longest > 50, was.over30 > 0.2, now.longest < 32, now.over30 < 0.005, now.asksPerDay <= was.asksPerDay + 1,
+    wasO.longest > 50, nowO.longest < 32, nowO.asksPerDay <= wasO.asksPerDay * 1.1,
+  ], [true, true, true, true, true, true, true, true]);
+
+  // The clock's own lines, cut from watch.yml: the look waits, then asks, then notes, behind the breaker's word; the
+  // keep-the-time step, run under bash with a stand-in curl, gh and sleep.
+  const yml = fsM.readFileSync(new URL("./.github/workflows/watch.yml", import.meta.url), "utf8");
+  const lines = yml.split("\n");
+  const from = lines.findIndex((l) => /- name: Keep the time, then hand on/.test(l));
+  const run = lines.findIndex((l, i) => i > from && /^ {8}run: \|$/.test(l));
+  const keep = lines.slice(run + 1).map((l) => l.replace(/^ {10}/, "")).join("\n");
+  const here = pathM.dirname(new URL(import.meta.url).pathname);
+  const play = ({ turn, mailAtIn, answers, ghFail }) => {
+    const T = fsM.mkdtempSync(pathM.join(osM.tmpdir(), "mailclock-"));
+    const bin = pathM.join(T, "bin");
+    fsM.mkdirSync(bin);
+    const put = (f, body) => { fsM.writeFileSync(pathM.join(bin, f), `#!/bin/bash\n${body}\n`); fsM.chmodSync(pathM.join(bin, f), 0o755); };
+    put("curl", 'out=""; body=""; while [ $# -gt 0 ]; do case "$1" in -o) out="$2"; shift;; -d) body="$2"; shift;; esac; shift; done\nn=$(( $(cat "$T/n" 2>/dev/null || echo 0) + 1 )); echo $n > "$T/n"; echo "$body" >> "$T/bodies"\nif [ -f "$T/answer$n" ]; then cp "$T/answer$n" "$out"; printf 200; else : > "$out"; printf 500; fi');
+    put("gh", 'echo "$*" >> "$T/gh"; if [ -f "$T/ghfail" ] && [ "$(wc -l < "$T/gh")" = 1 ]; then exit 1; fi; exit 0');
+    put("sleep", 'echo "$1" >> "$T/sleeps"');
+    answers.forEach((a, i) => fsM.writeFileSync(pathM.join(T, `answer${i + 1}`), JSON.stringify(a)));
+    if (ghFail) fsM.writeFileSync(pathM.join(T, "ghfail"), "");
+    const nowS = Math.floor(Date.now() / 1000);
+    fsM.writeFileSync(pathM.join(T, "is-clock"), "");
+    fsM.writeFileSync(pathM.join(T, "started"), `${nowS - 1000}\n`);
+    if (turn) fsM.writeFileSync(pathM.join(T, "mail-turn"), `${turn}\n`);
+    const res = spawnSync("bash", ["-c", keep], { cwd: here, encoding: "utf8", env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, T, RUNNER_TEMP: T, GITHUB_WORKSPACE: here, REPO: "o/r", APP_URL: "https://panel.test", ENGINE_API_KEY: "k", MAIL_AT: mailAtIn === "" ? "" : String(nowS + mailAtIn) } });
+    const rd = (f) => { try { return fsM.readFileSync(pathM.join(T, f), "utf8").trim().split("\n").filter(Boolean); } catch { return []; } };
+    const out = { code: res.status, bodies: rd("bodies"), gh: rd("gh").map((l) => l.replace(/mail_at\]=\d+/, "mail_at]=N").replace(/breaker\]=\S*/, "breaker]=")), sleeps: rd("sleeps").map(Number), mailAtOut: (rd("gh")[0] ?? "").match(/mail_at\]=(\d*)/)?.[1], nowS };
+    fsM.rmSync(T, { recursive: true, force: true });
+    return out;
+  };
+  const dispatch = "api -X POST repos/o/r/actions/workflows/watch.yml/dispatches -f ref=main -f inputs[link]=true -f inputs[breaker]=";
+  const a = play({ turn: "not due", mailAtIn: -1200, answers: [{ ok: true, mail: "done", watch: "not due", people: "1 of 3" }, { ok: true, mail: "done", watch: "not due", people: "3 of 3" }] });
+  const b = play({ turn: "taken", mailAtIn: -100, answers: [] });
+  const c = play({ turn: "not due", mailAtIn: "", answers: [{ ok: true, mail: "not due", watch: "not due" }, {}, { ok: true, mail: "done" }] });
+  const d = play({ turn: "not due", mailAtIn: -1200, answers: [], ghFail: true });
+  const e = play({ turn: "not due", mailAtIn: -500, answers: [] });
+  check("mail clock: the wait asks again at the turn's due time and carries on with the rest; asks nothing after a turn it took; stops at a panel that answers nothing; asks nothing when the turn comes round only after the hand-on; hands on mail_at, and without it, twice more, when GitHub refuses", [
+    a.code, a.bodies, a.sleeps[0] >= 325 && a.sleeps[0] <= 330, a.gh, Math.abs(Number(a.mailAtOut) - a.nowS) <= 5,
+    b.bodies, b.gh, Number(b.mailAtOut) === b.nowS - 100,
+    c.bodies, c.sleeps.slice(0, 2),
+    d.bodies, d.gh, d.sleeps.slice(-1),
+    e.code, e.bodies, e.gh.length,
+  ], [0, ['{"patient":true}', '{"patient":true,"rest":true}'], true, [`${dispatch} -f inputs[mail_at]=N`], true,
+    [], [`${dispatch} -f inputs[mail_at]=N`], true,
+    ['{"patient":true}', '{"patient":true}'], [300, 300],
+    ['{"patient":true}'], [`${dispatch} -f inputs[mail_at]=N`, dispatch], [20],
+    0, [], 1]);
+  const look = yml.slice(yml.indexOf("- name: Look at every job, then hand on"), yml.indexOf("- name: Keep the time, then hand on"));
+  check("mail clock: the look waits for the turn, then asks as a caller that waits, then notes the answer, only where the breaker lets the mailbox be read; mail_at is an input and reaches both steps", [
+    /if \[ "\$\{BREAKER_MAIL:-1\}" = "1" \]; then\n\s+w=\$\(node mailclock\.mjs wait 2>\/dev\/null \|\| echo 0\)\n[^\n]*sleep "\$w"; fi\n\s+asked=\$\(date -u \+%s\); ask '\{"patient":true\}'\n\s+turn=\$\(node mailclock\.mjs note \/tmp\/tick\.json "\$asked"/.test(look),
+    /\n {6}mail_at:\n {8}description:/.test(yml), (yml.match(/MAIL_AT: \$\{\{ github\.event\.inputs\.mail_at \}\}/g) ?? []).length,
+    /const MAIL_EVERY_MIN = 25;/.test(fsM.readFileSync(new URL("./src/routes/api/public/cron/tick.ts", import.meta.url), "utf8")) && M.TURN_S === 25 * 60,
+  ], [true, true, 2, true]);
+}
+
+
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

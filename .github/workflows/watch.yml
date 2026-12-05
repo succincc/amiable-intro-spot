@@ -52,6 +52,10 @@ on:
         description: "The database breaker's state, handed on by the run before (breaker.mjs); leave empty"
         required: false
         default: ""
+      mail_at:
+        description: "When the run before took the mailbox's turn (mailclock.mjs); leave empty"
+        required: false
+        default: ""
   # Kept so the panel can still wake it; nothing relies on it.
   # "backfill" is the first start: START was pressed in the panel, so every
   # reader is started at once, whenever it last ran, and the whole of the
@@ -182,6 +186,7 @@ jobs:
           SUPABASE_URL: https://inqhfkshqndkxyztzita.supabase.co
           SUPABASE_ANON_KEY: sb_publishable_QK4kidijM8nk46uK6L22Qw_XA0RQu5U
           BREAKER_IN: ${{ github.event.inputs.breaker }}
+          MAIL_AT: ${{ github.event.inputs.mail_at }}
           # Restoration's thresholds (docs/RESILIENCE.md, "Thresholds"): the
           # repository variables where the owner set them, else the code's defaults.
           RESTORE_HEALTHY_N: ${{ vars.RESTORE_HEALTHY_N }}
@@ -450,18 +455,12 @@ jobs:
           echo "Started: $started. Started again after failing: $restarted." >> "$GITHUB_STEP_SUMMARY"
           echo "started: $started; started again: $restarted"
 
-          # The mailbox, once a round: the panel reads it, drafts what needs
-          # a reply, sends what has been cleared, tells the owner what needs
-          # them and checks its own health. Asked only by the run that starts
-          # a round, because asking wakes the database and the round is about
-          # to wake it anyway. (It used to be asked "in the first half of each
-          # hour", by a run timed for the second half: it was hardly asked.)
-          # Asked by every run, and as a caller that will wait: the outside
-          # timer hangs up after thirty seconds, a reading takes forty, and
-          # for six hours its calls took the mailbox's turn and were cut off
-          # before reading it. The panel now leaves the mailbox for a caller
-          # that says it will wait, which is this one. Where the turn has not
-          # come round the panel says so and nothing is woken.
+          # The mailbox: the panel reads it, drafts replies, sends what has
+          # been cleared, tells the owner what needs them and checks its own
+          # health. Asked by every clock run, as a caller that will wait, once
+          # a turn (tick.ts), after the seconds until the turn the run before
+          # took comes round (mailclock.mjs): an ask a few seconds short was
+          # told "not due". A turn still taken is asked again in the wait.
           # Nothing from the panel's answer is printed as it came: this log
           # is public. It goes through the same nets as everything a script
           # prints (quiet.mjs), and if they cannot be reached, it is not printed.
@@ -477,7 +476,11 @@ jobs:
           # The breaker says whether the mailbox may be read (it needs the
           # database: not while open or during the canary).
           if [ "${BREAKER_MAIL:-1}" = "1" ]; then
-            ask '{"patient":true}'
+            w=$(node mailclock.mjs wait 2>/dev/null || echo 0)
+            if [ "${w:-0}" -gt 0 ] 2>/dev/null; then echo "mail: the turn comes round in ${w} s"; sleep "$w"; fi
+            asked=$(date -u +%s); ask '{"patient":true}'
+            turn=$(node mailclock.mjs note /tmp/tick.json "$asked" 2>/dev/null || echo unknown)
+            echo "$turn" > "$RUNNER_TEMP/mail-turn"; echo "mail: turn ${turn}"
           else
             echo "mail: not asked this run (breaker ${BREAKER_ACT}); the mailbox is read again once the lanes are restored"
             rm -f /tmp/tick.json
@@ -573,6 +576,10 @@ jobs:
           RESTORE_PROBE_S: ${{ vars.RESTORE_PROBE_S }}
           RESTORE_CANARY_MAX_JOBS: ${{ vars.RESTORE_CANARY_MAX_JOBS }}
           AP_DB_SLOW_PROBE_MS: ${{ vars.AP_DB_SLOW_PROBE_MS }}
+          # The mailbox's turn, asked for again in the wait (below).
+          APP_URL: https://applynow.lol
+          ENGINE_API_KEY: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_API_KEY || '' }}
+          MAIL_AT: ${{ github.event.inputs.mail_at }}
         run: |
           set -uo pipefail
           if [ ! -f "$RUNNER_TEMP/is-clock" ]; then
@@ -594,10 +601,63 @@ jobs:
           if [ "${BREAKER_HANDON_NOW}" = "1" ] || [ "${BREAKER_EARLY:-0}" = "1" ]; then
             echo "the breaker's stage changed; handing on now"
           elif [ "$left" -gt 0 ]; then
-            echo "waiting ${left} s, then starting the next run"
-            sleep "$left"
+            # The mailbox's backstop (mailclock.mjs, 5 Dec): where the look's
+            # ask found the turn taken ("not due"), it is asked for again in
+            # this wait, at its due time where the run before said when it
+            # took it, else every five minutes, never past the hand-on; once
+            # taken, the rest as in the look. Nothing more is asked where the
+            # turn was found due, nor where the panel's answer said nothing
+            # (a failing panel is not asked again). The breaker's wait above
+            # takes this time while it is not closed, so nothing is asked then.
+            if [ "$(cat "$RUNNER_TEMP/mail-turn" 2>/dev/null)" = "not due" ]; then
+              safe() { node "${GITHUB_WORKSPACE}/quiet.mjs" 2>/dev/null || echo "(an answer that could not be made safe to print)"; }
+              ask() {
+                code=$(curl -sS -o /tmp/tick.json -w '%{http_code}' --max-time 120 \
+                  -X POST "${APP_URL}/api/public/cron/tick" \
+                  -H "x-engine-key: ${ENGINE_API_KEY}" \
+                  -H "Content-Type: application/json" -d "$1" || echo "000")
+                echo "mail, asked again: the panel answered ${code} $(head -c 300 /tmp/tick.json 2>/dev/null | safe || true)"
+              }
+              turn=""
+              for again in 1 2 3 4 5 6; do
+                w=$(STARTED="$started" node mailclock.mjs next 2>/dev/null || echo none)
+                [ "$w" -gt 0 ] 2>/dev/null || break
+                echo "mail: the turn was taken; asked again in ${w} s"
+                sleep "$w"
+                asked=$(date -u +%s); ask '{"patient":true}'
+                turn=$(node mailclock.mjs note /tmp/tick.json "$asked" 2>/dev/null || echo unknown)
+                echo "mail: turn ${turn}"
+                [ "$turn" = "not due" ] || break
+              done
+              if [ "$turn" = "taken" ]; then
+                for more in $(seq 1 10); do
+                  said=$(jq -r '.people // empty' /tmp/tick.json 2>/dev/null || true)
+                  { [ -n "$said" ] && [ "${said%% of *}" -lt "${said##* of }" ]; } 2>/dev/null || break
+                  ask '{"patient":true,"rest":true}'
+                done
+              fi
+            fi
+            left=$(( started + 25 * 60 - $(date -u +%s) ))
+            if [ "$left" -gt 0 ]; then
+              echo "waiting ${left} s, then starting the next run"
+              sleep "$left"
+            fi
           fi
-          if gh api -X POST "repos/$REPO/actions/workflows/watch.yml/dispatches" -f ref=main -f "inputs[link]=true" -f "inputs[breaker]=${BREAKER_STATE}" >/dev/null; then
+          # When this run took the mailbox's turn (else the run before's), for
+          # the next run's ask. A dispatch GitHub refuses is tried twice more,
+          # without mail_at (a main that does not know it yet answers 422): one
+          # refused request otherwise stopped the clock until a timer fired.
+          mail_at=$(cat "$RUNNER_TEMP/mail-at" 2>/dev/null || echo "${MAIL_AT:-}")
+          handed=0
+          for try in 1 2 3; do
+            if [ "$try" = 1 ]; then
+              gh api -X POST "repos/$REPO/actions/workflows/watch.yml/dispatches" -f ref=main -f "inputs[link]=true" -f "inputs[breaker]=${BREAKER_STATE}" -f "inputs[mail_at]=${mail_at}" >/dev/null && { handed=1; break; }
+            else
+              sleep 20
+              gh api -X POST "repos/$REPO/actions/workflows/watch.yml/dispatches" -f ref=main -f "inputs[link]=true" -f "inputs[breaker]=${BREAKER_STATE}" >/dev/null && { handed=1; break; }
+            fi
+          done
+          if [ "$handed" = 1 ]; then
             echo "handed on: the next run is started"
           else
             echo "the next run could not be started; GitHub's own timer and the panel are the way back in"
