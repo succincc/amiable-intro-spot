@@ -401,8 +401,13 @@ export async function runScore(supabase: any) {
           .select("id,title,company,location,salary_text,description:full_description")
           .is("score", null)
           .eq("status", "new");
-        if (fresh) q = q.gte("posted_at", freshScoreSince()).order("posted_at", { ascending: false });
-        return q.order("found_at", { ascending: false }).limit(BATCH);
+        if (fresh) q = q.gte("posted_at", freshScoreSince());
+        // Newest posted first everywhere (owner, 5 Dec 2026), so a first 30-day sweep is scored, and then applied
+        // to, in the order its postings went up; the time found only between postings with the same date.
+        return q
+          .order("posted_at", { ascending: false, nullsFirst: false })
+          .order("found_at", { ascending: false })
+          .limit(BATCH);
       };
       let { data: batch } = await pick(true);
       if (!batch?.length) ({ data: batch } = await pick(false));

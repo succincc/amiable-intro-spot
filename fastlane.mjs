@@ -11,8 +11,11 @@
 //
 //   - the claim (migration 20261129060000 for claim_next_job, and the portal
 //     lanes of apply.mjs through laneTiers/laneWindow below): the fast lane
-//     first, highest score first; one claim in four goes to the backlog
-//     first, so a steady stream of fresh postings never starves it;
+//     first, then everything else, each newest posted first and the score
+//     only between postings put up at the same time (owner, 5 Dec 2026:
+//     "applications should be in the order that the position was posted").
+//     The portal lanes no longer give one claim in four to the backlog first;
+//     claim_next_job (used only off the lanes) still does;
 //   - the hand-on after scoring (measure.yml): where fresh qualified postings
 //     wait, a round of those alone is started at once (freshRound below) —
 //     never while another round is waiting its turn, at most once in thirty
@@ -64,10 +67,11 @@ export function backlogTurn(sentToday) {
  * asks the fast lane alone. With no bar to compare with, the lane is as it
  * was.
  */
-export function laneTiers({ sentToday = 0, bar, freshOnly = false } = {}) {
+export function laneTiers({ bar, freshOnly = false } = {}) {
   if (barOf(bar) === null) return freshOnly ? [] : ["all"];
   if (freshOnly) return ["fresh"];
-  return backlogTurn(sentToday) ? ["backlog", "all"] : ["fresh", "all"];
+  // Newest first, always (owner, 5 Dec 2026): no turn for the backlog ahead of newer postings.
+  return ["fresh", "all"];
 }
 
 /**
@@ -80,7 +84,7 @@ export function laneWindow(tier, { workday = false, freshSince, fastFrom, bar } 
   const newest = "posted_at.desc.nullslast,score.desc.nullslast";
   if (tier === "fresh" && b !== null) {
     // Inside the window implies inside the freshness rule; no undated posting is fresh.
-    return { filter: `&posted_at=gte.${encodeURIComponent(fastFrom)}&score=gte.${b}`, order: "score.desc.nullslast,posted_at.desc.nullslast" };
+    return { filter: `&posted_at=gte.${encodeURIComponent(fastFrom)}&score=gte.${b}`, order: newest };
   }
   if (tier === "backlog" && b !== null) {
     // Everything the rule keeps that is not in the fast lane.
@@ -95,10 +99,11 @@ export function laneWindow(tier, { workday = false, freshSince, fastFrom, bar } 
     : { filter: `&posted_at=gte.${encodeURIComponent(freshSince)}`, order: newest };
 }
 
-/** The fast lane's postings first, best first among them; the rest in the order given. */
+/** The fast lane's postings first, newest posted first among them (the score between equals); the rest in the order given. */
 export function freshFirst(jobs, bar, now = Date.now()) {
   const list = [...(jobs ?? [])];
-  const fast = list.filter((j) => isFastLane(j, bar, now)).sort((a, b) => Number(b.score) - Number(a.score));
+  const t = (j) => Date.parse(j?.posted_at ?? "") || 0;
+  const fast = list.filter((j) => isFastLane(j, bar, now)).sort((a, b) => t(b) - t(a) || Number(b.score) - Number(a.score));
   return [...fast, ...list.filter((j) => !isFastLane(j, bar, now))];
 }
 

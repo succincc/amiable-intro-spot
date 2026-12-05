@@ -1214,10 +1214,12 @@ quiet.hideJob({ company: "ZQ" });
     f.isFastLane({ posted_at: ago(1), score: 6 }, 7, now), f.isFastLane({ posted_at: ago(1), score: null }, 7, now),
     f.isFastLane({ posted_at: ago(1), score: 9 }, null, now), f.isFastLane({ posted_at: ago(1), score: 9 }, undefined, now),
   ], [true, true, false, false, false, false, false, false]);
-  check("fast lane: the backlog's turn at sends 3, 7, 11; the lane's own query always last; a fresh-only round the fast lane alone", [
+  // Owner (5 Dec 2026): applications in the order the positions were posted, newest first; the lanes give no turn
+  // to the backlog ahead of newer postings (claim_next_job's own turn, off the lanes, is unchanged: backlogTurn).
+  check("fast lane: newest first on every claim, no backlog turn in the lanes; the lane's own query always last; a fresh-only round the fast lane alone", [
     [0, 1, 2, 3, 4, 7, 11, 12].map(f.backlogTurn), f.laneTiers({ sentToday: 0, bar: 7 }), f.laneTiers({ sentToday: 3, bar: 7 }),
     f.laneTiers({ sentToday: 3, bar: 7, freshOnly: true }), f.laneTiers({ sentToday: 0, bar: null }), f.laneTiers({ bar: null, freshOnly: true }),
-  ], [[false, false, false, true, false, true, true, false], ["fresh", "all"], ["backlog", "all"], ["fresh"], ["all"], []]);
+  ], [[false, false, false, true, false, true, true, false], ["fresh", "all"], ["fresh", "all"], ["fresh"], ["all"], []]);
   const FS = "2026-10-30T12:00:00Z", FF = f.fastSince(now);
   check("fast lane: each tier's window for the lane query; the lane's own query exactly as it was", [
     FF, f.laneWindow("all", { workday: true, freshSince: FS, fastFrom: FF, bar: 7 }), f.laneWindow("all", { freshSince: FS, fastFrom: FF, bar: 7 }),
@@ -1227,14 +1229,14 @@ quiet.hideJob({ company: "ZQ" });
     "2026-11-27T12:00:00Z",
     { filter: "&or=(posted_at.gte.2026-10-30T12:00:00Z,posted_at.is.null)", order: "posted_at.desc.nullslast,score.desc.nullslast" },
     { filter: "&posted_at=gte.2026-10-30T12%3A00%3A00Z", order: "posted_at.desc.nullslast,score.desc.nullslast" },
-    { filter: "&posted_at=gte.2026-11-27T12%3A00%3A00Z&score=gte.7", order: "score.desc.nullslast,posted_at.desc.nullslast" },
+    { filter: "&posted_at=gte.2026-11-27T12%3A00%3A00Z&score=gte.7", order: "posted_at.desc.nullslast,score.desc.nullslast" },
     "&or=(posted_at.is.null,and(posted_at.gte.%222026-10-30T12:00:00Z%22,or(posted_at.lt.%222026-11-27T12:00:00Z%22,score.lt.7,score.is.null)))",
     "&posted_at=gte.2026-10-30T12%3A00%3A00Z&or=(posted_at.lt.%222026-11-27T12:00:00Z%22,score.lt.7,score.is.null)",
   ]);
-  check("fast lane: resumes written ahead for the fast lane first, best first; the rest in their order; each posting once", [
+  check("fast lane: resumes written ahead for the fast lane first, newest posted first; the rest in their order; each posting once", [
     f.freshFirst([{ id: "a", score: 10, posted_at: ago(200) }, { id: "b", score: 7, posted_at: ago(2) }, { id: "c", score: 9, posted_at: ago(3) }, { id: "d", score: 8, posted_at: null }], 7, now).map((j) => j.id),
     f.uniqueById([{ id: "c" }], [{ id: "a" }, { id: "c" }, null]).map((j) => j.id),
-  ], [["c", "b", "a", "d"], ["c", "a"]]);
+  ], [["b", "c", "a", "d"], ["c", "a"]]);
   const run = (status, display_title, minAgo) => ({ status, display_title, created_at: new Date(now - minAgo * 60_000).toISOString() });
   check("fast lane: a fresh round when fresh postings wait and no round waits its turn, not twice in 30 min; otherwise the round as before", [
     f.freshRound({ fresh: 2, runs: [run("completed", "apply (timed)", 50)], now }).start,
