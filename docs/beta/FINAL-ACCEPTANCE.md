@@ -200,8 +200,22 @@ natcat 47385765704 (PROD-RO): 3,424,045 cold; 24,992 shortlisted; 10,636 unique 
 - Owner least privilege (final run).
 - Earlier certifications stand; nothing removed (regression: unit 1,613, vitest 1,426).
 
-### 20. Tim Jones beta — **OWNER**
+### 20. Tim Jones beta — **IN PROGRESS (second report fixed)**
 Ready. Plan in `ACCEPTANCE.md`: Tim registers and the owner approves him; counts-only monitoring; stop rule on any duplicate or uncertain send.
+
+Fixed after Tim's second report (5 Dec 2026):
+
+| Report | Cause | Fix |
+|---|---|---|
+| J&J Workday stopped at a sign-in page, no account, no confirmation email | `create_accounts` defaulted to false, so accounts were off for everyone who never opened Settings | Accounts and password recovery are on for every member unless they turn them off (`standing.mjs` `accountsOn` / `recoveryOn`, Settings records the opt-out). Migration `20261216100000` sets both defaults and existing rows. Postings parked under the old default are offered once more (`refixed.mjs` `accounts-default-on`). |
+| "Have you ever been employed by us / Stripe / a current or previous Pathward employee?" asked | The No needed the member's confirmed complete-history statement | `ownerrules.mjs`: an employer the résumé and work history do not name is No for every member, never asked; a follow-up for its details is N/A. |
+| "Are you related to / in a close relationship with any Pathward employee?" asked | Relatives defaulted to "unsure" | Relatives, family, close relationships and people known at the employer are No; the defaults are "none". A member's own list or "unsure" still wins. |
+| "8 needs you, but where?" | The number was not a link | "Waiting on you" opens the whole list and moves focus to it. |
+| Human check at ElevenLabs (Ashby) | A check only a person may pass | Not bypassed. The posting is set aside as optional, never counted as waiting on the person, and the next match is applied to. `HANDOFF_MODE=employer` already applies wherever an employer's form carries no check. |
+| AI key card: model typed, price fields confusing | Model, prices and limit had to be typed | Set automatically when a paid key is saved; only the monthly limit is shown; model and prices are under Advanced. |
+| Background | Owner request | Static liquid glass (no animation, so the blurred cards never re-render); lightest point keeps ice text at 5.95:1. |
+
+Never weakened: work rights, sponsorship, citizenship, criminal history, termination, a skill, a duration or an employer named on the résumé are never answered by these rules (33 look-alike questions held in `unit.mjs`). Every benchmark set holds no wrong answer (answerbench dev and both held-out sets, the independent accuracy set, production wordings, zero blockers, the option corpus).
 
 ### 21. Security and isolation — **PASS**
 - 30-member isolation (final run).
@@ -244,7 +258,7 @@ Everything Tim touches on day one is verified:
 - confirmation matching.
 
 **Owner actions:**
-1. Lovable: apply migration `20261215100000_submitted_resume_files.sql`, then publish.
+1. Lovable: apply migrations `20261215100000_submitted_resume_files.sql` and `20261216100000_accounts_default_on.sql`, then publish.
 2. Approve Tim after he signs up.
 3. Optional:
    - one-application canaries for the other systems (Actions → apply, `max_jobs` 1, `ats`, submit);
