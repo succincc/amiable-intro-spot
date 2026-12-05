@@ -27,19 +27,23 @@ import { setNoticeHandled } from "@/lib/notices.functions";
 import { listAssessments, setAssessmentDone } from "@/lib/assessments.functions";
 import type { FeedItem } from "@/lib/journey";
 import type { JourneyResult } from "@/lib/journey.server";
+import { foundationWaiting } from "@/lib/foundation";
+import type { FoundationItem, FoundationState } from "@/lib/foundation.server";
 import type { Range } from "@/lib/homestats";
 import { relTime } from "@/hooks/use-mission-control";
 import { ErrorLine } from "./async-state";
 import { ReconsiderControl } from "./reconsider-control";
 import { ApplyYourselfCard } from "./apply-yourself-card";
-import { HomeTiles, ProgressCard, useHomeStats } from "./home-stats";
+import { HomeTiles, ProgressCard, sentToday, useHomeStats } from "./home-stats";
 
 // Home once ApplyNow has started (GENESIS, GEN-PANEL), after the owner's
 // reference: the hero, one card with the status in words and a large
-// START/STOP, Applications / Interviews / Offers, "Your progress" (getHomeStats,
-// Today / 7 days / 30 days / All), then what needs the person (the top three)
-// and recent activity in plain sentences. The signature is the shell's footer.
-// Technical diagnostics are the owner's, in Admin (getOwnerDiagnostics).
+// START/STOP and "Right now" (sent today, waiting on you), then "History" for
+// the chosen period: Applications / Interviews / Offers, the confirmed rate and
+// "Your progress" (getHomeStats, Today / 7 days / 30 days / All), then what
+// needs the person (the top three) and recent activity in plain sentences. The
+// signature is the shell's footer. Technical diagnostics are the owner's, in
+// Admin (getOwnerDiagnostics).
 
 const ICONS = {
   sent: Send,
@@ -83,6 +87,21 @@ export function withRunning(j: JourneyResult, running: boolean): JourneyResult {
   };
 }
 
+/**
+ * Which "Needs your attention" shortcuts have something behind them, from what Home already holds: Resolve all
+ * while questions wait on the person; Confirm these once while its list (when the Questions page has loaded it)
+ * still has an unanswered item, else while questions wait. Nothing is asked of the server for this.
+ */
+export function attentionShortcuts(
+  questions: number,
+  foundation: FoundationItem[] | undefined,
+): { resolveAll: boolean; confirmOnce: boolean } {
+  return {
+    resolveAll: questions > 0,
+    confirmOnce: foundation ? foundationWaiting(foundation) : questions > 0,
+  };
+}
+
 /** The status in words, from loaded data only. */
 export function statusWords(j: Pick<JourneyResult, "running" | "canStart">): string {
   if (j.running) return "Running: applying for you";
@@ -122,8 +141,11 @@ export function HomeDashboard({
     refetchOnWindowFocus: true,
     staleTime: 15_000,
   });
+  // "Confirm these once" as the Questions page last read it: from the cache only, never fetched here.
+  const foundationQ = useQuery<FoundationState>({ queryKey: ["foundation"], enabled: false });
   const [range, setRange] = useState<Range>("7d");
   const stats = useHomeStats(range);
+  const tz = typeof window === "undefined" ? 0 : new Date().getTimezoneOffset();
   const [recent, setRecent] = useState(RECENT);
   const [showAllNeeds, setShowAllNeeds] = useState(false);
   const [confirmStop, setConfirmStop] = useState(false);
@@ -204,6 +226,7 @@ export function HomeDashboard({
   const toAdd = loaded?.stillToAdd ?? [];
   // One definition with the nav badge (journey.ts attentionCount): questions count as the Questions page's.
   const needsCount = attentionCount(q.data?.items ?? [], q.data?.counts.question ?? 0, openAssessments.length);
+  const shortcuts = attentionShortcuts(q.data?.counts.question ?? 0, foundationQ.data?.items);
   const shownNeeds = showAllNeeds ? needsItems : needsItems.slice(0, TOP);
   const shownAssessments = showAllNeeds
     ? openAssessments
@@ -299,6 +322,10 @@ export function HomeDashboard({
         <p className="text-center text-sm text-muted-foreground">
           We'll take care of the rest, wherever supported.
         </p>
+        <NowRow
+          sent={stats.data ? sentToday(stats.data, tz) : null}
+          waiting={q.data ? needsCount : null}
+        />
         {loaded && !loaded.running && unmet.length > 0 ? (
           <div id="home-setup" className="space-y-2 border-t border-border pt-3">
             <p className="text-sm font-medium">Before the first application:</p>
@@ -375,7 +402,7 @@ export function HomeDashboard({
         </DialogContent>
       </Dialog>
 
-      <HomeTiles stats={stats.data ?? null} />
+      <HomeTiles stats={stats.data ?? null} range={range} />
       <ProgressCard
         stats={stats.data ?? null}
         range={range}
@@ -402,20 +429,26 @@ export function HomeDashboard({
             </Button>
           ) : null}
         </div>
-        <div className="grid gap-2 sm:grid-cols-2">
-          <AttentionLink
-            to="/applications"
-            hash="resolve-all"
-            title="Resolve all"
-            note="Answer what your profile and resume support, then resume applying"
-          />
-          <AttentionLink
-            to="/review"
-            hash="confirm-these-once"
-            title="Confirm these once"
-            note="A few facts only you can confirm; each lets applications go"
-          />
-        </div>
+        {shortcuts.resolveAll || shortcuts.confirmOnce ? (
+          <div className="grid gap-2 sm:grid-cols-2">
+            {shortcuts.resolveAll ? (
+              <AttentionLink
+                to="/applications"
+                hash="resolve-all"
+                title="Resolve all"
+                note="Answer what your profile and resume support, then resume applying"
+              />
+            ) : null}
+            {shortcuts.confirmOnce ? (
+              <AttentionLink
+                to="/review"
+                hash="confirm-these-once"
+                title="Confirm these once"
+                note="A few facts only you can confirm; each lets applications go"
+              />
+            ) : null}
+          </div>
+        ) : null}
         {q.isPending ? (
           <div aria-busy="true" className="space-y-2">
             {[0, 1].map((i) => (
@@ -705,6 +738,36 @@ function NeedsItemCard({
         ) : null}
       </div>
     </article>
+  );
+}
+
+/** "Right now" in the status card: today's sends and what waits on the person, apart from History. */
+function NowRow({ sent, waiting }: { sent: number | null; waiting: number | null }) {
+  return (
+    <div className="border-t border-border pt-3">
+      <h2
+        id="home-now"
+        className="text-xs font-medium uppercase tracking-[0.08em] text-muted-foreground"
+      >
+        Right now
+      </h2>
+      <dl className="mt-2 grid grid-cols-2 gap-3">
+        <div className="min-w-0">
+          <dt className="text-xs text-muted-foreground">Sent today</dt>
+          <dd className="text-2xl font-semibold tabular-nums text-foreground">
+            {sent === null ? <span className="text-muted-foreground">…</span> : sent.toLocaleString()}
+          </dd>
+        </div>
+        <div className="min-w-0">
+          <dt className="text-xs text-muted-foreground">Waiting on you</dt>
+          <dd
+            className={`text-2xl font-semibold tabular-nums ${waiting ? "text-warning" : "text-foreground"}`}
+          >
+            {waiting === null ? <span className="text-muted-foreground">…</span> : waiting.toLocaleString()}
+          </dd>
+        </div>
+      </dl>
+    </div>
   );
 }
 

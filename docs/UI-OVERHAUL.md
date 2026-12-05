@@ -1036,3 +1036,17 @@ above. The Questions page has a title and the order Confirm these once, Needs yo
 Every older screen follows the design system: sentence case, no all-caps buttons, rounded chips and controls, 44px
 tap targets on phones, styled checkboxes, time inputs and selects, the availability calendar in glass with friendly
 dates and readable time zones, Inbox with a title and rounded filters that fade at the edge.
+
+## 24. Acceptance polish (acc/ui, 5 Dec 2026)
+
+Home tells now from history. The Start card ends with "Right now": sent today (today's point of `getHomeStats`'
+own series, `sentToday` in `home-stats.tsx`, no second request) and waiting on you (the Needs your attention count).
+`HomeTiles` is headed "History" with the chosen period (`RangeFilter` in `ProgressCard`) and the period's confirmed
+rate (`confirmedRateText`, from `getHomeStats`' rates; "too few for a rate yet" under 20 applications). The Resolve
+all and Confirm these once shortcuts show only when something is behind them (`attentionShortcuts` in
+`home-dashboard.tsx`): Resolve all while questions wait; Confirm these once while the list `FoundationCard` last
+read (`getFoundation`, from the cache only, never fetched by Home; `foundationShown` and `foundationWaiting` in
+`@/lib/foundation`) has an unanswered item, else while questions wait. `BetaPill` is a 44px button around the
+small pill; the `ProductIntro` dots are 40px wide each. The Google Fonts stylesheet no longer blocks the first
+paint: preloaded, applied as print media and switched to all media once loaded (`__root.tsx`), with the system
+fonts in `styles.css` meanwhile.

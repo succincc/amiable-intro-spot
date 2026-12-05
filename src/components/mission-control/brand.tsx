@@ -41,13 +41,14 @@ export function BetaPill({ className }: { className?: string }) {
         aria-haspopup="dialog"
         aria-label="Beta: about this test version"
         className={cn(
-          "relative inline-flex items-center rounded-full border border-white/30 bg-white/[0.04] px-2.5 py-0.5 text-[11px] font-medium uppercase tracking-[0.08em] text-foreground/90",
-          // A 44px tap area around a small pill.
-          "before:absolute before:-inset-x-1 before:-inset-y-3 before:content-['']",
+          // The button is the 44px tap area; the small pill inside it is what shows. -my keeps the row's height.
+          "group -my-2.5 inline-flex min-h-11 min-w-11 items-center justify-center rounded-full focus-visible:outline-none",
           className,
         )}
       >
-        Beta
+        <span className="inline-flex items-center rounded-full border border-white/30 bg-white/[0.04] px-2.5 py-0.5 text-[11px] font-medium uppercase tracking-[0.08em] text-foreground/90 group-focus-visible:ring-2 group-focus-visible:ring-ring">
+          Beta
+        </span>
       </button>
       <Sheet open={open} onOpenChange={setOpen}>
         <SheetContent

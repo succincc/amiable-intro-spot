@@ -74,6 +74,12 @@ function ErrorComponent({ error, reset }: { error: unknown; reset: () => void })
   );
 }
 
+const FONT_CSS =
+  "https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Inter+Tight:wght@600;700;800&display=swap";
+// Runs in the head: applies the font stylesheet to all media once it has loaded (or at once if it already has;
+// if React placed the link after this script, once the document is parsed).
+const FONT_SWAP = `(function(){function w(l){var on=function(){l.media="all"};if(l.sheet)on();else l.addEventListener("load",on)}var l=document.getElementById("font-css");if(l)w(l);else document.addEventListener("DOMContentLoaded",function(){var m=document.getElementById("font-css");if(m)w(m)})})();`;
+
 export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()({
   head: () => ({
     meta: [
@@ -99,13 +105,18 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     links: [
       { rel: "preconnect", href: "https://fonts.googleapis.com" },
       { rel: "preconnect", href: "https://fonts.gstatic.com", crossOrigin: "anonymous" },
-      { rel: "stylesheet", href: "https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Inter+Tight:wght@600;700;800&display=swap" },
+      // Not render-blocking: fetched early (preload), applied as "print" so the first paint does not wait for it,
+      // then switched to all media once it has loaded (FONT_SWAP below). Text shows in the system font meanwhile
+      // (display=swap; styles.css names the fallbacks).
+      { rel: "preload", as: "style", href: FONT_CSS },
+      { rel: "stylesheet", href: FONT_CSS, media: "print", id: "font-css" },
       {
         rel: "stylesheet",
         href: appCss,
       },
       { rel: "icon", href: "/favicon.ico", type: "image/x-icon" },
     ],
+    scripts: [{ children: FONT_SWAP }],
   }),
   shellComponent: RootShell,
   component: RootComponent,

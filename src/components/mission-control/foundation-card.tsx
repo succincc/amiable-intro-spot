@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { getFoundation } from "@/lib/foundation.functions";
 import type { FoundationItem } from "@/lib/foundation.server";
+import { foundationShown } from "@/lib/foundation";
 import { setStanding } from "@/lib/resolveall.functions";
 import { listReview, saveReview } from "@/lib/review.functions";
 import type { ReviewItem } from "@/lib/review";
@@ -18,12 +19,7 @@ import { FactItemEditor, ItemStatusLine, StandingItemEditor } from "./questions-
 import { RelativesCard } from "./relatives-card";
 import type { ItemSaveStatus } from "./review-answer-state";
 
-// Asked on most applications whatever the posting: worth answering even when nothing waits on it today.
-const UNIVERSAL = /^(standing|selfid|profile|availability):/;
 const LIST_KEYS = new Set(["relative_employers", "relative_former_employers", "contact_employers"]);
-/** An item is shown when answering it lets something go, or when it is asked everywhere. */
-const shown = (item: FoundationItem) =>
-  item.releases > 0 || (item as { universal?: boolean }).universal === true || UNIVERSAL.test(item.ask);
 
 function releasesText(item: FoundationItem): string {
   if (item.releases <= 0) return "Helps future applications";
@@ -218,7 +214,7 @@ export function FoundationCard() {
         <p className="text-sm text-muted-foreground">Each is asked once. ApplyNow never guesses these for you.</p>
       </div>
       <div className="space-y-3">
-        {items.filter(shown).map((item) => {
+        {items.filter(foundationShown).map((item) => {
           const answered = item.answeredSincePass || Boolean(savedLocally[item.ask]);
           const status = statusByAsk[item.ask] ?? "idle";
           const onRetry = () => retryRef.current[item.ask]?.();

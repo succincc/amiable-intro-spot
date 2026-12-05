@@ -7,8 +7,9 @@ import { describe, expect, it } from "vitest";
 
 import { computeHomeStats } from "./homestats";
 import { activitySentence } from "../components/mission-control/home-dashboard";
-import { filledSeries, HomeTiles, progressLines, runningTotal } from "../components/mission-control/home-stats";
-import { statusWords } from "../components/mission-control/home-dashboard";
+import { confirmedRateText, filledSeries, HomeTiles, progressLines, runningTotal, sentToday } from "../components/mission-control/home-stats";
+import { attentionShortcuts, statusWords } from "../components/mission-control/home-dashboard";
+import type { FoundationItem } from "./foundation.server";
 
 const NOW = Date.parse("2026-12-03T15:00:00Z");
 const stats = computeHomeStats({
@@ -46,6 +47,37 @@ describe("Home", () => {
       "Ready to start",
       "Stopped: a few things are needed first",
     ]);
+  });
+  it("keeps what is happening now apart from history (acceptance: rates and current performance distinguishable)", () => {
+    // Today is 3 Dec: nothing sent today in the 7-day period; the period's history is labelled with its rate.
+    expect(sentToday(stats, 0)).toBe(0);
+    const today = computeHomeStats({ ...{ jobs: [{ id: "t", status: "applied", applied_at: "2026-12-03T09:00:00Z", confirm_state: null, confirmed_at: null }] }, range: "30d", now: NOW, events: [], attempts: null, running: true, needs: { questions: 0, assessments: 0, signIns: 0, humanChecks: 0 } });
+    expect(sentToday(today, 0)).toBe(1);
+    expect(sentToday({ ...today, range: "today" }, 0)).toBe(1);
+    expect(confirmedRateText(stats)).toBe("Confirmed: 1 of 2 (too few for a rate yet)");
+    const many = computeHomeStats({
+      range: "all",
+      now: NOW,
+      jobs: Array.from({ length: 20 }, (_, i) => ({ id: `j${i}`, status: "applied", applied_at: "2026-12-01T10:00:00Z", confirm_state: i < 15 ? "confirmed" : null, confirmed_at: i < 15 ? "2026-12-01T11:00:00Z" : null })),
+      events: [],
+      attempts: null,
+      running: false,
+      needs: { questions: 0, assessments: 0, signIns: 0, humanChecks: 0 },
+    });
+    expect(confirmedRateText(many)).toBe("Confirmed rate: 75% (15 of 20)");
+    const labelled = renderToString(createElement(HomeTiles, { stats, range: "30d" })).replace(/<!-- -->/g, "");
+    expect(labelled).toContain("History · Last 30 days");
+  });
+  it("shows the Resolve all and Confirm these once shortcuts only when something is behind them", () => {
+    const item = (over: Partial<FoundationItem>): FoundationItem => ({ ask: "statement:resume_complete", label: "x", postings: 1, releases: 2, measured: true, atLeast: false, answeredSincePass: false, ...over });
+    expect(attentionShortcuts(0, undefined)).toEqual({ resolveAll: false, confirmOnce: false });
+    expect(attentionShortcuts(3, undefined)).toEqual({ resolveAll: true, confirmOnce: true });
+    expect(attentionShortcuts(3, [])).toEqual({ resolveAll: true, confirmOnce: false });
+    expect(attentionShortcuts(0, [item({})])).toEqual({ resolveAll: false, confirmOnce: true });
+    expect(attentionShortcuts(0, [item({ answeredSincePass: true })]).confirmOnce).toBe(false);
+    // Not shown on the card (nothing released, not asked everywhere): nothing to confirm.
+    expect(attentionShortcuts(0, [item({ releases: 0 })]).confirmOnce).toBe(false);
+    expect(attentionShortcuts(0, [item({ ask: "standing:relative_employers", releases: 0 })]).confirmOnce).toBe(true);
   });
   it("says activity as sentences", () => {
     const base = { needsYou: false, at: null, jobId: "j", action: null, link: null } as const;

@@ -119,7 +119,7 @@ export function ProductIntro({
             </div>
 
             <div
-              className="flex justify-center gap-2 py-4"
+              className="flex justify-center py-4"
               role="tablist"
               aria-label="Introduction cards"
             >
@@ -131,7 +131,7 @@ export function ProductIntro({
                   aria-selected={i === index}
                   aria-label={`Card ${i + 1}: ${c.title}`}
                   onClick={() => go(i)}
-                  className="flex h-11 w-6 items-center justify-center"
+                  className="flex h-11 max-w-10 flex-1 items-center justify-center"
                 >
                   <span
                     className={cn(

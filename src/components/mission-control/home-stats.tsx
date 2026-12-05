@@ -2,7 +2,7 @@ import { lazy, Suspense, useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { getHomeStats } from "@/lib/homestats.functions";
-import type { DayPoint, HomeStats, Range } from "@/lib/homestats";
+import { dayOf, type DayPoint, type HomeStats, type Range } from "@/lib/homestats";
 import { ErrorLine } from "./async-state";
 
 // Home's numbers and its progress chart (GENESIS, GEN-PANEL), from
@@ -121,19 +121,53 @@ function Tile({
   );
 }
 
-/** Applications / Interviews / Offers, large. Null while loading. */
-export function HomeTiles({ stats }: { stats: HomeStats | null }) {
+/** Applications sent today (the member's own day), from any period's figures: every period ends today. */
+export function sentToday(s: HomeStats, tzOffsetMinutes: number): number {
+  if (s.range === "today") return s.applications.submitted;
+  const today = dayOf(s.until, tzOffsetMinutes);
+  return s.series.find((p) => p.day === today)?.submitted ?? 0;
+}
+
+/** The period's confirmed rate in words: of the applications sent in it, how many the employer confirmed. */
+export function confirmedRateText(s: HomeStats): string | null {
+  const r = s.rates.confirmed;
+  if (!r || r.of <= 0) return null;
+  const share = `${r.count.toLocaleString()} of ${r.of.toLocaleString()}`;
+  return r.tooFewToTell || r.rate === null
+    ? `Confirmed: ${share} (too few for a rate yet)`
+    : `Confirmed rate: ${Math.round(r.rate * 100)}% (${share})`;
+}
+
+/**
+ * Applications / Interviews / Offers, large. Null while loading. With `range`, labelled as history: the
+ * chosen period (the Progress card's filter), apart from what is happening now.
+ */
+export function HomeTiles({ stats, range }: { stats: HomeStats | null; range?: Range }) {
   const a = stats?.applications;
+  const rate = stats ? confirmedRateText(stats) : null;
   return (
-    <div className="grid grid-cols-3 gap-2 sm:gap-4">
-      <Tile
-        label="Applications"
-        value={a ? a.submitted : null}
-        caption={a ? `${a.confirmed.toLocaleString()} confirmed` : null}
-      />
-      <Tile label="Interviews" value={stats ? stats.employer.interviews : null} />
-      <Tile label="Offers" value={stats ? stats.employer.offers : null} />
-    </div>
+    <section aria-labelledby={range ? "home-history" : undefined} className="space-y-2">
+      {range ? (
+        <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 px-1">
+          <h2
+            id="home-history"
+            className="text-xs font-medium uppercase tracking-[0.08em] text-muted-foreground"
+          >
+            History · {RANGE_LABEL[range]}
+          </h2>
+          {rate ? <p className="text-xs text-muted-foreground">{rate}</p> : null}
+        </div>
+      ) : null}
+      <div className="grid grid-cols-3 gap-2 sm:gap-4">
+        <Tile
+          label="Applications"
+          value={a ? a.submitted : null}
+          caption={a ? `${a.confirmed.toLocaleString()} confirmed` : null}
+        />
+        <Tile label="Interviews" value={stats ? stats.employer.interviews : null} />
+        <Tile label="Offers" value={stats ? stats.employer.offers : null} />
+      </div>
+    </section>
   );
 }
 
