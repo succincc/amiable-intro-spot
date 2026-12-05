@@ -416,6 +416,10 @@ export async function restDb(env = process.env, fetchImpl = fetch) {
       let r = await patch(`assessments?id=eq.${a.id}&status=in.(invited,reminded)`, body);
       // Before completed_by takes "agent" (20261201180000), the record says so in submission.by alone.
       if (r.error && body.completed_by === "agent") r = await patch(`assessments?id=eq.${a.id}&status=in.(invited,reminded)`, drop({ ...body, completed_by: undefined }));
+      // Before 20261217100000, the database takes ApplyNow as the one who did it only with both permissions in writing:
+      // a written exercise done where nothing forbade it is still recorded done (the page confirmed it), and who did it
+      // stays in submission.by ("applynow_agent"), so no reminder chases what was sent.
+      if (r.error && body.executor === "agent") r = await patch(`assessments?id=eq.${a.id}&status=in.(invited,reminded)`, drop({ ...body, executor: undefined, executor_reason: undefined, completed_by: body.status === "completed" ? "provider_page" : undefined }));
       return !r.error;
     },
     resume: async (a) => {
