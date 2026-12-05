@@ -56,3 +56,49 @@ export function zipsFrom(answer: unknown): string[] {
   const zips = places.map((p) => String(p["post code"] ?? "").trim()).filter((z) => /^\d{5}$/.test(z));
   return [...new Set(zips)].sort();
 }
+
+/** A U.S. street address as the open map's search answers it. */
+export type Address = { street: string; city: string; state: string; zip: string; country: "United States"; label: string };
+
+/**
+ * Street addresses from Photon's answer (the open map's search): house number and street, the town, the state as its
+ * code, the postal code. Only U.S. addresses with a street and a town; no repeats. Pure.
+ */
+export function addressesFrom(geojson: unknown, max = 6): Address[] {
+  const features = (geojson as { features?: Array<{ properties?: Record<string, unknown> }> } | null)?.features ?? [];
+  const out: Address[] = [];
+  const seen = new Set<string>();
+  for (const f of features) {
+    const p = f?.properties ?? {};
+    if (String(p["countrycode"] ?? "").toUpperCase() !== "US") continue;
+    const road = String(p["street"] ?? (p["osm_key"] === "highway" ? p["name"] : "") ?? "").trim();
+    const number = String(p["housenumber"] ?? "").trim();
+    const city = String(p["city"] ?? p["town"] ?? p["village"] ?? p["locality"] ?? p["district"] ?? "").trim();
+    const state = STATE_CODES[String(p["state"] ?? "").trim().toLowerCase()] ?? "";
+    const zip = (String(p["postcode"] ?? "").match(/\d{5}/) ?? [""])[0];
+    if (!road || !city || !state) continue;
+    const street = number ? `${number} ${road}` : road;
+    const key = `${street}|${city}|${state}`.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({ street, city, state, zip, country: "United States", label: `${street}, ${city}, ${state}${zip ? ` ${zip}` : ""}` });
+    if (out.length >= max) break;
+  }
+  return out;
+}
+
+/** A state as its two-letter code ("nj", "New Jersey", "N.J." to "NJ"); what is not a state, as typed. Pure. */
+export function stateCode(typed: string): string {
+  const t = String(typed ?? "").trim();
+  const bare = t.replace(/\./g, "").toUpperCase();
+  if (/^[A-Z]{2}$/.test(bare) && Object.values(STATE_CODES).includes(bare)) return bare;
+  return STATE_CODES[t.toLowerCase()] ?? t;
+}
+
+/** The town and state of a five-digit postal code, as the postal lookup answers it, or null. Pure. */
+export function placeFromZip(answer: unknown): { city: string; state: string } | null {
+  const place = (answer as { places?: Array<Record<string, unknown>> } | null)?.places?.[0];
+  const city = String(place?.["place name"] ?? "").trim();
+  const state = String(place?.["state abbreviation"] ?? "").trim().toUpperCase();
+  return city && /^[A-Z]{2}$/.test(state) ? { city, state } : null;
+}

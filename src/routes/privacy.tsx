@@ -56,17 +56,11 @@ function PrivacyPage() {
         <section className="space-y-3">
           <h2 className="text-base font-semibold">Site visitor data</h2>
           <p>
-            This site's host, Lovable, adds a small analytics script to every
-            page. It uses no cookies, stores nothing on the visitor's device,
-            does not keep IP addresses and does not identify visitors. Lovable
-            collects this data for us.{" "}
-            <a
-              href="https://lovable.dev/privacy"
-              className="text-primary underline underline-offset-2"
-            >
-              Lovable's privacy policy
-            </a>{" "}
-            explains how it handles it.
+            The company that hosts this site adds a small analytics script to
+            every page. It uses no cookies, stores nothing on the visitor's
+            device, does not keep IP addresses and does not identify visitors.
+            The host collects this data for us and handles it under its own
+            privacy policy.
           </p>
           <p>For every visitor it records:</p>
           <ul className="list-disc space-y-1 pl-5 text-muted-foreground">

@@ -1,7 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import { STATE_CODES, townOnly, townsFrom, zipsFrom } from "@/lib/places";
+import { STATE_CODES, addressesFrom, placeFromZip, townOnly, townsFrom, zipsFrom } from "@/lib/places";
 
 const UA = "ApplyNow (job search assistant)";
 
@@ -51,5 +51,47 @@ export const zipsFor = createServerFn({ method: "POST" })
       return { zips: zipsFrom(await res.json()).slice(0, 40) };
     } catch {
       return { zips: [] };
+    }
+  });
+
+/**
+ * Street addresses for what the person typed (onboarding, "Where you live"; Tim, 5 Dec: "search the location and
+ * fill the rest"). Asked of the same open map search as the towns, from the server, so the typing is not sent from
+ * the person's browser; free, no key. U.S. addresses only.
+ */
+export const searchAddresses = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: { q: string }) => d)
+  .handler(async ({ data }) => {
+    const q = String(data.q ?? "").replace(/\s+/g, " ").trim().slice(0, 120);
+    if (q.length < 6 || !/\d/.test(q)) return { addresses: [] };
+    try {
+      const url = new URL("https://photon.komoot.io/api/");
+      url.searchParams.set("q", q);
+      url.searchParams.set("limit", "10");
+      url.searchParams.set("lang", "en");
+      url.searchParams.set("layer", "house");
+      url.searchParams.set("bbox", "-179.9,17.5,-64.5,71.6");
+      const res = await fetch(url.toString(), { headers: { "User-Agent": UA, Accept: "application/json" }, signal: AbortSignal.timeout(6000) });
+      if (!res.ok) return { addresses: [] };
+      return { addresses: addressesFrom(await res.json(), 6) };
+    } catch {
+      return { addresses: [] };
+    }
+  });
+
+/** The town and state of a five-digit postal code. Free, no key. */
+export const placeForZip = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: { zip: string }) => d)
+  .handler(async ({ data }) => {
+    const zip = String(data.zip ?? "").trim();
+    if (!/^\d{5}$/.test(zip)) return { place: null };
+    try {
+      const res = await fetch(`https://api.zippopotam.us/us/${zip}`, { headers: { "User-Agent": UA, Accept: "application/json" }, signal: AbortSignal.timeout(6000) });
+      if (!res.ok) return { place: null };
+      return { place: placeFromZip(await res.json()) };
+    } catch {
+      return { place: null };
     }
   });

@@ -722,6 +722,7 @@ stays where it is, restyled. "Move" = same control and backend, new place.
 | `listSiteAccounts`, `saveSiteAccount`, `removeSiteAccount` | `@/lib/site-accounts.functions` | none; `{ host, email, password, note? }`; `{ host }` | `SiteAccount[]`; `{ ok, message? }` |
 | `callingStatus`, `saveCallingKeys`, `clearCallingKeys` | `@/lib/calling.functions` | none; the five keys and `call_jurisdiction`; none | `{ ok, voice, voiceId, phone, number, jurisdiction }`; `{ ok, saved }`; `{ ok }` |
 | `searchTowns`, `zipsFor` | `@/lib/places.functions` | `{ q }`; `{ city, state }` | lists of places and postal codes |
+| `searchAddresses`, `placeForZip` | `@/lib/places.functions` | `{ q }`; `{ zip }` | street addresses (onboarding "Where you live": choosing one fills town, state, ZIP); a ZIP's town and state |
 | `removeMember` | `@/lib/members.functions` | `{ user_id }` (owner only) | `{ ok, message? }` |
 | `resetMember` | `@/lib/members.functions` | `{ user_id }` (owner only; never the owner's own account) | `{ ok, remembered?, files?, message? }` |
 | `decideMember` | `@/lib/members.functions` | `{ user_id, status: "approved" \| "denied" }` (owner only) | `{ ok, message? }` |

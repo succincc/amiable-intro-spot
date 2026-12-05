@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { Check, Loader2 } from "lucide-react";
+import { Loader2 } from "lucide-react";
 
 import { GLASS, TILE, TILE_OFF, TILE_ON } from "./look";
 
@@ -128,9 +128,8 @@ export function WorkAuthStep() {
               ) : failed[field] ? (
                 <span className="text-destructive">{failed[field]}</span>
               ) : saved[field] ? (
-                <span className="inline-flex items-center gap-1 text-success">
-                  <Check className="size-4" aria-hidden /> Saved as your answer
-                </span>
+                // Saved quietly (Tim, 5 Dec): the chosen button shows the answer; screen readers still hear it.
+                <span className="sr-only">Saved</span>
               ) : null}
             </div>
           </fieldset>

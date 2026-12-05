@@ -5,6 +5,8 @@ import { useServerFn } from "@tanstack/react-start";
 import { CheckCircle2, ChevronLeft, Loader2 } from "lucide-react";
 
 import { FLOW_KEY, LATER_KEY } from "./flow-keys";
+import { AddressFields } from "./address-fields";
+import { PayFields } from "./pay-fields";
 import { GmailStep, useGmailConnect, useGmailConnection } from "./gmail-step";
 import { BACKDROP, GLASS, HEADLINE, PRIMARY, STEP_IN, TILE, TILE_OFF, TILE_ON } from "./look";
 import { useWorkAuth, workAuthAnswered, WorkAuthStep } from "./work-auth-step";
@@ -609,45 +611,8 @@ function StepBody({
       );
     case "home":
       return (
-        <div className={`space-y-4 p-4 sm:p-5 ${GLASS}`}>
-          <TextField
-            id="address"
-            label="Street address"
-            autoComplete="street-address"
-            value={values["address"]}
-            onChange={(v) => set("address", v)}
-          />
-          <TextField
-            id="city"
-            label="City"
-            autoComplete="address-level2"
-            value={values["city"]}
-            onChange={(v) => set("city", v)}
-          />
-          <div className="grid grid-cols-2 gap-3">
-            <TextField
-              id="state"
-              label="State"
-              autoComplete="address-level1"
-              value={values["state"]}
-              onChange={(v) => set("state", v)}
-            />
-            <TextField
-              id="postal_code"
-              label="ZIP code"
-              inputMode="numeric"
-              autoComplete="postal-code"
-              value={values["postal_code"]}
-              onChange={(v) => set("postal_code", v)}
-            />
-          </div>
-          <TextField
-            id="country"
-            label="Country"
-            autoComplete="country-name"
-            value={values["country"]}
-            onChange={(v) => set("country", v)}
-          />
+        <div className={`p-4 sm:p-5 ${GLASS}`}>
+          <AddressFields values={values} set={set} />
         </div>
       );
     case "resume":
@@ -694,20 +659,10 @@ function StepBody({
     case "pay":
       return (
         <div className="space-y-2">
-          <TextField
-            id="salary_min"
-            label="Minimum yearly pay (USD)"
-            inputMode="numeric"
-            value={values["salary_min"]}
-            onChange={(v) =>
-              set(
-                "salary_min",
-                v.replace(/[^\d]/g, "") === "" ? null : Number(v.replace(/[^\d]/g, "")),
-              )
-            }
-          />
+          <PayFields yearly={values["salary_min"]} onYearly={(v) => set("salary_min", v)} />
           <p className="text-sm text-muted-foreground">
-            Roles that usually pay less are not suggested to you.
+            Fill either one; the other follows (40 hours a week, 52 weeks). Roles that usually pay
+            less are not suggested to you.
           </p>
         </div>
       );
