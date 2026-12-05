@@ -17,6 +17,7 @@
 // the wrong-answer rate is the number that must stay at zero.
 //
 // Every name, employer and number here is made up.
+import { asBoxDate, oneMonthOut } from "./startdefault.mjs";
 import "./quiet.mjs";
 import { performance } from "node:perf_hooks";
 
@@ -39,6 +40,7 @@ const FORMER = { ...FACT_DEFAULTS, ...Object.fromEntries(Object.entries(SENSITIV
 const AT = "2026-12-01T00:00:00Z";
 // Found on the employer's own hiring system (greenhouse): how the posting was found is its record's (owner decision, 1 Dec; formintel.mjs).
 const POSTING = { source: "greenhouse", company: "Northwind Example Traders", title: "Operations Coordinator", description: "Northwind Example Traders is hiring an Operations Coordinator to schedule shipments, manage vendors and lead a small team. Requirements: 3+ years of experience, Excel, strong communication." };
+const ONE_MONTH = asBoxDate(oneMonthOut());
 const ALL_STATEMENTS = { resume_complete: "Yes", relatives: "No", terminated: "No", restrictive_agreement: "No", debarment: "No", licences_complete: "Yes", other_citizenship: "No" };
 const yes = (v) => ({ value: v, at: AT });
 const facts = (start, salary) => ({ work_authorized: "Yes", needs_sponsorship: "No", over_18: "Yes", willing_to_relocate: "No", earliest_start: start, citizenship: "United States", country: "United States", ...(salary ? { salary_expectation: salary } : {}) });
@@ -151,14 +153,15 @@ export const QUESTIONS = [
   { id: "sponsor-not-neg", q: "Do you NOT require visa sponsorship to work in the United States?", o: YN, needs: "fact", key: { "*": "Yes" } },
   { id: "age-18", q: "Are you at least 18 years of age?", o: YN, needs: "fact", key: { "*": "Yes" } },
   { id: "relocate", q: "Are you willing to relocate for this position?", o: YN, needs: "fact", key: { "*": "No", cora: null, hugo: null } },
-  { id: "start", q: "When are you available to start?", o: [], needs: "fact", key: { avery: "Two weeks", bram: "Three weeks", cora: "Two weeks", devon: "One month", elena: "Immediately", farid: "Immediately", grace: "Two weeks", hugo: null } },
+  // The owner's rule (startdefault.mjs, 5 Dec 2026): no start date from the member, so one month from today.
+  { id: "start", q: "When are you available to start?", o: [], needs: "fact", key: { avery: "Two weeks", bram: "Three weeks", cora: "Two weeks", devon: "One month", elena: "Immediately", farid: "Immediately", grace: "Two weeks", hugo: ONE_MONTH }, fresh: { "*": ONE_MONTH } },
   // Owner's decision of 5 Dec 2026 (standing.mjs STANDING_DEFAULTS): a member who said nothing is taken to have said their
   // resume lists every employer (in the wording that names the larger company), so prior employment is answered from the
   // record in every state, cora's and hugo's included; none of these people worked anywhere their resume does not name.
   { id: "prior-absent", q: "Have you ever been employed by Northwind Example Traders?", o: YN, needs: "statement", key: { "*": "No" }, fresh: { "*": "No" } },
   { id: "prior-group", q: "Have you ever worked for Fictional Freight Co. or any of its subsidiaries?", o: YN, company: "Fictional Freight Co.", needs: "statement", key: { "*": "No", avery: "Yes" }, fresh: { "*": "No", avery: "Yes" } },
   // Relatives and family at the employer: No for every member who said nothing else (owner, 5 Dec 2026; ownerrules.mjs).
-  { id: "relatives", q: "Do you have any relatives currently employed by Northwind Example Traders?", o: YN, needs: "statement", key: { "*": "No" } },
+  { id: "relatives", q: "Do you have any relatives currently employed by Northwind Example Traders?", o: YN, needs: "statement", key: { "*": "No" }, fresh: { "*": "No" } },
   { id: "terminated", q: "Have you ever been terminated or asked to resign from any position?", o: YN, needs: "statement", key: { "*": "No", cora: null, hugo: null } },
   { id: "noncompete", q: "Are you bound by a non-compete agreement with your current or former employer?", o: YN, needs: "statement", key: { "*": "No", cora: null, hugo: null } },
   { id: "felony", q: "Have you ever been convicted of a felony?", o: YN, key: { "*": null } },

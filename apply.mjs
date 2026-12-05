@@ -21,6 +21,8 @@
 import { LEAVE_BLANK, requiredByLabel, askOnlyMandatory } from "./leaveblank.mjs";
 import { basisAnswer } from "./basis.mjs";
 import { employmentAnswer } from "./employmentrows.mjs";
+import { oneMonthOut } from "./startdefault.mjs";
+import { ownerRuleAnswer } from "./ownerrules.mjs";
 import { withResumeLinkedin } from "./linkedinlink.mjs";
 import { login, memberActAs, ownerRound, signInEmail } from "./enginecreds.mjs";
 import { sendsReviewBand, storedReviewChoice } from "./reviewband.mjs";
@@ -1802,6 +1804,8 @@ function fieldValue(label, p) {
   // until 29 Nov); otherwise theirs to say.
   if (has(label, "notice period") || /\bhow (much|long)\b[^?]{0,30}\bnotice\b|\bnotice\b[^?]{0,40}\b(need|require|give|before starting)/i.test(label)) {
     const own = String(p.earliest_start ?? "").trim();
+    // The owner's rule (startdefault.mjs): no start date from the member, so a month's notice.
+    if (!own) return "1 month";
     if (/^(immediate(ly)?|asap|right away|now)$/i.test(own)) return "None";
     return /^(\d{1,2}|a|an|one|two|three|four|six|eight)\s*-?\s*(day|week|month)s?$/i.test(own) ? own : null;
   }
@@ -1832,7 +1836,8 @@ function fieldValue(label, p) {
   ) {
     // From the start the person gave (a default nobody confirmed is held,
     // factgate.mjs); nothing where there is none to read.
-    const when = startDateFrom(p.earliest_start);
+    // The owner's rule (startdefault.mjs, 5 Dec 2026): with no start date from the member, one month from today.
+    const when = startDateFrom(p.earliest_start) ?? (String(p.earliest_start ?? "").trim() ? null : oneMonthOut());
     return when ? datePart(label, when) : null;
   }
   // Zscaler asks "How did you learn about this job?" — same question, and
@@ -8149,6 +8154,18 @@ function lastResort(label, p, job) {
   // time and found the record does not settle: nothing below answers it
   // from one of the two (screening.mjs).
   if (isCompound(l)) return null;
+  // The owner's rules (ownerrules.mjs, 5 Dec 2026), on every list, box and pick this filler reaches, not only the
+  // panel's resolver: prior employment No unless the employer is on the record, relatives No, a start date one month
+  // out. Overnight, Greenhouse and Workday lists asked "have you previously worked at ..." with "No, I have never ..."
+  // on offer and nothing chose it, because this path never asked the rules. The person's own answer still wins
+  // (each rule steps aside for it).
+  {
+    const own = ownerRuleAnswer(l, { profile: p ?? {}, roles: ROLE_ROWS, company: job?.company ?? p?.posting_company ?? "" });
+    if (own?.answer) {
+      used(`answered by the owner's rule (${own.rule})`);
+      return own.answer;
+    }
+  }
 
   // "Are you currently a U.S. citizen or national, an alien lawfully
   // admitted for permanent residence, a refugee…" — the export-control
@@ -8349,7 +8366,8 @@ function bestOption(offered, want, label) {
   // opens with the word, so two different kinds of "no" are never chosen
   // between.
   if (/^(yes|no)$/.test(target)) {
-    const opens = offered.filter((o) => new RegExp(`^${target}\\b`, "i").test(String(o.text).trim()));
+    // Invisible characters before the word ("​​No, I have never worked ...": a Greenhouse list, 5 Dec) are not text.
+    const opens = offered.filter((o) => new RegExp(`^${target}\\b`, "i").test(String(o.text).replace(/[​-‍⁠﻿]/g, "").trim()));
     if (opens.length === 1) return opens[0];
   }
   // "I am…" over "16 years old", "17 years old", "18 years old or older",

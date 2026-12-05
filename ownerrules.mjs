@@ -59,7 +59,12 @@ export function priorEmploymentNames(question, company = "") {
   for (const m of q.matchAll(new RegExp(`\\b(?:employed|employee|hired|contracted|interned|engaged|worked|work|working|been)\\s+(?:directly\\s+|previously\\s+|ever\\s+)?(?:by|for|at)\\s+(.+?)${STOP}`, "g"))) {
     const raw = m[1];
     if (/^(us|you)\b/.test(raw) || THIS_EMPLOYER.test(raw)) { add(company); continue; }
-    if (/^(a|an|any|some)\b/.test(raw)) continue;
+    if (/^(a|an|any|some)\b/.test(raw)) {
+      // "employed directly by an Acme legal entity" (5 Dec, 8 stops): the name before "legal entity", "affiliate" ...
+      const e = raw.match(/^(?:a|an|any)\s+(.+?)\s+(?:legal entity|entity|affiliate|subsidiary|company|business|brand|location|store|office)\b/);
+      if (e && !GENERIC.test(norm(e[1]))) add(e[1]);
+      continue;
+    }
     add(raw);
   }
   for (const m of q.matchAll(new RegExp(`\\bemployed\\s+with\\s+(.+?)${STOP}`, "g"))) { if (THIS_EMPLOYER.test(m[1]) || /^us\b/.test(m[1])) add(company); else if (!/^(a|an|any|some)\b/.test(m[1])) add(m[1]); }
@@ -133,7 +138,9 @@ const NA_LINE = [/^\s*n\/?a\b/i, /^\s*not applicable\b/i, /^\s*none\b/i, /^\s*no
 
 /** The form's own line for a no, or null where it offers none (nothing is forced onto a list). Pure. */
 export function noLine(lines = [], prefer = NO_LINE) {
-  for (const re of prefer) { const hit = lines.find((l) => re.test(String(l ?? ""))); if (hit) return hit; }
+  // Invisible characters before a line's first word ("​​No, I have never ...") are not text.
+  const plain = (l) => String(l ?? "").replace(/[​-‍⁠﻿]/g, "");
+  for (const re of prefer) { const hit = lines.find((l) => re.test(plain(l))); if (hit) return hit; }
   return null;
 }
 
@@ -166,5 +173,9 @@ export function ownerRuleAnswer(question, { profile = {}, roles = [], company = 
     const a = lines.length ? noLine(lines) : "No";
     return a ? { answer: a, rule: "prior", why: "the owner's rule (5 Dec 2026): the résumé and work history name every employer, and this one is not among them" } : null;
   }
+  // The owner's rule (startdefault.mjs): a start date the member has not given is one month from today.
+  const start = startAnswer(question, { profile, lines });
+  if (start) return { answer: start, rule: "start", why: START_RULE_WHY };
   return null;
 }
+import { startAnswer, START_RULE_WHY } from "./startdefault.mjs";

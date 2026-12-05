@@ -237,6 +237,14 @@ Alongside it: the person's own LinkedIn link is read from their own resume when 
 (linkedinlink.mjs), and onboarding's minimum pay is their pay floor; with no hoped-for figure, "desired salary" is
 answered with that minimum (pay.mjs).
 
+## Start date (owner's rule, 5 Dec 2026)
+
+"Whenever it says start date and there's no answer from users default to one month from current date"
+(startdefault.mjs): a start-date question the member has not answered is one month from today (a date box
+MM/DD/YYYY; "1 month" for a notice period; the list line nearest a month, such as "2-4 weeks" or "Within 1
+month"; "Yes" to "Can you start within N?" where N reaches a month). The member's own start date always wins.
+A past job's or a school's dates are never this question.
+
 ## Where this is enforced
 
 - `factgate.mjs`: held facts, statements, person-only questions, the note that
