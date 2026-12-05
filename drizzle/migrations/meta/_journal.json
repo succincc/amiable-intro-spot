@@ -932,6 +932,13 @@
       "when": 1796431766093,
       "tag": "0132_20261215100000_submitted_resume_files",
       "breakpoints": true
+    },
+    {
+      "idx": 133,
+      "version": "7",
+      "when": 1796443221166,
+      "tag": "0133_20261216100000_accounts_default_on",
+      "breakpoints": true
     }
   ]
 }
