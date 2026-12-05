@@ -88,9 +88,11 @@
   --ice: #eaf3ff;
   /* The owner's reference (3 Dec): a smooth diagonal from deep navy at the top left to light
      ocean blue at the bottom right. The far corner stops at #33609E so ice text stays AA. */
+  /* "Glass tide" (owner, 5 Dec 2026: "a smidge lighter of a blue"): the same diagonal, a step lighter throughout, ocean
+     blue rather than navy. Measured on the rendered page (5 Dec 2026), ice text stays above 4.5:1 everywhere, glass included. */
   --app-gradient:
-    radial-gradient(70% 60% at 100% 100%, rgb(142 188 238 / 0.14) 0%, rgb(142 188 238 / 0) 70%),
-    linear-gradient(150deg, #081833 0%, #0e2244 28%, #15305b 58%, #1f4274 82%, #284f88 100%);
+    radial-gradient(70% 60% at 100% 100%, rgb(142 196 246 / 0.06) 0%, rgb(142 196 246 / 0) 70%),
+    linear-gradient(150deg, #0b2149 0%, #11316a 30%, #17417c 60%, #1c4d8f 84%, #20549a 100%);
   --page-outside: #040b1a;
   /* Liquid glass (owner, 5 Dec): pools of blue light under the glass, a soft caustic ring where light bends through
      it, and one diagonal sheen across the panel. Static on purpose: the glass cards blur what is behind them, and a
@@ -109,12 +111,13 @@
   --glass-fill: rgb(255 255 255 / 0.07);
   --glass-fill-strong: rgb(9 23 48 / 0.82);
   --glass-border: rgb(255 255 255 / 0.14);
-  --glass-sheen: linear-gradient(160deg, rgb(255 255 255 / 0.1) 0%, rgb(255 255 255 / 0.025) 34%, rgb(255 255 255 / 0) 58%, rgb(255 255 255 / 0.03) 100%);
+  --glass-sheen: linear-gradient(160deg, rgb(255 255 255 / 0.12) 0%, rgb(255 255 255 / 0.03) 30%, rgb(255 255 255 / 0) 56%, rgb(170 220 255 / 0.04) 100%);
   --glass-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 0.22), inset 0 -1px 0 rgb(255 255 255 / 0.05), inset 0 0 24px rgb(142 188 238 / 0.04),
-    0 1px 2px rgb(2 8 23 / 0.25), 0 24px 48px -24px rgb(2 8 23 / 0.75);
+    inset 0 1px 0 rgb(255 255 255 / 0.26), inset 1px 0 0 rgb(255 255 255 / 0.08), inset 0 -1px 0 rgb(186 226 255 / 0.08),
+    inset 0 0 28px rgb(142 196 246 / 0.06),
+    0 1px 2px rgb(2 8 23 / 0.22), 0 24px 48px -24px rgb(2 10 30 / 0.7);
   --glass-blur: 24px;
-  --glass-filter: blur(var(--glass-blur)) saturate(180%);
+  --glass-filter: blur(var(--glass-blur)) saturate(160%);
 
   /* The call to action: a blue gradient with white text (4.5:1 at its lightest). */
   --cta-from: #2c62cc;
@@ -133,7 +136,7 @@
   --secondary: rgb(234 243 255 / 0.1);
   --secondary-foreground: #eaf3ff;
   --muted: rgb(234 243 255 / 0.08);
-  --muted-foreground: #d0e0f4;
+  --muted-foreground: #dce9f8;
   --accent: rgb(142 188 238 / 0.16);
   --accent-foreground: #eaf3ff;
   --destructive: #fca5a5;
@@ -336,38 +339,72 @@
   animation-iteration-count: infinite;
   animation-direction: alternate;
 }
+/* A pool of light beneath the glass, upper left, and a cooler one to the right. */
 .ap-orb-1 {
-  width: 72vmax;
-  height: 72vmax;
-  left: -24vmax;
+  width: 70vmax;
+  height: 70vmax;
+  left: -22vmax;
   top: -30vmax;
-  background: radial-gradient(closest-side, rgb(56 120 255 / 0.3), rgb(56 120 255 / 0.1) 55%, rgb(56 120 255 / 0));
+  background: radial-gradient(closest-side, rgb(70 140 255 / 0.3), rgb(70 140 255 / 0.1) 55%, rgb(70 140 255 / 0));
   animation-name: ap-drift-1;
-  animation-duration: 42s;
+  animation-duration: 38s;
 }
 .ap-orb-2 {
-  width: 58vmax;
-  height: 58vmax;
-  right: -22vmax;
-  top: -6vmax;
-  background: radial-gradient(closest-side, rgb(125 211 252 / 0.18), rgb(125 211 252 / 0.05) 60%, rgb(125 211 252 / 0));
+  width: 56vmax;
+  height: 56vmax;
+  right: -20vmax;
+  top: 4vmax;
+  background: radial-gradient(closest-side, rgb(110 200 255 / 0.11), rgb(110 200 255 / 0.03) 60%, rgb(110 200 255 / 0));
   animation-name: ap-drift-2;
-  animation-duration: 54s;
+  animation-duration: 50s;
 }
-.ap-orb-3 {
-  width: 64vmax;
-  height: 64vmax;
-  left: -10vmax;
-  bottom: -40vmax;
-  background: radial-gradient(closest-side, rgb(99 102 241 / 0.2), rgb(99 102 241 / 0.06) 55%, rgb(99 102 241 / 0));
-  animation-name: ap-drift-3;
-  animation-duration: 60s;
+/* Dawn: a warm glow in the upper left corner, where the field is darkest. Static. */
+.ap-dawn {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(48% 42% at 6% 4%, rgb(255 232 196 / 0.13) 0%, rgb(255 232 196 / 0.04) 45%, rgb(255 232 196 / 0) 72%),
+    radial-gradient(34% 30% at 26% 0%, rgb(196 226 255 / 0.08) 0%, rgb(196 226 255 / 0) 70%);
+}
+/* The tide: two sheets of glass rising from the lower left, each swaying slowly on its own beat. */
+.ap-tide {
+  position: absolute;
+  left: -8%;
+  top: -6%;
+  width: 116%;
+  height: 112%;
+  display: block;
+  will-change: transform;
+  transform-origin: 30% 80%;
+  animation-timing-function: ease-in-out;
+  animation-iteration-count: infinite;
+  animation-direction: alternate;
+}
+.ap-tide-back {
+  animation-name: ap-tide-back;
+  animation-duration: 40s;
+}
+.ap-tide-front {
+  animation-name: ap-tide-front;
+  animation-duration: 31s;
+}
+/* A soft band of light that glides across the glass now and then (about every 22 s; still between crossings). */
+.ap-sweep {
+  position: absolute;
+  top: -20%;
+  bottom: -20%;
+  left: 0;
+  width: 46%;
+  background: linear-gradient(105deg, rgb(255 255 255 / 0) 0%, rgb(226 242 255 / 0.035) 38%, rgb(255 255 255 / 0.06) 50%, rgb(226 242 255 / 0.035) 62%, rgb(255 255 255 / 0) 100%);
+  transform: translate3d(-120%, 0, 0) skewX(-14deg);
+  will-change: transform;
+  animation: ap-sweep 22s cubic-bezier(0.45, 0, 0.25, 1) 3s infinite;
 }
 /* One slow band of light across the whole surface, as light through curved glass. Static. */
 .ap-scene-sheen {
   position: absolute;
   inset: 0;
-  background: linear-gradient(115deg, rgb(255 255 255 / 0) 30%, rgb(234 243 255 / 0.04) 42%, rgb(234 243 255 / 0.012) 50%, rgb(255 255 255 / 0) 60%);
+  background: linear-gradient(115deg, rgb(255 255 255 / 0) 30%, rgb(234 243 255 / 0.035) 42%, rgb(234 243 255 / 0.01) 50%, rgb(255 255 255 / 0) 60%);
 }
 @keyframes ap-drift-1 {
   from {
@@ -385,12 +422,31 @@
     transform: translate3d(-16vw, 18vh, 0) scale(0.92);
   }
 }
-@keyframes ap-drift-3 {
+@keyframes ap-tide-back {
   from {
-    transform: translate3d(0, 0, 0) scale(0.95);
+    transform: translate3d(-1.5%, 1.5%, 0) rotate(-1.2deg) scale(1);
   }
   to {
-    transform: translate3d(18vw, -14vh, 0) scale(1.1);
+    transform: translate3d(2%, -2.5%, 0) rotate(1.4deg) scale(1.04);
+  }
+}
+@keyframes ap-tide-front {
+  from {
+    transform: translate3d(2%, 2%, 0) rotate(1deg) scale(1.02);
+  }
+  to {
+    transform: translate3d(-2.5%, -1.5%, 0) rotate(-1.6deg) scale(1);
+  }
+}
+@keyframes ap-sweep {
+  0% {
+    transform: translate3d(-120%, 0, 0) skewX(-14deg);
+  }
+  42% {
+    transform: translate3d(330%, 0, 0) skewX(-14deg);
+  }
+  100% {
+    transform: translate3d(330%, 0, 0) skewX(-14deg);
   }
 }
 
