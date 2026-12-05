@@ -608,10 +608,9 @@ describe("the journey, read with the person's own session", () => {
       alreadyThere: 1,
       applyYourself: 2,
     });
-    // The list itself is optional work: it does not raise "needs you".
+    // The list itself is optional work: it does not raise "needs you"; nor do hand-offs since 5 Dec 2026 (owner).
     expect(before.needsYou).toBe(
       before.counts.question +
-        before.counts.handoff +
         before.counts.uncertain +
         before.counts.message +
         before.counts.assessment +

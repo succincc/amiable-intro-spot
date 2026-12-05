@@ -42,8 +42,9 @@ describe("one definition for every count of what needs the person", () => {
     const navBadge = attentionCount(feed.items, feed.counts.question, 0);
     expect(homeHeading).toBe(activityNeedsYou);
     expect(navBadge).toBe(homeHeading);
-    // 7 questions + the sent-then-held posting + the hand-off + the interview.
-    expect(activityNeedsYou).toBe(7 + 1 + 1 + 1);
+    // 7 questions + the sent-then-held posting + the interview; the hand-off is optional (owner, 5 Dec 2026).
+    expect(activityNeedsYou).toBe(7 + 1 + 1);
+    expect(feed.items.find((i) => i.kind === "handoff")?.needsYou).toBe(false);
   });
 
   it("the Resolve all card and the Questions page show the same question count as the badge's questions", () => {

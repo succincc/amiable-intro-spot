@@ -568,17 +568,20 @@ export function buildFeed(input: {
       continue;
     }
     if (status === "needs_help" && (HANDOFF_REASONS as readonly string[]).includes(reason)) {
+      // Owner (5 Dec 2026): the person presses Start and answers employers, nothing else. A posting behind a human
+      // check (or a sign-in ApplyNow could not make) is set aside and the next match applied to instead, so it is
+      // listed as optional, never counted as waiting on the person.
       items.push({
         kind: "handoff",
-        needsYou: true,
+        needsYou: false,
         at: j.updated_at,
-        title: `${reason === "login" ? "Sign-in needed" : "Human check"}: ${role(j)}`,
+        title: `Optional, ${reason === "login" ? "sign-in needed" : "human check"}: ${role(j)}`,
         employer: j.company,
         jobId: j.id,
         action:
           reason === "login"
-            ? "Sign in on the employer's site and apply; then tell us it is done"
-            : "Open it on your phone or computer, pass the check and apply; then tell us it is done",
+            ? "ApplyNow moved on to other jobs. If you want this one, sign in on the employer's site and apply, then tell us it is done"
+            : "ApplyNow moved on to other jobs. If you want this one, open it, pass the check and apply, then tell us it is done",
         link: httpOnly(j.apply_url) ?? httpOnly(j.url),
       });
       continue;
@@ -767,7 +770,7 @@ export function needsYouTotal(counts: FeedCounts): number {
   return (
     counts.question +
     counts.more_info +
-    counts.handoff +
+    // Hand-offs (a human check, a sign-in) are optional since 5 Dec 2026: ApplyNow moves on to the next match.
     counts.uncertain +
     counts.message +
     counts.assessment +

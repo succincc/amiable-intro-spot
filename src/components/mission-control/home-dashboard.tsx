@@ -152,6 +152,17 @@ export function HomeDashboard({
   const tz = typeof window === "undefined" ? 0 : new Date().getTimezoneOffset();
   const [recent, setRecent] = useState(RECENT);
   const [showAllNeeds, setShowAllNeeds] = useState(false);
+  // "Waiting on you" opens the whole list and takes the person to it (focus for keyboards and screen readers).
+  const showWaiting = () => {
+    setShowAllNeeds(true);
+    requestAnimationFrame(() => {
+      const h = document.getElementById("home-needs");
+      if (!h) return;
+      const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+      h.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "start" });
+      h.focus({ preventScroll: true });
+    });
+  };
   const [confirmStop, setConfirmStop] = useState(false);
   const [busy, setBusy] = useState<"start" | "stop" | null>(null);
   const [refusal, setRefusal] = useState<string[] | null>(null);
@@ -333,6 +344,7 @@ export function HomeDashboard({
         <NowRow
           sent={stats.data ? sentToday(stats.data, tz) : null}
           waiting={q.data ? needsCount : null}
+          onShowWaiting={showWaiting}
         />
         {loaded && !loaded.running && unmet.length > 0 ? (
           <div id="home-setup" className="space-y-2 border-t border-border pt-3">
@@ -403,7 +415,7 @@ export function HomeDashboard({
 
       <section aria-labelledby="home-needs" className="space-y-3">
         <div className="flex items-baseline justify-between gap-2">
-          <h2 id="home-needs" className="text-lg font-semibold text-foreground">
+          <h2 id="home-needs" tabIndex={-1} className="scroll-mt-24 text-lg font-semibold text-foreground outline-none">
             Needs your attention{q.data ? ` (${needsCount})` : ""}
           </h2>
           {needsCount > TOP ? (
@@ -731,7 +743,15 @@ function NeedsItemCard({
 }
 
 /** "Right now" in the status card: today's sends and what waits on the person, apart from History. */
-function NowRow({ sent, waiting }: { sent: number | null; waiting: number | null }) {
+function NowRow({
+  sent,
+  waiting,
+  onShowWaiting,
+}: {
+  sent: number | null;
+  waiting: number | null;
+  onShowWaiting?: () => void;
+}) {
   return (
     <div className="border-t border-border pt-3">
       <h2
@@ -752,7 +772,25 @@ function NowRow({ sent, waiting }: { sent: number | null; waiting: number | null
           <dd
             className={`text-2xl font-semibold tabular-nums ${waiting ? "text-warning" : "text-foreground"}`}
           >
-            {waiting === null ? <span className="text-muted-foreground">…</span> : waiting.toLocaleString()}
+            {waiting === null ? (
+              <span className="text-muted-foreground">…</span>
+            ) : waiting > 0 && onShowWaiting ? (
+              // Tim (5 Dec): "8 needs you, but where?" The number takes the person to the list itself.
+              <a
+                href="#home-needs"
+                onClick={(e) => {
+                  e.preventDefault();
+                  onShowWaiting();
+                }}
+                className="inline-flex min-h-11 items-baseline gap-2 rounded-md underline-offset-4 hover:underline focus-visible:underline"
+                aria-label={`${waiting.toLocaleString()} waiting on you: show them`}
+              >
+                {waiting.toLocaleString()}
+                <span className="text-sm font-medium">See them</span>
+              </a>
+            ) : (
+              waiting.toLocaleString()
+            )}
           </dd>
         </div>
       </dl>
