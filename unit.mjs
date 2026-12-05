@@ -11539,8 +11539,9 @@ if (process.features?.typescript) {
     [null, null, no("Have you previously worked for Northwind?", ctx("Northwind")) === "No" ? "No" : no("Are you a former Northwind team member?", ctx("Northwind"))]);
   check("priorfamily: never acquisitions, predecessors, legacy organizations, a government, an application, relatives, a competitor, products, an agency, an interview, a request for details or a cut-short start",
     // The owner's rule of 5 Dec 2026 (ownerrules.mjs): predecessors, acquisitions, legacy organizations, relatives, a
-    // request for details after the question and a cut-short start are No where the résumé names none of the employer's.
-    never.map((q) => no(q)), ["No", "No", "No", null, null, "No", null, null, null, null, "No", "No", "No"]);
+    // request for details after the question and a cut-short start are No where the résumé names none of the employer's;
+    // an earlier interview is No for every member (the owner's rule of the same day).
+    never.map((q) => no(q)), ["No", "No", "No", null, null, "No", null, null, null, "No", "No", "No", "No"]);
   check("priorfamily: three employers on the resume and a plausible alias: never No for any of them (the person's own history says Yes, or doubt is the person's); the group wording only after it was shown",
     [no("Have you ever worked for Contoso Holdings?", ctx("Contoso Holdings")), no("Have you previously worked for Northwind?", ctx("Northwind")), no("Have you ever been employed by Fabrikam or any of its companies?", ctx("Fabrikam")),
       no("Have you ever been employed by NT or any of its affiliates?", ctx("NT")), no("Have you previously been employed or contracted by Globex Inc., or any of its affiliates?", unsure(ctx(C, { resume_complete: "Yes" }, "2026-11-01T00:00:00Z"))),
@@ -16174,6 +16175,17 @@ if (process.features?.typescript) {
       /Staples/.test(a?.text) && /Retail Sales Associate/.test(a?.text) && /As a Shift Supervisor at Target, I led a team of 8 associates on closing shifts, and trained 12 new hires\./.test(a?.text) && /long-term fit/.test(a?.text),
       !!short && short.text.length <= 200,
     ], ["motivation", "situation", "growth", "goals", null, null, null, null, null, null, true, true]);
+  }
+  {
+    // Owner rules of 5 Dec 2026: an earlier interview is No; contact by email, at the email on the panel.
+    const OR = await import("./ownerrules.mjs");
+    const pr = { email: "member@example.com", resume_text: "Shift Supervisor, Target" };
+    const a = (q, lines = []) => OR.ownerRuleAnswer(q, { profile: pr, company: "Stripe", lines })?.answer ?? null;
+    check("owner rules: interviewed before No (details N/A); contact by email at the panel's email; never consent, a reference or a scheduled interview", [
+      a("Have you previously interviewed with Stripe?"), a("Have you ever interviewed with us?", ["Yes", "No"]), a("If yes, when did you interview and for which role?"), a("Are you available to interview next week?"),
+      a("What is your preferred method of contact?", ["Phone", "Email", "Text"]), a("Preferred contact method"), a("What email address should we use to contact you?"),
+      a("Do you consent to receive text messages?", ["Yes", "No"]), a("Reference email"),
+    ], ["No", "No", "N/A", null, "Email", "Email", "member@example.com", null, null]);
   }
   {
     const B = await import("./leaveblank.mjs");

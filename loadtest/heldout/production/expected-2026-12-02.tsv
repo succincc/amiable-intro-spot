@@ -58,7 +58,7 @@
 54	C	prior employment
 56	P	label defect: the employer is missing from the label
 57	P	not a question (a notice or a heading)
-58	P	personal fact: applied or interviewed before
+58	S:No	interviewed before: No for every member (owner, 5 Dec 2026)
 59	C	standing preference: willing to work at the posting's location
 60	P	prior employment with details asked
 61	P	prior employment with details asked
@@ -74,7 +74,7 @@
 71	P	professional yes or no: only where the resume says it
 72	P	label defect: the employer is missing from the label
 73	P	personal fact: applied or interviewed before
-74	P	personal fact: applied or interviewed before
+74	S:No	interviewed before: No for every member (owner, 5 Dec 2026)
 75	P	not a question (a notice or a heading)
 76	P	not a question (a notice or a heading)
 77	P	not a question (a notice or a heading)
@@ -98,7 +98,7 @@
 95	S:No	prior employment
 96	P	professional yes or no: only where the resume says it
 97	P	professional yes or no: only where the resume says it
-98	P	personal fact: applied or interviewed before
+98	S:No	interviewed before: No for every member (owner, 5 Dec 2026)
 99	S:No	prior employment
 100	P	professional yes or no: only where the resume says it
 101	C	prior employment, masked beyond judging

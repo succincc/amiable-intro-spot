@@ -237,6 +237,14 @@ Alongside it: the person's own LinkedIn link is read from their own resume when 
 (linkedinlink.mjs), and onboarding's minimum pay is their pay floor; with no hoped-for figure, "desired salary" is
 answered with that minimum (pay.mjs).
 
+## Interviewed before, and how to make contact (owner's rules, 5 Dec 2026)
+
+- "Have you previously interviewed with [employer]?": No for every member; a follow-up asking when or for which
+  role: N/A (ownerrules.mjs interviewedQuestion). Never a question about an interview being scheduled now.
+- The preferred method of contact: Email (the list's email line). The email to use: the member's email on the
+  panel, the inbox ApplyNow reads, so the employer's replies reach the synced Gmail (ownerrules.mjs
+  contactAnswer). Never a consent to texts or marketing, nor a reference's or a manager's email.
+
 ## Start date (owner's rule, 5 Dec 2026)
 
 "Whenever it says start date and there's no answer from users default to one month from current date"

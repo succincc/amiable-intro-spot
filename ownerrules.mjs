@@ -8,9 +8,15 @@
 //      "Yes" from the work history; anything less certain stays the person's).
 //   2. Relatives, family, household members, a close personal relationship, or anyone the person knows at the
 //      employer (and a referral by one of its employees): "No". A follow-up asking for their names: "N/A".
+//   3. "Have you previously interviewed with [employer]?": "No" for every member (owner, 5 Dec 2026).
+//   4. The preferred method of contact: email; the email to use: the member's email on the panel, the inbox ApplyNow
+//      reads ("This is for the sake of Gmail", owner, 5 Dec 2026).
+//   5. A start date the member has not given: one month from today (startdefault.mjs).
 //
 // The resolver (resolveall.mjs resolveLayers) reaches this only where nothing else answered: an answer the member
 // gave (their answer bank, their standing answers, their confirmed statements) always comes first. Pure.
+
+import { startAnswer, START_RULE_WHY } from "./startdefault.mjs";
 
 const norm = (s) => String(s ?? "").toLowerCase().replace(/&/g, " and ").replace(/[’']/g, "").replace(/[^a-z0-9]+/g, " ").replace(/\s+/g, " ").trim();
 
@@ -173,9 +179,47 @@ export function ownerRuleAnswer(question, { profile = {}, roles = [], company = 
     const a = lines.length ? noLine(lines) : "No";
     return a ? { answer: a, rule: "prior", why: "the owner's rule (5 Dec 2026): the résumé and work history name every employer, and this one is not among them" } : null;
   }
+  // The owner's rule (5 Dec 2026): "Have you previously interviewed with [employer]?" is No for every member.
+  const iv = interviewedQuestion(question);
+  if (iv) {
+    const a = iv.followUp ? (lines.length ? noLine(lines, NA_LINE) : "N/A") : lines.length ? noLine(lines) : "No";
+    return a ? { answer: a, rule: "interviewed", why: "the owner's rule (5 Dec 2026): no earlier interview with the employer, for every member" } : null;
+  }
+  // The owner's rule (5 Dec 2026): contact by email, at the email on the panel, so replies reach the synced Gmail.
+  const contact = contactAnswer(question, { profile, lines });
+  if (contact) return { answer: contact, rule: "contact", why: "the owner's rule (5 Dec 2026): contact by email, at the member's email on the panel (the inbox ApplyNow reads)" };
   // The owner's rule (startdefault.mjs): a start date the member has not given is one month from today.
   const start = startAnswer(question, { profile, lines });
   if (start) return { answer: start, rule: "start", why: START_RULE_WHY };
   return null;
 }
-import { startAnswer, START_RULE_WHY } from "./startdefault.mjs";
+
+/**
+ * "Have you previously interviewed with us / with Acme?" (and "If yes, when and for which role?"). Never a question
+ * about an interview being scheduled now, or about being willing to interview. Pure.
+ */
+export function interviewedQuestion(question) {
+  const q = norm(question);
+  if (!q || /\b(willing|available|able|schedule|scheduling|upcoming|next step|video|virtual|in person|onsite|on site)\b/.test(q)) return null;
+  if (/^(if (yes|so))\b/.test(q) && /\binterview/.test(q)) return { followUp: true };
+  const asks = /\b(have|had|did) you (ever )?(previously |already |formerly |once )?(interviewed|interview|been interviewed)\b/.test(q) || /\b(previously|prior|past|before) (interviewed|interview(s|ed)?)\b/.test(q) || /\binterviewed (with|at|for) (us|this|our)\b/.test(q);
+  return asks ? { followUp: false } : null;
+}
+
+/**
+ * The preferred way to be contacted is email ("Email", or the list's email line), and the email to use is the one on
+ * the panel. Not a question about consenting to texts or marketing, nor about another person's email. Pure.
+ */
+export function contactAnswer(question, { profile = {}, lines = [] } = {}) {
+  const q = norm(question);
+  if (!q || /\b(consent|agree|opt|subscribe|marketing|newsletter|text messages?|sms|reference|referr\w*|emergency|manager|supervisor|recruiter)\b/.test(q)) return null;
+  const method = /\b(preferred|best|primary) (method|way|mode|means|channel)\b[^?]{0,30}\bcontact|\bhow (would|do|should) (you )?(prefer|like|want) (to be|us to|we) (contacted|contact|reach)|\bcontact (preference|method)\b|\bpreferred contact\b|\bhow (should|can|may) we (contact|reach) you\b/.test(q);
+  if (method) {
+    if (!lines.length) return "Email";
+    return (lines ?? []).find((l) => /\be-?mail\b/i.test(String(l))) ?? null;
+  }
+  const which = /\b(what|which|best|preferred|primary)\b[^?]{0,30}\be ?mail( address)?\b|\be ?mail( address)? (we|to) (should|can|may)? ?(use|contact|reach)\b/.test(q);
+  const mail = String(profile?.email ?? "").trim();
+  if (which && !lines.length && /@/.test(mail)) return mail;
+  return null;
+}
