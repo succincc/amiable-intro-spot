@@ -1115,6 +1115,10 @@ export async function runDiscover(supabase: any, opts: { since?: string | undefi
         // towns, so this costs a few hundred lookups and one UPDATE per town
         // rather than one of each per job.
         const byPlace = new Map<string, string[]>();
+        // What each row holds now, so a distance is written only where it changes (5 Dec 2026: rewriting the same
+        // distance on up to 3,000 rows every run was 157,511 updates, the database's heaviest write).
+        const heldMiles = new Map<string, number | null>();
+        for (const job of stale ?? []) heldMiles.set(job.id, job.distance_miles ?? null);
         const unmeasurable: string[] = [];
         const remoteWords: string[] = [];
         const tooFarOffline: Array<{ id: string; why: string }> = [];
@@ -1220,12 +1224,13 @@ export async function runDiscover(supabase: any, opts: { since?: string | undefi
         }
 
         if (unmeasurable.length) {
-          // Clear any distance these were wrongly given before parking them.
-          for (let i = 0; i < unmeasurable.length; i += 200) {
+          // Clear any distance these were wrongly given before parking them (only those that hold one).
+          const given = unmeasurable.filter((id) => heldMiles.get(id) != null);
+          for (let i = 0; i < given.length; i += 200) {
             await supabase
               .from("jobs")
               .update({ lat: null, lon: null, distance_miles: null })
-              .in("id", unmeasurable.slice(i, i + 200));
+              .in("id", given.slice(i, i + 200));
           }
           if (cfg.include_unknown_location === false) {
             await park(unmeasurable, "no usable location");
@@ -1256,13 +1261,14 @@ export async function runDiscover(supabase: any, opts: { since?: string | undefi
 
           const point = found.point;
           const miles = Math.round(milesBetween(home.lat, home.lon, point.lat, point.lon));
-          for (let i = 0; i < ids.length; i += 200) {
+          const changed = ids.filter((id) => heldMiles.get(id) !== miles);
+          for (let i = 0; i < changed.length; i += 200) {
             await supabase
               .from("jobs")
               .update({ lat: point.lat, lon: point.lon, distance_miles: miles })
-              .in("id", ids.slice(i, i + 200));
+              .in("id", changed.slice(i, i + 200));
           }
-          stats.backfilled += ids.length;
+          stats.backfilled += changed.length;
           if (miles > radius + 3) await park(ids, `${miles} mi away (limit ${radius})`);
         }
 

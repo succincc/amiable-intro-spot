@@ -135,17 +135,28 @@ export async function loadMarks(supabase: Db): Promise<{ marks: Mark[]; ready: b
 
 /** The employers of postings the applier answered or will answer forms for. */
 async function loadEmployers(supabase: Db): Promise<string[]> {
-  const rows = await pages<{ company: string | null }>(
-    (from) =>
-      supabase
-        .from("jobs")
-        .select("company")
-        .in("status", ["queued", "applying", "applied", "interview", "offer", "rejected"])
-        .order("id", { ascending: true })
-        .range(from, from + 999),
-    10_000,
-  );
-  return [...new Set(rows.map((r) => r.company ?? "").filter(Boolean))];
+  // Page by the last id seen, not by offset (5 Dec 2026: the offset pages re-read every row before each page, and
+  // this was the database's heaviest read: 2,691 calls at 211 ms). Same rows, same order, at most 10,000.
+  const names = new Set<string>();
+  let after: string | null = null;
+  for (let read = 0; read < 10_000; ) {
+    let q = supabase
+      .from("jobs")
+      .select("id,company")
+      .in("status", ["queued", "applying", "applied", "interview", "offer", "rejected"])
+      .order("id", { ascending: true })
+      .limit(1000);
+    if (after !== null) q = q.gt("id", after);
+    const { data, error } = await q;
+    if (error) throw new Error(error.message);
+    const rows = (data ?? []) as Array<{ id: string; company: string | null }>;
+    for (const r of rows) if (r.company) names.add(r.company);
+    read += rows.length;
+    if (rows.length < 1000) break;
+    after = rows[rows.length - 1]?.id ?? null;
+    if (after === null) break;
+  }
+  return [...names];
 }
 
 /**

@@ -16220,12 +16220,24 @@ if (process.features?.typescript) {
     ], ["No", "No", "N/A", null, "Email", "Email", "member@example.com", null, null]);
   }
   {
+    // Database load (5 Dec 2026, from the database's own heaviest-queries list): the panel's re-measuring writes a
+    // distance only where it changed, and the review's employer list pages by the last id, not by offset.
+    const fs = await import("node:fs");
+    const disc = fs.readFileSync(new URL("./src/lib/discover.server.ts", import.meta.url), "utf8");
+    const rev = fs.readFileSync(new URL("./src/lib/review.server.ts", import.meta.url), "utf8");
+    const emp = rev.slice(rev.indexOf("async function loadEmployers"), rev.indexOf("async function loadEmployers") + 1400);
+    check("database load: distances rewritten only where they change; the employer list read by keyset, not offset", [
+      /const changed = ids\.filter\(\(id\) => heldMiles\.get\(id\) !== miles\)/.test(disc) && /\.in\("id", changed\.slice\(i, i \+ 200\)\)/.test(disc) && !/\.update\(\{ lat: point\.lat, lon: point\.lon, distance_miles: miles \}\)\s*\.in\("id", ids\.slice/.test(disc),
+      /unmeasurable\.filter\(\(id\) => heldMiles\.get\(id\) != null\)/.test(disc),
+      /\.gt\("id", after\)/.test(emp) && !/\.range\(/.test(emp),
+    ], [true, true, true]);
+  }
+  {
     // "Consent to all options on my behalf" (owner, 5 Dec 2026; consentall.mjs): one dated choice in onboarding or
     // Profile. With it, every consent and required agreement is Yes; never money; a member's own No to one kind wins.
     const OR = await import("./ownerrules.mjs");
     const FI = await import("./formintel.mjs");
     const CA = await import("./consentall.mjs");
-    const ST = await import("./src/lib/standing.ts");
     const all = { value: "Yes", at: "2026-12-05T12:00:00Z" };
     const off = { standing_answers: {} };
     const on = { standing_answers: { consent_all: all } };
@@ -16249,7 +16261,8 @@ if (process.features?.typescript) {
       true, false, false, false, false, true,
       null, false,
     ]);
-    {
+    if (process.features?.typescript) {
+      const ST = await import("./src/lib/standing.ts");
       const w = ST.withConsentAll({ ai_screening: { value: "No", at: "x" } }, true, all.at);
       check("consent to all (panel): saved as the member's dated answer beside their others, and read the same way as the applier reads it", [
         w, ST.consentAllOn({ standing_answers: w }), CA.consentAllOn({ standing_answers: w }), ST.consentAllOn({ standing_answers: ST.withConsentAll(w, false, all.at) }),

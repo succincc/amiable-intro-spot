@@ -32,6 +32,15 @@ type Listener = { keys: { current: string[][] } };
 type Feed = { listeners: Set<Listener>; close: () => void };
 const feeds = new WeakMap<QueryClient, Map<string, Feed>>();
 
+/**
+ * The least time between two refreshes a table's changes bring on. Postings change in bursts of thousands while the
+ * applier and discovery work, and each refresh re-counts them all (v_stats: 2,323 reads at 202 ms on 5 Dec 2026), so
+ * they refresh the page at most every 30 seconds; everything else within 5.
+ */
+export function feedGap(table: string): number {
+  return table === "jobs" ? 30_000 : 5_000;
+}
+
 function openFeed(queryClient: QueryClient, table: string, listeners: Set<Listener>): () => void {
   let channel: ReturnType<typeof supabase.channel> | null = null;
   let retry: ReturnType<typeof setTimeout> | null = null;
@@ -64,7 +73,8 @@ function openFeed(queryClient: QueryClient, table: string, listeners: Set<Listen
       return;
     }
     const elapsed = Date.now() - lastRun;
-    if (elapsed >= 5000 && !throttleTimer) {
+    const gap = feedGap(table);
+    if (elapsed >= gap && !throttleTimer) {
       runInvalidate();
       return;
     }
@@ -72,7 +82,7 @@ function openFeed(queryClient: QueryClient, table: string, listeners: Set<Listen
       throttleTimer = setTimeout(() => {
         throttleTimer = null;
         runInvalidate();
-      }, Math.max(0, 5000 - elapsed));
+      }, Math.max(0, gap - elapsed));
     }
   };
   function onVisibilityChange() {
