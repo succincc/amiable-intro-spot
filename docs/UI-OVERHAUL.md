@@ -622,6 +622,7 @@ stays where it is, restyled. "Move" = same control and backend, new place.
 | Gmail result banner (`?gmail=`, `?detail=`) | query string from the server's callback | Keep; forward to Home during setup (section 3, step 2) |
 | `ProfileBlock` (full) | `profile`, `syncAnswers()` | Keep in Settings (13.8 for the date of birth's note) |
 | `ResumeUpload` | section 3, step 1 | Keep in Settings; also setup step 1 |
+| `ResumeBuilder` (inside `ResumeUpload`, "I don't have a resume — build one for me") | `profile`, `experience`, `expandJob()` | Keep: shown while there is no resume; writes one from the jobs entered |
 | `SearchEssentials` (simple) | `search_config`, `profile.home_city`, `addEligibleTitles()` | Keep in Settings; also setup step 3 |
 | Email block: `GmailSettings` | `gmailStatus`, `gmailAuthUrl`, `gmailSync`, `gmailDisconnect` | Keep in Settings; also setup step 2 |
 | `CommunicationCard` | `getCommunication`, `setCommunication` | Keep in Settings |
@@ -651,7 +652,7 @@ stays where it is, restyled. "Move" = same control and backend, new place.
 | Log | `runs` | Keep |
 | `AgentBlock`: status, download, instructions | `agent`, `/applypilot-extension.zip` | Keep, last, titled "Optional: Chrome extension" |
 | `ApplyingBlock`: two switches, accounts list, add account | `profile.create_accounts`, `profile.account_recovery`, `listSiteAccounts`, `saveSiteAccount` | Keep; add Remove (13.4), mask passwords (13.6) |
-| `ExperienceBlock`: list, edit, remove, add | `experience` | Keep |
+| `ExperienceBlock`: list, edit, remove, add, "Expand this job" | `experience`, `expandJob()` | Keep |
 | `CompaniesBlock`: enable box, remove, add by URL; `LargeEmployerImport` | `companies`, `addCompanyByUrl`, `v_candidate_stats`, `company_candidates`, `verifyCandidates` | Keep |
 | `SearchEssentials technical` | `search_config` | Keep as "Search rules" |
 | `EmailBlock`: auto-reply box, `CommunicationCard` (second copy), `InterviewCalendar`, availability words, follow-up, daily summary, notify, bridge status, bridge code + copy | `profile.auto_reply`, `follow_up`, `daily_summary`, `notify_moments`, `availability`, `availability_slots`, `email_sync` | Merge: `CommunicationCard`, `InterviewCalendar`, the availability words and the three "email me" switches live in Settings (section 8) only; Advanced keeps the auto-reply box, the bridge status and the bridge code |
@@ -723,6 +724,7 @@ stays where it is, restyled. "Move" = same control and backend, new place.
 | `callingStatus`, `saveCallingKeys`, `clearCallingKeys` | `@/lib/calling.functions` | none; the five keys and `call_jurisdiction`; none | `{ ok, voice, voiceId, phone, number, jurisdiction }`; `{ ok, saved }`; `{ ok }` |
 | `searchTowns`, `zipsFor` | `@/lib/places.functions` | `{ q }`; `{ city, state }` | lists of places and postal codes |
 | `searchAddresses`, `placeForZip` | `@/lib/places.functions` | `{ q }`; `{ zip }` | street addresses (onboarding "Where you live": choosing one fills town, state, ZIP); a ZIP's town and state |
+| `expandJob` | `@/lib/expand.functions` | `{ title, company, location, details }` | "Expand this job": a standard title, the usual duties and skills for a role, from the role library and what Wikipedia says the employer is; suggestions the person keeps or unticks |
 | `removeMember` | `@/lib/members.functions` | `{ user_id }` (owner only) | `{ ok, message? }` |
 | `resetMember` | `@/lib/members.functions` | `{ user_id }` (owner only; never the owner's own account) | `{ ok, remembered?, files?, message? }` |
 | `decideMember` | `@/lib/members.functions` | `{ user_id, status: "approved" \| "denied" }` (owner only) | `{ ok, message? }` |

@@ -40,6 +40,7 @@ import bridgeCode from "../../../gmail-bridge/Code.gs?raw";
 
 import { Block, Field, SaveLine } from "./settings-primitives";
 import { ResumeUpload } from "./resume-upload";
+import { ExperienceBlock } from "./experience-block";
 import { ResumesCard } from "./resumes-card";
 import { SearchEssentials } from "./search-essentials";
 import { DiscoverySources } from "./discovery-sources";
@@ -334,93 +335,8 @@ export function ProfileBlock({ initial, contactOnly = false }: { initial: Profil
 
 /* -------------------------------- search -------------------------------- */
 /* ------------------------------ experience ------------------------------ */
-type Role = {
-  id: string; company: string; title: string; location: string | null;
-  start_date: string | null; end_date: string | null; details: string | null;
-};
-const BLANK_ROLE = { company: "", title: "", location: "", start_date: "", end_date: "", details: "" };
-
-// Genesis GEN-ROLES: exported for onboarding step 5 (work history).
-export function ExperienceBlock({ open = false }: { open?: boolean } = {}) {
-  const qc = useQueryClient();
-  // The table is newer than the generated types.
-  const db = supabase as any;
-  const q = useQuery({
-    queryKey: ["experience"],
-    queryFn: async (): Promise<Role[]> => {
-      const { data, error } = await db.from("experience").select("*").order("created_at", { ascending: false });
-      if (error) throw error;
-      return data ?? [];
-    },
-  });
-  const [draft, setDraft] = useState<typeof BLANK_ROLE & { id?: string }>(BLANK_ROLE);
-  const [err, setErr] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const refresh = () => void qc.invalidateQueries({ queryKey: ["experience"] });
-  const set = (k: keyof typeof BLANK_ROLE, v: string) => setDraft((d) => ({ ...d, [k]: v }));
-
-  const save = async () => {
-    if (!draft.company.trim() || !draft.title.trim()) { setErr("company and title are needed"); return; }
-    setBusy(true); setErr(null);
-    const row = {
-      company: draft.company.trim(), title: draft.title.trim(), location: draft.location.trim() || null,
-      start_date: draft.start_date.trim() || null, end_date: draft.end_date.trim() || null,
-      details: draft.details.trim() || null, updated_at: new Date().toISOString(),
-    };
-    const { error } = draft.id
-      ? await db.from("experience").update(row).eq("id", draft.id)
-      : await db.from("experience").insert(row);
-    setBusy(false);
-    if (error) { setErr(error.message); return; }
-    setDraft(BLANK_ROLE); refresh();
-  };
-
-  return (
-    <Block title={`experience (${q.data?.length ?? 0})`} open={open}>
-      <p className="text-xs text-muted-foreground">Every job you have held, not only the ones on your resume. For each application the roles that suit that posting are chosen from here and written onto a one-page resume; the rest are left off. Company, title and dates go on the page exactly as you enter them.</p>
-      {q.isLoading ? <Cursor /> : q.error ? <ErrorLine error={q.error} onRetry={() => q.refetch()} /> : (
-        <div className="space-y-1">
-          {(q.data ?? []).length === 0 ? <Empty>No roles yet. Until you add some, resumes are written from the resume above alone.</Empty> : null}
-          {(q.data ?? []).map((r) => (
-            <div key={r.id} className="flex items-start justify-between gap-2 border border-border p-2 text-xs">
-              <div className="min-w-0">
-                {/* What the resume did not give is left empty for the person to add, not guessed. */}
-                <div className="truncate">{r.title || <span className="text-muted-foreground">title not read: Edit to add it</span>} · {r.company || <span className="text-muted-foreground">employer not read: Edit to add it</span>}</div>
-                <div className="text-muted-foreground">{r.start_date || "?"} – {r.end_date || "present"}{r.location ? ` · ${r.location}` : ""}{r.details ? ` · ${r.details.trim().split(/\s+/).length} words of detail` : " · no detail yet"}</div>
-              </div>
-              <div className="flex shrink-0 gap-1">
-                <Btn onClick={() => setDraft({ id: r.id, company: r.company, title: r.title, location: r.location ?? "", start_date: r.start_date ?? "", end_date: r.end_date ?? "", details: r.details ?? "" })}>Edit</Btn>
-                <Btn onClick={async () => {
-                  if (!window.confirm(`remove ${r.title} at ${r.company}?`)) return;
-                  const { error } = await db.from("experience").delete().eq("id", r.id);
-                  if (error) setErr(error.message); else { if (draft.id === r.id) setDraft(BLANK_ROLE); refresh(); }
-                }}>Remove</Btn>
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
-      <div className="space-y-2 border border-border p-2">
-        <div className="text-xs text-muted-foreground">{draft.id ? "edit role" : "add a role"}</div>
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-          <Field label="Job title"><input className={inputCls} value={draft.title} onChange={(e) => set("title", e.target.value)} /></Field>
-          <Field label="Company"><input className={inputCls} value={draft.company} onChange={(e) => set("company", e.target.value)} /></Field>
-          <Field label="Started" note="As it should read: Jul 2024"><input className={inputCls} value={draft.start_date} onChange={(e) => set("start_date", e.target.value)} /></Field>
-          <Field label="Ended" note="Leave empty if you still work there"><input className={inputCls} value={draft.end_date} onChange={(e) => set("end_date", e.target.value)} /></Field>
-          <Field label="Location"><input className={inputCls} value={draft.location} onChange={(e) => set("location", e.target.value)} /></Field>
-        </div>
-        <Field label="What you did there" note="Everything worth knowing, in your own words: responsibilities, results, numbers, tools, team size. More is better — only what suits a posting is used.">
-          <textarea className={`${inputCls} min-h-28`} value={draft.details} onChange={(e) => set("details", e.target.value)} />
-        </Field>
-        {err ? <ErrorLine error={err} /> : null}
-        <div className="flex gap-2">
-          <Btn onClick={save}>{busy ? "saving…" : draft.id ? "save changes" : "add role"}</Btn>
-          {draft.id ? <Btn onClick={() => { setDraft(BLANK_ROLE); setErr(null); }}>Cancel</Btn> : null}
-        </div>
-      </div>
-    </Block>
-  );
-}
+// Moved to experience-block.tsx (5 Dec 2026, "Expand this job"); re-exported for onboarding's lazy import.
+export { ExperienceBlock } from "./experience-block";
 
 /* ------------------------------- companies ------------------------------ */
 const ATS_URL: Record<string, (t: string) => string> = {

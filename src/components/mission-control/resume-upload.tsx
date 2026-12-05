@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { afterResume } from "@/lib/setup.functions";
@@ -7,6 +7,10 @@ import { supabase } from "@/integrations/supabase/client";
 import type { Profile } from "@/hooks/use-mission-control";
 import { Btn, inputCls } from "./async-state";
 import { Block, SaveLine } from "./settings-primitives";
+
+// Loaded only for someone who asks to build a resume (it carries the work-history editor).
+const ResumeBuilder = lazy(() => import("./resume-builder").then((m) => ({ default: m.ResumeBuilder })));
+
 export function ResumeUpload({
   initial,
   open = false,
@@ -44,6 +48,9 @@ export function ResumeUpload({
     initial.resume_file_name ? { k: "ok", t: `on file: ${initial.resume_file_name}` } : null,
   );
   const words = text.trim() ? text.trim().split(/\s+/).length : 0;
+  // "I don't have a resume — build one for me" (resume-builder.tsx).
+  const [building, setBuilding] = useState(false);
+  const [built, setBuilt] = useState(false);
   useEffect(() => {
     if (!saveRef) return;
     saveRef.current = dirty && text.trim() ? savePasted : null;
@@ -128,6 +135,19 @@ export function ResumeUpload({
     void learn();
   }
 
+  // A resume written by the builder: saved as pasted text is, and shown in the box to read and change.
+  async function takeBuilt(t: string) {
+    const tidy = cleanResumeText(t);
+    const { error } = await supabase.from("profile").update({ resume_text: tidy, resume_word_count: tidy.split(/\s+/).filter(Boolean).length }).eq("id", 1);
+    if (error) throw error;
+    setText(tidy);
+    setDirty(false);
+    setBuilding(false);
+    setBuilt(true);
+    onUploaded?.();
+    void learn();
+  }
+
   return (
     <Block title="Resume" open={open}>
       <div className="flex flex-wrap items-center gap-3 text-xs">
@@ -137,6 +157,18 @@ export function ResumeUpload({
           onChange={(e) => { const f = e.target.files?.[0]; if (f) void upload(f); e.target.value = ""; }} />
       </div>
       {file ? <div className={`text-xs ${file.k === "ok" ? "text-success" : file.k === "err" ? "text-destructive" : "text-muted-foreground"}`}>{file.t}</div> : null}
+      {!text.trim() && !building ? (
+        <div className="text-xs">
+          <Btn onClick={() => setBuilding(true)}>I don&apos;t have a resume — build one for me</Btn>
+          <span className="ml-2 text-muted-foreground">Add the jobs you&apos;ve had, even part-time; we&apos;ll write it up.</span>
+        </div>
+      ) : null}
+      {building ? (
+        <Suspense fallback={<div className="text-xs text-muted-foreground">Loading…</div>}>
+          <ResumeBuilder onBuilt={takeBuilt} />
+        </Suspense>
+      ) : null}
+      {built ? <div className="text-xs text-success">Your resume is ready below. Read it over and change anything you like, then save.</div> : null}
       {learned ? <div className="text-xs text-success">{learned}</div> : null}
       <label className="flex items-start gap-2 text-xs">
         <input type="checkbox" className="mt-0.5" checked={ownOnly} onChange={async (e) => {
