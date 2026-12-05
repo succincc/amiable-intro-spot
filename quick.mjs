@@ -78,6 +78,35 @@ const BACKFILL_PAGES = Number(process.env.QUICK_BACKFILL_PAGES || 25);
 const BACKFILL_TRIES = 3;
 /** The share of a run's requests back-reads may spend; the rest wait for the next run. */
 const BACKFILL_SHARE = Number(process.env.QUICK_BACKFILL_SHARE || 0.4);
+/**
+ * Beta (5 Dec 2026, the first tester's START): a person catching up had 48 of 2,403 boards read a run (the back share
+ * of 1,500 requests, about 12 a board), the rest a run every ~50 minutes: more than a day before their 30 days were in.
+ * While anyone is catching up, a run may ask CATCHUP_REQUESTS, most of it for the catch-up, and the next run is
+ * started at once (quick.yml) until they are caught up. Hosts keep their own pacing (max per host, waits on 429).
+ */
+export const CATCHUP_REQUESTS = Number(process.env.QUICK_CATCHUP_REQUESTS || 4000);
+export const CATCHUP_SHARE = Number(process.env.QUICK_CATCHUP_SHARE || 0.85);
+/**
+ * The person's catch-up progress as one row of their own runs (kind catch_up): processed = boards read, found =
+ * postings saved, detail { left, total, since }, status running until caught up, then done. Never throws.
+ */
+export async function catchUpRow(db, { left, total, since, saved = 0, now = Date.now() }) {
+  const [open] = (await db("runs?kind=eq.catch_up&status=eq.running&select=id,found&order=started_at.desc&limit=1").catch(() => null)) ?? [];
+  const body = {
+    processed: Math.max(0, total - left), detail: { left, total, since: new Date(since).toISOString() },
+    status: left > 0 ? "running" : "done", message: left > 0 ? `reading ${total - left} of ${total} employer boards` : `read all ${total} employer boards`,
+    ...(left > 0 ? {} : { ended_at: new Date(now).toISOString() }),
+  };
+  if (open) return db(`runs?id=eq.${open.id}`, { method: "PATCH", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ ...body, found: Number(open.found ?? 0) + saved }) });
+  return db("runs", { method: "POST", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ ...body, kind: "catch_up", found: saved, started_at: new Date(now).toISOString() }) });
+}
+
+/** The run's request budget and the back-reads' part of it: larger while someone is catching up. Pure. */
+export function runBudget(catching, base = Number(process.env.QUICK_REQUESTS || 1500)) {
+  return catching
+    ? { budget: Math.max(base, CATCHUP_REQUESTS), backBudget: Math.round(Math.max(base, CATCHUP_REQUESTS) * CATCHUP_SHARE) }
+    : { budget: base, backBudget: Math.round(base * BACKFILL_SHARE) };
+}
 /** Days a board is remembered as part of the catalogue after it was last listed. */
 const CATALOGUE_MEMORY_DAYS = 30;
 
@@ -560,7 +589,7 @@ async function main() {
     const catchUp = catchUpOf(kept, boards, started);
     if (catchUp) {
       if (!kept?.catch) for (const k of catchUp.left) if (!state.e[k]?.back) state.e[k] = markBack(state.e[k], k);
-      state.people[tag].catch = { since: catchUp.since, left: catchUp.left };
+      state.people[tag].catch = { since: catchUp.since, left: catchUp.left, total: kept?.catch?.total ?? catchUp.left.length };
       console.log(`${label}: catching up since ${new Date(catchUp.since).toISOString().slice(0, 10)}: ${catchUp.left.length} of ${boards.length} board(s) still to read for them.`);
     } else if (state.people[tag]) delete state.people[tag].catch;
     people.push({
@@ -717,10 +746,13 @@ async function main() {
       person.delisted += done?.length ?? 0;
     }
   };
+  const catching = people.some((person) => person.catchUp && person.catchUp.left.size > 0);
+  const budgets = runBudget(catching);
+  if (catching) console.log(`quick: someone is catching up: up to ${budgets.budget} request(s) this run, ${budgets.backBudget} of them for catching up`);
   const run = await sweepDue({
     employers, state, client, now: started, relevant, onFresh, onFull,
-    budget: Number(process.env.QUICK_REQUESTS || 1500), parallel: 6, deadline: started + BUDGET_MS,
-    backBudget: Math.round(Number(process.env.QUICK_REQUESTS || 1500) * BACKFILL_SHARE),
+    budget: budgets.budget, parallel: 6, deadline: started + BUDGET_MS,
+    backBudget: budgets.backBudget,
     // Hours at one relevant posting a week (cadence.mjs intervalFor): 2 as
     // first shipped; quick.yml sets 1.4 since 30 Nov, so an employer with a
     // relevant posting every week or two is read every two hours, not three
@@ -728,13 +760,17 @@ async function main() {
     k: cadenceK(process.env.QUICK_CADENCE_K),
     catchUpFor: (key) => people.some((person) => person.catchUp?.left.has(key)),
   });
-  // Beta acceptance: what each person catching up still has to be read for them, kept for the next run.
+  // Beta acceptance: what each person catching up still has to be read for them, kept for the next run; and the
+  // person's own progress row (runs, kind catch_up: boards read of the total, postings saved), which Home shows live.
+  let stillCatching = 0;
   for (const person of people) {
     if (!person.catchUp || !state.people[person.tag]) continue;
     const left = [...person.catchUp.left];
-    if (left.length) state.people[person.tag].catch = { since: person.catchUp.since, left };
+    const total = Math.max(left.length, Number(state.people[person.tag].catch?.total ?? left.length));
+    if (left.length) { state.people[person.tag].catch = { since: person.catchUp.since, left, total }; stillCatching++; }
     else delete state.people[person.tag].catch;
     console.log(`${person.label}: ${left.length ? `still catching up: ${left.length} board(s) to read for them next run` : "caught up: every board of theirs read back over the time they were away"}.`);
+    if (APPLY) await catchUpRow(person.db, { left: left.length, total, since: person.catchUp.since, saved: person.saved, now: started }).catch(() => null);
   }
   const summary = {
     people: people.length, employers: employers.length, due: run.due, read: run.planned, deferred: run.deferred,
@@ -751,12 +787,12 @@ async function main() {
   for (const p of people) console.log(`  ${p.label}: kept ${p.kept}, saved ${p.saved}${p.backSaved ? ` (${p.backSaved} from boards new to the catalogue)` : ""}; no longer on their board, closed ${APPLY ? "" : "(would close) "}${p.delisted}`);
   // asr/disc: titles let in only under another spelling of a wanted title (titlesyn.mjs); place, age and the rest still judged them.
   console.log(`quick: titles wanted only under another spelling (abbreviation, acronym, synonym): ${(await import("./titlesyn.mjs")).SYNONYM_TALLY.kept}; set aside only by an exclusion's other spelling: ${(await import("./titlesyn.mjs")).SYNONYM_TALLY.excluded}`);
-  return finish(state, dbFor(null), started, { ...summary, by: run.by, tiers: run.tiers, samples: run.samples });
+  return finish(state, dbFor(null), started, { ...summary, by: run.by, tiers: run.tiers, samples: run.samples, again: stillCatching > 0 && APPLY });
 }
 
 async function finish(state, db, started, row) {
   const go = APPLY && handOn(state, row.saved ?? 0, started);
-  if (process.env.QUICK_OUT) fs.writeFileSync(process.env.QUICK_OUT, `saved=${row.saved ?? 0}\nhandon=${go ? 1 : 0}\n`);
+  if (process.env.QUICK_OUT) fs.writeFileSync(process.env.QUICK_OUT, `saved=${row.saved ?? 0}\nhandon=${go ? 1 : 0}\nagain=${row.again ? 1 : 0}\n`);
   if (APPLY) console.log(go ? "quick: what was saved is handed on to be measured and scored now." : `quick: ${state.h?.pending ?? 0} saved waiting to be scored with the next hand-on.`);
   // Only a run that saves keeps what it saw: a run that only counts must
   // not mark as seen what nobody saved.

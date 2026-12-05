@@ -16082,6 +16082,24 @@ if (process.features?.typescript) {
     /\.catch\(\(\) => \(\{ required: true, words: "", formMarks: false \}\)\);/.test(src),
   ], [[true, true, false, false], [false, true, false, false], true, true, true]);
 }
+{
+  // Beta (first tester's START, 5 Dec 2026): 48 of 2,403 boards read a run. While someone catches up a run asks far
+  // more, mostly for the catch-up, chains the next run at once, and writes the person's progress row (runs catch_up).
+  const Q = await import("./quick.mjs");
+  const calls = [];
+  const db = async (path, init = {}) => { calls.push([init.method ?? "GET", path.split("?")[0], init.body ? JSON.parse(init.body) : null]); return path.startsWith("runs?kind=eq.catch_up") ? (calls.filter((c) => c[0] === "POST").length ? [{ id: 7, found: 40 }] : []) : null; };
+  await Q.catchUpRow(db, { left: 2000, total: 2403, since: Date.parse("2026-11-05T00:00:00Z"), saved: 40, now: Date.parse("2026-12-05T01:40:00Z") });
+  await Q.catchUpRow(db, { left: 0, total: 2403, since: Date.parse("2026-11-05T00:00:00Z"), saved: 60, now: Date.parse("2026-12-05T02:10:00Z") });
+  const post = calls.find((c) => c[0] === "POST"), patch = calls.find((c) => c[0] === "PATCH");
+  const yml = (await import("node:fs")).readFileSync(new URL("./.github/workflows/quick.yml", import.meta.url), "utf8");
+  check("catch-up: a bigger budget while catching up, a live progress row, the next read chained", [
+    Q.runBudget(false, 1500), Q.runBudget(true, 1500).budget >= 4000, Q.runBudget(true, 1500).backBudget > 3000,
+    [post?.[1], post?.[2]?.kind, post?.[2]?.processed, post?.[2]?.status, post?.[2]?.found, post?.[2]?.detail?.left],
+    [patch?.[2]?.processed, patch?.[2]?.status, patch?.[2]?.found, !!patch?.[2]?.ended_at],
+    /if: steps\.read\.outputs\.again == '1' && github\.ref == 'refs\/heads\/main'/.test(yml) && /echo "again=/.test(yml),
+  ], [{ budget: 1500, backBudget: 600 }, true, true, ["runs", "catch_up", 403, "running", 40, 2000], [2403, "done", 100, true], true]);
+}
+
 
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

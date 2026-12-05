@@ -103,6 +103,7 @@ jobs:
           mkdir -p .quick
           node quick.mjs
           echo "handon=$(sed -n 's/^handon=\([01]\)$/\1/p' "${QUICK_OUT}" 2>/dev/null || echo 0)" >> "$GITHUB_OUTPUT"
+          echo "again=$(sed -n 's/^again=\([01]\)$/\1/p' "${QUICK_OUT}" 2>/dev/null || echo 0)" >> "$GITHUB_OUTPUT"
       - name: Keep what this run knew for the next (sealed)
         if: always() && hashFiles('.quick/state.bin') != ''
         uses: actions/cache/save@v4
@@ -129,3 +130,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh workflow run measure.yml --repo "${{ github.repository }}" -f apply=true -f then_score=true -f then_apply=true -f fresh_only=true || echo "could not start measuring"
+      # Beta (5 Dec 2026): someone is still catching up after START: the next read starts at once (this group runs one
+      # at a time), not at the next timer, until they are caught up.
+      - name: Read on while someone is catching up
+        if: steps.read.outputs.again == '1' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run quick.yml --repo "${{ github.repository }}" -f apply=true || echo "could not start the next read"
