@@ -16135,6 +16135,19 @@ if (process.features?.typescript) {
     [patch?.[2]?.processed, patch?.[2]?.status, patch?.[2]?.found, !!patch?.[2]?.ended_at],
     /if: steps\.read\.outputs\.again == '1' && github\.ref == 'refs\/heads\/main'/.test(yml) && /echo "again=/.test(yml),
   ], [{ budget: 1500, backBudget: 600 }, true, true, ["runs", "catch_up", 403, "running", 40, 2000], [2403, "done", 100, true], true]);
+  // 5 Dec 2026: ~400 chained runs in five hours read ~20 boards each (the rest not due) until the sign-in timed out.
+  // The next read is chained only while work due now was left over, the catch-up moved, and the chain is short.
+  const go = { apply: true, stillCatching: 1, deferred: 900, leftBefore: 1584, leftAfter: 1540, chain: 0 };
+  check("catch-up chain: only with due work left over, progress, and a short chain; the timer otherwise", [
+    Q.chainAgain(go),
+    Q.chainAgain({ ...go, deferred: 0 }),
+    Q.chainAgain({ ...go, leftAfter: 1584 }),
+    Q.chainAgain({ ...go, chain: Q.MAX_CHAIN }),
+    Q.chainAgain({ ...go, chain: "x" }),
+    Q.chainAgain({ ...go, apply: false }),
+    Q.chainAgain({ ...go, stillCatching: 0 }),
+    /-f chain="\$\(\( \$\{CHAIN:-0\} \+ 1 \)\)"/.test(yml) && /QUICK_CHAIN:/.test(yml),
+  ], [true, false, false, false, false, false, false, true]);
 }
 
 

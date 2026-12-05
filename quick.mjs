@@ -107,6 +107,22 @@ export function runBudget(catching, base = Number(process.env.QUICK_REQUESTS || 
     ? { budget: Math.max(base, CATCHUP_REQUESTS), backBudget: Math.round(Math.max(base, CATCHUP_REQUESTS) * CATCHUP_SHARE) }
     : { budget: base, backBudget: Math.round(base * BACKFILL_SHARE) };
 }
+/** Reads chained one after another while someone catches up, at most, before the timer takes over again. */
+export const MAX_CHAIN = 12;
+/**
+ * Whether the next read starts at once (quick.yml "Read on while someone is catching up"). Only while there is
+ * work due now that this run had no room for (deferred), the run moved the catch-up forward, and the chain is
+ * still short. On 5 Dec 2026 the last boards of a catch-up were not due (backing off after errors): each run read
+ * about twenty, chained the next within seconds, and ~400 runs in five hours signed in to the database for almost
+ * nothing until the sign-in itself timed out. What is not due now waits for the timer. Pure.
+ */
+export function chainAgain({ apply = false, stillCatching = 0, deferred = 0, leftBefore = 0, leftAfter = 0, chain = 0, max = MAX_CHAIN } = {}) {
+  if (!apply || !(stillCatching > 0)) return false;
+  if (!(deferred > 0)) return false;
+  if (!(leftAfter < leftBefore)) return false;
+  const n = Number(chain);
+  return Number.isFinite(n) && n >= 0 && n < max;
+}
 /** Days a board is remembered as part of the catalogue after it was last listed. */
 const CATALOGUE_MEMORY_DAYS = 30;
 
@@ -409,10 +425,14 @@ export function afterRead(e, result, now, relevant = () => true, provider = "wor
  * (a posting saved waits two hours at most to be scored). Kept in the
  * state as { pending, at }.
  */
-export const HANDON = { atOnce: 5, everyMs: 2 * HOUR - 10 * 60_000 };
+// minGapMs (5 Dec 2026): never more often than every half hour. While the first tester caught up, every chained
+// read saved 200+ and handed on at once: measuring (about 100k rows read a run) ran back to back, 9-10 an hour,
+// until the database (the smallest instance) stopped answering. What waits is scored with the next hand-on.
+export const HANDON = { atOnce: 5, everyMs: 2 * HOUR - 10 * 60_000, minGapMs: 30 * 60_000 };
 export function handOn(state, saved, now) {
   const h = (state.h ??= { pending: 0, at: 0 });
   h.pending += Math.max(0, saved || 0);
+  if (now - h.at < HANDON.minGapMs) return false;
   if (h.pending >= HANDON.atOnce || (h.pending > 0 && now - h.at >= HANDON.everyMs)) {
     h.pending = 0;
     h.at = now;
@@ -596,7 +616,7 @@ async function main() {
       db, label, tag, state: me?.home_state || me?.state || "", boards: new Set(boards),
       titles: (cfg?.titles ?? []).filter(Boolean), excludes: (cfg?.exclude_titles ?? []).filter(Boolean),
       held: null, heldFor: new Map(), saved: 0, kept: 0, backSaved: 0, delisted: 0,
-      catchUp: catchUp ? { since: catchUp.since, left: new Set(catchUp.left) } : null,
+      catchUp: catchUp ? { since: catchUp.since, left: new Set(catchUp.left), before: catchUp.left.length } : null,
     });
   }
   // A person out of the line for three days (gone, or their autopilot off)
@@ -763,7 +783,10 @@ async function main() {
   // Beta acceptance: what each person catching up still has to be read for them, kept for the next run; and the
   // person's own progress row (runs, kind catch_up: boards read of the total, postings saved), which Home shows live.
   let stillCatching = 0;
+  let leftBefore = 0;
+  let leftAfter = 0;
   for (const person of people) {
+    if (person.catchUp) { leftBefore += person.catchUp.before ?? 0; leftAfter += person.catchUp.left.size; }
     if (!person.catchUp || !state.people[person.tag]) continue;
     const left = [...person.catchUp.left];
     const total = Math.max(left.length, Number(state.people[person.tag].catch?.total ?? left.length));
@@ -787,7 +810,7 @@ async function main() {
   for (const p of people) console.log(`  ${p.label}: kept ${p.kept}, saved ${p.saved}${p.backSaved ? ` (${p.backSaved} from boards new to the catalogue)` : ""}; no longer on their board, closed ${APPLY ? "" : "(would close) "}${p.delisted}`);
   // asr/disc: titles let in only under another spelling of a wanted title (titlesyn.mjs); place, age and the rest still judged them.
   console.log(`quick: titles wanted only under another spelling (abbreviation, acronym, synonym): ${(await import("./titlesyn.mjs")).SYNONYM_TALLY.kept}; set aside only by an exclusion's other spelling: ${(await import("./titlesyn.mjs")).SYNONYM_TALLY.excluded}`);
-  return finish(state, dbFor(null), started, { ...summary, by: run.by, tiers: run.tiers, samples: run.samples, again: stillCatching > 0 && APPLY });
+  return finish(state, dbFor(null), started, { ...summary, by: run.by, tiers: run.tiers, samples: run.samples, again: chainAgain({ apply: APPLY, stillCatching, deferred: run.deferred, leftBefore, leftAfter, chain: Number(process.env.QUICK_CHAIN || 0) }) });
 }
 
 async function finish(state, db, started, row) {

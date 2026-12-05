@@ -28,6 +28,10 @@ on:
         description: "Save what is found and keep what was seen (true), or only count (false)"
         required: false
         default: "false"
+      chain:
+        description: "Set by the run before: how many reads in a row were chained while someone catches up (quick.mjs MAX_CHAIN)"
+        required: false
+        default: "0"
       backfill_since:
         description: "Optional, once: boards added to the catalogue since this date (YYYY-MM-DD, within 30 days) are read back over the freshness window (quick.mjs)"
         required: false
@@ -99,6 +103,7 @@ jobs:
           # are read every two. Applying's schedule is not touched.
           QUICK_CADENCE_K: "1.4"
           QUICK_BACKFILL_SINCE: ${{ github.event.inputs.backfill_since || '' }}
+          QUICK_CHAIN: ${{ github.event.inputs.chain || '0' }}
         run: |
           mkdir -p .quick
           node quick.mjs
@@ -131,9 +136,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: gh workflow run measure.yml --repo "${{ github.repository }}" -f apply=true -f then_score=true -f then_apply=true -f fresh_only=true || echo "could not start measuring"
       # Beta (5 Dec 2026): someone is still catching up after START: the next read starts at once (this group runs one
-      # at a time), not at the next timer, until they are caught up.
+      # at a time), not at the next timer, while work due now was left over and the catch-up moved, at most
+      # MAX_CHAIN in a row (quick.mjs chainAgain).
       - name: Read on while someone is catching up
         if: steps.read.outputs.again == '1' && github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh workflow run quick.yml --repo "${{ github.repository }}" -f apply=true || echo "could not start the next read"
+          CHAIN: ${{ github.event.inputs.chain || '0' }}
+        run: gh workflow run quick.yml --repo "${{ github.repository }}" -f apply=true -f chain="$(( ${CHAIN:-0} + 1 ))" || echo "could not start the next read"
