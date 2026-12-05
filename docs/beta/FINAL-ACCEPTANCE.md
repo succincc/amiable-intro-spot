@@ -1,6 +1,6 @@
 # ApplyNow — final master acceptance report (4–5 Dec 2026)
 
-**Release candidate:** `beta-acceptance` at `94590eed` (a fast-forward of released main `ed565756`; no history rewritten).
+**Release candidate:** `beta-acceptance` (final head below) (a fast-forward of released main `ed565756`; no history rewritten).
 
 **Statuses:**
 - **PASS** — verified with the evidence given.
@@ -60,6 +60,7 @@ Nothing in this pass sent an application, an email or a call, or made a paid mod
 | C17 | e2e `start-stop` could read an application cleared before STOP as sent after it | STOP and the in-hand count in one statement | LOCAL-DB 6/6 (also 6/6 on released main) |
 | C18 | A fresh-only round could abandon a claimed authorized application | Guarded | UNIT |
 | C19 | **Paylocity: 87 tried, 0 sent, none ever asked of the person.** The page marks required boxes without the HTML attribute, and "Next Step" refused silently, so each was filed "no submit button" (owner-authorized rehearsal 47452031600, nothing pressed) | Required read as the page marks it (aria-required, required wrapper, asterisk). A screen that won't move on asks those boxes of the person together (Question Zero) | UNIT; realistic-form e2e |
+| C21 | Gmail worst-case gap 122 min (median 25) | The watch clock waits for its turn, asks again after "not due", and retries a refused hand-on | UNIT 4; simulated worst 31 min; wfcheck |
 | C20 | Home showed "Resolve all"/"Confirm" with nothing to do; no now-vs-history split; 24 px tap targets; render-blocking font | Shown only when needed; "Right now" vs "History · period" with confirmed rate; 44/40 px targets; non-blocking font | vitest +2; screenshots |
 
 ## Checklist
@@ -128,7 +129,14 @@ natcat 47385765704 (PROD-RO): 3,424,045 cold; 24,992 shortlisted; 10,636 unique 
 - Verification codes read live: canary 8/8.
 - Outbound replies, follow-ups and calls are not exercised live: they need separate authorization (**OWNER**). Their e2e and unit coverage stands from earlier certifications.
 
-### 9. Gmail frequency — **PARTIAL**
+### 9. Gmail frequency — **PASS on branch (measure after release)**
+- **Fix** (C21, `mailclock.mjs`, `watch.yml`):
+  - The real mail reader is the watch clock. An ask that came a few seconds early was told "not due", which doubled the gap to about 50 minutes.
+  - One refused hand-on could stall it until a GitHub timer fired.
+  - Now the run waits for its turn, asks again when told "not due", and retries a refused hand-on twice.
+  - Same number of asks a day; the panel's 25-minute rule is unchanged.
+- **Expected worst gap about 31 min**, from a simulated month. It will be confirmed from production records after release.
+- **Before:**
 - Mail turn: 50 runs in 24 h, **median gap 25 min, longest 122 min** (PROD-RO).
 - The long gaps are GitHub's scheduler running late, not overlap; overlap is blocked by a single-statement claim.
 - Nothing is missed between rounds: each read starts from the last processed time.
@@ -209,7 +217,7 @@ Existing GitHub runners, Supabase and Cloudflare. Premium tailoring and AI keys 
 ## Certification runs
 | Check | Where | Result |
 |---|---|---|
-| Unit (engine guards) | local, `94590eed` | **1,614 / 1,614** |
+| Unit (engine guards) | local, final head | **1,618 / 1,618** |
 | Component (vitest) | local | **1,428 passed, 0 failed** |
 | TypeScript, production build | local | clean / built |
 | CI (`checks.yml`) | 47445064195 (`c1c3ed81`), 47453538136 (`94590eed`) | success / *final* |
@@ -223,7 +231,7 @@ Existing GitHub runners, Supabase and Cloudflare. Premium tailoring and AI keys 
 ## Verdict
 **CONDITIONAL GO for Tim's beta. Not FULL GO**, because two internal items remain:
 - the first live Paylocity send after the fix;
-- the Gmail worst-case gap: median 25 min, worst 122 min under GitHub scheduler delay. A fix is in progress.
+- confirming the Gmail worst-case gap of about 31 min from production records after release.
 
 Everything Tim touches on day one is verified:
 - onboarding;
