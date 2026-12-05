@@ -18,6 +18,7 @@
 // person "First Name".
 // ============================================================================
 
+import { withResumeLinkedin } from "./linkedinlink.mjs";
 import { login, memberActAs, ownerRound, signInEmail } from "./enginecreds.mjs";
 import { sendsReviewBand, storedReviewChoice } from "./reviewband.mjs";
 import { passwordFits, makePassword } from "./passwords.mjs";
@@ -11885,7 +11886,8 @@ async function readPosting(page, job) {
 /** The profile as one posting's answers read it: marked with the posting's place where that is outside the United States (screening.mjs aboutUS), and with its employer (factgate.mjs statementAnswer). */
 function forPosting(profile, job) {
   const elsewhere = postingCountry(job?.location);
-  const out = { ...profile, posting_company: job?.company ?? profile?.posting_company ?? null, posting_source: job?.source ?? null, posting_url: job?.url ?? null };
+  // The person's own LinkedIn link from their own resume where Settings has none (linkedinlink.mjs).
+  const out = { ...withResumeLinkedin(profile), posting_company: job?.company ?? profile?.posting_company ?? null, posting_source: job?.source ?? null, posting_url: job?.url ?? null };
   if (elsewhere) out.posting_country = elsewhere;
   // The posting in hand, for the questions answered from its own words
   // (its minimum qualifications, its pay: intel.mjs). Kept beside this copy

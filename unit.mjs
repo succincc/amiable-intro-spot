@@ -4924,7 +4924,11 @@ quiet.hideJob({ company: "ZQ" });
     P.postingPay({ salary_text: "$18.50 - $22.00 per hour" }), P.postingPay({ salary_min: 18, salary_max: 21 })?.min, P.postingPay({ salary_min: 45000, salary_max: 52000 })?.max, P.postingPay({ salary_min: 2500 }), P.postingPay({ salary_text: "€40,000" }),
     P.payDesired("Desired hourly rate", floor).answer, P.payDesired("What is your desired salary?", floor).answer, P.payDesired("What are your minimum salary requirements?", floor).answer,
     P.payDesired("What is your desired salary?", { profile: {} }).answer, P.payDesired("What is your desired salary?", { profile: {}, search: { salary_floor: 41600 } }).answer, P.payPreference({ profile: {}, own: "22" }).floor,
-  ], [{ min: 38480, max: 45760, text: "$18.50 - $22 per hour" }, 37440, 52000, null, null, "25", "52000", "41600", null, null, 45760]);
+    // 5 Dec 2026 (owner: fill every form): with no hoped-for figure, desired pay is the person's own minimum; the
+    // minimum given in onboarding (profile.salary_min) counts as their floor.
+    P.payDesired("What is your desired salary?", { profile: { salary_min: 52000 } }).answer, P.payDesired("Desired hourly rate", { profile: { salary_min: 52000 } }).answer,
+    P.payPreference({ profile: { salary_min: 52000 }, search: { salary_floor: 41600 } }).floor,
+  ], [{ min: 38480, max: 45760, text: "$18.50 - $22 per hour" }, 37440, 52000, null, null, "25", "52000", "41600", null, "41600", 45760, "52000", "25", 41600]);
 
   const sk = JSON.parse(fs.readFileSync(new URL("./loadtest/selfid-keys.json", import.meta.url), "utf8"));
   const bare = ({ hispanic: _h, ...rest }) => rest;
@@ -16135,6 +16139,14 @@ if (process.features?.typescript) {
     [patch?.[2]?.processed, patch?.[2]?.status, patch?.[2]?.found, !!patch?.[2]?.ended_at],
     /if: steps\.read\.outputs\.again == '1' && github\.ref == 'refs\/heads\/main'/.test(yml) && /echo "again=/.test(yml),
   ], [{ budget: 1500, backBudget: 600 }, true, true, ["runs", "catch_up", 403, "running", 40, 2000], [2403, "done", 100, true], true]);
+  {
+    const L = await import("./linkedinlink.mjs");
+    check("linkedin link: the person's own, from their resume where Settings has none; never made up", [
+      L.linkedinFrom("Tim Doe | linkedin.com/in/tim-doe-123 | 555"), L.linkedinFrom("https://www.linkedin.com/in/TimD/"), L.linkedinFrom("LinkedIn: Tim Doe"),
+      L.withResumeLinkedin({ resume_text: "www.linkedin.com/in/tdoe" }).linkedin_url, L.withResumeLinkedin({ linkedin_url: "https://x.example", resume_text: "linkedin.com/in/tdoe" }).linkedin_url,
+      L.withResumeLinkedin({ resume_text: "no link" }).linkedin_url,
+    ], ["https://www.linkedin.com/in/tim-doe-123", "https://www.linkedin.com/in/TimD", "", "https://www.linkedin.com/in/tdoe", "https://x.example", undefined]);
+  }
   // 5 Dec 2026: ~400 chained runs in five hours read ~20 boards each (the rest not due) until the sign-in timed out.
   // The next read is chained only while work due now was left over, the catch-up moved, and the chain is short.
   const go = { apply: true, stillCatching: 1, deferred: 900, leftBefore: 1584, leftAfter: 1540, chain: 0 };

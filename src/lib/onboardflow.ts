@@ -56,13 +56,25 @@ export type Step = {
   uses: string[];
 };
 
+/**
+ * A LinkedIn profile link (linkedin.com/in/<name>) in canonical form, or "" where the text holds none: what the
+ * person typed, or their own resume's (linkedinlink.mjs is the engine's copy). Many application forms require it
+ * (5 Dec 2026: ~300 stopped in one night). Pure.
+ */
+export function linkedinFrom(text: string): string {
+  const m = String(text ?? "").match(
+    /(?:https?:\/\/)?(?:[a-z]{2,3}\.)?linkedin\.com\/in\/([A-Za-z0-9\-_%]{3,100})\/?/i,
+  );
+  return m ? `https://www.linkedin.com/in/${m[1]}` : "";
+}
+
 export const STEPS: Step[] = [
   { id: "welcome", title: "Welcome to ApplyNow", optional: false, uses: [] },
   {
     id: "contact",
     title: "Your name and contact details",
     optional: false,
-    profile: ["full_name", "preferred_name", "email", "phone"],
+    profile: ["full_name", "preferred_name", "email", "phone", "linkedin_url"],
     uses: [],
   },
   {
@@ -326,6 +338,11 @@ export function patchFor(
         if (!Number.isFinite(n) || n < 0 || n > 70)
           return { ok: false, message: "Years of experience must be between 0 and 70." };
         patch.profile[k] = Math.round(n);
+      } else if (k === "linkedin_url") {
+        const link = linkedinFrom(String(v));
+        if (!link)
+          return { ok: false, message: "Enter your LinkedIn profile link, like linkedin.com/in/your-name." };
+        patch.profile[k] = link;
       } else if (k === "salary_min") {
         const n = Number(String(v).replace(/[$,\s]/g, ""));
         if (!Number.isFinite(n) || n < 0 || n > 2_000_000)
@@ -394,6 +411,11 @@ export function prefill(
   const out: Partial<Record<StepId, Record<string, unknown>>> = {};
   for (const s of STEPS) {
     const v: Record<string, unknown> = { ...pick(profile, s.profile), ...pick(search, s.search) };
+    // Their LinkedIn link as their own resume writes it, where they have not saved one.
+    if (s.profile?.includes("linkedin_url") && v["linkedin_url"] === undefined) {
+      const link = linkedinFrom(String(profile?.["resume_text"] ?? ""));
+      if (link) v["linkedin_url"] = link;
+    }
     // Years of experience from the work history where the person has not said.
     if (s.profile?.includes("years_experience") && v["years_experience"] === undefined) {
       const y = yearsFromHistory(history, now);

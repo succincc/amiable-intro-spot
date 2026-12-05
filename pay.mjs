@@ -95,9 +95,13 @@ export function payPreference({ profile = {}, search = null, own = null } = {}) 
   const year = (n) => (n === null ? null : n < 1000 ? Math.round(n * HOURS) : Math.round(n));
   const mine = year(whole(own));
   const searched = year(whole(search?.salary_floor));
+  // Onboarding's "Your minimum pay" (profile.salary_min, a year): the least they would accept, where neither
+  // their own answer nor their search says (5 Dec 2026: it was saved but never read here, so "What is your desired
+  // salary?" stopped ~70 applications in one night for people who had given it).
+  const onboarded = year(whole(profile?.salary_min));
   const hoped = year(whole(profile?.salary_expectation));
-  const floor = mine ?? searched;
-  return { floor, hoped, floorFrom: mine !== null ? "your answer" : searched !== null ? "the salary floor of your search" : null };
+  const floor = mine ?? searched ?? onboarded;
+  return { floor, hoped, floorFrom: mine !== null ? "your answer" : searched !== null ? "the salary floor of your search" : onboarded !== null ? "the minimum pay you gave" : null };
 }
 
 /** Pay as a range of dollars a year: { min, max, text } or null where it cannot be read as United States dollars. */
@@ -172,7 +176,9 @@ export function payDesired(question, { profile = {}, search = null, own = null }
   if (!asked) return null;
   const pref = payPreference({ profile, search, own });
   const from = asked.least && pref.floor !== null ? { n: pref.floor, why: `The least you would accept (${pref.floorFrom}): ${money(pref.floor)} a year`, cls: "verified" }
-    : pref.hoped !== null ? { n: pref.hoped, why: `The yearly salary you hope for: ${money(pref.hoped)}`, cls: "verified" } : null;
+    : pref.hoped !== null ? { n: pref.hoped, why: `The yearly salary you hope for: ${money(pref.hoped)}`, cls: "verified" }
+    // No hoped-for figure: the least they said they would accept, their own number (never a posting's range or a guess).
+    : pref.floor !== null ? { n: pref.floor, why: `The least you would accept (${pref.floorFrom}): ${money(pref.floor)} a year`, cls: "derived" } : null;
   if (!from) return { answer: null, class: "unknown", evidence: [], rule: "no pay preference on file", unit: asked.unit };
   if (asked.unit === "year") return { answer: String(from.n), class: from.cls, evidence: [from.why], rule: "the pay the person stated", unit: "year" };
   const n = asked.unit === "hour" ? Math.round((from.n / HOURS) * 100) / 100 : Math.round(from.n / 12);

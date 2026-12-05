@@ -487,7 +487,7 @@ function TextField({
   onChange: (v: string) => void;
   type?: string;
   autoComplete?: string;
-  inputMode?: "text" | "numeric" | "tel" | "email";
+  inputMode?: "text" | "numeric" | "tel" | "email" | "url";
 }) {
   return (
     <div className="space-y-2">
@@ -607,6 +607,18 @@ function StepBody({
             value={values["phone"]}
             onChange={(v) => set("phone", v)}
           />
+          <TextField
+            id="linkedin_url"
+            label="LinkedIn profile link (optional)"
+            type="url"
+            inputMode="url"
+            autoComplete="url"
+            value={values["linkedin_url"]}
+            onChange={(v) => set("linkedin_url", v)}
+          />
+          <p className="text-xs text-muted-foreground">
+            Many application forms require it. We only type the link in; nothing is read from LinkedIn.
+          </p>
         </div>
       );
     case "home":
