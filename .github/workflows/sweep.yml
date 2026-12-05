@@ -257,4 +257,4 @@ jobs:
         if: always()
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh workflow run measure.yml --repo "${{ github.repository }}" -f apply=true -f then_score=true -f then_apply=true || echo "could not start measuring"
+        run: node dispatchguard.mjs measure.yml && gh workflow run measure.yml --repo "${{ github.repository }}" -f apply=true -f then_score=true -f then_apply=true || echo "could not start measuring"

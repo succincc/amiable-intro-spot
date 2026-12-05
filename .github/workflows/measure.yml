@@ -321,10 +321,10 @@ jobs:
           said=$(node fastlane.mjs decide < "$RUNNER_TEMP/applyruns.json" 2>/dev/null || echo "full: the fast lane could not decide; the round as before")
           echo "hand-on: ${said}"
           case "${said}" in
-            fresh:*) gh workflow run apply.yml --repo "${{ github.repository }}" -f as_scheduled=true -f fresh_only=true -f max_jobs=60 || echo "could not start applying" ;;
+            fresh:*) node dispatchguard.mjs apply.yml && gh workflow run apply.yml --repo "${{ github.repository }}" -f as_scheduled=true -f fresh_only=true -f max_jobs=60 || echo "could not start applying" ;;
             none:*) ;;
             # The hourly quick reader hands on only for the fast lane: more
             # frequent discovery, not more full application rounds (those keep
             # the sweep's and the timer's cadence).
-            *) if [ "${{ github.event.inputs.fresh_only }}" = "true" ]; then echo "fresh only: no full round from the quick reader"; else gh workflow run apply.yml --repo "${{ github.repository }}" -f as_scheduled=true -f max_jobs=60 || echo "could not start applying"; fi ;;
+            *) if [ "${{ github.event.inputs.fresh_only }}" = "true" ]; then echo "fresh only: no full round from the quick reader"; else node dispatchguard.mjs apply.yml && gh workflow run apply.yml --repo "${{ github.repository }}" -f as_scheduled=true -f max_jobs=60 || echo "could not start applying"; fi ;;
           esac

@@ -445,7 +445,10 @@ if (process.env.MEASURE_IMPORT_ONLY !== "1") {
   const jobs = await allRows(db, "jobs?status=in.(queued,review,new)&distance_miles=is.null&select=id,status,ats,location,remote,title,url,apply_url,company", 5000);
   // Which state each town an employer names is in, from the person's own
   // postings already placed: for a town written alone (placing.mjs).
-  const TOWNS = employerTowns(await allRows(db, "jobs?distance_miles=not.is.null&select=company,location", 20000).catch(() => []));
+  // Read only when a posting needs it (5 Dec 2026): it is the person's whole placed history, up to 20,000 rows, and
+  // most runs place every posting without it.
+  let TOWNS_READ = null;
+  const towns = async () => (TOWNS_READ ??= employerTowns(await allRows(db, "jobs?distance_miles=not.is.null&select=company,location", 20000).catch(() => [])));
   const SAME_STATE = cfg?.same_state_only === true;
   const placedMore = {};
   const countMore = (how) => { placedMore[how] = (placedMore[how] ?? 0) + 1; };
@@ -522,7 +525,7 @@ if (process.env.MEASURE_IMPORT_ONLY !== "1") {
     {
       const read = readLocation(job.location, { title: job.title });
       if (vague(job.location) || !read.places.length) {
-        const more = await placeMore(job, read, home, { towns: TOWNS, sameState: SAME_STATE });
+        const more = await placeMore(job, read, home, { towns: await towns(), sameState: SAME_STATE });
         if (more.location && APPLY) {
           await db(`jobs?id=eq.${job.id}`, { method: "PATCH", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ location: more.location }) }).catch(() => {});
           job.location = more.location;
@@ -656,7 +659,7 @@ if (process.env.MEASURE_IMPORT_ONLY !== "1") {
         continue;
       }
       if (!here && !read.onlyAbroad) {
-        const more = await placeMore(job, read, home, { towns: TOWNS, sameState: SAME_STATE });
+        const more = await placeMore(job, read, home, { towns: await towns(), sameState: SAME_STATE });
         deferredHere = more.deferred;
         if (more.location) { newLocation = more.location; read = readLocation(more.location, { title: job.title, description: job.description, remote: job.remote }); }
         if (more.onlyAbroad) read = { ...read, onlyAbroad: true };

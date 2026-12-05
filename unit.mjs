@@ -16141,6 +16141,22 @@ if (process.features?.typescript) {
     /if: steps\.read\.outputs\.again == '1' && github\.ref == 'refs\/heads\/main'/.test(yml) && /echo "again=/.test(yml),
   ], [{ budget: 1500, backBudget: 600 }, true, true, ["runs", "catch_up", 403, "running", 40, 2000], [2403, "done", 100, true], true]);
   {
+    // 5 Dec 2026 (owner: "how do we ensure that never happens again ... 30 beta testers"): no workflow is started more
+    // often in an hour than it ever needs (dispatchguard.mjs), and heavy work is held by an hourly budget across all of
+    // it, whatever the health probe says (breaker.mjs heavyRoom); every automatic start goes through the guard.
+    const DG = await import("./dispatchguard.mjs");
+    process.env.BREAKER_IMPORT_ONLY = "1";
+    const BR = await import("./breaker.mjs");
+    const fsU = (await import("node:fs")).default;
+    const yml = (f) => fsU.readFileSync(new URL(`./.github/workflows/${f}`, import.meta.url), "utf8");
+    const unguarded = ["quick.yml", "discover.yml", "sweep.yml", "measure.yml"].flatMap((f) => yml(f).split("\n").filter((l) => /gh workflow run /.test(l) && !/dispatchguard\.mjs/.test(l)).map(() => f));
+    check("scale safeguards: a capped number of starts per workflow an hour, a heavy-work budget, every automatic start guarded", [
+      DG.mayStart("quick.yml", 11).ok, DG.mayStart("quick.yml", 12).ok, DG.mayStart("measure.yml", 3).ok, DG.mayStart("measure.yml", 4).ok, DG.mayStart("unknown.yml", 5).ok, DG.mayStart("unknown.yml", 6).ok,
+      BR.heavyRoom(5), BR.heavyRoom(6), BR.HEAVY_PER_HOUR,
+      unguarded, /node dispatchguard\.mjs "\$1" \|\| return 1/.test(yml("watch.yml")),
+    ], [true, false, true, false, true, false, true, false, 6, [], true]);
+  }
+  {
     // Outreach contacts (contactfind.mjs, owner 5 Dec 2026): the hiring person by name beside a hiring role only; an
     // address built only in a form the employer's own site shows on a real person's address; careers@ only where the
     // domain takes mail; never a bounced address; links followed only on the employer's own site.

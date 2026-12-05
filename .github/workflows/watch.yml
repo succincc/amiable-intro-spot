@@ -328,6 +328,7 @@ jobs:
             if [ "$2" != "-" ]; then
               for pair in $(echo "$2" | tr ',' ' '); do args="$args -f $pair"; done
             fi
+            node dispatchguard.mjs "$1" || return 1
             # shellcheck disable=SC2086
             gh workflow run "$1" --repo "$REPO" $args >/dev/null 2>&1
           }

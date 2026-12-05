@@ -28,7 +28,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { rng, jobSeed, backoffDelay, prodFence, SUSPENDED_EXIT } from "./signinretry.mjs";
 import { probe, line as healthLine, parseRecord } from "./dbhealth.mjs";
-import { STAGES, allowed, mailAt, judge, after, healthyRun, measured, JUDGED_BY, LEADS, HEAVY_QUIET_MIN, HEALTHY_N, PROBE_EVERY_S } from "./restore.mjs";
+import { STAGES, allowed, mailAt, judge, after, healthyRun, measured, JUDGED_BY, LEADS, HEAVY_QUIET_MIN, HEALTHY_N, PROBE_EVERY_S, HEAVY } from "./restore.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const CLOSED = Object.freeze({ s: "closed", f: 0, t: 0, n: 0 });
@@ -269,6 +269,34 @@ async function wait() {
   console.log(`breaker: handing on with ${encode(st)}${early ? " (early: the state changed)" : ""}`);
 }
 
+/**
+ * The heavy-work budget (5 Dec 2026, owner: "how do we ensure that never happens again ... 30 beta testers"). The
+ * database's health probe answers in a fraction of a second right up to the moment heavy work has used up the small
+ * instance, so heavy workflows are also held by how many of them began in the last hour, all together: over the
+ * budget, a heavy run waits for the next hour whatever the probe says. Normal hours use about half of it.
+ */
+export const HEAVY_PER_HOUR = 6;
+/** Whether one more heavy run may begin, with `others` heavy runs begun in the last hour besides this one. Pure. */
+export function heavyRoom(others, cap = HEAVY_PER_HOUR) {
+  return Number(others) < cap;
+}
+async function heavyRunsLastHour() {
+  const repo = process.env.REPO || process.env.GITHUB_REPOSITORY;
+  const token = process.env.GH_TOKEN || process.env.GITHUB_TOKEN;
+  if (!repo || !token) return null;
+  const since = new Date(Date.now() - 60 * 60_000).toISOString().slice(0, 19) + "Z";
+  let total = 0;
+  for (const wf of HEAVY) {
+    const res = await fetch(`https://api.github.com/repos/${repo}/actions/workflows/${wf}/runs?per_page=1&created=%3E%3D${since}`, {
+      headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json", "User-Agent": "applynow-breaker" },
+      signal: AbortSignal.timeout(8000),
+    }).catch(() => null);
+    if (!res || !res.ok) continue; // a workflow not on this repository, or GitHub not answering: not counted
+    total += Number((await res.json().catch(() => ({}))).total_count ?? 0);
+  }
+  return total;
+}
+
 async function gate(wf) {
   const url = process.env.SUPABASE_URL ?? "";
   const fenced = prodFence(url, process.env);
@@ -300,6 +328,17 @@ async function gate(wf) {
     console.log(`${ok.why} (${wf})`);
     console.log(`::error title=held for restoration::${ok.why}`);
     process.exit(SUSPENDED_EXIT);
+  }
+  // The heavy-work budget, on main only (a development run is already held above unless the breaker is closed).
+  if (HEAVY.has(wf) && !dev) {
+    const n = await heavyRunsLastHour().catch(() => null);
+    if (n !== null && !heavyRoom(Math.max(0, n - 1))) {
+      const why = `held: ${n - 1} other heavy run(s) began in the last hour (at most ${HEAVY_PER_HOUR} together); ${wf} waits for the next hour so the database is never worn down`;
+      console.log(why);
+      console.log(`::error title=held for the heavy-work budget::${why}`);
+      process.exit(SUSPENDED_EXIT);
+    }
+    if (n !== null) console.log(`gate: heavy-work budget: ${Math.max(0, n - 1)} other heavy run(s) in the last hour (at most ${HEAVY_PER_HOUR})`);
   }
   console.log(`gate: ${wf} may run (breaker ${stage}; ${health.reason})`);
   if (process.env.GITHUB_OUTPUT) out(process.env.GITHUB_OUTPUT, { db: health.state, stage });

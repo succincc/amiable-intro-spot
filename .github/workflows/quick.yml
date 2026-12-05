@@ -134,7 +134,7 @@ jobs:
         if: steps.read.outputs.handon == '1'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh workflow run measure.yml --repo "${{ github.repository }}" -f apply=true -f then_score=true -f then_apply=true -f fresh_only=true || echo "could not start measuring"
+        run: node dispatchguard.mjs measure.yml && gh workflow run measure.yml --repo "${{ github.repository }}" -f apply=true -f then_score=true -f then_apply=true -f fresh_only=true || echo "could not start measuring"
       # Beta (5 Dec 2026): someone is still catching up after START: the next read starts at once (this group runs one
       # at a time), not at the next timer, while work due now was left over and the catch-up moved, at most
       # MAX_CHAIN in a row (quick.mjs chainAgain).
@@ -143,4 +143,4 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           CHAIN: ${{ github.event.inputs.chain || '0' }}
-        run: gh workflow run quick.yml --repo "${{ github.repository }}" -f apply=true -f chain="$(( ${CHAIN:-0} + 1 ))" || echo "could not start the next read"
+        run: node dispatchguard.mjs quick.yml && gh workflow run quick.yml --repo "${{ github.repository }}" -f apply=true -f chain="$(( ${CHAIN:-0} + 1 ))" || echo "could not start the next read"
