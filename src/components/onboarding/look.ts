@@ -13,7 +13,7 @@ export const GLASS = "rounded-[24px] glass";
 
 /** The large primary action. */
 export const PRIMARY =
-  "h-14 w-full rounded-2xl bg-gradient-to-b from-primary to-primary/80 text-base font-semibold text-primary-foreground shadow-lg shadow-primary/25 transition-[transform,opacity] hover:opacity-95 active:scale-[0.99] disabled:opacity-50 motion-reduce:transition-none motion-reduce:active:scale-100";
+  "bg-cta h-14 w-full rounded-2xl text-base font-semibold transition-[transform,opacity,box-shadow] active:scale-[0.99] disabled:opacity-50 motion-reduce:transition-none motion-reduce:active:scale-100";
 
 /** The step's headline. */
 export const HEADLINE =
