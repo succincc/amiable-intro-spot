@@ -231,11 +231,13 @@ export function sourcePrefsFor(d, companyPrefs = []) {
 
 /**
  * "How did you hear about us?" answered from the posting's discovery: { answer, why } or null. `said`: a discovery
- * read from the person's standing answer how_heard (standing.mjs howHeardDiscovery), used only where the posting's
- * record does not say. Pure.
+ * read from the person's standing answer how_heard (standing.mjs howHeardDiscovery; "Company website" by default),
+ * which comes first; the posting's record only where there is none. Pure.
  */
 export function howHeardAnswer(lines = [], job = {}, said = null) {
-  const d = discoveryOf(job) ?? said;
+  // Owner (5 Dec 2026): always "Company website" unless the person chose otherwise (`said` carries their own answer, or
+  // ApplyNow's default); the posting's record speaks only where neither does.
+  const d = said ?? discoveryOf(job);
   if (!d) return null;
   const why = d.from === "standing"
     ? `the person's standing answer how to say it (how_heard; "Company website" by ApplyNow's default), the posting's record not saying how it was found`

@@ -98,7 +98,7 @@ const SUBTITLE: Partial<Record<StepId, string>> = {
   work_auth:
     "Two questions almost every application asks. Answer each with your own Yes or No; nothing is chosen for you.",
   foundation:
-    "Most applications ask these. Answer each once. Nothing is assumed for you, and the optional questions about yourself can always be declined.",
+    "Most applications ask these. Answer each once; ApplyNow fills the routine ones for you (you can change them any time in Profile), and the optional questions about yourself can always be declined.",
   gmail:
     "ApplyNow reads replies from employers to keep each application up to date, and confirmation and verification emails arrive there.",
   boards:

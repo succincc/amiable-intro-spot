@@ -403,6 +403,10 @@ export function formIntelAnswer(question, lines = [], { profile = {}, posting = 
   let t = "other";
   try { t = topicOf(question, company); } catch { t = "other"; }
   if (t === "source" || standingAsked(question, company).includes("how_heard")) {
+    // Owner (5 Dec 2026): always "Company website" unless the person chose otherwise: their own words, or the default,
+    // come before how the posting was found.
+    const mine = howHeardAnswer(lines, posting ?? {}, howHeardDiscovery(p));
+    if (mine && howHeardDiscovery(p)) return { source: "preference", answer: mine.answer, why: mine.why, override: true };
     const h = howHeardAnswer(lines, posting ?? {});
     if (h) return { source: "verified", answer: h.answer, why: h.why, override: true };
     // Owner's decision of 5 Dec 2026: how_heard is "Company website" until the person says otherwise, so it is never

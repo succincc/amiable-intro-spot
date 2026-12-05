@@ -11957,7 +11957,8 @@ async function applyToJobOnce(context, job, profile, answers) {
   // so a claimed posting's own row is read for it once (own rows; a failed read leaves it unknown, never guessed).
   // Owner's decision of 5 Dec 2026: where the record does not say, the person's standing answer how_heard, "Company
   // website" by default (standing.mjs howHeardDiscovery), so fillHowHeard and sourcePrefs answer as the pass does.
-  DISCOVERY.now = discoveryOf(job?.source === undefined ? { ...job, source: await postingSource(job) } : job) ?? howHeardDiscovery(profile);
+  // Owner (5 Dec 2026): "How did you hear about this job?" always "Company website" unless the person chose otherwise.
+  DISCOVERY.now = howHeardDiscovery(profile) ?? discoveryOf(job?.source === undefined ? { ...job, source: await postingSource(job) } : job);
   // An employer the owner has blocked: the form is never opened (blocked.mjs).
   if (isBlocked(job)) return { status: "skipped", skip_reason: BLOCKED_REASON, note: BLOCKED_REASON };
   // A job board's own posting (LinkedIn, Indeed, ZipRecruiter, Monster) is

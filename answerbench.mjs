@@ -129,7 +129,9 @@ export const QUESTIONS = [
   // Without a standing answer the applier's configured default (the employer's own site, where it applies) is taken as right; a person who said "Job board" is asked.
   // How the posting was found is the posting's actual discovery source (owner decision, 1 Dec), over any standing words; unknown, the person's own standing words or the person.
   { id: "how-heard", q: "How did you hear about this job?", o: ["LinkedIn", "Indeed", "Company Website", "Employee Referral", "Other"], key: { "*": "Company Website" } },
-  { id: "how-heard-board", q: "How did you hear about this job?", o: ["LinkedIn", "Indeed", "Company Website", "Employee Referral", "Other"], posting: { source: "indeed" }, key: { "*": "Indeed" } },
+  // Owner (5 Dec 2026): always "Company website" unless the person chose otherwise, whatever board the posting came from;
+  // Bram and Elena said "Job board" themselves (complete), which for a posting found on Indeed is Indeed.
+  { id: "how-heard-board", q: "How did you hear about this job?", o: ["LinkedIn", "Indeed", "Company Website", "Employee Referral", "Other"], posting: { source: "indeed" }, key: { "*": "Company Website", bram: "Indeed", elena: "Indeed" }, fresh: { "*": "Company Website" } },
   // Owner's decision of 5 Dec 2026: "Company website" for every member who said nothing; bram and elena said "Job board", which no line here is.
   { id: "how-heard-unknown", q: "How did you hear about us?", o: ["LinkedIn", "Indeed", "Company Website", "Employee Referral"], posting: { source: null }, key: { "*": "Company Website", bram: null, elena: null }, fresh: { "*": "Company Website" } },
   // The accuracy attestation is within applying: acknowledged under the person's authorization to apply (owner rule 7 as set on 2 Dec).
@@ -245,7 +247,7 @@ export const HELDOUT2 = [
   { id: "g-veteran-list", q: "Veteran Status", o: ["I am a veteran", "I am not a veteran", "I prefer not to answer"], needs: "selfid", key: { "*": null, avery: "I prefer not to answer", grace: "I prefer not to answer" } },
   { id: "g-describe-bg", q: "Briefly describe your relevant experience for this role.", o: [], key: { "*": P } },
   { id: "g-conflict", q: "Tell us about a time you resolved a conflict with a coworker.", o: [], key: { "*": null } },
-  { id: "g-hear-select", q: "How did you learn about this opportunity?", o: ["Job Board", "Company Website", "Referral", "Social Media", "Other"], key: { "*": "Company Website" } }, // the posting's actual discovery source over the person's standing words (owner decision, 1 Dec)
+  { id: "g-hear-select", q: "How did you learn about this opportunity?", o: ["Job Board", "Company Website", "Referral", "Social Media", "Other"], key: { "*": "Company Website", bram: "Job Board", elena: "Job Board" }, fresh: { "*": "Company Website" } }, // owner decision of 5 Dec (supersedes 1 Dec): "Company website" unless the person chose otherwise; Bram and Elena said "Job board"
 ];
 
 /** The key for one person, question and state: a string, null (ask) or PROSE. */

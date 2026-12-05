@@ -9383,7 +9383,8 @@ if (process.features?.typescript) {
     return r.source === "person" ? `ask ${r.ask}` : `${r.source}: ${r.answer}`;
   };
   const OPTS = ["LinkedIn", "Indeed", "Company Website", "Employee Referral", "Other"];
-  check("int2 case 1: how they heard is the posting's actual discovery source; unknown is never guessed", [
+  // Owner (5 Dec 2026): always "Company website" unless the person chose otherwise, whatever the posting's source.
+  check("int2 case 1: how they heard is Company website by the owner's default, or the person's own words; a list without it is asked, never guessed", [
     R("How did you hear about us? Search source", OPTS, {}, { company: "Acme Parts", source: "indeed" }),
     R("How did you hear about us? Search source", OPTS, {}, { company: "Acme Parts", source: "greenhouse" }),
     R("How did you hear about us? Search source", OPTS, {}, { company: "Acme Parts", url: "https://www.linkedin.com/jobs/view/1" }),
@@ -9393,7 +9394,7 @@ if (process.features?.typescript) {
     // Unknown on the record: the person's standing words, "Company website" by the owner's default of 5 Dec 2026; theirs win.
     R("How did you hear about us? Search source", OPTS, { standing_answers: { how_heard: { value: "LinkedIn", at: AT } } }, { company: "Acme Parts" }),
     R("How did you hear about us? Search source", ["LinkedIn", "Indeed", "Employee Referral"], {}, { company: "Acme Parts" }),
-  ], ["verified: Indeed", "verified: Company Website", "verified: LinkedIn", "preference: Company Website", "verified: Online Job Board", "board", null, "preference: LinkedIn", "ask q:how did you hear about us search source"]);
+  ], ["preference: Company Website", "preference: Company Website", "preference: Company Website", "preference: Company Website", "preference: Company Careers Site", "board", null, "preference: LinkedIn", "ask q:how did you hear about us search source"]);
   check("int2 case 2 and 7: a raw field name is read as its words; terms within applying are acknowledged under the person's authorization to apply, with their category and evidence; consents beyond applying only on a dated standing answer; arbitration, check authorization forms, third-party sharing, money and marketing never", [
     fi.cleanLabel("application[process_information]"), fi.cleanLabel("acceptTermsAndAgreements"),
     R("application[process_information]", ["Yes"]).split(":")[0], R("acceptTermsAndAgreements", ["Yes"]),
@@ -9465,7 +9466,7 @@ if (process.features?.typescript) {
   ], ["declined: Decline to self-identify", "I do not wish to answer", null, false, true]);
   const src = (await import("node:fs")).readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
   check("int2: the applier reads the posting's discovery, never ticks terms nobody authorized, and skips boxes outside the application", [
-    /DISCOVERY\.now = discoveryOf\(job\?\.source === undefined \? \{ \.\.\.job, source: await postingSource\(job\) \} : job\) \?\? howHeardDiscovery\(profile\);/.test(src) && /select=source`\)/.test(src), // Operation Renaissance: terms inside answerQuestion are the engine's (termsAuthorized through resolveQuestion); the applier's own rule there is a guard that withholds.
+    /DISCOVERY\.now = howHeardDiscovery\(profile\) \?\? discoveryOf\(job\?\.source === undefined \? \{ \.\.\.job, source: await postingSource\(job\) \} : job\);/.test(src) && /select=source`\)/.test(src), // Operation Renaissance: terms inside answerQuestion are the engine's (termsAuthorized through resolveQuestion); the applier's own rule there is a guard that withholds.
     /"interview process", "how we interview"\)\n[^\n]*\n\s*return null;\n  \}/.test(src) && !/return termsOk\(p, label\) \? "Yes" : null;/.test(src),
     (src.match(/termsOk\(profile/g) ?? []).length >= 7 && (src.match(/return termsOk\(p, (label|l)\) \? "Yes" : null;/g) ?? []).length === 1 && /used\(`terms, \$\{t\.kind\}: /.test(src), /notApplicationField\(hpLabel, place\)/.test(src),
     /return unchosenDecline\(label, prefs \?\? p\?\.selfid \?\? \{\}\);/.test((await import("node:fs")).readFileSync(new URL("./resolveall.mjs", import.meta.url), "utf8")),
@@ -16236,12 +16237,12 @@ if (process.features?.typescript) {
   const HH = "How did you hear about this job?";
   const L = ["LinkedIn", "Indeed", "Company Website", "Employee Referral"];
   const hh = (p, posting = { company: "Globex" }) => { const r = ra.resolveQuestion(HH, L, { profile: { ...P(), ...p }, facts: {}, roles, answers: [], selfid: {}, at: {}, posting }); return r.source === "person" ? `ask ${r.ask}` : r.answer; };
-  check("defaults: how-heard is Company website where the record does not say, as the applier's discovery reads it; a known source and the person's own words win", [
+  check("defaults: how-heard is Company website first (owner, 5 Dec: always, unless the person chose otherwise), as the applier's discovery reads it; the person's own words win", [
     hh({}), hh({}, { company: "Globex", source: "indeed" }), hh({ standing_answers: own({ how_heard: "LinkedIn" }) }), st.howHeardDiscovery({}), st.howHeardDiscovery({ standing_answers: own({ how_heard: "Indeed" }) })?.name,
     FI.howHeardWant(st.howHeardDiscovery({})), FI.sourcePrefsFor(st.howHeardDiscovery({}), ["company prefs"]).length,
     ra.resolveQuestion(HH, [], { profile: P(), facts: {}, roles, answers: [], selfid: {}, at: {}, posting: { company: "Globex" } }).answer,
-    /\?\? howHeardDiscovery\(profile\);/.test(fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8")),
-  ], ["Company Website", "Indeed", "LinkedIn", { kind: "company", name: "Company website", from: "standing" }, "Indeed", "Company website", 1, "Company website", true]);
+    /DISCOVERY\.now = howHeardDiscovery\(profile\) \?\? discoveryOf\(/.test(fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8")),
+  ], ["Company Website", "Company Website", "LinkedIn", { kind: "company", name: "Company website", from: "standing" }, "Indeed", "Company website", 1, "Company website", true]);
   // 6: the age from the date of birth at the time of answering; without one, asked as before.
   const age = (dob, q = "Are you 21 or older?") => R(q, dob ? { date_of_birth: dob } : {});
   check("defaults: 21 or older (and every threshold) from the date of birth on file, yes or no; without one the standing question as before", [
