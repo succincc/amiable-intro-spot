@@ -100,6 +100,76 @@ export function checkAddress(a: any):
   return { ok: true, value: { street, street2, city, region, postal_code } };
 }
 
+const flat = (s: unknown) =>
+  String(s ?? "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+
+/** An employer's name as the engine keys it (employerhistory.mjs employerKey): "The Acme Co., Inc." -> "acme". */
+export function employerKey(name: unknown): string {
+  return String(name ?? "")
+    .toLowerCase()
+    .replace(/&/g, " and ")
+    .replace(/[’']/g, "")
+    .replace(
+      /\b(inc|incorporated|llc|l\.l\.c|llp|lp|ltd|limited|corp|corporation|co|company|plc|pc|pllc|the|holdings?|group)\b\.?/gi,
+      " ",
+    )
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim()
+    .replace(/\s+/g, " ")
+    .slice(0, 120);
+}
+
+/**
+ * Whether words can be an employer at all (employerhistory.mjs plausibleEmployer): not empty, not a placeholder
+ * ("(employer not read)"), not a bullet, not the end of a sentence ("operational efficiency."), not a sentence
+ * carried over (lowercase first, more than three words). A resume read badly once put such words in the experience
+ * bank, and the person was asked to type an address for each.
+ */
+export function plausibleEmployer(name: unknown): boolean {
+  const s = clean(name, 200);
+  if (!s || !employerKey(s)) return false;
+  if (/^\(.*\)$/.test(s) || /\bnot read\b/i.test(s)) return false;
+  if (/^[-•*·▪●◦–—]/.test(s)) return false;
+  if (
+    /[.!?;:,]$/.test(s) &&
+    !/\b(inc|co|corp|ltd|llc|plc|lp|llp|pc|pa|pllc|jr|sr|st|bros|dept|assn|intl|u\.s|n\.a|l\.l\.c|p\.c|p\.a)\.$/i.test(
+      s,
+    )
+  )
+    return false;
+  const words = s.split(" ");
+  if (/^[a-z]/.test(s) && !/^[a-z]+[A-Z]/.test(s) && words.length > 3) return false;
+  return words.length <= 10;
+}
+
+/** The town of a role's location as the person gave it ("Edison, NJ", "200 Main St, Edison, NJ 08817"), flattened; "" for none or remote. */
+const townOf = (location: unknown) => {
+  const s = clean(location, 160);
+  if (!s || /\bremote\b/i.test(s)) return "";
+  const parts = s.split(",").map((x) => x.trim());
+  return parts.length >= 2 ? flat(parts[parts.length - 2]) : "";
+};
+
+/**
+ * Whether a stored row is still the person's to see. Never one for words that cannot be an employer. Where the
+ * experience bank holds roles, a question ("asked") only while a role of theirs still names that employer in that
+ * town: an employer since corrected, or a role whose town has been read since it was asked "no town on the person's
+ * history", is researched again by the engine (employerhistory.mjs storedRowFor) and the old question is not put.
+ */
+export function stillShown(
+  row: any,
+  bank: Array<{ company?: unknown; location?: unknown }> | null,
+): boolean {
+  if (!plausibleEmployer(row?.employer)) return false;
+  if (row?.status !== "asked" || !bank?.length) return true;
+  const key = row.employer_key ? String(row.employer_key) : employerKey(row.employer);
+  const roles = bank.filter((r) => plausibleEmployer(r.company) && employerKey(r.company) === key);
+  return roles.some((r) => townOf(r.location) === flat(row.role_city));
+}
+
 const asItem = (r: any): EmployerAddressItem => ({
   id: String(r.id),
   employer: String(r.employer ?? ""),
@@ -136,7 +206,7 @@ export async function readEmployerAddresses(supabase: any): Promise<EmployerAddr
   const { data, error } = await supabase
     .from("employer_addresses")
     .select(
-      "id,employer,role_title,role_city,role_state,status,reason,options,street,street2,city,region,postal_code,source,updated_at",
+      "id,employer_key,employer,role_title,role_city,role_state,status,reason,options,street,street2,city,region,postal_code,source,updated_at",
     )
     .order("updated_at", { ascending: false })
     .limit(200);
@@ -144,8 +214,19 @@ export async function readEmployerAddresses(supabase: any): Promise<EmployerAddr
     if (missingTable(error)) return { available: false, items: [], waiting: 0 };
     throw new Error("The employer addresses could not be read.");
   }
+  // The person's roles as they stand now (the experience bank), so a question about an employer or a town since
+  // corrected is not put; where they cannot be read, every row with an employer's name is shown as before.
+  const roles = await supabase
+    .from("experience")
+    .select("company,location")
+    .limit(200)
+    .then(
+      (r: any) => (r?.error ? null : (r?.data ?? null)),
+      () => null,
+    );
   const rank = { asked: 0, resolved: 1, confirmed: 2, declined: 3 } as Record<string, number>;
   const items = (data ?? [])
+    .filter((r: any) => stillShown(r, roles))
     .map(asItem)
     .sort(
       (a: EmployerAddressItem, b: EmployerAddressItem) =>

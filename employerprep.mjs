@@ -21,7 +21,7 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { guardLogs } from "./quiet.mjs";
-import { rolesFrom, loadStored, findPublished, crossReference, rowFor, employerKey, branchKey, missingTable, placesFromCache, dedupe } from "./employerhistory.mjs";
+import { rolesFrom, loadStored, findPublished, crossReference, rowFor, employerKey, missingTable, placesFromCache, dedupe, storedRowFor } from "./employerhistory.mjs";
 import { aliasKeys, recordPlaces, verifyPlaces, resolveResearched, streetKey } from "./employerresearch.mjs";
 export { placesFromCache };
 import { vendorHost } from "./outbound.mjs";
@@ -104,11 +104,12 @@ export async function prepare({ db, fetchText, overture, siteOf = async () => nu
   const roleRows = (await db("experience?select=company,title,location,start_date,end_date,details&limit=40").catch(() => [])) ?? [];
   const roles = rolesFrom(roleRows, []);
   counts.roles = roles.length;
-  const byId = new Map(stored.map((r) => [`${r.employer_key}#${r.branch_key ?? ""}`, r]));
   const todo = [];
   for (const r of roles) {
     if (r.remote) { counts.remote++; continue; }
-    const row = byId.get(`${r.key}#${branchKey(r.city, r.state)}`) ?? byId.get(`${r.key}#`);
+    // acc-parse: a question asked with no town does not stand for a role whose town has been read since; the role is
+    // researched again for its town (its new row filed under it). An employer edited is a new key: researched anew.
+    const row = storedRowFor(stored, r);
     if (!row) todo.push({ role: r, row: null });
     else if (mayRevisit(row, now)) { todo.push({ role: r, row }); counts.revisited++; }
   }

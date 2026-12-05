@@ -14,6 +14,7 @@
  *   historyAddressItem(ctl, tag) -> the stop note's item for it (no machine id; "work history address" kept, so the
  *                                   answer pass and its layers read it as the researchable item it is)
  *   partValue(part, address, role) -> what one box takes, or "" (never the home address: addressFor already refuses it)
+ *   leftOptional(part, marks)    -> whether the box is left empty because the form lets it be (no research, no hold)
  *   heldNotAsked(items)          -> { ask, held }: the person's questions, and the controls held for research instead
  *                                   (by their machine names, or for one posting by the words of a label held on it
  *                                   this visit: holdLabel; a visit begins with beginHeld)
@@ -147,6 +148,24 @@ export function partValue(part, address, role = null) {
     case "full": return s(a.street) && s(a.city) && s(a.state) ? `${s(a.street)}${s(a.street2) ? ` ${s(a.street2)}` : ""}, ${s(a.city)}, ${s(a.state)}${s(a.zip) ? ` ${s(a.zip)}` : ""}` : "";
     default: return "";
   }
+}
+
+/**
+ * Whether a previous employer's address box is left empty because the form lets it be (the owner: "skip addresses on
+ * applications if allowed"): nothing typed, nothing researched for it, nothing held. `marks` is what the page says of
+ * the box: { required } (the attribute, aria-required, a "required" class on its wrapper or an asterisk on its label),
+ * { words } (its label, aria-label and placeholder) and { formMarks } (the form marks other boxes required).
+ *   - a box the page requires is typed or held as before;
+ *   - a box whose own words say "optional" is left empty;
+ *   - on any system but Paylocity, a box the form leaves unmarked while it marks others required is optional;
+ *     Paylocity refuses its work-history address boxes empty with no mark on them (rehearsal 46543365658), so there
+ *     only the word "optional" counts;
+ *   - never a location box (the role's own town, the person's own words, not an address researched) nor a country.
+ */
+export function leftOptional(part, marks = {}, { paylocity = false } = {}) {
+  if (!marks || marks.required || part === "location" || part === "country") return false;
+  if (/\boptional\b/i.test(String(marks.words ?? ""))) return true;
+  return !paylocity && !!marks.formMarks;
 }
 
 /**

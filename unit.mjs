@@ -15955,6 +15955,133 @@ if (process.features?.typescript) {
   ], [true, true, 2, true]);
 }
 
+{
+  // acc-parse: a beta tester's resume, "Title | dates" with "Company | City, ST" under it. The latest
+  // role's employer was read as the section heading ("PROFESSIONAL EXPERIENCE"); the record's roles as
+  // "Edison, NJ" at "Atlantic Business Services" with no dates, and "operational efficiency." (a
+  // wrapped bullet's last words) as a role of its own (resumeread.mjs rolesFromResume, cohorts.mjs laidOut).
+  const RR = await import("./resumeread.mjs");
+  const RC = await import("./resumerecord.mjs");
+  const C = await import("./cohorts.mjs");
+  const reported = [
+    "Jordan Example", "Edison, NJ | jordan@example.com | (555) 555-0100", "",
+    "PROFESSIONAL SUMMARY", "Operations leader with eight years in client service, vendor management and process improvement, focused on", "operational efficiency.", "",
+    "PROFESSIONAL EXPERIENCE",
+    "Operations Manager | 2023 – Present", "Atlantic Business Services | Edison, NJ",
+    "• Managed a portfolio of 40 client accounts and the vendor relationships behind them, improving", "operational efficiency.",
+    "Account Manager / Project Coordinator | 2020 – 2023", "Garden State Logistics | Newark, NJ",
+    "• Coordinated projects for twelve accounts and prepared the", "monthly performance reviews for each client",
+    "Customer Service Representative | 2018 – 2020", "Shore Point Insurance | Toms River, NJ", "• Answered 60 calls a day", "",
+    "EDUCATION", "Bachelor of Science, Business Administration | Rutgers University | 2018",
+  ].join("\n");
+  const heads = (t) => RR.rolesFromResume(t).map((r) => [r.title, r.company, r.location, r.dates]);
+  const want = [
+    ["Operations Manager", "Atlantic Business Services", "Edison, NJ", "2023 – Present"],
+    ["Account Manager / Project Coordinator", "Garden State Logistics", "Newark, NJ", "2020 – 2023"],
+    ["Customer Service Representative", "Shore Point Insurance", "Toms River, NJ", "2018 – 2020"],
+  ];
+  const roles = RR.rolesFromResume(reported);
+  check("resume roles: \"Title | dates\" over \"Company | City, ST\" gives the employer and place; a wrapped bullet stays one bullet, the employer line is not one",
+    [heads(reported), roles[0].bullets, roles[1].bullets],
+    [want, ["Managed a portfolio of 40 client accounts and the vendor relationships behind them, improving operational efficiency."], ["Coordinated projects for twelve accounts and prepared the monthly performance reviews for each client"]]);
+  check("resume roles: the same without headings (the summary's last line is not an employer)",
+    heads(reported.split("\n").filter((l) => !/^PROFESSIONAL (SUMMARY|EXPERIENCE)$/.test(l)).join("\n")), want);
+  check("resume roles: the latest role's employer is the line under it, not the section's heading; the record's roles carry title, employer, place and dates",
+    [RR.parseWorkFromResume(reported), RC.buildRecord({ resume_text: reported }).work.map((w) => [w.position, w.name, w.location, w.x_dates, w.startDate, w.endDate])],
+    [{ title: "Operations Manager", company: "Atlantic Business Services", start_month: "", start_year: "2023", end_month: "", end_year: "", current: true },
+      [["Operations Manager", "Atlantic Business Services", "Edison, NJ", "2023 – Present", "2023", null], ["Account Manager / Project Coordinator", "Garden State Logistics", "Newark, NJ", "2020 – 2023", "2020", "2023"], ["Customer Service Representative", "Shore Point Insurance", "Toms River, NJ", "2018 – 2020", "2018", "2020"]]]);
+  const X = (...x) => ["Experience", ...x, "Education", "Example College | 2014 - 2018"].join("\n");
+  const two = [["Operations Manager", "Atlantic Business Services", "Edison, NJ"], ["Account Manager", "Garden State Logistics", "Newark, NJ"]];
+  const tc = (t) => RR.rolesFromResume(t).map((r) => [r.title, r.company, r.location]);
+  check("resume roles: \"Company — City, ST\", \"Company, City, ST\", \"Title, Company | dates\" and the employer before the title all read the same", [
+    tc(X("Operations Manager | 2023 – Present", "Atlantic Business Services — Edison, NJ", "• Managed", "Account Manager | 2020 – 2023", "Garden State Logistics — Newark, NJ", "• Coordinated")),
+    tc(X("Operations Manager | 2023 – Present", "Atlantic Business Services, Edison, NJ", "• Managed", "Account Manager | 2020 – 2023", "Garden State Logistics, Newark, NJ", "• Coordinated")),
+    tc(X("Operations Manager, Atlantic Business Services | 2023 – Present", "Edison, NJ", "• Managed", "Account Manager, Garden State Logistics | 2020 – 2023", "Newark, NJ", "• Coordinated")),
+    tc(X("Atlantic Business Services | Edison, NJ", "Operations Manager | 2023 – Present", "• Managed, improving", "operational efficiency.", "Garden State Logistics | Newark, NJ", "Account Manager | 2020 – 2023", "• Coordinated")),
+  ], [two, two, two, two]);
+  check("resume roles: \"Company | Title | dates\" by what the words are; an employer not given is left empty, never a bullet or a sentence's end", [
+    tc(X("Atlantic Business Services | Operations Manager | 2023 – Present", "• Managed", "Wegmans | Cashier | 2020 – 2023", "• Rang up customers")),
+    tc(X("Operations Manager | 2023 – Present", "• Managed 40 accounts, improving", "operational efficiency.", "Account Manager | 2020 – 2023", "- Prepared the", "monthly performance reviews for each client", "Shift Lead | 2018 – 2020", "*Opened the store")),
+  ], [[["Operations Manager", "Atlantic Business Services", null], ["Cashier", "Wegmans", null]], [["Operations Manager", "", null], ["Account Manager", "", null], ["Shift Lead", "", null]]]);
+  // The layout this system writes is read as before.
+  check("resume roles: the system's own \"Employer - Title (dates)\" under EXPERIENCE is read as it was",
+    C.laidOut("Pat Example\nEXPERIENCE\nAcme Retail - Inventory Analyst (Jan 2020 - Present)\n- Reconciled weekly inventory counts\nEDUCATION\nExample College - B.S. (2014 - 2018)")?.experience,
+    [{ company: "Acme Retail", title: "Inventory Analyst", dates: "Jan 2020 - Present", bullets: ["Reconciled weekly inventory counts"] }]);
+}
+{
+  // acc-parse follow-on: the bad employers ("monthly performance reports.", "operational efficiency.", "(employer not
+  // read)") reached the previous employers' address research, each "researched: no published address found and no town
+  // on the person's history" and put to the person to type. The corrected employer and town are what is researched; words
+  // that cannot be an employer never are; a role whose town (or employer) has been read since is researched again; the
+  // form filler leaves an optional address box empty.
+  const RR = await import("./resumeread.mjs");
+  const EH = await import("./employerhistory.mjs");
+  process.env.EMPLOYERPREP_IMPORT_ONLY = "1";
+  const EP = await import("./employerprep.mjs");
+  const EF = await import("./employerfind.mjs");
+  const ER = await import("./employerresearch.mjs");
+  const HA = await import("./historyaddress.mjs");
+  // The experience bank as onboarding fills it (setup.functions.ts afterResume: company, title, location, dates).
+  const bank = (text) => RR.rolesFromResume(text).map((r) => ({ company: r.company, title: r.title, location: r.location, start_date: r.start_date, end_date: r.end_date }));
+  const reported = bank(["PROFESSIONAL EXPERIENCE", "Operations Manager | 2023 – Present", "Atlantic Business Services | Edison, NJ", "• Managed a portfolio of client accounts, improving", "operational efficiency.",
+    "Account Manager | 2020 – 2023", "• Prepared the", "monthly performance reports.", "Sales Associate | 2019 – 2020", "Staples | Hazlet, NJ", "• Opened the store"].join("\n"));
+  const roles = EH.rolesFrom([...reported, { company: "operational efficiency.", title: "Account Manager", location: "" }, { company: "monthly performance reports.", title: "Analyst" }, { company: "(employer not read)", title: "Operations Manager" }, { company: "", title: "Clerk" }], []);
+  check("employer addresses: the employer and town the corrected reading gives are what is researched; an employer not read, a bullet's last words or a placeholder are never researched or asked", [
+    reported.map((r) => [r.company, r.location]),
+    roles.map((r) => [r.employer, r.key, r.city, r.state]),
+    ["Atlantic Business Services", "Fictional Freight Co.", "eBay", "operational efficiency.", "monthly performance reports.", "(employer not read)", "• Managed", ""].map(EH.plausibleEmployer),
+  ], [
+    [["Atlantic Business Services", "Edison, NJ"], ["", null], ["Staples", "Hazlet, NJ"]],
+    [["Atlantic Business Services", "atlantic business services", "Edison", "NJ"], ["Staples", "staples", "Hazlet", "NJ"]],
+    [true, true, true, false, false, false, false, false],
+  ]);
+  const atl = roles[0];
+  const asked = (branch, status = "asked") => ({ employer_key: atl.key, employer: atl.employer, branch_key: branch, status, reason: "researched 2026-12-04 (4): no published address found and no town on the person's history" });
+  check("employer addresses: a question asked with no town does not stand for a role whose town was read since (researched again for it); the person's own answer with no town does; the role's own town's row does", [
+    EH.storedRowFor([asked("")], atl), EH.storedRowFor([asked("", "confirmed")], atl)?.status, EH.storedRowFor([asked(""), asked("edison|NJ")], atl)?.branch_key, EH.storedRowFor([asked("")], { ...atl, city: "", state: "" })?.branch_key,
+  ], [null, "confirmed", "edison|NJ", ""]);
+  // The research round (employerprep.mjs prepare) on a fake database: the stale question, a question about a bullet's words.
+  const writes = [];
+  const db = async (path, init = {}) => {
+    if (init.method) { writes.push([path.split("?")[0], init.method, JSON.parse(init.body ?? "null")]); return null; }
+    if (path.startsWith("employer_addresses")) return [asked(""), { employer_key: "operational efficiency", employer: "operational efficiency.", branch_key: "", status: "asked", reason: "researched 2026-12-04 (4): no published address found and no town on the person's history" }];
+    if (path.startsWith("experience")) return [...reported.filter((r) => r.company === "Atlantic Business Services"), { company: "operational efficiency.", title: "Account Manager", location: "" }];
+    if (path.startsWith("employer_places")) return [];
+    return [];
+  };
+  const wanted = [];
+  const round = await EP.prepare({ db, fetchText: async () => ({ status: 404, text: "" }), overture: async (want) => { wanted.push(...want); return { places: {}, note: "fixture" }; }, now: new Date("2026-12-05T12:00:00Z"), budgetMs: 60_000 });
+  const posted = writes.filter((w) => w[0] === "employer_addresses");
+  check("employer addresses: the round researches the corrected employer in its town (a new row filed under the town), never the bullet's words, and looks it up by its own name in its own state", [
+    round.counts.roles, round.counts.todo, wanted.map((w) => [w.key, w.states]),
+    posted.map((w) => [w[1], w[2]?.employer, w[2]?.branch_key, w[2]?.status]),
+  ], [1, 1, [["atlantic business services", ["NJ"]]], [["POST", "Atlantic Business Services", "edison|NJ", "asked"]]]);
+  // "Staples, Hazlet, NJ": the public record asked for the brand in the role's town; its store page proves the branch.
+  // (Fixtures only, no network: the street is made up.)
+  const staples = roles.find((r) => r.key === "staples");
+  const record = [{ name: "Staples", category: "shop", type: "stationery", address: { house_number: "100", road: "Fixture Road", town: "Hazlet", state: "New Jersey", "ISO3166-2-lvl4": "US-NJ", postcode: "07730", country_code: "us" }, extratags: { brand: "Staples", website: "https://stores.staples.com/nj/hazlet/100-fixture-road" }, namedetails: { name: "Staples" } }];
+  const store = '<!doctype html><html><head><title>Staples Hazlet, NJ | 100 Fixture Road</title><script type="application/ld+json">{"@context":"https://schema.org","@type":"OfficeEquipmentStore","name":"Staples Hazlet","address":{"@type":"PostalAddress","streetAddress":"100 Fixture Road","addressLocality":"Hazlet","addressRegion":"NJ","postalCode":"07730","addressCountry":"US"}}</script></head><body><h1>Staples Hazlet</h1></body></html>';
+  const urls = [];
+  const d = await EF.discover(staples, { fetchText: async (url) => (urls.push(url), url === "https://stores.staples.com/nj/hazlet/100-fixture-road" ? { status: 200, url, text: store } : { status: 404, text: "" }), nominatim: async (url) => (urls.push(url), record), now: new Date("2026-12-05T12:00:00Z") });
+  const res = ER.resolveResearched(staples, EF.onePerPlace(EF.withoutEchoes(d.places)), { now: new Date("2026-12-05T12:00:00Z") });
+  check("employer addresses: \"Staples | Hazlet, NJ\" asks the public record for the brand in its town (\"Staples, Hazlet, NJ\"), reads the store's own page and resolves its one address there; the person is not asked", [
+    EF.nominatimUrl(staples.employer, staples.city, staples.state), EF.osmPlaces("Staples", record).map((p) => [p.street, p.city, p.state, p.zip, p.brand]), EF.locatorPages(EF.brandDomain("Staples"), "NJ", "Hazlet"),
+    [res.status, res.address?.street, res.address?.city, res.address?.zip], urls.includes("https://stores.staples.com/nj/hazlet/100-fixture-road"),
+  ], [
+    "https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&extratags=1&namedetails=1&limit=10&countrycodes=us&q=Staples%2C%20Hazlet%2C%20NJ",
+    [["100 Fixture Road", "Hazlet", "NJ", "07730", true]], ["https://stores.staples.com/nj/hazlet", "https://locations.staples.com/nj/hazlet"],
+    ["resolved", "100 Fixture Road", "Hazlet", "07730"], true,
+  ]);
+  const fs = await import("node:fs");
+  const src = fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
+  check("employer addresses: the form filler leaves a previous employer's address box empty where the form lets it (its words say optional, or the form marks others required and not it); Paylocity's only where it says optional; never a required box, the role's own town or the country", [
+    [HA.leftOptional("line", { required: false, words: "Employer Address (optional)" }), HA.leftOptional("zip", { required: false, words: "Zip", formMarks: true }), HA.leftOptional("line", { required: true, words: "Street (optional)", formMarks: true }), HA.leftOptional("city", { required: false, words: "City", formMarks: false })],
+    [HA.leftOptional("line", { required: false, words: "Address Line 1", formMarks: true }, { paylocity: true }), HA.leftOptional("line", { required: false, words: "Address Line 1 (Optional)" }, { paylocity: true }), HA.leftOptional("location", { required: false, words: "Location (optional)", formMarks: true }), HA.leftOptional("country", { words: "optional", formMarks: true })],
+    /if \(leftOptional\(hctl\.part, await addressBoxMarks\(el\)\)\) \{[\s\S]{0,200}return \{ ok: false, how: "left empty: the form does not require it", optional: true \};/.test(src),
+    /if \(leftOptional\(addressKind\(boxId, label\), await addressBoxMarks\(el\), \{ paylocity: true \}\)\) \{[^\n]*continue; \}\s*const got = await fillHistoryBox\(/.test(src),
+    /\.catch\(\(\) => \(\{ required: true, words: "", formMarks: false \}\)\);/.test(src),
+  ], [[true, true, false, false], [false, true, false, false], true, true, true]);
+}
 
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

@@ -89,9 +89,42 @@ export function streetOf(location) {
 export const branchKey = (city, state) => (city && state ? `${flat(city)}|${String(state).toUpperCase()}` : "");
 
 /**
+ * Whether a role's employer can be an employer at all (acc-parse). A resume read badly left the experience bank holding
+ * "operational efficiency." and "monthly performance reports." (the ends of wrapped bullets) and "(employer not read)"
+ * as employers; each was researched, found nowhere, and put to the person as an address to type. Not a name: empty, a
+ * placeholder in brackets or one saying it was "not read", a bullet, the end of a sentence (a full stop that is not an
+ * employer's "Co." or "Inc."), a sentence carried over (lowercase first, more than three words), or a whole line of words.
+ */
+export function plausibleEmployer(name) {
+  const s = clean(name, 200);
+  if (!s || !employerKey(s)) return false;
+  if (/^\(.*\)$/.test(s) || /\bnot read\b/i.test(s)) return false;
+  if (/^[-•*·▪●◦–—]/.test(s)) return false;
+  if (/[.!?;:,]$/.test(s) && !/\b(inc|co|corp|ltd|llc|plc|lp|llp|pc|pa|pllc|jr|sr|st|bros|dept|assn|intl|u\.s|n\.a|l\.l\.c|p\.c|p\.a)\.$/i.test(s)) return false;
+  const words = s.split(" ");
+  if (/^[a-z]/.test(s) && !/^[a-z]+[A-Z]/.test(s) && words.length > 3) return false;
+  return words.length <= 10;
+}
+
+/**
+ * The stored row that stands for a role: the one for its employer and town; else one filed with no town, unless that
+ * row is still a question and the role has a town now (acc-parse: a role read with no town was asked "no town on the
+ * person's history", and stayed asked after its town was read: the role is researched again for its town).
+ */
+export function storedRowFor(rows, role) {
+  const branch = branchKey(role?.city, role?.state);
+  const mine = (rows ?? []).filter((r) => r?.employer_key === role?.key);
+  const exact = mine.find((r) => (r.branch_key ?? "") === branch);
+  if (exact) return exact;
+  const loose = mine.find((r) => !(r.branch_key ?? ""));
+  return loose && !(branch && loose.status === "asked") ? loose : null;
+}
+
+/**
  * The person's work history, as they gave it: settings roles first (they
  * carry the person's own location), then the resume's roles the settings do
- * not already hold. Roles without an employer are left out.
+ * not already hold. Roles without an employer, or with words that cannot be one
+ * (plausibleEmployer), are left out.
  */
 export function rolesFrom(roleRows = [], resumeWork = []) {
   const out = [];
@@ -99,7 +132,8 @@ export function rolesFrom(roleRows = [], resumeWork = []) {
   const add = (r, source) => {
     const employer = clean(r.employer, 120);
     const key = employerKey(employer);
-    if (!key) return;
+    // Not an employer (a bullet's last words, a placeholder): never researched, never asked of the person.
+    if (!key || !plausibleEmployer(employer)) return;
     const given = streetOf(r.location);
     const { city, state } = given ?? placeOf(r.location);
     // What the person wrote about the role, where a branch may be named (its location, title and their own lines).
@@ -434,9 +468,8 @@ export async function loadStored(db) {
  */
 export async function enrich(roles, stored, { siteOf, fetchText, save, cacheOf = async () => [], max = 6, only = null, log = () => {} }) {
   const counts = { roles: roles.length, stored: 0, resolved: 0, asked: 0, noSite: 0, pagesRead: 0, fromCache: 0 };
-  const have = new Set((stored ?? []).map((r) => `${r.employer_key}#${r.branch_key ?? ""}`));
   for (const role of (only ? roles.filter((r) => r.key === only) : roles).slice(0, max)) {
-    if (have.has(`${role.key}#${branchKey(role.city, role.state)}`) || have.has(`${role.key}#`)) { counts.stored++; continue; }
+    if (storedRowFor(stored, role)) { counts.stored++; continue; }
     // The shared cache first (cross-referenced before a round, employerprep.mjs); else the employer's own site now.
     const cached = await Promise.resolve(cacheOf(role.key)).catch(() => []);
     let places;

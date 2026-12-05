@@ -5,6 +5,8 @@ import { fakeDb } from "./fakedb.testkit";
 import {
   answerEmployerAddress,
   checkAddress,
+  employerKey,
+  plausibleEmployer,
   readEmployerAddresses,
 } from "./employeraddresses.server";
 
@@ -171,5 +173,92 @@ describe("previous employers' addresses: the review", () => {
     expect(checkAddress({ street: "1 A St", city: "", state: "NJ", zip: "08540" }).ok).toBe(false);
     expect(checkAddress({ street: "1 A St", city: "X", state: "ZZ", zip: "08540" }).ok).toBe(false);
     expect(checkAddress({ street: "1 A St", city: "X", state: "NJ", zip: "8540" }).ok).toBe(false);
+  });
+});
+
+// acc-parse: a resume read badly put the ends of wrapped bullets and a placeholder in the experience bank as
+// employers, and the review asked the person to type an address for each ("monthly performance reports.",
+// "operational efficiency.", "(employer not read)", each "researched: no published address found and no town on
+// the person's history"). Made-up employers only.
+describe("previous employers' addresses: only real employers, as the person's history now has them", () => {
+  const question = (
+    id: number,
+    employer: string,
+    city: string | null = null,
+    state: string | null = null,
+  ) => ({
+    ...asked(),
+    id,
+    employer_key: employerKey(employer),
+    employer,
+    branch_key: city && state ? `${city.toLowerCase()}|${state}` : "",
+    role_city: city,
+    role_state: state,
+    reason:
+      "researched 2026-12-04 (4): no published address found and no town on the person's history",
+    options: [],
+  });
+
+  it("never asks about words that cannot be an employer", async () => {
+    const db = fakeDb({
+      employer_addresses: [
+        question(11, "monthly performance reports."),
+        question(12, "operational efficiency."),
+        question(13, "(employer not read)"),
+        question(14, "• Managed the front desk"),
+        question(15, "Atlantic Business Services", "Edison", "NJ"),
+      ],
+    });
+    const got = await readEmployerAddresses(db);
+    expect(got.items.map((i) => i.employer)).toEqual(["Atlantic Business Services"]);
+    expect(got.waiting).toBe(1);
+    expect(
+      ["Fictional Freight Co.", "eBay", "Smith & Jones, P.C.", "Atlantic Business Services"].map(
+        plausibleEmployer,
+      ),
+    ).toEqual([true, true, true, true]);
+    expect(
+      [
+        "operational efficiency.",
+        "monthly performance reports.",
+        "(employer not read)",
+        "",
+        "- Led a team",
+        "managed accounts for the region",
+      ].map(plausibleEmployer),
+    ).toEqual([false, false, false, false, false, false]);
+  });
+
+  it("does not put a question about an employer or a town the experience bank has since corrected", async () => {
+    const db = fakeDb({
+      experience: [
+        {
+          company: "Atlantic Business Services",
+          title: "Operations Manager",
+          location: "Edison, NJ",
+        },
+        { company: "Garden State Logistics", title: "Account Manager", location: "Newark, NJ" },
+        { company: "Shore Point Insurance", title: "Representative", location: null },
+      ],
+      employer_addresses: [
+        // Asked when the role had no town; its town has been read since: researched again for it, not asked.
+        question(21, "Atlantic Business Services"),
+        // Asked for the town the role has: still the person's.
+        question(22, "Garden State Logistics", "Newark", "NJ"),
+        // An employer the history no longer names (corrected in the bank).
+        question(23, "Garden State"),
+        // Still no town on the role: still asked.
+        question(24, "Shore Point Insurance"),
+        // Settled ones stay whatever the bank says.
+        { ...resolved(), id: 25 },
+      ],
+    });
+    const got = await readEmployerAddresses(db);
+    expect(got.items.map((i) => [i.employer, i.status])).toEqual([
+      ["Garden State Logistics", "asked"],
+      ["Shore Point Insurance", "asked"],
+      ["Other Works Inc", "resolved"],
+    ]);
+    expect(got.waiting).toBe(2);
   });
 });

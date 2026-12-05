@@ -383,7 +383,8 @@ export function ExperienceBlock({ open = false }: { open?: boolean } = {}) {
           {(q.data ?? []).map((r) => (
             <div key={r.id} className="flex items-start justify-between gap-2 border border-border p-2 text-xs">
               <div className="min-w-0">
-                <div className="truncate">{r.title} · {r.company}</div>
+                {/* What the resume did not give is left empty for the person to add, not guessed. */}
+                <div className="truncate">{r.title || <span className="text-muted-foreground">title not read: Edit to add it</span>} · {r.company || <span className="text-muted-foreground">employer not read: Edit to add it</span>}</div>
                 <div className="text-muted-foreground">{r.start_date || "?"} – {r.end_date || "present"}{r.location ? ` · ${r.location}` : ""}{r.details ? ` · ${r.details.trim().split(/\s+/).length} words of detail` : " · no detail yet"}</div>
               </div>
               <div className="flex shrink-0 gap-1">

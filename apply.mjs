@@ -104,7 +104,7 @@ import { drawnOptions, listStandIn } from "./drawnpick.mjs";
 import { isPaylocityHost, homeBox, fillHomeBox, paylocityChosen, fillBox, addressKind, historyBlockOf, historyEntryShapes, fillHowHeard, isHowHeardBox } from "./paylocity.mjs";
 import { rolesFrom, loadStored, enrich, addressFor, employerTag, employerKey } from "./employerhistory.mjs";
 import { repairFormats, repairFormatsIn } from "./formrecover.mjs"; // asr/exe: a value refused for its format typed again in the form's own shape, before anything is sent
-import { historyAddressControl, machineControl, historyAddressItem, partValue, heldNotAsked, holdLabel, beginHeld, loadCounties, countyFor, exactLine } from "./historyaddress.mjs"; // asr/exe: a previous employer's address control, never a question
+import { historyAddressControl, machineControl, historyAddressItem, partValue, heldNotAsked, holdLabel, beginHeld, loadCounties, countyFor, exactLine, leftOptional } from "./historyaddress.mjs"; // asr/exe: a previous employer's address control, never a question
 import { ukgStep, ukgAccountsAllowed, ukgTestRecord, THIRD_PARTY, HUMAN_CHECK, ukgStopNote } from "./ukgflow.mjs";
 import { isSealed } from "./sealed.mjs";
 import { parseRobots, allowed as robotsAllow } from "./robots.mjs";
@@ -9583,6 +9583,25 @@ function historyWaitNote(set) {
 }
 
 /**
+ * acc-parse (the owner: "skip addresses on applications if allowed"): what the page says of a previous employer's
+ * address box, for historyaddress.mjs leftOptional: { required, words, formMarks }. Unread, it counts as required
+ * (typed or held as before).
+ */
+async function addressBoxMarks(el) {
+  return el
+    .evaluate((n) => {
+      const req = (x) => x.required === true || x.getAttribute("aria-required") === "true";
+      const lab = (n.id && document.querySelector(`label[for="${CSS.escape(n.id)}"]`)) || n.closest("label");
+      const said = String(lab?.textContent ?? "").trim();
+      const required = req(n) || [n.parentElement, n.parentElement?.parentElement].some((w) => /(^|[\s_-])required($|[\s_-])/i.test(String(w?.className ?? ""))) || /\*\s*$/.test(said);
+      const words = [said, n.getAttribute("aria-label"), n.getAttribute("placeholder")].filter(Boolean).join(" ").slice(0, 300);
+      const scope = n.form ?? n.closest("form") ?? document;
+      return { required, words, formMarks: !!scope.querySelector('[required], [aria-required="true"]') };
+    })
+    .catch(() => ({ required: true, words: "", formMarks: false }));
+}
+
+/**
  * asr/exe: the box, where its own id or name is a previous employer's address control on a system other than
  * Paylocity's: typed or held (fillHistoryControl), { ok, how } or { prefilled }; null where it is not one.
  */
@@ -9592,6 +9611,11 @@ async function historyControlHere(page, el, label, existing, profile, job) {
   // A block's country is answered by the applier's own rules, as before (the stored addresses are all U.S. ones).
   if (!hctl || hctl.part === "country") return null;
   if (existing && String(existing).trim()) return { prefilled: true };
+  // A box the form does not require is left empty: nothing typed, researched or held for it.
+  if (leftOptional(hctl.part, await addressBoxMarks(el))) {
+    console.log(`    previous employer's address (${hctl.system}, its ${hctl.part}): left empty, the form does not require it`);
+    return { ok: false, how: "left empty: the form does not require it", optional: true };
+  }
   const wb = await experienceBlockOf(el);
   const employer = wb?.company || (await historyBlockOf(el))?.employer || "";
   const got = await fillHistoryControl(page, el, hctl, employer, label, profile, job, wb?.title ?? "");
@@ -13242,6 +13266,8 @@ async function applyToJobOnce(context, job, profile, answers) {
                 console.log(`    paylocity: a previous employer's address block (${idShape}), its employer ${block.employer ? "named" : "not found"}; the entry's other boxes: ${JSON.stringify(await historyEntryShapes(page))}`);
               }
               if (existing && existing.trim()) { skips.prefilled++; continue; }
+              // Only where the box's own words say "optional" (Paylocity refuses these empty with no mark on them).
+              if (leftOptional(addressKind(boxId, label), await addressBoxMarks(el), { paylocity: true })) { console.log(`    previous employer's address: "${label.slice(0, 20)}" left empty, the form says it is optional`); continue; }
               const got = await fillHistoryBox(page, el, block, label, profile, job);
               console.log(`    previous employer's address: "${label.slice(0, 20)}" ${got.how}`);
               if (got.ok) filled++;

@@ -32,6 +32,7 @@ import { requirementTerms } from "./ats.mjs";
 import { textInfo } from "./fitrank.mjs";
 import { DescCache, readStamps, readTexts } from "./descache.mjs";
 import { arrangeForPosting, renderResume, sourceCarries, structureResume, supportedBy } from "./tailor.mjs";
+import { rolesFromResume } from "./resumeread.mjs";
 
 /** The fewest applications old enough to judge before a cohort's rate is printed. */
 export const FLOOR = 30;
@@ -308,15 +309,25 @@ export function rankingLines({ queued = [], person = {}, now = Date.now() }) {
  * A resume already under headings, read into the arrangement's shape for
  * measuring only: under EXPERIENCE a plain line starts a role and a marked
  * line ("- ", "• ") is one of its bullets; under SKILLS "Kind: a, b".
+ *
+ * That is the layout this system writes ("Employer - Title (dates)"). A
+ * person's own resume with its dates beside the title ("Title | 2023 –
+ * Present", then "Company | City, ST") was read as a role called "Edison, NJ"
+ * at "Atlantic Business Services" with no dates, and a wrapped bullet's last
+ * words ("operational efficiency.") as a role of its own: those roles are
+ * read as the experience panel reads them (resumeread.mjs rolesFromResume).
  */
 export function laidOut(text) {
   const lines = String(text ?? "").replace(/\r/g, "").split("\n").map((l) => l.trim()).filter(Boolean);
   const experience = [], skills = {};
   let section = "";
+  let loose = false;
   for (const l of lines) {
     if (/^[A-Z][A-Z &/]{2,40}$/.test(l)) { section = /EXPERIENCE|EMPLOYMENT|WORK/.test(l) ? "x" : /SKILL/.test(l) ? "s" : "o"; continue; }
     if (section === "x") {
       if (/^[-•*·–]\s*/.test(l)) { experience[experience.length - 1]?.bullets.push(l.replace(/^[-•*·–]\s*/, "")); continue; }
+      // Dates written beside the role, not in brackets after it.
+      if (/(19|20)\d{2}\s*(?:-|–|—|to|through)\s*(?:present|current|now|[a-z]{3,9}\.?\s+(19|20)\d{2}|\d{1,2}\/(19|20)\d{2}|(19|20)\d{2})/i.test(l.replace(/\([^)]*\)/g, " "))) loose = true;
       const dates = (l.match(/\(([^)]*\d{4}[^)]*)\)/) ?? [])[1] ?? (l.match(/((19|20)\d{2}.*?(present|current|(19|20)\d{2}))/i) ?? [])[1] ?? "";
       const head = l.replace(/\([^)]*\)/, "").trim();
       const [company, ...rest] = head.split(/\s[-–|]\s/);
@@ -327,7 +338,8 @@ export function laidOut(text) {
       else skills.Skills = [skills.Skills, l].filter(Boolean).join(", ");
     }
   }
-  const roles = experience.filter((e) => e.bullets.length);
+  const read = loose ? rolesFromResume(text).map((r) => ({ company: r.company, title: r.title, location: r.location, dates: r.dates, bullets: r.bullets })) : [];
+  const roles = read.length ? read : experience.filter((e) => e.bullets.length);
   return roles.length ? { headline: "", summary: "", skills, experience: roles, education: [], certifications: [] } : null;
 }
 
