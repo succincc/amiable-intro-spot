@@ -417,10 +417,11 @@ quiet.hideJob({ company: "ZQ" });
       fp.fromProfile("Which, if any, of these countries are you a citizen of?", { citizenship: "United States and another country" }),
       fp.fromProfile("Are you a US citizen?", {}),
     ], ["None of the above", "Yes", "No", "United States", "No", null, null]);
-    check("profile: a link is the profile's, and only when it is one", [
+    // LinkedIn with none on file: "N/A" (the owner's rule of 5 Dec 2026, linkedinlink.mjs); every other link only when it is one.
+    check("profile: a link is the profile's, and only when it is one (LinkedIn with none on file: N/A, the owner's rule)", [
       fp.fromProfile("GitHub URL", me), fp.fromProfile("Link to your Git Hub profile", me), fp.fromProfile("LinkedIn Profile", me), fp.fromProfile("Portfolio or personal website", me),
       fp.fromProfile("How did you hear about us? LinkedIn", { linkedin_url: "https://linkedin.com/in/x" }),
-    ], ["https://github.com/example", "https://github.com/example", null, null, null]);
+    ], ["https://github.com/example", "https://github.com/example", "N/A", null, null]);
   }
   check("indexes: a company with no article is kept by its name, never as its sector or city", idx.companiesIn('<table class="wikitable sortable" id="constituents"><tr><th>Symbol</th><th>Security</th><th>GICS Sector</th><th>Headquarters</th></tr><tr><td><a class="external" href="https://x">AA</a></td><td><a href="/wiki/Alcoa" title="Alcoa">Alcoa</a></td><td><a href="/wiki/Materials_(sector)">Materials</a></td><td><a href="/wiki/Pittsburgh">Pittsburgh</a></td></tr><tr><td><a class="external" href="https://x">ZZ</a></td><td><a href="/w/index.php?title=Zed_Corp&amp;action=edit&amp;redlink=1" class="new">Zed Corp</a></td><td><a href="/wiki/Materials_(sector)">Materials</a></td><td><a href="/wiki/Dallas">Dallas</a></td></tr><tr><td><a class="external" href="https://x">QQ</a></td><td>Quux Holdings<sup>[1]</sup></td><td><a href="/wiki/Materials_(sector)">Materials</a></td><td><a href="/wiki/Dallas">Dallas</a></td></tr></table>'), [{ title: "Alcoa", name: "Alcoa" }, { title: null, name: "Zed Corp" }, { title: null, name: "Quux Holdings" }]);
   check("indexes: the company in each row, not its ticker", idx.companiesIn('<table class="wikitable sortable" id="constituents"><tr><th>Symbol</th><th>Security</th></tr><tr><td><a rel="nofollow" class="external text" href="https://www.nyse.com/quote/XNYS:AA">AA</a></td><td><a href="/wiki/Alcoa" title="Alcoa">Alcoa</a></td><td><a href="/wiki/Materials" title="Materials">Materials</a></td></tr><tr><td><a class="external" href="https://x">BJ</a></td><td><a href="/wiki/BJ%27s_Wholesale_Club" title="x">BJ&#39;s Wholesale Club</a></td></tr></table>'), [{ title: "Alcoa", name: "Alcoa" }, { title: "BJ's Wholesale Club", name: "BJ's Wholesale Club" }]);
@@ -16687,6 +16688,23 @@ if (process.features?.typescript) {
     held("12015550123", "(201) 555-0123", "phone number", "https://boards.greenhouse.io/acme/jobs/1"),
     /workdayPhoneHeldWithCode\(existing, profile\.phone, label, page\.url\(\)\)/.test(src),
   ], [true, true, false, false, false, false, false, true]);
+}
+
+{
+  // The owner's rule (5 Dec 2026): a box asking for the member's LinkedIn link is answered "N/A" where they have none
+  // on file (Settings or their own resume); the link where they have one; never for how they heard, a yes/no, a
+  // sign-in, and never typed into a box that takes only a web address.
+  const L = await import("./linkedinlink.mjs");
+  const { fromProfile } = await import("./fromprofile.mjs");
+  const src = (await import("node:fs")).readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
+  const none = { resume_text: "Lin Test" }, has = { linkedin_url: "https://www.linkedin.com/in/lintest" }, onResume = { resume_text: "Lin Test linkedin.com/in/lin-test-1" };
+  const boxes = ["linkedin profile linkedin profile question_123", "linkedin url ✱ urls[linkedin]", "LinkedIn Profile type here...", "Please provide a link to your LinkedIn"];
+  const notBoxes = ["How did you hear about us? LinkedIn", "Do you have a LinkedIn profile?", "Yes No linkedin", "Apply with LinkedIn"];
+  check("linkedin: N/A where no link is on file, the member's own link where there is one, nothing for how heard, yes/no or sign-in, never into a web-address-only box", [
+    boxes.map((b) => L.linkedinOrNone(none, b)), boxes.map((b) => fromProfile(b, none)), boxes.map((b) => L.linkedinOrNone(has, b)), L.linkedinOrNone(onResume, boxes[0]),
+    notBoxes.map((b) => L.linkedinOrNone(none, b)), notBoxes.map((b) => fromProfile(b, none)),
+    /want === LINKEDIN_NONE && String\(type \?\? ""\)\.toLowerCase\(\) === "url"/.test(src) && /return linkedinOrNone\(p, label\) \?\? p\.linkedin_url/.test(src),
+  ], [boxes.map(() => "N/A"), boxes.map(() => "N/A"), boxes.map(() => has.linkedin_url), "https://www.linkedin.com/in/lin-test-1", notBoxes.map(() => null), notBoxes.map(() => null), true]);
 }
 
 {

@@ -253,6 +253,15 @@ export const REFIXED = [
     ats: /./,
     at: "2026-12-05T23:30:00Z",
   },
+  {
+    // The same evening, the owner's rule: a required LinkedIn box with no link on file answered "N/A" (about 90 forms
+    // in one round stopped on it).
+    key: "linkedin-na",
+    why: "a box asking for the member's LinkedIn link answered \"N/A\" where they have none on file, the owner's rule of 5 Dec 2026 (linkedinlink.mjs; unit: linkedin)",
+    note: /Stopped before clicking:[^\n]{0,400}?\blinked ?in\b/i,
+    ats: /./,
+    at: "2026-12-05T23:30:00Z",
+  },
 ];
 
 /**
@@ -446,7 +455,7 @@ export const FIXTURE_BACKLOG = {
 };
 const PART = "a part of the applier older than this list: its recorded stop fixes are the entries named under their fixture groups";
 export const MODULE_BACKLOG = {
-  "apply.mjs": { refixed: ["oracle-apply-now", "oracle-email-first", "board-apply-link", "security-questions", "workday-maintenance", "workday-account-step", "walled-not-tried", "accounts-default-on"] },
+  "apply.mjs": { refixed: ["oracle-apply-now", "oracle-email-first", "board-apply-link", "security-questions", "workday-maintenance", "workday-account-step", "walled-not-tried", "accounts-default-on", "linkedin-na"] },
   "humancheck.mjs": { refixed: ["icims-door", "door-email-step"] },
   "resumeread.mjs": { none: PART }, "sealed.mjs": { none: PART }, "answers.mjs": { none: PART }, "normalize.mjs": { none: PART },
   "tailor.mjs": { none: PART }, "ats.mjs": { none: PART }, "quality.mjs": { none: PART }, "candidate.mjs": { none: PART },

@@ -17,3 +17,27 @@ export function withResumeLinkedin(profile) {
   const link = linkedinFrom(profile.resume_text);
   return link ? { ...profile, linkedin_url: link } : profile;
 }
+
+/**
+ * The owner's rule (5 Dec 2026, after ~90 applications in one round stopped on a required "LinkedIn profile" box):
+ * where the member has no LinkedIn link on file (Settings or their own resume), a box asking for it is answered "N/A",
+ * for every member, until they put one in. Never a link made up, never anything looked up.
+ */
+export const LINKEDIN_NONE = "N/A";
+
+/** Whether a field asks for the person's LinkedIn link: not how they heard of the job, not a yes/no, not a sign-in. Pure. */
+export function asksLinkedinLink(label) {
+  const l = String(label ?? "").toLowerCase().replace(/\s+/g, " ").trim();
+  if (!/linked ?in/.test(l)) return false;
+  if (/hear about|heard about|how did you|\bsource\b|referr|\b(sign|log) ?in with|apply with|import|autofill|auto-fill|connect|follow us/.test(l)) return false;
+  // "Do you have a LinkedIn profile?", "Yes No": a question with its own answers, not a box for the link.
+  if (/^(do|did|are|have|has|would|will|can|is|may)\b/.test(l) || /\b(yes|no)\b/.test(l)) return false;
+  return true;
+}
+
+/** The person's LinkedIn link for a box that asks for it, or "N/A" where they have none on file; null for any other box. Pure. */
+export function linkedinOrNone(profile, label) {
+  const own = String(withResumeLinkedin(profile ?? {})?.linkedin_url ?? "").trim();
+  if (/^https?:\/\/\S+\.\S+/i.test(own)) return own;
+  return asksLinkedinLink(label) ? LINKEDIN_NONE : null;
+}

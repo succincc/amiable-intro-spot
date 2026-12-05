@@ -643,7 +643,7 @@ function StepBody({
           />
           <TextField
             id="linkedin_url"
-            label="LinkedIn profile link (strongly recommended)"
+            label="LinkedIn profile link (recommended)"
             type="url"
             inputMode="url"
             autoComplete="url"
@@ -651,7 +651,7 @@ function StepBody({
             onChange={(v) => set("linkedin_url", v)}
           />
           <p className="text-xs text-muted-foreground">
-            Most application forms require it, and without it those applications wait for you. We only type the link in; nothing is read from LinkedIn.
+            Many application forms require it. Without one we write "N/A" there. We only type the link in; nothing is read from LinkedIn.
           </p>
         </div>
       );

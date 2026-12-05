@@ -1,5 +1,6 @@
 // The questions whose answer has one home: the profile.
 import { aboutUS, isCompound } from "./screening.mjs";
+import { linkedinOrNone } from "./linkedinlink.mjs";
 
 /**
  * What the profile itself says to a question, however the form words it: the
@@ -12,7 +13,8 @@ export function fromProfile(q, p) {
   // Two questions in one is never answered from one fact (screening.mjs).
   if (isCompound(q)) return null;
   const link = (v) => (/^https?:\/\/\S+\.\S+/i.test(String(v ?? "").trim()) ? String(v).trim() : null);
-  if (/linked ?in/.test(l) && !/hear about|source|how did you/.test(l)) return link(p.linkedin_url);
+  // The owner's rule (5 Dec 2026): "N/A" where the member has no LinkedIn link on file (linkedinlink.mjs).
+  if (/linked ?in/.test(l) && !/hear about|source|how did you/.test(l)) return link(p.linkedin_url) ?? linkedinOrNone(p, q);
   if (/git ?hub/.test(l)) return link(p.github_url);
   if (/\b(portfolio|personal (web)?site|personal url|your website|website url)\b/.test(l)) return link(p.portfolio_url);
   const c = String(p.citizenship ?? "").trim();

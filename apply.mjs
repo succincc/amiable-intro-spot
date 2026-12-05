@@ -24,7 +24,7 @@ import { basisAnswer } from "./basis.mjs";
 import { employmentAnswer, employmentBox } from "./employmentrows.mjs";
 import { oneMonthOut } from "./startdefault.mjs";
 import { ownerRuleAnswer } from "./ownerrules.mjs";
-import { withResumeLinkedin } from "./linkedinlink.mjs";
+import { withResumeLinkedin, linkedinOrNone, LINKEDIN_NONE } from "./linkedinlink.mjs";
 import { login, memberActAs, ownerRound, signInEmail } from "./enginecreds.mjs";
 import { sendsReviewBand, storedReviewChoice } from "./reviewband.mjs";
 import { passwordFits, makePassword } from "./passwords.mjs";
@@ -1724,7 +1724,8 @@ function fieldValue(label, p) {
   // A North American number kept with its country code is given as its national digits (phone.mjs): Workday chooses
   // the dialling code in its own box and refused "+1 …" as not valid for the region (Linda, 5 Dec 2026).
   if (field(label, "phone", "mobile", "telephone", "cell", "contact number")) return nationalPhone(p.phone);
-  if (field(label, "linkedin")) return p.linkedin_url;
+  // The owner's rule (5 Dec 2026): "N/A" where the member has no LinkedIn link on file (linkedinlink.mjs).
+  if (field(label, "linkedin")) return linkedinOrNone(p, label) ?? p.linkedin_url;
   if (field(label, "github")) return p.github_url;
   if (field(label, "portfolio", "website", "personal site")) return p.portfolio_url;
   // Specific before general, always. "Address" matches a label that also
@@ -13618,6 +13619,8 @@ async function applyToJobOnce(context, job, profile, answers) {
               if (texts.length < 2 || texts.length > 40) return null;
               return evidenceOption(label.replace(/\s+question_\d+.*$/, ""), texts, job?.tailored_resume || profile?.resume_text);
             })());
+          // A box that takes only a web address refuses "N/A": the owner's LinkedIn default is not typed there.
+          if (want === LINKEDIN_NONE && String(type ?? "").toLowerCase() === "url") { skips.no_answer++; continue; }
           if (want) {
             // A Workday "search" field is a combobox, not a text box.
             //
