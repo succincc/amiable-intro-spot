@@ -38,6 +38,7 @@ import { HomeTiles, ProgressCard, sentToday, useHomeStats } from "./home-stats";
 import { SetupFixes } from "./setup-fixes";
 import { FLOW_KEY } from "@/components/onboarding/flow-keys";
 import { getOnboardingFlow } from "@/lib/onboardflow.functions";
+import { StartProgress } from "./start-progress";
 
 // Home once ApplyNow has started (GENESIS, GEN-PANEL), after the owner's
 // reference: the hero, one card with the status in words and a large
@@ -359,6 +360,8 @@ export function HomeDashboard({
           </ul>
         ) : null}
       </section>
+      {/* While running: the three stages of what ApplyNow is doing now (start-progress.tsx). */}
+      {loaded?.running ? <StartProgress /> : null}
       <Dialog open={confirmStop} onOpenChange={setConfirmStop}>
         <DialogContent className="max-h-[90dvh] overflow-y-auto">
           <DialogTitle>Stop ApplyNow?</DialogTitle>

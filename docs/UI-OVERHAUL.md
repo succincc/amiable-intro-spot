@@ -737,6 +737,7 @@ stays where it is, restyled. "Move" = same control and backend, new place.
 | `exportMyData` | `@/lib/myexport.functions` | none | `{ made_at, note, tables: { <table>: rows }, cut_short, not_read }`: the person's own records (row-level security, their own session) with every column that may hold a secret taken out and the secret-only tables never read (`@/lib/myexport`); for a "Download my data" button on the privacy card (docs/LOVABLE-APEX.md step 12) |
 
 | `getHomeStats` | `@/lib/homestats.functions` | `{ range: "today" \| "7d" \| "30d" \| "all", tzOffsetMinutes? }` | `{ range, since, until, running, applications: { submitted, confirmed, byYou, alreadyThere }, notApplications: { attempts, uncertainNow }, employer: { interviews, offers, rejections }, outcomes, rates: { confirmed, response, interview, offer } (each { of, count, rate, interval, tooFewToTell }), series: [{ day, submitted, confirmed, interviews, offers, rejections }], trend, needsYou: { total, questions, assessments, signIns, humanChecks, uncertain }, notes }`: the Home dashboard, the member's own records only; attempts and uncertain sends are never applications (`@/lib/homestats`, docs/genesis/panel.md) |
+| `getStartProgress` | `@/lib/startprogress.functions` | `{ tzOffsetMinutes? }` | `{ asOf, window: "start" \| "today", since, catchUp: { status, read, total, left, found, startedAt, endedAt } \| null, applyRound: { status, processed, startedAt, endedAt } \| null, jobs: { found, unscored, review, skipped, queued, applying, sent, needsYou } }`: counts only, for Home's stages while running (`StartProgress`, `start-progress.tsx`); two one-row reads of `runs` and at most eight head-only counts of `jobs`, the member's own session (`@/lib/startprogress`) |
 | `getConnectedIntelligence`, `saveConnectedIntelligence`, `revokeConnection` | `@/lib/connected.functions` | none; `{ workloads?, mode?, scope?, capUsd?, model?, priceIn?, priceOut? }`; `{ provider: "gemini" \| "groq" \| "openai" \| "anthropic" \| "all_paid" \| "all" }` | `{ ok: true, view: { providers, paidProvider, model, prices, limit, usage, workloads, workloadsAvailable, resume } }` (never a key); `{ ok, message? }`; `{ ok, removed? }`. The Settings "Connected Intelligence" section; keys are saved with `saveAiKey`, `saveBackupKey`, `saveOpenAiKey`, `saveAnthropicKey` (`@/lib/connected`, docs/genesis/panel.md) |
 | `submitReport`, `listMyReports`, `listReports`, `setReportStatus` | `@/lib/support.functions` | `{ page, appVersion, description, screenshotPath?, diag? }`; none; `{ status?, limit? }` (owner only); `{ id, status }` (owner only) | `{ ok: true, id, notified }` or `{ ok: false, message }`; `{ ok, reports }`; `{ ok, reports }` with a ten-minute `screenshotUrl` each; `{ ok, message? }`. Beta "Report a Problem" (migration 20261213140500, `@/lib/support`, docs/genesis/panel.md) |
 | `getOwnerDiagnostics` | `@/lib/ownerdiag.functions` | none | `{ ok: true, diagnostics: { ready, owner, watchdog, daily, maintenance, note } }` for the owner only, `{ ok: false, message }` for anyone else: the technical diagnostics moved from Home to owner administration (docs/genesis/panel.md) |
@@ -1014,6 +1015,17 @@ top three, See all), recent activity in sentences. The signature is the shell's 
 `getConnectedIntelligence`, `saveConnectedIntelligence`, `revokeConnection`). The Beta sheet opens `ReportProblem`
 (`report-problem.tsx`, `submitReport`; the screenshot goes to the member's own folder of the `support` bucket).
 `listMyReports` has no control yet.
+
+While ApplyNow runs, Home shows what it is doing right now below the Start card: `StartProgress`
+(`start-progress.tsx`, `getStartProgress`, acc/prog 5 Dec 2026), three stages, each done, at work or next, with an
+estimate worded "about". Finding jobs: the quick reader's catch-up (`runs.kind` `catch_up`: `runs.processed` boards
+read, `runs.found` postings saved, boards left and in all in `runs.detail`), with the time left from the pace observed
+between refreshes (else the average since it began), or "Watching your employers" with today's new postings, or
+"Starting up" before anything is found. Checking fit: postings checked, good fits, held for the person's yes, not a fit,
+and waiting (`jobs.status` new). Applying: in progress, sent by ApplyNow (`jobs.applied_at`; never the person's own),
+needing the person, lined up. START is not recorded, so the stages count from the catch-up's start while that began
+within a day (or still reads), otherwise from the person's midnight; `deriveStages` in `@/lib/startprogress` makes
+the words. Live from the shared `runs` and `jobs` feeds, asked again at most once in 15 seconds.
 
 ## 22. Genesis polish (gen/polish, 3 Dec 2026, after the owner's review of the live preview)
 
