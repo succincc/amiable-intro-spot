@@ -466,7 +466,11 @@ export function planFor({ assessment = {}, snap = {}, facts = {}, qzAnswers = nu
   };
   const ai = pick("ai", assessment.ai_stance);
   const delegation = pick("delegation", assessment.delegation);
-  const fields = (snap.fields ?? []).filter((f) => f.type !== "password" && f.type !== "file");
+  const fields = (snap.fields ?? []).filter((f) => f.type !== "password" && f.type !== "file" && f.kind !== "slider");
+  // Files the page asks for (assesswidgets.mjs): a resume is the member's own resume; anything else, a work sample's
+  // written response, made as a PDF (assessrun.mjs prepareUploads).
+  const files = (snap.fields ?? []).filter((f) => f.type === "file");
+  const isResumeBox = (f) => /\b(resume|résumé|cv|curriculum vitae)\b/i.test(String(f.label ?? ""));
   const pageKind = testKindOf(text, provider, null);
   const recorded = assessment.test_kind && assessment.test_kind !== "unknown" ? assessment.test_kind : null;
   // A form of nothing but fact questions is a questionnaire whatever the invitation called it, unless a provider tests ability.
@@ -482,7 +486,7 @@ export function planFor({ assessment = {}, snap = {}, facts = {}, qzAnswers = nu
   const base = { kind, ai, delegation, requirements: req };
   if (req.walls.length) return { ...base, method: "handoff", reason: req.walls[0], answers: [], left: [] };
   if (THEIRS.has(kind)) return { ...base, method: "handoff", reason: "measures_the_person", answers: [], left: [] };
-  if (!fields.length) return { ...base, method: "handoff", reason: "nothing_to_answer", answers: [], left: [] };
+  if (!fields.length && !files.length) return { ...base, method: "handoff", reason: "nothing_to_answer", answers: [], left: [] };
 
   if (kind === "screening_questionnaire" && factual) {
     if (ai === "prohibited" || delegation === "prohibited") return { ...base, method: "handoff", reason: delegation === "prohibited" ? "delegation_prohibited" : "ai_prohibited", answers: [], left: [] };
@@ -504,6 +508,10 @@ export function planFor({ assessment = {}, snap = {}, facts = {}, qzAnswers = nu
         if ("value" in qz) answers.push({ field: f, value: qz.value, by: "fact", topic: "question_zero" });
         else if (f.required) left.push({ label: f.label, why: got.left });
       }
+    }
+    for (const f of files) {
+      if (isResumeBox(f)) answers.push({ field: f, value: "__resume__", by: "resume" });
+      else if (f.required) left.push({ label: f.label, why: "file_asked" });
     }
     if (left.some((l) => l.why === "sensitive")) return { ...base, method: "handoff", reason: "sensitive_question", answers: [], left };
     if (left.length) return { ...base, method: "handoff", reason: "needs_their_answer", answers: [], left };
@@ -532,6 +540,11 @@ export function planFor({ assessment = {}, snap = {}, facts = {}, qzAnswers = nu
         else left.push({ label: f.label, why: got.left });
       }
     } else answers.push({ field: f, by: "model", written: !(f.options ?? []).length });
+  }
+  // A work sample's file: the written response, made as a PDF; a resume box: the resume.
+  for (const f of files) {
+    if (isResumeBox(f)) answers.push({ field: f, value: "__resume__", by: "resume" });
+    else answers.push({ field: f, by: "model", written: true, upload: true });
   }
   if (left.length) return { ...base, method: "handoff", reason: left.some((l) => l.why === "sensitive") ? "sensitive_question" : "needs_their_answer", answers: [], left };
   return { ...base, method: "agent", reason: d.reason, answers, left };

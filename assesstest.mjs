@@ -50,6 +50,58 @@ const PAGES = {
 <form method="post" action="/t/written"><p><label for="w1">Describe how you would explain a delay to an upset customer.</label><textarea id="w1" name="w1" required></textarea></p><button type="submit">Submit</button></form>`),
   "/t/noai": page("Writing exercise", `<h1>Writing exercise</h1><p>Use of AI tools such as ChatGPT is not permitted during this exercise.</p>
 <form method="post" action="/t/noai"><p><label for="w1">Describe how you would explain a delay to an upset customer.</label><textarea id="w1" name="w1" required></textarea></p><button type="submit">Submit</button></form>`),
+  // Adaptable (owner, 5 Dec 2026: "handle everything, especially major assessments and common ones"): the shapes
+  // employers' questionnaires come in most, each modelled on its public structure (never copied from one employer).
+  // Google Forms: drawn choices (role=radio), a drawn list (role=listbox), drawn buttons, two pages, sent by script.
+  "/g/form": page("Candidate questionnaire", `<div id="app"><h1>Candidate questionnaire</h1><div role="list">
+<div role="listitem"><div role="heading">Are you available to work weekends?</div><div role="radiogroup"><div role="radio" aria-checked="false" data-value="Yes" tabindex="0"><span>Yes</span></div><div role="radio" aria-checked="false" data-value="No" tabindex="0"><span>No</span></div></div></div>
+<div role="listitem"><div role="heading">How many years of experience do you have? *</div><div role="listbox" tabindex="0" id="yrs"><div role="option" aria-selected="true" data-value="">Choose</div><div role="option" data-value="0-1" class="opt">0-1</div><div role="option" data-value="2-4" class="opt">2-4</div><div role="option" data-value="5+" class="opt">5+</div></div></div>
+<div role="listitem"><div role="heading">When can you start?</div><input type="text" aria-label="When can you start?" id="start"></div>
+<div role="button" id="next" tabindex="0"><span>Next</span></div></div></div>
+<style>.opt{display:none}#yrs.open .opt{display:block}[role=option]{padding:4px}</style>
+<script>
+const A = {};
+document.querySelectorAll('[role=radio]').forEach((r) => r.addEventListener('click', () => { r.parentElement.querySelectorAll('[role=radio]').forEach((x) => x.setAttribute('aria-checked', 'false')); r.setAttribute('aria-checked', 'true'); A.wk = r.dataset.value; }));
+const yrs = document.getElementById('yrs');
+yrs.addEventListener('click', (e) => { const o = e.target.closest('[role=option]'); if (yrs.classList.contains('open') && o && o.dataset.value) { yrs.querySelectorAll('[role=option]').forEach((x) => x.setAttribute('aria-selected', 'false')); o.setAttribute('aria-selected', 'true'); A.yrs = o.dataset.value; yrs.firstElementChild.textContent = o.dataset.value; yrs.classList.remove('open'); } else yrs.classList.add('open'); });
+document.getElementById('next').addEventListener('click', () => {
+  A.start = document.getElementById('start').value;
+  document.getElementById('app').innerHTML = '<h1>Candidate questionnaire, page 2</h1><div role="list"><div role="listitem"><div role="heading">Why do you want to work here?</div><textarea aria-label="Why do you want to work here?" id="why"></textarea></div><div role="button" id="send" tabindex="0"><span>Submit</span></div></div>';
+  document.getElementById('send').addEventListener('click', async () => { A.why = document.getElementById('why').value; await fetch('/g/form', { method: 'POST', body: JSON.stringify(A) }); document.getElementById('app').innerHTML = '<p>Your response has been recorded.</p>'; });
+});
+</script>`),
+  // Typeform: a welcome screen with Start, then one question a screen, choice buttons, OK, then Submit.
+  "/tf/start": page("Quick questions", `<div id="app"><h1>Hi! A few quick questions about your availability</h1><button id="go">Start</button></div>
+<script>
+const A = {}; const app = document.getElementById('app');
+const Q = [
+  () => '<h2>Are you available to work weekends?</h2><div class="choices"><button aria-pressed="false" data-v="Yes">Yes</button><button aria-pressed="false" data-v="No">No</button></div><button class="ok">OK</button>',
+  () => '<h2>When can you start?</h2><input type="text" id="start" placeholder="Type your answer here..."><button class="ok">OK</button>',
+  () => '<h2>Why do you want to work here?</h2><textarea id="why"></textarea><button class="ok">Submit</button>',
+];
+let i = -1;
+function show() {
+  i++; app.innerHTML = Q[i]();
+  app.querySelectorAll('[aria-pressed]').forEach((b) => b.addEventListener('click', () => { app.querySelectorAll('[aria-pressed]').forEach((x) => x.setAttribute('aria-pressed', 'false')); b.setAttribute('aria-pressed', 'true'); A.wk = b.dataset.v; }));
+  app.querySelector('.ok').addEventListener('click', async () => {
+    if (i === 0 && !A.wk) return; if (i === 1) { A.start = document.getElementById('start').value; if (!A.start) return; }
+    if (i === 2) { A.why = document.getElementById('why').value; await fetch('/tf/start', { method: 'POST', body: JSON.stringify(A) }); app.innerHTML = '<p>Thanks for completing this. Your responses were submitted.</p>'; return; }
+    show();
+  });
+}
+document.getElementById('go').addEventListener('click', show);
+</script>`),
+  // A careers page with the form inside a frame.
+  "/fr/outer": page("Careers", `<h1>Follow-up questions</h1><p>Please answer below.</p><iframe src="/fr/inner" style="width:640px;height:420px;border:0"></iframe>`),
+  "/fr/inner": page("Form", `<form method="post" action="/fr/inner"><p><label for="pay">What are your hourly pay expectations?</label><input id="pay" name="pay" required></p><p><label for="start">When can you start?</label><input id="start" name="start" required></p><button type="submit">Submit</button></form>`),
+  // A written exercise in a rich text box.
+  "/rt/rich": page("Writing exercise", `<h1>Writing exercise</h1><p>Write a short reply to a customer about a delayed order.</p>
+<form method="post" action="/rt/rich" onsubmit="this.body.value=document.getElementById('ed').innerText"><div id="ed" contenteditable="true" aria-label="Your response" style="min-height:80px;border:1px solid #999"></div><input type="hidden" name="body"><button type="submit">Submit</button></form>`),
+  // A work sample asking for a file.
+  "/up/sample": page("Work sample", `<h1>Work sample</h1><p>Draft a short plan for welcoming a new team member in their first week. Upload your response as a PDF.</p>
+<form method="post" enctype="multipart/form-data" action="/up/sample"><p><label for="f">Upload your response</label><input id="f" type="file" name="f" accept=".pdf" required></p><button type="submit">Submit</button></form>`),
+  // A questionnaire behind the employer's sign-in: the account ApplyNow made when it applied there.
+  "/lg/login": page("Candidate home", `<h1>Sign in to complete your questionnaire</h1><form method="post" action="/lg/login"><p><label for="em">Email address</label><input id="em" type="email" name="em"></p><p><label for="pw">Password</label><input id="pw" type="password" name="pw"></p><button type="submit">Sign in</button></form>`),
   "/q/silent": page("Availability form", `<h1>Availability</h1><form method="post" action="/q/silent"><p><label for="pay">What are your hourly pay expectations?</label><input id="pay" name="pay" required></p><button type="submit">Send</button></form>`),
   "/q/offsite": page("Availability form", `<h1>Availability</h1><form method="post" action="http://collector.invalid/collect"><p><label for="pay">What are your hourly pay expectations?</label><input id="pay" name="pay" required></p><button type="submit">Submit</button></form>`),
   "/q/steps": page("Questions", `<h1>Questions, page 1 of 3</h1><form method="post" action="/q/steps"><input type="hidden" name="step" value="1"><p><label for="pay">What are your hourly pay expectations?</label><input id="pay" name="pay" required></p><button type="submit">Next</button></form>`),
@@ -65,6 +117,11 @@ const server = http.createServer((req, res) => {
       POSTS.push({ path, body: b });
       res.writeHead(200, { "content-type": "text/html" });
       // Vanguard multi-page execution: /q/steps is a real three-page form (page 2 and 3 after each Next, then done).
+      if (path === "/lg/login") {
+        const f = new URLSearchParams(b);
+        const ok = f.get("em") === "sam@example.test" && f.get("pw") === "Portal-Pass-7";
+        return res.end(ok ? page("Questions", `<h1>Pre-screen questions</h1><form method="post" action="/lg/q"><p><label for="pay">What are your hourly pay expectations?</label><input id="pay" name="pay" required></p><p><label for="start">When can you start?</label><input id="start" name="start" required></p><button type="submit">Submit</button></form>`) : PAGES["/lg/login"]);
+      }
       if (path === "/q/steps" && /(^|&)step=1(&|$)/.test(b)) return res.end(page("Questions", `<h1>Questions, page 2 of 3</h1><form method="post" action="/q/steps"><input type="hidden" name="step" value="2"><p><label for="start">When can you start?</label><input id="start" name="start" required></p><button type="submit">Next</button></form>`));
       if (path === "/q/steps" && /(^|&)step=2(&|$)/.test(b)) return res.end(page("Questions", `<h1>Questions, page 3 of 3</h1><form method="post" action="/q/steps"><input type="hidden" name="step" value="3"><p><label for="edu">Highest level of education</label><select id="edu" name="edu"><option>Select</option><option>High school diploma</option><option>Associate degree</option><option>Bachelor's degree</option></select></p><button type="submit">Submit</button></form>`));
       res.end(path === "/q/silent" ? PAGES["/q/silent"] : done);
@@ -290,6 +347,47 @@ try {
     await runLane({ db: db3, context: ctx3, mode: "on", limit: 5, profile: { ...PROFILE, assess_delegate: undefined }, resume: RESUME, answer: model });
     check(POSTS.length === before3 && db3.A.get("written2").executor_reason === "member_not_authorized", `without the member's consent nothing is done for them (${db3.A.get("written2").executor_reason})`);
     await ctx3.close();
+
+    // Adaptable: the shapes employers' questionnaires and exercises come in most.
+    const shapes = [
+      row("gform", "/g/form", { job_id: "app-g" }),
+      row("tform", "/tf/start", { job_id: "app-t" }),
+      row("framed", "/fr/outer", { test_kind: "screening_questionnaire", job_id: "app-f" }),
+      row("rich", "/rt/rich", { test_kind: "written_questions", job_id: "app-r" }),
+      row("upload", "/up/sample", { test_kind: "work_sample", job_id: "app-u" }),
+    ];
+    const sjobs = ["app-g", "app-t", "app-f", "app-r", "app-u"].map((id) => ({ id, status: "needs_help", help_reason: "assessment", submitted_at: null }));
+    const db4 = fakeDb({ assessments: shapes, jobs: sjobs });
+    const ctx4 = await browser.newContext();
+    const before4 = POSTS.length;
+    const c4 = await runLane({ db: db4, context: ctx4, mode: "on", limit: 20, profile: consented, resume: RESUME, answer: model });
+    const S = (id) => db4.A.get(id);
+    const got = (p) => POSTS.slice(before4).filter((x) => x.path === p);
+    const why = (id) => `${S(id).status}/${S(id).executor_reason ?? ""}`;
+    const g = (() => { try { return JSON.parse(got("/g/form")[0]?.body ?? "{}"); } catch { return {}; } })();
+    check(got("/g/form").length === 1 && g.wk === "Yes" && g.yrs === "2-4" && g.start === "Two weeks" && /apologise/.test(g.why ?? "") && S("gform").status === "completed", `Google Forms style: drawn choices, a drawn list, two pages, sent once and completed (${why("gform")} ${JSON.stringify(g)})`);
+    const t = (() => { try { return JSON.parse(got("/tf/start")[0]?.body ?? "{}"); } catch { return {}; } })();
+    check(got("/tf/start").length === 1 && t.wk === "Yes" && t.start === "Two weeks" && t.why && S("tform").status === "completed" && c4.reasons.welcome_screen_passed >= 1, `Typeform style: welcome screen, one question a screen, choice buttons, sent once (${why("tform")} ${JSON.stringify(t)})`);
+    const fb = new URLSearchParams(got("/fr/inner")[0]?.body ?? "");
+    check(got("/fr/inner").length === 1 && fb.get("pay") === "18" && fb.get("start") === "Two weeks" && S("framed").status === "completed", `a form inside a frame: filled, sent and confirmed there (${why("framed")})`);
+    const rb = new URLSearchParams(got("/rt/rich")[0]?.body ?? "");
+    check(got("/rt/rich").length === 1 && /apologise/.test(rb.get("body") ?? "") && S("rich").status === "completed", `a written exercise in a rich text box: written and sent (${why("rich")})`);
+    check(got("/up/sample").length === 1 && /%PDF-/.test(got("/up/sample")[0]?.body ?? "") && S("upload").status === "completed", `a work sample asking for a file: the response made as a PDF and uploaded (${why("upload")})`);
+    await ctx4.close();
+
+    // Sign-in: the account ApplyNow made on the employer's site when it applied; a wrong one is refused and paused.
+    for (const [pw, want] of [["Portal-Pass-7", "completed"], ["wrong", "invited"]]) {
+      const db5 = fakeDb({ assessments: [row("login", "/lg/login", { test_kind: "screening_questionnaire" })], jobs: [] });
+      db5.account = async (keys) => (keys.includes("127.0.0.1") ? { email: "sam@example.test", password: pw } : null);
+      const ctx5 = await browser.newContext();
+      const b5 = POSTS.length;
+      const c5 = await runLane({ db: db5, context: ctx5, mode: "on", limit: 5, profile: consented, resume: RESUME, answer: model });
+      const q = new URLSearchParams(POSTS.slice(b5).find((x) => x.path === "/lg/q")?.body ?? "");
+      const st = db5.A.get("login");
+      if (want === "completed") check(st.status === "completed" && q.get("pay") === "18" && c5.reasons.signed_in === 1, `behind a sign-in: signed in with the site's own account, answered and sent (${st.status}/${st.executor_reason ?? ""} ${JSON.stringify(c5.reasons)})`);
+      else check(st.status === "invited" && !POSTS.slice(b5).some((x) => x.path === "/lg/q") && st.executor_reason === "sign_in_wall" && c5.reasons.sign_in_refused === 1, `a refused sign-in: nothing sent, paused for the member (${st.executor_reason} ${JSON.stringify(c5.reasons)})`);
+      await ctx5.close();
+    }
   }
 } finally {
   await browser.close();

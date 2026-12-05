@@ -54,6 +54,8 @@ import {
 import { protectContext, beforePress, heldPress, outboundForget } from "./outbound.mjs";
 import { visibleCaptcha } from "./humancheck.mjs";
 import { verifyForm } from "./formverify.mjs"; // closure REL: read back before the press
+import { readPage, fillFields, readBack, findControl, introAllowed, textPdf, signIn, asksForCode } from "./assesswidgets.mjs";
+import { sealKeys, openPasswordsIn } from "./sealed.mjs";
 import { fenceRefuses, holdToFixtures, fenceFor } from "./testfence.mjs";
 
 const COUNTS = () => ({ rehearsed: 0, typed: 0, forms: [], open: 0, considered: 0, unopened: 0, opened: 0, filled: 0, agent: 0, sent: 0, confirmed: 0, unconfirmed: 0, handoff: 0, resumed: 0, stopped: 0, reused: 0, multiPage: 0, progress: [], gate: {}, reasons: {}, kinds: {} });
@@ -61,82 +63,31 @@ const bump = (o, k) => { o[k] = (o[k] ?? 0) + 1; };
 
 /** The page's shape, read in the page: visible text, the fields with their labels and options, a password box, a camera asked for. */
 export async function snapshot(page) {
-  const shape = await page.evaluate(() => {
-    const vis = (e) => { const r = e.getBoundingClientRect(); const s = getComputedStyle(e); return r.width > 0 && r.height > 0 && s.visibility !== "hidden" && s.display !== "none"; };
-    const labelOf = (e) => {
-      if (e.id) { const l = document.querySelector(`label[for="${CSS.escape(e.id)}"]`); if (l) return l.innerText.trim(); }
-      if (e.getAttribute("aria-label")) return e.getAttribute("aria-label");
-      const by = e.getAttribute("aria-labelledby"); if (by) { const l = document.getElementById(by); if (l) return l.innerText.trim(); }
-      const fs = e.closest("fieldset"); if (fs && /radio|checkbox/.test(e.type) && fs.querySelector("legend")) return fs.querySelector("legend").innerText.trim();
-      const l = e.closest("label"); if (l) return l.innerText.trim();
-      return e.getAttribute("placeholder") || e.name || "";
-    };
-    const fields = [];
-    const groups = new Map();
-    for (const e of document.querySelectorAll("input, select, textarea")) {
-      const type = (e.type || e.tagName).toLowerCase();
-      if (/^(hidden|submit|button|image|reset)$/.test(type) || !vis(e)) continue;
-      if (type === "radio" || (type === "checkbox" && e.closest("fieldset"))) {
-        const key = `${type}:${e.name}`;
-        const opt = (e.id && document.querySelector(`label[for="${CSS.escape(e.id)}"]`)?.innerText.trim()) || e.closest("label")?.innerText.trim() || e.value;
-        if (!groups.has(key)) { const f = { key, name: e.name, type, tag: "input", label: labelOf(e), options: [], required: e.required, multiple: type === "checkbox" }; groups.set(key, f); fields.push(f); }
-        groups.get(key).options.push(opt);
-        continue;
-      }
-      fields.push({ key: e.id ? `#${e.id}` : `[name="${e.name}"]`, id: e.id, name: e.name, type, tag: e.tagName.toLowerCase(), label: labelOf(e), required: e.required || e.getAttribute("aria-required") === "true", multiple: e.multiple, options: e.tagName === "SELECT" ? [...e.options].map((o) => o.text.trim()) : [] });
-    }
-    return {
-      url: location.href,
-      text: document.body?.innerText?.slice(0, 20000) ?? "",
-      fields: fields.slice(0, 80),
-      password: [...document.querySelectorAll("input[type=password]")].some(vis),
-      media: Boolean(window.__askedCamera),
-      timer: Boolean(document.querySelector("[data-timer], .timer, #timer, [role=timer]")),
-    };
-  });
-  shape.captcha = await visibleCaptcha(page).catch(() => false);
-  return shape;
+  // Every frame, and every way a field is drawn (assesswidgets.mjs): plain fields, drawn choices and lists, rich text,
+  // files and sliders, each marked so the fill finds it again.
+  return readPage(page, { visibleCaptcha });
 }
 
 /** Types the planned answers into the page; returns how many went in. Never presses anything. */
 async function fillAnswers(page, answers) {
-  let n = 0;
-  for (const a of answers) {
-    const f = a.field;
-    try {
-      if (f.type === "radio" || (f.type === "checkbox" && f.options?.length)) {
-        const want = Array.isArray(a.value) ? a.value : [a.value];
-        const ok = await page.evaluate(({ name, type, want }) => {
-          let hit = 0;
-          for (const e of document.querySelectorAll(`input[type=${type}][name="${CSS.escape(name)}"]`)) {
-            const opt = (e.id && document.querySelector(`label[for="${CSS.escape(e.id)}"]`)?.innerText.trim()) || e.closest("label")?.innerText.trim() || e.value;
-            if (want.includes(opt)) { e.click(); hit++; }
-          }
-          return hit;
-        }, { name: f.name, type: f.type, want });
-        if (ok) n++;
-      } else if (f.tag === "select") {
-        await page.locator(f.key).first().selectOption({ label: String(a.value) });
-        n++;
-      } else if (f.type === "checkbox") {
-        if (a.value === true) await page.locator(f.key).first().check();
-        n++;
-      } else {
-        await page.locator(f.key).first().fill(String(a.value));
-        n++;
-      }
-    } catch { /* counted as not filled; the plan's count shows the gap */ }
-  }
-  return n;
+  return fillFields(page, answers);
 }
 
-/** The submit control: the form's own, by its words. */
-async function submitControl(page) {
-  for (const sel of ["form:has(input, select, textarea) button[type=submit], form:has(input, select, textarea) input[type=submit]", "form:has(input, select, textarea) button:not([type])", "button[type=submit], input[type=submit]"]) {
-    const c = page.locator(sel).filter({ hasNotText: /sign in|log ?in|back|cancel|save (for|and) later|start recording/i });
-    if (await c.count()) return c.first();
+/**
+ * A file the page asks for, made: the written answer as a PDF (a work sample's response), or the resume as one where a
+ * resume is asked for. Made in the person's own browser context; nothing leaves the machine but the upload itself.
+ */
+async function prepareUploads(page, answers, resume) {
+  for (const a of answers) {
+    if (a.field?.kind !== "file" || (a.value && typeof a.value === "object")) continue;
+    if (a.by === "resume") a.value = resume ? { name: "resume.pdf", mimeType: "application/pdf", buffer: await textPdf(page.context(), "Resume", resume) } : undefined;
+    else if (typeof a.value === "string" && a.value) a.value = { name: "response.pdf", mimeType: "application/pdf", buffer: await textPdf(page.context(), "Response", a.value) };
   }
-  return null;
+}
+
+/** The control that leads on or sends, in any frame and however drawn (assesswidgets.mjs findControl). */
+async function submitControl(page) {
+  return (await findControl(page))?.locator ?? null;
 }
 
 /**
@@ -206,8 +157,34 @@ export async function runLane({ db, context, mode = "off", limit = 3, profile = 
       const resp = await page.goto(targetUrl, { waitUntil: "domcontentloaded", timeout: 30000 }).catch(() => null);
       await page.waitForTimeout(400);
       c.opened++;
-      const snap = await snapshot(page);
+      let snap = await snapshot(page);
       if (!resp && !snap.text) { bump(c.reasons, "would_not_open"); c.handoff++; continue; }
+      // A sign-in first (owner, 5 Dec 2026: "handle login, likely the same as we use to apply"): the account ApplyNow
+      // made or used on this site when it applied. Never in a rehearsal; never a code or a human check.
+      if (mode === "on" && snap.password && typeof db.account === "function") {
+        let hostKeys = [];
+        try { const u = new URL(snap.url || targetUrl); const co = String(u.searchParams.get("company") ?? "").toLowerCase().replace(/[^a-z0-9_-]/g, ""); hostKeys = [co ? `${u.hostname.toLowerCase()}/${co}` : null, u.hostname.toLowerCase(), u.hostname.toLowerCase().replace(/^www\./, "")]; } catch { hostKeys = []; }
+        const acct = await db.account(hostKeys).catch(() => null);
+        if (acct && (await signIn(page, acct).catch(() => false))) {
+          snap = await snapshot(page);
+          bump(c.reasons, snap.password ? "sign_in_refused" : "signed_in");
+        } else bump(c.reasons, acct ? "sign_in_not_typed" : "no_account_for_site");
+      }
+      if (asksForCode(snap.text)) { c.handoff++; bump(c.reasons, "verification_code"); if (mode === "on") await db.handOff(a, { reason: "verification_code" }); continue; }
+      // A welcome screen with only a Start (Typeform and its like): pressed on a questionnaire, a written exercise or a
+      // work sample alone (introAllowed), never on a test of the person, never where the page forbids AI or anyone
+      // else, and never in a rehearsal. At most twice.
+      for (let k = 0; k < 2 && mode === "on"; k++) {
+        const pre = planFor({ assessment: a, snap, facts, qzAnswers: resolvedQz, model: Boolean(answer), authorized });
+        if (pre.reason !== "nothing_to_answer" || pre.ai === "prohibited" || pre.delegation === "prohibited" || pre.requirements?.timed || !introAllowed(pre.kind, snap.text)) break;
+        const ctl = await findControl(page, { allowStart: true });
+        if (!ctl || ctl.actionKind === "submit") break;
+        await ctl.locator.click({ timeout: 10000 }).catch(() => {});
+        await page.waitForLoadState("domcontentloaded", { timeout: 15000 }).catch(() => {});
+        await page.waitForTimeout(600);
+        snap = await snapshot(page);
+        bump(c.reasons, "welcome_screen_passed");
+      }
       const plan = planFor({ assessment: a, snap, facts, qzAnswers: resolvedQz, model: Boolean(answer), authorized });
       bump(c.kinds, plan.kind ?? a.test_kind ?? "unknown");
       // cert/assess, the rehearsal: a factual questionnaire or form is filled from the verified record and left there,
@@ -231,7 +208,7 @@ export async function runLane({ db, context, mode = "off", limit = 3, profile = 
       }
       // Written answers (and a permitted test's items): the free model, from de-identified words only.
       for (const ans of plan.answers.filter((x) => x.by === "model")) {
-        const got = await answer({ question: deidentify(ans.field.label, profile ?? {}), options: ans.field.options ?? [], resume: deidentify(resume, profile ?? {}), written: ans.written }).catch(() => null);
+        const got = await answer({ question: deidentify(ans.upload ? `${ans.field.label}\n\n${String(snap.text ?? "").slice(0, 1500)}` : ans.field.label, profile ?? {}), options: ans.field.options ?? [], resume: deidentify(resume, profile ?? {}), written: ans.written }).catch(() => null);
         if (got === null || got === undefined || got === "" || (ans.field.options?.length && !ans.field.options.includes(got))) { ans.value = undefined; }
         else ans.value = got;
       }
@@ -245,21 +222,21 @@ export async function runLane({ db, context, mode = "off", limit = 3, profile = 
       // re-checks STOP, walls, sensitive questions, verified facts / Question Zero 2.0,
       // readback, and loop detection on every step, stopping before the final Submit press.
       const classifyControl = async () => {
-        const ctrl = await submitControl(page);
-        if (!ctrl) return { ctrl: null, actionKind: "none" };
-        const words = String((await ctrl.innerText().catch(() => "")) || (await ctrl.getAttribute("value").catch(() => "")) || "");
-        const isNext = /\b(next|continue|begin|start|proceed)\b/i.test(words) && !/\b(submit|send|finish|complete)\b/i.test(words);
-        return { ctrl, actionKind: isNext ? "next" : "submit" };
+        const found = await findControl(page);
+        if (!found) return { ctrl: null, actionKind: "none" };
+        return { ctrl: found.locator, actionKind: found.actionKind === "submit" ? "submit" : "next" };
       };
       let lastCtrl = null;
       let firstStepSnap = snap;
+      let lastAnswers = [];
       const multi = await runMultiPageSteps({
         assessment: a,
         facts,
         qzAnswers: resolvedQz,
         model: Boolean(answer),
         authorized,
-        maxPages: 8,
+        // One question a screen (Typeform and its like) takes a screen for each.
+        maxPages: 25,
         maxRetries: 2,
         autopilot: () => db.autopilot(),
         readStep: async (stepIdx) => {
@@ -278,9 +255,17 @@ export async function runLane({ db, context, mode = "off", limit = 3, profile = 
             }
           }
           if (answers.some((x) => x.value === undefined)) return -1;
+          await prepareUploads(page, answers, resume);
+          if (answers.some((x) => x.value === undefined)) return -1;
+          lastAnswers = answers;
           return fillAnswers(page, answers);
         },
-        verifyStep: () => verifyForm(page),
+        // The plain fields read back by the form check, and every answered field (drawn ones too) by its own state.
+        verifyStep: async () => {
+          const plain = await verifyForm(page).catch(() => ({ ok: true }));
+          const kept = await readBack(page, lastAnswers);
+          return { ok: plain.ok !== false && kept.ok };
+        },
         pressNext: async () => {
           if (!lastCtrl) throw new Error("missing_next_control");
           await lastCtrl.click({ timeout: 10000 });
@@ -322,7 +307,8 @@ export async function runLane({ db, context, mode = "off", limit = 3, profile = 
       c.sent++;
       await page.waitForLoadState("domcontentloaded", { timeout: 15000 }).catch(() => {});
       await page.waitForTimeout(600);
-      const after = await page.evaluate(() => document.body?.innerText?.slice(0, 8000) ?? "").catch(() => "");
+      // Every frame's words: a form inside a frame says its thanks there.
+      const after = (await Promise.all(page.frames().slice(0, 8).map((f) => f.evaluate(() => document.body?.innerText?.slice(0, 8000) ?? "").catch(() => "")))).join("\n");
       // Thanks the page already said before Submit is not a confirmation.
       const confirmed = confirmedAfter(after) && !confirmedAfter(finalSnap.text);
       confirmed ? c.confirmed++ : c.unconfirmed++;
@@ -385,7 +371,21 @@ export async function restDb(env = process.env, fetchImpl = fetch) {
   };
   const patch = (path, body) => req(path, { method: "PATCH", body: JSON.stringify(body) });
   const drop = (o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined));
+  let keys;
   return {
+    // The account ApplyNow made or used on this site when it applied (site_accounts, its password sealed): by the
+    // site's host, or the host and its company where one portal serves many employers (Workday's ?company=).
+    account: async (hostKeys = []) => {
+      for (const key of hostKeys.filter(Boolean)) {
+        const rows = (await req(`site_accounts?host=eq.${encodeURIComponent(key)}&select=host,email,password,status`)).rows ?? [];
+        if (!rows.length) continue;
+        keys ??= await sealKeys(env).catch(() => null);
+        const opened = keys ? await openPasswordsIn(rows, keys).catch(() => rows) : rows;
+        const usable = opened.find((r) => r.status !== "failed" && r.email && r.password && !String(r.password).startsWith("sealed:"));
+        if (usable) return { email: usable.email, password: usable.password, host: usable.host };
+      }
+      return null;
+    },
     autopilot: async () => (await req("profile?select=autopilot&limit=1")).rows?.[0]?.autopilot ?? null,
     profile: async () => (await req("profile?select=*&limit=1")).rows?.[0] ?? null,
     openAssessments: async () => (await req("assessments?select=id,job_id,link,source,test_kind,kind,provider_key,ai_stance,delegation,permission_evidence,executor,queued_job_id,submission,due_at,status,brief&status=in.(invited,reminded)&link=not.is.null&order=due_at.asc.nullslast&limit=50")).rows ?? [],

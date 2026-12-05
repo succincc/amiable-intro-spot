@@ -166,7 +166,10 @@ describe("Checkpoint 3: assessrun.mjs Wired to runMultiPageSteps + Question Zero
       },
     ];
     let submitted = false;
-    const mockPage = {
+    // The lane reads every frame (assesswidgets.mjs): this page has one, its main frame, which reads and types as the
+    // page does; what is typed is kept so the read-back sees it.
+    const typed: Record<string, string> = {};
+    const mockPage: any = {
       addInitScript: vi.fn(async () => {}),
       goto: vi.fn(async () => ({ status: () => 200 })),
       waitForTimeout: vi.fn(async () => {}),
@@ -186,8 +189,9 @@ describe("Checkpoint 3: assessrun.mjs Wired to runMultiPageSteps + Question Zero
         return { ok: true };
       }),
       locator: vi.fn((sel: string) => {
-        const item = {
-          fill: vi.fn(async () => {}),
+        const item: any = {
+          fill: vi.fn(async (v: string) => { typed[sel] = v; }),
+          evaluate: vi.fn(async () => (sel in typed ? typed[sel] : false)),
           selectOption: vi.fn(async () => {}),
           count: vi.fn(async () => (sel.includes("button") ? 1 : 0)),
           isVisible: vi.fn(async () => true),
@@ -198,11 +202,16 @@ describe("Checkpoint 3: assessrun.mjs Wired to runMultiPageSteps + Question Zero
             else submitted = true;
           }),
         };
-        const loc: any = { ...item, first: () => item, filter: () => loc };
+        const loc: any = { ...item, first: () => item, nth: () => item, filter: () => loc };
         return loc;
       }),
     };
-    const mockContext = {
+    // A page with no human check on it: the check's own reading of the frame finds none.
+    const frame = { url: () => pages[step]!.url, evaluate: (fn: unknown) => (/captcha|turnstile|hcaptcha/i.test(String(fn)) ? Promise.resolve(null) : mockPage.evaluate(fn)), locator: (sel: string) => mockPage.locator(sel) };
+    mockPage.frames = vi.fn(() => [frame]);
+    mockPage.url = vi.fn(() => pages[step]!.url);
+    mockPage.mainFrame = vi.fn(() => frame);
+    const mockContext: any = {
       addInitScript: vi.fn(async () => {}),
       pages: vi.fn(() => []),
       on: vi.fn(() => {}),

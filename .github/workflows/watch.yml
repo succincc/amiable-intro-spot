@@ -160,6 +160,8 @@ jobs:
       # ran only when GitHub's timer fired it, which it did twice in 29
       # hours (docs/CI-AUDIT.md); the panel's own reading is asked above
       # every run, and the panel answers that at most once in 50 minutes.
+      # assess.yml every run (owner, 5 Dec 2026: "take assessments as soon as
+      # received"): its own timer was every 3 hours and GitHub's timers skip.
       # health.yml every run (0: whenever the clock looks, about every 25
       # minutes): GitHub's own timer never started it (its cron had made
       # no scheduled run by 1 Dec 04:07 UTC; docs/CI-AUDIT.md). Read-only,
@@ -285,6 +287,7 @@ jobs:
           # (What each line of the list means, and why each interval: the comment above this step.)
           jobs_list="
           health.yml|0|-
+          assess.yml|0|mode=auto,model=on
           quick.yml|1|apply=true
           sweep.yml|4|fresh=true
           tailor.yml|1|-

@@ -38,7 +38,7 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "off | rehearse | on"
+        description: "off | rehearse | on | auto (the clock: as the timer)"
         required: true
         default: "off"
       limit:
@@ -71,7 +71,8 @@ jobs:
       # A scheduled run's mode is the owner's (unset: off); a run started by hand says its own.
       # On by default (owner, 5 Dec 2026: "the bot needs to take any assessment"); ASSESS_SCHEDULED_MODE=off or
       # rehearse still holds it back.
-      LANE_MODE: ${{ github.event_name == 'schedule' && (vars.ASSESS_SCHEDULED_MODE || 'on') || inputs.mode }}
+      # "auto" is the clock's start (watch.yml, every look): the same as the timer's.
+      LANE_MODE: ${{ (github.event_name == 'schedule' || inputs.mode == 'auto') && (vars.ASSESS_SCHEDULED_MODE || 'on') || inputs.mode }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

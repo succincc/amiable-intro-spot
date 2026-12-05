@@ -409,6 +409,9 @@ const PAUSED_WORDS: Record<string, string> = {
   member_not_authorized: "you have not given ApplyNow your consent to complete assessments for you",
   would_not_open: "its page would not open",
   human_check: "it shows a check that only a person may complete",
+  verification_code: "it asks for a code sent to you, which only you can enter",
+  no_account_for_site: "it needs a sign-in ApplyNow has no account for",
+  sign_in_refused: "the sign-in ApplyNow has for this site was refused",
 };
 
 /** Why an assessment is paused for the member, or null where ApplyNow is still to attempt it. Pure. */
