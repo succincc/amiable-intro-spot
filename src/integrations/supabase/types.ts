@@ -3367,6 +3367,7 @@ export type Database = {
     }
     Functions: {
       admin_overview: { Args: Record<PropertyKey, never>; Returns: Json }
+      admin_reset_member: { Args: { p_user: string }; Returns: Json }
       admin_reset_workspace: { Args: { p_user: string }; Returns: string }
       age_from: { Args: { dob: string }; Returns: number }
       ap_trusted_writer: { Args: Record<PropertyKey, never>; Returns: boolean }
