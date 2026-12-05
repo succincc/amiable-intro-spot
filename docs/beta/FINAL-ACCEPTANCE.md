@@ -215,6 +215,21 @@ Fixed after Tim's second report (5 Dec 2026):
 | AI key card: model typed, price fields confusing | Model, prices and limit had to be typed | Set automatically when a paid key is saved; only the monthly limit is shown; model and prices are under Advanced. |
 | Background | Owner request | Static liquid glass (no animation, so the blurred cards never re-render); lightest point keeps ice text at 5.95:1. |
 
+Fixed after Tim's third report (overnight, 5 Dec 2026):
+
+| Report | Fix |
+|---|---|
+| Site stood blank for minutes; "Status unknown" | The door check shows "Opening ApplyNow" and gives up after 12 s with Try again; the page shell asks for its summaries every 2 min, not every minute; the review reads the newest 2,000 parked postings at most. |
+| Onboarding Continue slow | Each step read the whole review (every parked posting, answer and employer); it now reads the profile and the confirmations only (same result, held by a test). |
+| "The questions every application asks" did not load | Same cause (the whole review on a host with a per-request CPU limit); capped as above. |
+| Address typed by hand | Typing the street offers addresses (free open-map search); choosing one fills town, state, ZIP, country; a ZIP alone fills town and state; the state is kept as its code. |
+| Years of experience typed by hand | Filled from the work history (first start year to now). |
+| Pay as yearly only | Hourly and yearly boxes, either filling the other (2,080 hours). |
+| "Saved as your answer" | Saved quietly. |
+| Privacy page named the host | Describes the host's analytics without naming it. |
+| Reset a member | Admin "reset to new": everything but the login and the approval, sent postings remembered so none is applied to twice. |
+| Welcome intro before sign-up | Shown once on the first sign-in after approval, then onboarding. |
+
 Never weakened: work rights, sponsorship, citizenship, criminal history, termination, a skill, a duration or an employer named on the résumé are never answered by these rules (33 look-alike questions held in `unit.mjs`). Every benchmark set holds no wrong answer (answerbench dev and both held-out sets, the independent accuracy set, production wordings, zero blockers, the option corpus).
 
 ### 21. Security and isolation — **PASS**
