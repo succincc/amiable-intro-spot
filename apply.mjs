@@ -14375,7 +14375,18 @@ async function applyToJobOnce(context, job, profile, answers) {
           // counts cannot say whether the fill loop reached them and found
           // nothing to say, or never reached them at all. Those need
           // opposite fixes and guessing between them has cost two rounds.
-          if (unanswered.length < 6 && (await el.getAttribute("required")) !== null) {
+          // Required as the page marks it: the attribute, aria-required, a "required" class on the box's own wrapper,
+          // or an asterisk on its label (beta acceptance, Paylocity rehearsal 47452031600: 18 boxes left empty, none
+          // with the attribute, and "Next Step" refused without naming one; filed "no submit button", never asked).
+          const markedRequired = await el
+            .evaluate((n) => {
+              if (n.required === true || n.getAttribute("aria-required") === "true") return true;
+              if ([n.parentElement, n.parentElement?.parentElement].some((w) => /(^|[\s_-])required($|[\s_-])/i.test(String(w?.className ?? "")))) return true;
+              const lab = (n.id && document.querySelector(`label[for="${CSS.escape(n.id)}"]`)) || n.closest("label");
+              return !!lab && /\*\s*$/.test(String(lab.textContent ?? "").trim());
+            })
+            .catch(() => false);
+          if (unanswered.length < 12 && markedRequired) {
             unanswered.push(String(label).slice(0, 44));
           }
           if (tag === "TEXTAREA") {
@@ -15768,6 +15779,14 @@ async function applyToJobOnce(context, job, profile, answers) {
       if (filled === 0 && BLANK_GIVEN.has(job.id) && isChromeOnly(await screenShape(form))) {
         console.log("    the portal drew only its own header through the wait and a reload");
         return { status: "needs_help", help_reason: "error", note: HEADER_ONLY_NOTE };
+      }
+      // A step the portal will not leave while required boxes stand empty with no answer on file is the person's
+      // questions, asked together (Question Zero), never a dead end filed as "no submit button".
+      const owed = [...new Set(unanswered.map(String))];
+      if (owed.length) {
+        console.log(`    the screen would not move on: ${owed.length} required box(es) with no answer on file, asked of the person together`);
+        used("screen refused over required boxes with no answer on file: asked of the person", owed.length);
+        return { status: "needs_help", help_reason: "incomplete", filled, note: missingNote(filled, owed, [...unknown], "") };
       }
       return { status: "needs_help", help_reason: "error",
                note: `No submit button found after filling ${filled} fields.${offeredNote}` };

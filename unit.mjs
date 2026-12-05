@@ -15829,6 +15829,16 @@ if (process.features?.typescript) {
   ], [true, false, false, "b", null, true]);
 }
 
+{
+  // Beta acceptance (Paylocity rehearsal 47452031600): required boxes as the page marks them are asked of the person
+  // together when a step will not move on, never filed as "no submit button".
+  const src = (await import("node:fs")).readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
+  check("required boxes as the page marks them are asked together, not filed as a dead end", [
+    /n\.getAttribute\("aria-required"\) === "true"/.test(src) && /if \(unanswered\.length < 12 && markedRequired\)/.test(src),
+    src.indexOf('help_reason: "incomplete", filled, note: missingNote(filled, owed') > 0 && src.indexOf('help_reason: "incomplete", filled, note: missingNote(filled, owed') < src.indexOf("No submit button found after filling ${filled} fields."),
+  ], [true, true]);
+}
+
 
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);
