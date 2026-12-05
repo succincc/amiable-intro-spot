@@ -6954,6 +6954,49 @@ if (process.features?.typescript) {
   }
 }
 {
+  // A second provider's models in turn (5 Dec 2026: Groq answered once on its one model, then refused for the day, and
+  // every employer question after it was left blank): a model at its limit is rested as long as Groq asks and the next
+  // is asked; the rested one is skipped on the next request; with every model refused, nothing is invented.
+  const an = await import("./answers.mjs");
+  const P = await import("./provision.mjs");
+  P.resetProvision(); an.resetSpent(); an.resetSecond();
+  const realFetch = globalThis.fetch;
+  const savedGroq = process.env.GROQ_API_KEY;
+  const asked = [];
+  const refuse = new Set(["llama-3.3-70b-versatile"]);
+  globalThis.fetch = async (url, init) => {
+    const u = String(url);
+    if (/\/models\?pageSize/.test(u)) return new Response(JSON.stringify({ models: [] }), { status: 200 });
+    if (/:generateContent/.test(u)) return new Response("{}", { status: 429 });
+    if (/groq\.com\/openai\/v1\/models$/.test(u)) return new Response(JSON.stringify({ data: [{ id: "llama-3.1-8b-instant" }, { id: "whisper-large-v3" }, { id: "meta-llama/llama-4-scout-17b-16e-instruct" }, { id: "llama-3.3-70b-versatile" }] }), { status: 200 });
+    if (/chat\/completions/.test(u)) {
+      const model = JSON.parse(String(init?.body ?? "{}")).model;
+      asked.push(model);
+      if (refuse.has(model)) return new Response("{}", { status: 429, headers: { "retry-after": "600" } });
+      return new Response(JSON.stringify({ choices: [{ message: { content: "<think>x</think>Days" } }] }), { status: 200 });
+    }
+    return new Response("{}", { status: 404 });
+  };
+  try {
+    process.env.GROQ_API_KEY = "gsk_" + "b".repeat(30);
+    const first = await an.askForAgent("Pick a shift.\nQUESTION:\nShift?", "k").catch((e) => `refused: ${e.message}`);
+    const firstAsked = [...asked];
+    asked.length = 0; an.resetSpent();
+    const second = await an.askForAgent("Pick a level.\nQUESTION:\nLevel?", "k").catch((e) => `refused: ${e.message}`);
+    const secondAsked = [...asked];
+    asked.length = 0; an.resetSpent();
+    refuse.add("meta-llama/llama-4-scout-17b-16e-instruct"); refuse.add("llama-3.1-8b-instant");
+    const none = await an.askForAgent("Pick a site.\nQUESTION:\nSite?", "k").catch((e) => `refused: ${e.message}`);
+    check("second provider: a model at its limit hands the request to the next (large first, never speech), is skipped while rested, and with all refused nothing is invented", [
+      first, firstAsked, second, secondAsked, none, asked,
+    ], ["Days", ["llama-3.3-70b-versatile", "meta-llama/llama-4-scout-17b-16e-instruct"], "Days", ["meta-llama/llama-4-scout-17b-16e-instruct"], "refused: RATE_LIMIT", ["meta-llama/llama-4-scout-17b-16e-instruct", "llama-3.1-8b-instant"]]);
+  } finally {
+    globalThis.fetch = realFetch;
+    if (savedGroq === undefined) delete process.env.GROQ_API_KEY; else process.env.GROQ_API_KEY = savedGroq;
+    P.resetProvision(); an.resetSpent(); an.resetSecond();
+  }
+}
+{
   // provisionreport.mjs: states from a check that spends nothing, and capacity at 1 to 30 people.
   process.env.PROVISIONREPORT_IMPORT_ONLY = "1";
   const R = await import("./provisionreport.mjs");
@@ -16581,6 +16624,38 @@ if (process.features?.typescript) {
     say("Have you ever been employed by us?", { ...profile, standing_answers: { unlisted_employers: { value: "unsure", at: "2026-12-05T00:00:00Z" } } }),
     say("Do you have relatives working here?", { ...profile, standing_answers: { relative_employers: { value: "Pathward", at: "2026-12-05T00:00:00Z" } } }),
   ], [tim.map(() => "No"), 0, tim.map(() => "No"), "Neither", "No, I do not", null, "N/A", "N/A", null, null]);
+}
+
+{
+  // A beta tester's round (5 Dec 2026, evening): every free Gemini model at its limit, and the wordings the owner's
+  // rules did not reach went to the member, so 1 of 240 applications went. The sentence that asks (not "Current
+  // Employees: Please apply via ..."), "in any capacity", "any other <employer> company", "or companies it has
+  // acquired (e.g. ...)", and a referral by someone at the employer: No; what names a résumé employer, a sector, a
+  // partner or customer, or how the member heard is never touched. A second provider's models are asked in turn.
+  const o = await import("./ownerrules.mjs");
+  const an = await import("./answers.mjs");
+  const profile = { resume_text: "Lin Test\nAcme Corp, Sales Manager, 2019 - Present\nGlobex Inc, Account Executive, 2015 - 2019" };
+  const roles = [{ company: "Acme Corp" }, { company: "Globex Inc" }];
+  const say = (q, co = "Initech", lines = ["Select One", "Yes", "No"]) => o.ownerRuleAnswer(q, { profile, roles, company: co, lines })?.answer ?? null;
+  const linda = [
+    "Have you previously been employed by or worked at Umbrella International? Current Employees: Please apply via your internal Workday account",
+    "Have you previously worked in any capacity at Umbrella or any affiliates? This includes employment as an Umbrella employee or as a contractor",
+    "Do you currently or have you previously worked for any other Initech company as an employee, temp, vendor, contingent worker, or intern?",
+    "Have you previously worked for Initech, or companies it has acquired (e.g. Foo, Account Partners, etc.) as an employee or contingent worker? If Yes, please answer the following",
+    "Did any of our employees tell you about this role?", "Were you referred by anyone at Initech?",
+  ];
+  const never = [
+    "Have you previously worked in any capacity at Acme?", "Have you worked for any other technology company?", "Have you been employed by a partner or customer of Initech?",
+    "How did you hear about us?", "Would you refer a friend to this role?", "Are you interested in our employee referral program?",
+  ];
+  check("owner's rules: a beta tester's wordings answered No (the asking sentence, in any capacity, any other <employer> company, acquired companies, referrals); résumé employers, sectors, partners and how heard untouched; a second provider's models in turn", [
+    linda.map((q) => say(q)), never.map((q) => say(q, "Initech")),
+    say("If you were referred for this role, please list the employee's name", "Initech", []),
+    say("Were you referred by anyone at Initech?", "Initech", ["Yes", "No"]) , o.ownerRuleAnswer("Did any of our employees refer you?", { profile: { ...profile, standing_answers: { contact_employers: { value: "Initech", at: "2026-12-05T00:00:00Z" } } }, roles, company: "Initech", lines: ["Yes", "No"] })?.answer ?? null,
+    an.rankSecondModels(["whisper-large-v3", "llama-3.1-8b-instant", "groq/compound", "meta-llama/llama-guard-4-12b", "qwen/qwen3-32b", "llama-3.3-70b-versatile", "playai-tts"], /llama.*70b|versatile/i),
+    an.replyText("<think>weighing it</think>\nYes."), an.replyText("<think>never closed"),
+  ], [linda.map(() => "No"), never.map(() => null), "N/A", "No", null,
+    ["llama-3.3-70b-versatile", "qwen/qwen3-32b", "llama-3.1-8b-instant"], "Yes.", ""]);
 }
 
 {

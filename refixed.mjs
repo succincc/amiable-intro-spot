@@ -242,6 +242,17 @@ export const REFIXED = [
     ats: /./,
     at: RENAISSANCE,
   },
+  {
+    // A beta tester's rounds of 5 Dec 2026 (evening): prior-employment questions the owner's rule answers No, in
+    // wordings it did not read (the asking sentence followed by "Current Employees: Please apply via ...", "in any
+    // capacity at", "any other <employer> company", "or companies it has acquired (e.g. ...)"), and "did any of our
+    // employees tell you about / refer you", set out for the member; the application waited.
+    key: "owner-rule-wordings",
+    why: "earlier employment at an employer the résumé does not name, asked in the sentence that asks, \"in any capacity\", \"any other <employer> company\" or with acquired companies named, and a referral by someone at the employer, answered No by the owner's rule (ownerrules.mjs; unit: a beta tester's wordings)",
+    note: /Stopped before clicking:[^\n]{0,400}?\b(?:previously (?:been )?(?:employed|worked)|current or previous employee|currently or have you (?:ever|previously) (?:been|worked)|ever been employed|worked in any capacity|any other [^;?\n]{1,40} company|employees? (?:tell|told|refer)|were you referred)\b/i,
+    ats: /./,
+    at: "2026-12-05T23:30:00Z",
+  },
 ];
 
 /**
@@ -455,6 +466,8 @@ export const MODULE_BACKLOG = {
   "prose.mjs": { none: "written answers: released by the answer path, never by a retry" },
   "formverify.mjs": { refixed: ["greenhouse-phone-country", "readback-required", "greenhouse-phone-legend"] },
   "phonecountry.mjs": { refixed: ["greenhouse-phone-legend"] },
+  // The owner's rules (5 Dec 2026): a change to the wordings they read answers questions a parked posting stopped on.
+  "ownerrules.mjs": { refixed: ["owner-rule-wordings"] },
   // Rehearsal 47014667255: the list was chosen and judged "did not take"; no stop names it. What it changes for a
   // parked posting is the same stop greenhouse-phone-legend offers (the choice is now noted for the read-back).
   "picktaken.mjs": { refixed: ["greenhouse-phone-legend"] },

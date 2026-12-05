@@ -22,6 +22,12 @@ import { coveredByConsentAll } from "./consentall.mjs";
 
 const norm = (s) => String(s ?? "").toLowerCase().replace(/&/g, " and ").replace(/[’']/g, "").replace(/[^a-z0-9]+/g, " ").replace(/\s+/g, " ").trim();
 
+/** Whether a name is the posting's employer (a distinctive word of the employer's name in it). Pure. */
+function sameEmployer(name, company) {
+  const n = ` ${norm(name)} `;
+  return norm(company).split(" ").some((w) => w.length >= 3 && !NOT_A_NAME.has(w) && n.includes(` ${w} `));
+}
+
 /** Words that never name an employer on their own. */
 const NOT_A_NAME = new Set(("a an the and or of its it their this that these our us we you your any all other such " +
   "inc incorporated llc llp lp ltd limited corp corporation co company companies group holdings holding plc na sa ag gmbh " +
@@ -42,8 +48,31 @@ const NOT_PRIOR = /\b(authori[sz]\w*|sponsor\w*|visa|citizen\w*|eligible to work
 /** Words of a sector or a kind of employer, not one employer: "a startup", "the federal government". */
 const GENERIC = /\b(government|federal|state|county|city|municipal|military|armed forces|public sector|private sector|non ?profit|startup|start up|agency|agencies|hospital|school|university|college|retail|restaurant|competitor|competitors|vendor|vendors|customer|customers|client|clients|supplier|suppliers|similar|another|other|same|industry|field|company that|organi[sz]ation that|employer that)\b/;
 
+/**
+ * The parts of a question to read for a prior-employment question, the sentence that asks first (5 Dec 2026, a beta
+ * tester's round: "Have you previously been employed by or worked at X International? Current Employees: Please
+ * apply via your internal Workday account" read "x please apply via internal workday account" as the employer, and
+ * "Have you previously worked in any capacity at X" and "worked for any other X company" read no employer at all;
+ * each went to the member, and the application waited). Asides in brackets ("(e.g. A, B, etc.)") and "in any
+ * capacity" are not the employer's name. Pure.
+ */
+function askingParts(question) {
+  const plain = (t) => String(t ?? "").replace(/\([^)]*\)/g, " ")
+    .replace(/\b(whether directly or indirectly|directly or indirectly|in any capacity|in any form|in any role|in any way)\b/gi, " ");
+  const parts = String(question ?? "").split("?").map((t) => t.trim()).filter(Boolean);
+  return parts.length > 1 ? [...parts.map(plain), plain(question)] : [plain(question)];
+}
+
 /** The employer names a prior-employment question asks about, or null where it is not one. Pure. */
 export function priorEmploymentNames(question, company = "") {
+  for (const part of askingParts(question)) {
+    const names = namesAskedIn(part, company);
+    if (names) return names;
+  }
+  return null;
+}
+
+function namesAskedIn(question, company = "") {
   const q = norm(question);
   if (!q || NOT_PRIOR.test(q) || OPEN_QUESTION.test(q)) return null;
   // A follow-up for details is not the question itself (priorFollowUp answers those).
@@ -62,7 +91,7 @@ export function priorEmploymentNames(question, company = "") {
     const n = norm(s).split(" ").filter((w) => w && !NOT_A_NAME.has(w)).join(" ");
     if (n && !GENERIC.test(n) && !names.includes(n)) names.push(n);
   };
-  const STOP = "(?=\\s+(?:or any|or one|or a|or an|or its|or their|including|in the|in any|as an?|during|within|before|prior|since|at any|either|and (?:are|were|have|did))|$)";
+  const STOP = "(?=\\s+(?:or any|or one|or a|or an|or its|or their|or compan|or subsidiar|or affiliat|or entit|or brand|or acquired|or (?:the |its )?parent|including|in the|in any|as an?|during|within|before|prior|since|at any|either|and (?:are|were|have|did))|$)";
   // "employed by X", "worked for X", "employed with X": never "worked with X" (a tool, a client) or "worked in X" (a field).
   for (const m of q.matchAll(new RegExp(`\\b(?:employed|employee|hired|contracted|interned|engaged|worked|work|working|been)\\s+(?:directly\\s+|previously\\s+|ever\\s+)?(?:by|for|at)\\s+(.+?)${STOP}`, "g"))) {
     const raw = m[1];
@@ -71,6 +100,8 @@ export function priorEmploymentNames(question, company = "") {
       // "employed directly by an Acme legal entity" (5 Dec, 8 stops): the name before "legal entity", "affiliate" ...
       const e = raw.match(/^(?:a|an|any)\s+(.+?)\s+(?:legal entity|entity|affiliate|subsidiary|company|business|brand|location|store|office)\b/);
       if (e && !GENERIC.test(norm(e[1]))) add(e[1]);
+      // "worked for any other Acme company" (5 Dec 2026): another company of THIS employer's family, so this employer.
+      else if (e && /^other\s+/.test(norm(e[1])) && sameEmployer(norm(e[1]).replace(/^other\s+/, ""), company)) add(company);
       continue;
     }
     add(raw);
@@ -141,6 +172,25 @@ export function familyQuestion(question) {
   return { followUp };
 }
 
+/**
+ * "Were you referred by a current employee?", "Did any of our employees tell you about this role?", and the follow-up
+ * asking who ("If you were referred for this role, please list the employee's name"). ApplyNow finds every posting
+ * itself, so nobody referred the member unless they say so; the owner's rule (5 Dec 2026) already covers "a referral
+ * by one of its employees" with the family questions, in these wordings too. Not "how did you hear about us" (a
+ * standing answer) nor a referral programme. Pure.
+ */
+export function referralQuestion(question) {
+  const q = norm(question);
+  if (!q || /\b(how did you (hear|learn|find)|source|bonus|program|programme|policy|refer a friend|would you refer|willing to refer)\b/.test(q)) return null;
+  if (!/\brefer(red|ral|rer|ring)?\b|\b(tell|told|inform\w*|recommend\w*) you (about|of)\b/.test(q)) return null;
+  const startsAsQuestion = /^(are|do|is|have|has|were|was|does|did|will|would|could|can)\b/.test(q);
+  if (!startsAsQuestion && /^(if (yes|so|you were referred|referred)|please (list|provide|specify|enter|give|name|share|include)|names?\b|who referred|referred by|referrer( s)? name|referral name|employee referral name|name of (the )?(person|employee|referrer))/.test(q)) return { followUp: true };
+  const asks = /\b(were you|have you been) referred\b/.test(q)
+    || /\bdid (anyone|someone|any ?one|any (of (our|the) )?(current )?(employees?|team members?|associates?|staff( members?)?|people)|an? (current )?(employee|team member|associate|staff member)) (refer|tell|told|inform|recommend|introduce)\w*\b/.test(q)
+    || /\bis there (an? )?(current )?(employee|team member|associate|staff member) who referred you\b/.test(q);
+  return asks ? { followUp: false } : null;
+}
+
 const NO_LINE = [/^\s*no\b/i, /^\s*none\b/i, /^\s*i (do not|don't|have not|haven't|am not|was not|wasn't)\b/i, /^\s*neither\b/i, /^\s*never\b/i, /^\s*not applicable\b/i, /^\s*n\/?a\b/i, /^\s*none of the above\b/i];
 const NA_LINE = [/^\s*n\/?a\b/i, /^\s*not applicable\b/i, /^\s*none\b/i, /^\s*no\b/i];
 
@@ -198,6 +248,12 @@ export function ownerRuleAnswer(question, { profile = {}, roles = [], company = 
     }
     const a = lines.length ? noLine(lines) : "No";
     return a ? { answer: a, rule: "family", why: "the owner's rule (5 Dec 2026): relatives, family and close relationships at the employer are No for every member unless they say otherwise" } : null;
+  }
+  // Referred by someone at the employer: No, and nobody to name (not where the member listed contacts at employers).
+  const ref = referralQuestion(question);
+  if (ref && !FAMILY_OWN(profile)) {
+    const a = ref.followUp ? (lines.length ? noLine(lines, NA_LINE) : "N/A") : lines.length ? noLine(lines) : "No";
+    return a ? { answer: a, rule: "referral", why: "the owner's rule (5 Dec 2026): ApplyNow found this posting itself, so no one at the employer referred the member unless they say so" } : null;
   }
   if (PRIOR_OWN(profile) && (priorFollowUp(question) || priorEmploymentNames(question, co))) return null;
   if (priorFollowUp(question)) {

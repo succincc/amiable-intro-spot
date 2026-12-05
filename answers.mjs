@@ -390,26 +390,54 @@ const SECOND = [
   { name: "groq", key: () => process.env.GROQ_API_KEY, base: "https://api.groq.com/openai/v1", model: () => process.env.GROQ_MODEL, prefer: /llama.*70b|versatile/i },
   { name: "openrouter", key: () => process.env.OPENROUTER_API_KEY, base: "https://openrouter.ai/api/v1", model: () => process.env.OPENROUTER_MODEL, prefer: /:free$/i },
 ];
-const SECOND_MODEL = new Map();
+const SECOND_MODELS = new Map();
 const SECOND_SPENT = new Map();
+// A model of a second provider that answered 429 or could not be used, until when: `${provider} ${model}` -> ms.
+const SECOND_MODEL_SPENT = new Map();
+// How many of a provider's models are tried for one request at most.
+const SECOND_MODELS_MAX = 6;
 
-/** Which of a provider's models to ask: the one named, or one it offers now. */
-async function secondModel(p) {
-  if (p.model()) return p.model();
-  if (SECOND_MODEL.has(p.name)) return SECOND_MODEL.get(p.name);
-  let pick = null;
+/**
+ * A provider's chat models in the order they are asked (5 Dec 2026: every free Gemini model was at its limit by the
+ * afternoon, Groq answered one question on its one model and then refused for the day, and two members' rounds sent
+ * 1 of 240 with every employer question left blank). Groq, like Gemini, gives each model an allowance of its own, so
+ * a model at its limit hands the request to the next: the large general models first, the small fast ones last.
+ * Never a model for speech, safety screening, images or tools. Pure.
+ */
+export function rankSecondModels(ids = [], prefer = /./) {
+  const usable = [...new Set((ids ?? []).map((id) => String(id ?? "")).filter(Boolean))]
+    .filter((id) => !/whisper|guard|tts|embed|vision|audio|image|compound|playai|orpheus|allam|safeguard|distil|transcri|speech|moderation/i.test(id));
+  const tier = (id) =>
+    prefer.test(id) ? 0
+      : /kimi|maverick|llama-?4|scout/i.test(id) ? 1
+      : /gpt-oss-120b|qwen|deepseek|mistral|gemma|llama/i.test(id) && !/\b8b\b|-8b|instant|1b|3b/i.test(id) ? 2
+      : /\b8b\b|-8b|instant/i.test(id) ? 4
+      : 3;
+  return usable.sort((a, b) => tier(a) - tier(b) || a.localeCompare(b));
+}
+
+/** Which of a provider's models to ask, in order: the one named first, then the ones it offers now. */
+async function secondModels(p) {
+  if (SECOND_MODELS.has(p.name)) return SECOND_MODELS.get(p.name);
+  const named = p.model();
+  let offered = [];
   try {
     note("list", p.name === "the local model" ? "local" : "second");
     const res = await fetch(`${p.base}/models`, { headers: { Authorization: `Bearer ${p.key()}` }, signal: AbortSignal.timeout(15_000) });
-    const ids = ((await res.json())?.data ?? []).map((m) => String(m.id ?? "")).filter((id) => id && !/whisper|guard|tts|embed|vision|audio|image/i.test(id));
+    const ids = ((await res.json())?.data ?? []).map((m) => String(m.id ?? "")).filter(Boolean);
     // OpenRouter lists paid models beside free ones; only a free one is ever chosen there.
-    const usable = p.name === "openrouter" ? ids.filter((id) => /:free$/i.test(id)) : ids;
-    pick = usable.find((id) => p.prefer.test(id) && /llama|gemini|mistral|qwen|deepseek/i.test(id)) ?? usable.find((id) => p.prefer.test(id)) ?? usable[0] ?? null;
+    offered = rankSecondModels(p.name === "openrouter" ? ids.filter((id) => /:free$/i.test(id)) : ids, p.prefer);
   } catch {
-    /* the list did not come; nothing is asked of this provider */
+    /* the list did not come: the named model alone, where there is one */
   }
-  SECOND_MODEL.set(p.name, pick);
-  return pick;
+  const list = [...new Set([...(named ? [named] : []), ...offered])].slice(0, SECOND_MODELS_MAX);
+  SECOND_MODELS.set(p.name, list);
+  return list;
+}
+
+/** A reply's own text, without a reasoning model's thinking (Qwen writes it into the reply between think tags). Pure. */
+export function replyText(content) {
+  return String(content ?? "").replace(/<think>[\s\S]*?(<\/think>|$)/gi, "").trim();
 }
 
 /** Whether a second free model is there to ask at all. */
@@ -424,34 +452,62 @@ async function secondOpinion(prompt, maxTokens, temperature) {
     // provision.mjs: not while revoked or cooling down, and a shared key only within the person's share.
     const pid = p.name === "the local model" ? "local" : p.name;
     if (!available(pid) || !withinShare(pid)) continue;
-    const model = await secondModel(p);
-    if (!model) continue;
-    try {
-      await pace(pid, { own: isOwn(pid) });
-      note("request", p.name === "the local model" ? "local" : "second");
-      const res = await fetch(`${p.base}/chat/completions`, {
-        method: "POST",
-        headers: { Authorization: `Bearer ${p.key()}`, "Content-Type": "application/json" },
-        body: JSON.stringify({ model, messages: [{ role: "user", content: prompt }], max_tokens: maxTokens, temperature }),
-        signal: AbortSignal.timeout(90_000),
-      }).catch((e) => { recordOutcome(pid, "timeout"); throw e; });
-      recordOutcome(pid, res.status, { retryAfterS: Number(res.headers?.get?.("retry-after")) || 0 });
-      if (res.status === 429) { note("429", "second"); SECOND_SPENT.set(p.name, Date.now()); continue; }
-      if (!res.ok) { note(TRANSIENT.has(res.status) ? "busy" : "failed", "second"); continue; }
-      note("ok", "second");
-      spend(pid);
-      const text = String((await res.json())?.choices?.[0]?.message?.content ?? "").trim();
-      if (!text) continue;
-      if (!SECOND_SAID.has(p.name)) { SECOND_SAID.add(p.name); console.warn(localOnly() ? `[answers] ${p.name} is answering.` : `[answers] Gemini has no free allowance left for now; ${p.name} is answering instead.`); }
-      return text;
-    } catch {
-      note("failed", "second");
-      /* this one did not answer; the next is asked */
+    const models = await secondModels(p);
+    let refused = 0;
+    let longestWaitS = 0;
+    for (const model of models) {
+      const tag = `${p.name} ${model}`;
+      if (Date.now() < (SECOND_MODEL_SPENT.get(tag) ?? 0)) { refused++; continue; }
+      try {
+        await pace(pid, { own: isOwn(pid) });
+        note("request", p.name === "the local model" ? "local" : "second");
+        const res = await fetch(`${p.base}/chat/completions`, {
+          method: "POST",
+          headers: { Authorization: `Bearer ${p.key()}`, "Content-Type": "application/json" },
+          body: JSON.stringify({ model, messages: [{ role: "user", content: prompt }], max_tokens: maxTokens, temperature }),
+          signal: AbortSignal.timeout(90_000),
+        }).catch((e) => { recordOutcome(pid, "timeout"); throw e; });
+        if (res.status === 429) {
+          // This model's allowance (by the minute or by the day): rested as long as the provider asks, and the next one asked.
+          note("429", "second");
+          const waitS = Math.min(Number(res.headers?.get?.("retry-after")) || 60, 6 * 3600);
+          longestWaitS = Math.max(longestWaitS, waitS);
+          SECOND_MODEL_SPENT.set(tag, Date.now() + Math.max(60, waitS) * 1000);
+          refused++;
+          continue;
+        }
+        recordOutcome(pid, res.status, { retryAfterS: Number(res.headers?.get?.("retry-after")) || 0 });
+        if (!res.ok) {
+          note(TRANSIENT.has(res.status) ? "busy" : "failed", "second");
+          // A model retired, renamed or not for chat is not asked again this run; a busy one in a minute.
+          SECOND_MODEL_SPENT.set(tag, TRANSIENT.has(res.status) ? Date.now() + 60_000 : Infinity);
+          continue;
+        }
+        note("ok", "second");
+        spend(pid);
+        const text = replyText((await res.json())?.choices?.[0]?.message?.content);
+        if (!text) continue;
+        if (!SECOND_SAID.has(p.name)) { SECOND_SAID.add(p.name); console.warn(localOnly() ? `[answers] ${p.name} is answering.` : `[answers] Gemini has no free allowance left for now; ${p.name} is answering instead.`); }
+        if (refused && !SECOND_SAID.has(tag)) { SECOND_SAID.add(tag); console.warn(`[answers] ${p.name}: ${refused} model(s) at their free limit; ${model} answered.`); }
+        return text;
+      } catch {
+        note("failed", "second");
+        /* this one did not answer; the next is asked */
+      }
+    }
+    // Every model of this provider at its limit: the provider rests as long as the shortest of them asked, at least a minute.
+    if (models.length && refused >= models.length) {
+      recordOutcome(pid, 429, { retryAfterS: Math.min(longestWaitS, 3600) });
+      SECOND_SPENT.set(p.name, Date.now());
     }
   }
   return null;
 }
 const SECOND_SAID = new Set();
+/** For tests: the second providers' model lists and rests, as at the start of a run. */
+export function resetSecond() {
+  SECOND_MODELS.clear(); SECOND_SPENT.clear(); SECOND_MODEL_SPENT.clear(); SECOND_SAID.clear();
+}
 
 // Every free model spent: Gemini's, and the second ones where their keys are
 // set, each answered 429. Until the pause is over, nothing more is put to
