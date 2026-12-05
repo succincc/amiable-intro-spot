@@ -2,10 +2,12 @@ import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } 
 import { useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { ChevronLeft, Loader2 } from "lucide-react";
+import { CheckCircle2, ChevronLeft, Loader2 } from "lucide-react";
 
 import { FLOW_KEY, LATER_KEY } from "./flow-keys";
+import { GmailStep, useGmailConnect, useGmailConnection } from "./gmail-step";
 import { BACKDROP, GLASS, HEADLINE, PRIMARY, STEP_IN, TILE, TILE_OFF, TILE_ON } from "./look";
+import { useWorkAuth, workAuthAnswered, WorkAuthStep } from "./work-auth-step";
 
 import { EMPLOYMENT_TYPES } from "@/components/mission-control/employment-types";
 import { Button } from "@/components/ui/button";
@@ -15,8 +17,10 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { supabase } from "@/integrations/supabase/client";
 import type { Profile } from "@/hooks/use-mission-control";
-import { getOnboardingFlow, saveOnboardingStep, setIntroSeen } from "@/lib/onboardflow.functions";
-import type { FlowAction, StepId } from "@/lib/onboardflow";
+import { gmailSync } from "@/lib/engine.functions";
+import { getJourney } from "@/lib/journey.functions";
+import { getOnboardingFlow, saveOnboardingStep } from "@/lib/onboardflow.functions";
+import { stepAfter, stepForMissing, type FlowAction, type StepId } from "@/lib/onboardflow";
 
 // ============================================================================
 // The onboarding flow (Genesis GEN-ROLES): one step per screen, iPhone-style.
@@ -24,7 +28,14 @@ import type { FlowAction, StepId } from "@/lib/onboardflow";
 // browser or opening another device resumes on the same screen. Back,
 // Continue, Save and exit; Skip only on optional steps. A member who already
 // finished setting up sees only "A few new things". Protected answers are
-// asked through the existing review cards, never through this flow's fields.
+// asked through the existing review cards and the U.S. work authorization
+// questions, never through this flow's fields.
+//
+// The first beta tester (5 Dec 2026): the introduction is shown before sign-up
+// (not here); Calendar and calls are in Settings only; Gmail's consent comes
+// back to the step after Gmail and starts the first reading; the two U.S.
+// questions are a step; the review says what START still needs, each with the
+// step that collects it, so Home is ready for START when the flow ends.
 // ============================================================================
 
 export { FLOW_KEY, LATER_KEY };
@@ -36,22 +47,14 @@ type Values = Record<string, string | number | boolean | string[] | null>;
 // they are most of the flow's weight (the résumé reader, the review, Settings).
 const CARDS = {
   aiKey: () => import("@/components/mission-control/ai-key"),
-  availability: () => import("@/components/mission-control/availability-card"),
   foundation: () => import("@/components/mission-control/foundation-card"),
-  gmail: () => import("@/components/mission-control/gmail-settings"),
-  intro: () => import("@/components/mission-control/product-intro"),
   resume: () => import("@/components/mission-control/resume-upload"),
   review: () => import("@/components/mission-control/review-card"),
   settings: () => import("@/components/mission-control/settings-controls"),
   roles: () => import("@/components/roles/eligible-roles"),
 };
 const AiKey = lazy(() => CARDS.aiKey().then((m) => ({ default: m.AiKey })));
-const AvailabilityCard = lazy(() =>
-  CARDS.availability().then((m) => ({ default: m.AvailabilityCard })),
-);
 const FoundationCard = lazy(() => CARDS.foundation().then((m) => ({ default: m.FoundationCard })));
-const GmailSettings = lazy(() => CARDS.gmail().then((m) => ({ default: m.GmailSettings })));
-const ProductIntro = lazy(() => CARDS.intro().then((m) => ({ default: m.ProductIntro })));
 const ResumeUpload = lazy(() => CARDS.resume().then((m) => ({ default: m.ResumeUpload })));
 const ReviewCard = lazy(() => CARDS.review().then((m) => ({ default: m.ReviewCard })));
 const ExperienceBlock = lazy(() => CARDS.settings().then((m) => ({ default: m.ExperienceBlock })));
@@ -63,10 +66,7 @@ const STEP_CARDS: Partial<Record<StepId, Array<keyof typeof CARDS>>> = {
   history: ["settings"],
   search_mode: ["roles"],
   foundation: ["foundation", "review"],
-  gmail: ["gmail"],
   ai: ["aiKey"],
-  calendar: ["availability"],
-  intro: ["intro"],
 };
 
 function CardLoading() {
@@ -95,25 +95,28 @@ const SUBTITLE: Partial<Record<StepId, string>> = {
   distance: "How far you will travel to work, and whether you want remote jobs.",
   search_mode:
     "Targeted: only the job titles listed below. Eligible: the roles your resume qualifies you for. Both: all of them. You can change this later in Settings.",
+  work_auth:
+    "Two questions almost every application asks. Answer each with your own Yes or No; nothing is chosen for you.",
   foundation:
     "Most applications ask these. Answer each once. Nothing is assumed for you, and the optional questions about yourself can always be declined.",
   gmail:
-    "ApplyNow reads replies from employers to keep each application up to date. You can connect later in Settings.",
+    "ApplyNow reads replies from employers to keep each application up to date, and confirmation and verification emails arrive there.",
   boards:
     "ApplyNow never signs in to LinkedIn, Indeed, ZipRecruiter, Glassdoor or Monster for you. Jobs found there are sent to the employer's own site, or listed for you to apply to yourself.",
   ai: "Optional: your own AI key can help write tailored answers. ApplyNow works without one, at no cost.",
-  calendar: "Optional: when you are free for interviews, so a booking never clashes.",
   review: "Check what ApplyNow will use, then authorize it to apply for you.",
-  intro: "How ApplyNow works, in a few short cards.",
   enter: "You are set up. Nothing is sent until you press START on Home.",
 };
+
+/** Remembers that Google's return started the first mailbox reading, so a reload does not start another. */
+const FIRST_SYNC_KEY = "applynow.gmail.first-sync";
 
 export function OnboardingFlow() {
   const qc = useQueryClient();
   const navigate = useNavigate();
   const load = useServerFn(getOnboardingFlow);
   const save = useServerFn(saveOnboardingStep);
-  const seen = useServerFn(setIntroSeen);
+  const syncMail = useServerFn(gmailSync);
   const flowQ = useQuery({ queryKey: FLOW_KEY, queryFn: () => load(), refetchOnWindowFocus: true });
   const profileQ = useQuery({
     queryKey: ["onboarding-profile"],
@@ -129,7 +132,10 @@ export function OnboardingFlow() {
   const [values, setValues] = useState<Values>({});
   const [message, setMessage] = useState<string | null>(null);
   const [stale, setStale] = useState(false);
-  const [introOpen, setIntroOpen] = useState(false);
+  // Google's return: "Gmail successfully connected" on the step after Gmail, or why it did not connect.
+  const [mailBanner, setMailBanner] = useState<StepId | null>(null);
+  const [mailNote, setMailNote] = useState<string | null>(null);
+  const returned = useRef(false);
   // Pasted resume text not saved yet: Continue saves it first, rather than refusing the step.
   const resumeSave = useRef<(() => Promise<void>) | null>(null);
 
@@ -138,24 +144,23 @@ export function OnboardingFlow() {
     setValues((flow?.prefill?.[current] ?? {}) as Values);
     setMessage(null);
     setStale(false);
-    setIntroOpen(current === "intro");
   }, [current, flow?.prefill]);
 
   // This step's cards and the next one's, so Continue never waits on a download.
   const order = flow?.steps;
+  const ids = useMemo(() => (order ?? []).map((s) => s.id), [order]);
   useEffect(() => {
-    const ids = (order ?? []).map((s) => s.id);
     const next = ids[ids.indexOf(current) + 1];
     for (const id of [current, next]) {
       for (const card of (id && STEP_CARDS[id]) || []) void CARDS[card]().catch(() => undefined);
     }
-  }, [current, order]);
+  }, [current, ids]);
 
   const move = useMutation({
-    mutationFn: (input: { action: FlowAction; values?: Values; target?: string }) =>
+    mutationFn: (input: { action: FlowAction; values?: Values; target?: string; step?: StepId }) =>
       save({
         data: {
-          step: current,
+          step: input.step ?? current,
           action: input.action,
           values: input.values ?? {},
           target: input.target ?? "",
@@ -187,6 +192,52 @@ export function OnboardingFlow() {
       ),
   });
 
+  // Back from Google's consent page (gmailAuthUrl returnTo, oauthreturn.ts): the address
+  // carries gmail=connected|failed. Connected: the first mailbox reading starts once, and the
+  // flow moves on to the step after Gmail. Failed: stay on Gmail and say why. The address is
+  // cleaned either way, so a reload does neither again.
+  useEffect(() => {
+    if (returned.current || !flow?.ready) return;
+    let params: URLSearchParams;
+    try {
+      params = new URLSearchParams(window.location.search);
+    } catch {
+      return;
+    }
+    const result = params.get("gmail");
+    if (result !== "connected" && result !== "failed") return;
+    returned.current = true;
+    const detail = (params.get("detail") ?? "").slice(0, 300);
+    void navigate({ to: "/onboarding", replace: true });
+    if (result === "failed") {
+      setMailNote(detail || "Gmail did not connect. Press Connect Gmail to try again.");
+      return;
+    }
+    void qc.invalidateQueries({ queryKey: ["gmail-connection"] });
+    void qc.invalidateQueries({ queryKey: ["journey"] });
+    let first = true;
+    try {
+      first = sessionStorage.getItem(FIRST_SYNC_KEY) !== detail;
+      sessionStorage.setItem(FIRST_SYNC_KEY, detail);
+    } catch {
+      // Without session storage: once for this page, as the ref already ensures.
+    }
+    if (first) {
+      void syncMail({ data: {} })
+        .catch(() => undefined)
+        .finally(() => {
+          void qc.invalidateQueries({ queryKey: ["gmail-connection"] });
+          void qc.invalidateQueries({ queryKey: ["journey"] });
+        });
+    }
+    const ahead = stepAfter(
+      "gmail",
+      flow.steps.map((s) => s.id),
+    );
+    setMailBanner(flow.current === "gmail" ? ahead : flow.current);
+    if (flow.current === "gmail") move.mutate({ action: "continue", step: "gmail" });
+  }, [flow, navigate, qc, syncMail, move]);
+
   const steps = flow?.steps ?? [];
   const at = Math.max(
     0,
@@ -195,6 +246,9 @@ export function OnboardingFlow() {
   const step = steps[at];
   const short = flow?.path === "new_things";
   const pct = steps.length ? Math.round(((at + 1) / steps.length) * 100) : 0;
+  const workAuth = useWorkAuth(current === "work_auth");
+  const mail = useGmailConnection(current === "gmail");
+  const mailConnect = useGmailConnect(`/onboarding?step=${stepAfter("gmail", ids) ?? "gmail"}`);
 
   if (flowQ.isPending) {
     return (
@@ -248,15 +302,19 @@ export function OnboardingFlow() {
     go("continue");
   };
   const busy = move.isPending;
-  const finishIntro = async () => {
-    setIntroOpen(false);
-    try {
-      await seen({ data: { seen: true } });
-    } catch {
-      // The introduction can be opened again from Settings either way.
-    }
-    go("continue");
-  };
+  // Gmail not connected yet: the step's main action is connecting it; "Connect later" moves on.
+  const mailToConnect = current === "gmail" && mail.isSuccess && !mail.data?.connected;
+  const blocked =
+    (current === "review" && values["authorize"] !== true) ||
+    (current === "work_auth" && !workAuthAnswered(workAuth.data));
+  const label =
+    current === "enter"
+      ? "Enter ApplyNow"
+      : current === "welcome"
+        ? "Get started"
+        : mailToConnect
+          ? "Connect Gmail"
+          : "Continue";
 
   return (
     <Screen>
@@ -299,6 +357,15 @@ export function OnboardingFlow() {
       </header>
 
       <div key={current} className={`flex-1 space-y-6 pb-8 pt-8 sm:pt-12 ${STEP_IN}`}>
+        {mailBanner === current ? (
+          <p
+            role="status"
+            className={`flex items-center gap-3 px-4 py-3 text-base font-medium text-foreground ${GLASS}`}
+          >
+            <CheckCircle2 className="size-6 shrink-0 text-success" aria-hidden />
+            Gmail successfully connected
+          </p>
+        ) : null}
         <div className="space-y-3">
           {short ? <p className="text-sm font-medium text-primary">A few new things</p> : null}
           <h1 className={HEADLINE}>{step?.title ?? "Welcome"}</h1>
@@ -323,6 +390,19 @@ export function OnboardingFlow() {
             prefill={flow.prefill}
             onResume={() => void qc.invalidateQueries({ queryKey: ["onboarding-profile"] })}
             resumeSave={resumeSave}
+            nextAbove={
+              <Button className={PRIMARY} disabled={busy} onClick={() => void next()}>
+                {busy ? (
+                  <Loader2 className="animate-spin motion-reduce:animate-none" aria-hidden />
+                ) : null}
+                Next
+              </Button>
+            }
+            mailNote={mailNote}
+            mailError={mailConnect.error}
+            steps={ids}
+            onFix={(target) => move.mutate({ action: "goto", target })}
+            busy={busy}
           />
         </Suspense>
       </div>
@@ -343,21 +423,29 @@ export function OnboardingFlow() {
         ) : null}
         <Button
           className={PRIMARY}
-          disabled={busy || (current === "review" && values["authorize"] !== true)}
-          onClick={() => (current === "intro" ? setIntroOpen(true) : void next())}
+          disabled={busy || blocked || mailConnect.busy}
+          onClick={() => (mailToConnect ? void mailConnect.start() : void next())}
         >
-          {busy ? (
+          {busy || mailConnect.busy ? (
             <Loader2 className="animate-spin motion-reduce:animate-none" aria-hidden />
           ) : null}
-          {current === "enter"
-            ? "Enter ApplyNow"
-            : current === "welcome"
-              ? "Get started"
-              : current === "intro"
-                ? "Show me"
-                : "Continue"}
+          {label}
         </Button>
-        {step?.optional ? (
+        {current === "work_auth" && blocked ? (
+          <p className="text-center text-sm text-muted-foreground">
+            Answer both questions to continue.
+          </p>
+        ) : null}
+        {mailToConnect ? (
+          <Button
+            variant="ghost"
+            className="min-h-11 w-full rounded-2xl text-muted-foreground hover:text-foreground"
+            disabled={busy || mailConnect.busy}
+            onClick={() => void next()}
+          >
+            Connect later in Settings
+          </Button>
+        ) : step?.optional ? (
           <Button
             variant="ghost"
             className="min-h-11 w-full rounded-2xl text-muted-foreground hover:text-foreground"
@@ -368,12 +456,6 @@ export function OnboardingFlow() {
           </Button>
         ) : null}
       </footer>
-
-      {current === "intro" ? (
-        <Suspense fallback={null}>
-          <ProductIntro open={introOpen} onClose={() => void finishIntro()} doneLabel="Continue" />
-        </Suspense>
-      ) : null}
     </Screen>
   );
 }
@@ -440,6 +522,12 @@ function StepBody({
   prefill,
   onResume,
   resumeSave,
+  nextAbove,
+  mailNote,
+  mailError,
+  steps,
+  onFix,
+  busy,
 }: {
   id: StepId;
   values: Values;
@@ -448,6 +536,13 @@ function StepBody({
   prefill: Record<string, Record<string, unknown>>;
   onResume: () => void;
   resumeSave: { current: (() => Promise<void>) | null };
+  /** The step's Next, shown above a long list (Targeted, Eligible, or Both). */
+  nextAbove: ReactNode;
+  mailNote: string | null;
+  mailError: string | null;
+  steps: StepId[];
+  onFix: (step: StepId) => void;
+  busy: boolean;
 }) {
   const types = useMemo(
     () =>
@@ -669,7 +764,11 @@ function StepBody({
       );
     }
     case "search_mode":
-      return <EligibleRoles showTitle={false} />;
+      // The first beta tester: Next sits above the suggested titles too, so nobody has to
+      // scroll the whole list to move on (the footer's Continue stays).
+      return <EligibleRoles showTitle={false} beforeList={nextAbove} />;
+    case "work_auth":
+      return <WorkAuthStep />;
     case "foundation":
       return (
         <div className="space-y-4">
@@ -682,11 +781,7 @@ function StepBody({
         </div>
       );
     case "gmail":
-      return (
-        <Glass>
-          <GmailSettings />
-        </Glass>
-      );
+      return <GmailStep note={mailNote} connectError={mailError} />;
     case "boards":
       return (
         <Glass>
@@ -702,15 +797,10 @@ function StepBody({
           <AiKey primaryOnly />
         </Glass>
       );
-    case "calendar":
-      return (
-        <Glass>
-          <AvailabilityCard hideId />
-        </Glass>
-      );
     case "review":
       return (
         <div className="space-y-4">
+          <StartReadiness steps={steps} onFix={onFix} busy={busy} />
           <dl className={`divide-y divide-foreground/10 text-sm ${GLASS}`}>
             <Row label="Name" value={prefill["contact"]?.["full_name"]} />
             <Row label="Email" value={prefill["contact"]?.["email"]} />
@@ -755,10 +845,6 @@ function StepBody({
           </div>
         </div>
       );
-    case "intro":
-      return (
-        <p className="text-sm text-muted-foreground">Press Show me to see the introduction.</p>
-      );
     case "enter":
       return (
         <p className="text-base text-foreground">Go to Home to press START when you are ready.</p>
@@ -766,6 +852,81 @@ function StepBody({
     default:
       return null;
   }
+}
+
+/**
+ * What START still needs, on the review step (journey.ts startPreconditions,
+ * read as Home reads it): "Ready for START" when nothing is, otherwise each
+ * missing thing with the onboarding step that collects it, so the flow never
+ * ends with Home saying "a few things are needed first".
+ */
+function StartReadiness({
+  steps,
+  onFix,
+  busy,
+}: {
+  steps: StepId[];
+  onFix: (step: StepId) => void;
+  busy: boolean;
+}) {
+  const load = useServerFn(getJourney);
+  const q = useQuery({
+    queryKey: ["journey"],
+    queryFn: () => load(),
+    staleTime: 0,
+    refetchOnMount: "always",
+  });
+  if (q.isPending) {
+    return (
+      <div className={`flex items-center gap-2 p-4 text-sm text-muted-foreground ${GLASS}`}>
+        <Loader2 className="size-4 animate-spin motion-reduce:animate-none" aria-hidden /> Checking
+        what START needs…
+      </div>
+    );
+  }
+  if (q.isError || !q.data) return null;
+  const items = q.data.preconditions
+    .filter((p) => !p.met)
+    .flatMap((p) =>
+      (p.missing?.length ? p.missing : [p.why]).map((m) => ({
+        key: `${p.key}:${m}`,
+        text: m.charAt(0).toUpperCase() + m.slice(1),
+        step: stepForMissing(p.key, m),
+      })),
+    );
+  if (!items.length) {
+    return (
+      <p
+        role="status"
+        className={`flex items-center gap-3 px-4 py-3 text-base font-medium text-foreground ${GLASS}`}
+      >
+        <CheckCircle2 className="size-6 shrink-0 text-success" aria-hidden />
+        Ready for START: everything ApplyNow needs is on file.
+      </p>
+    );
+  }
+  return (
+    <div className={`space-y-3 p-4 ${GLASS}`}>
+      <p className="text-base font-medium text-foreground">Still needed before START</p>
+      <ul className="space-y-2">
+        {items.map((i) => (
+          <li key={i.key} className="flex items-center justify-between gap-3 text-sm">
+            <span className="min-w-0 break-words text-muted-foreground">{i.text}</span>
+            {i.step && steps.includes(i.step) ? (
+              <Button
+                variant="outline"
+                className="min-h-11 shrink-0 rounded-xl"
+                disabled={busy}
+                onClick={() => onFix(i.step as StepId)}
+              >
+                Fix
+              </Button>
+            ) : null}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
 }
 
 /**

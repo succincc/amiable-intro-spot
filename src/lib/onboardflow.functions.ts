@@ -4,7 +4,7 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import type { FlowAction } from "@/lib/onboardflow";
 
 // ============================================================================
-// onboardflow.functions.ts — the 18-step onboarding's server side
+// onboardflow.functions.ts — the 17-step onboarding's server side
 // (docs/genesis/roles-lovable.md). Own session only:
 //
 //   getOnboardingFlow()                 path ("full" | "new_things"), the steps

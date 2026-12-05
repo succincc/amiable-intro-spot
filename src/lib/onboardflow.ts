@@ -1,5 +1,5 @@
 // ============================================================================
-// onboardflow.ts — the 18-step onboarding (docs/genesis/roles.md): the steps,
+// onboardflow.ts — the 17-step onboarding (docs/genesis/roles.md): the steps,
 // which are optional, the path a person takes (the full flow for a new
 // member; "a few new things" for a member who already finished setting up),
 // how Continue / Back / Skip / Save and Exit move through them, what each
@@ -9,9 +9,16 @@
 //
 // Protected answers (work authorization, sponsorship, citizenship, age,
 // background check, relocation, restrictive agreements, self-identification)
-// are NEVER written here: the foundation step uses the existing review
-// (review.functions.ts listReview / saveReview), which keeps who said what.
+// are NEVER written here: the work authorization step uses the existing
+// U.S. questions (workauth.functions.ts confirmWorkAuthorization /
+// workAuthState), and the foundation step the existing review
+// (review.functions.ts listReview / saveReview); both keep who said what.
 // Nothing is assumed for the person; a blank stays blank.
+//
+// The first beta tester's pass (5 Dec 2026): the product introduction is shown
+// before sign-up (routes/index.tsx), not as a step here; Calendar and calls
+// stay in Settings only; the two U.S. questions START asks are a step of their
+// own, so Home is ready for START when the flow ends.
 // ============================================================================
 
 export const ONBOARDING_VERSION = 1;
@@ -27,13 +34,12 @@ export type StepId =
   | "employment_types"
   | "distance"
   | "search_mode"
+  | "work_auth"
   | "foundation"
   | "gmail"
   | "boards"
   | "ai"
-  | "calendar"
   | "review"
-  | "intro"
   | "enter";
 
 export type Step = {
@@ -98,6 +104,12 @@ export const STEPS: Step[] = [
     uses: ["getEligibleRoles", "setSearchMode", "setEligibleRole", "addEligibleRole"],
   },
   {
+    id: "work_auth",
+    title: "Your work authorization",
+    optional: false,
+    uses: ["workAuthState", "confirmWorkAuthorization"],
+  },
+  {
     id: "foundation",
     title: "The questions every application asks",
     optional: false,
@@ -106,7 +118,6 @@ export const STEPS: Step[] = [
   { id: "gmail", title: "Connect Gmail", optional: false, uses: [] },
   { id: "boards", title: "Job board accounts", optional: true, uses: [] },
   { id: "ai", title: "Your own AI", optional: true, uses: ["aiKeyStatus", "saveAiKey"] },
-  { id: "calendar", title: "Calendar and calls", optional: true, uses: [] },
   {
     id: "review",
     title: "Review and authorize",
@@ -114,12 +125,27 @@ export const STEPS: Step[] = [
     handled: ["authorize"],
     uses: ["getJourney"],
   },
-  { id: "intro", title: "How ApplyNow works", optional: false, uses: ["setIntroSeen"] },
   { id: "enter", title: "Enter ApplyNow", optional: false, uses: [] },
 ];
 
 export const STEP_IDS = STEPS.map((s) => s.id);
 export const stepOf = (id: string) => STEPS.find((s) => s.id === id) ?? null;
+
+/**
+ * Steps a saved record may still name that are no longer asked, each with the
+ * step it resumes on: "Calendar and calls" (Settings only now) and the
+ * introduction (shown before sign-up now). Never back to the first step.
+ */
+export const RETIRED_STEPS: Readonly<Record<string, StepId>> = {
+  calendar: "review",
+  intro: "enter",
+};
+
+/** The step after `id` on a path, or null (the last, or not on it). */
+export function stepAfter(id: string, steps: readonly StepId[] = STEP_IDS): StepId | null {
+  const i = steps.indexOf(id as StepId);
+  return i >= 0 && i < steps.length - 1 ? (steps[i + 1] as StepId) : null;
+}
 
 export type Path = "full" | "new_things";
 
@@ -130,12 +156,41 @@ export function alreadySetUp(f: { resume: boolean; titles: number; name: boolean
 
 /**
  * The steps on a person's path. A member who already finished is never sent
- * through the full flow again: only what is new (the search mode) and the
- * foundational questions still open, then in.
+ * through the full flow again: only what is new (the search mode), the two
+ * U.S. questions where either is unanswered, and the foundational questions
+ * still open, then in.
  */
-export function stepsFor(path: Path, { foundationOpen = 0 } = {}): StepId[] {
+export function stepsFor(path: Path, { foundationOpen = 0, workAuthOpen = 0 } = {}): StepId[] {
   if (path === "full") return STEP_IDS;
-  return ["search_mode", ...(foundationOpen > 0 ? (["foundation"] as StepId[]) : []), "enter"];
+  return [
+    "search_mode",
+    ...(workAuthOpen > 0 ? (["work_auth"] as StepId[]) : []),
+    ...(foundationOpen > 0 ? (["foundation"] as StepId[]) : []),
+    "enter",
+  ];
+}
+
+/**
+ * The step that collects one thing START still needs (journey.ts
+ * startPreconditions: a precondition's key and one of its missing phrases),
+ * or null where no step can (the owner's approval). The review step offers
+ * it, so the flow does not end with Home asking for something it could have.
+ */
+export function stepForMissing(key: string, missing: string): StepId | null {
+  switch (key) {
+    case "resume":
+      return "resume";
+    case "email":
+      return "gmail";
+    case "preferences":
+      return /job title/i.test(missing) ? "search_mode" : "home";
+    case "confirm":
+      if (/united states|sponsorship/i.test(missing)) return "work_auth";
+      if (/full name|email address|phone/i.test(missing)) return "contact";
+      return "foundation";
+    default:
+      return null;
+  }
 }
 
 export type FlowState = {

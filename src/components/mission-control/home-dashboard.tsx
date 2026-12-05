@@ -35,6 +35,9 @@ import { ErrorLine } from "./async-state";
 import { ReconsiderControl } from "./reconsider-control";
 import { ApplyYourselfCard } from "./apply-yourself-card";
 import { HomeTiles, ProgressCard, sentToday, useHomeStats } from "./home-stats";
+import { SetupFixes } from "./setup-fixes";
+import { FLOW_KEY } from "@/components/onboarding/flow-keys";
+import { getOnboardingFlow } from "@/lib/onboardflow.functions";
 
 // Home once ApplyNow has started (GENESIS, GEN-PANEL), after the owner's
 // reference: the hero, one card with the status in words and a large
@@ -222,7 +225,11 @@ export function HomeDashboard({
   const activityItems = (q.data?.items ?? []).filter((item) => !item.needsYou);
   const loaded = !journeyPending && !journeyError ? journey : undefined;
   const unmet = (loaded?.preconditions ?? []).filter((p) => !p.met);
-  const stepTo = new Map((loaded?.steps ?? []).map((s) => [s.key as string, s.to]));
+  // "Continue setup" only while the onboarding itself is unfinished (the layout's redirect has read it already);
+  // once it is done, each item's own fix is the way, never the flow's last screen.
+  const loadFlow = useServerFn(getOnboardingFlow);
+  const flowQ = useQuery({ queryKey: FLOW_KEY, queryFn: () => loadFlow(), staleTime: 5 * 60_000, refetchOnWindowFocus: false, retry: false });
+  const setupOpen = !!flowQ.data?.ready && !flowQ.data.completedAt;
   const toAdd = loaded?.stillToAdd ?? [];
   // One definition with the nav badge (journey.ts attentionCount): questions count as the Questions page's.
   const needsCount = attentionCount(q.data?.items ?? [], q.data?.counts.question ?? 0, openAssessments.length);
@@ -299,7 +306,7 @@ export function HomeDashboard({
                 // Not ready yet: the button stays pressable and takes the person to what is missing.
                 if (!loaded.canStart) {
                   document.getElementById("home-setup")?.scrollIntoView({ behavior: "smooth", block: "center" });
-                  document.getElementById("home-setup-continue")?.focus();
+                  (document.getElementById("home-setup-first") ?? document.getElementById("home-setup-continue"))?.focus();
                   return;
                 }
                 void setOn(true);
@@ -329,40 +336,19 @@ export function HomeDashboard({
         {loaded && !loaded.running && unmet.length > 0 ? (
           <div id="home-setup" className="space-y-2 border-t border-border pt-3">
             <p className="text-sm font-medium">Before the first application:</p>
-            <ul className="space-y-1.5 text-sm">
-              {unmet.map((p) => (
-                <li key={p.key} className="flex items-start gap-2">
-                  <X aria-label="Not ready" className="mt-0.5 size-4 shrink-0 text-warning" />
-                  {p.label && p.missing && p.missing.length > 1 ? (
-                    <span className="min-w-0 break-words">
-                      <StepLink to={stepTo.get(p.key)}>{p.label}</StepLink>
-                      <ul className="mt-1 list-disc space-y-0.5 pl-5 text-muted-foreground">
-                        {p.missing.map((m) => (
-                          <li key={m}>{m.charAt(0).toUpperCase() + m.slice(1)}</li>
-                        ))}
-                      </ul>
-                    </span>
-                  ) : (
-                    <span className="break-words">
-                      <StepLink to={stepTo.get(p.key)}>{p.why}</StepLink>
-                    </span>
-                  )}
-                </li>
-              ))}
-            </ul>
-            <Button asChild variant="outline" className="min-h-11">
-              <Link id="home-setup-continue" to="/onboarding">Continue setup</Link>
-            </Button>
+            {/* Each item with the one control that puts it right, on Home where it can be (setup-fixes.tsx). */}
+            <SetupFixes unmet={unmet} />
+            {setupOpen ? (
+              <Button asChild variant="outline" className="min-h-11">
+                <Link id="home-setup-continue" to="/onboarding">Continue setup</Link>
+              </Button>
+            ) : null}
           </div>
         ) : loaded && toAdd.length > 0 ? (
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3 text-sm">
-            <span className="min-w-0 flex-1 text-muted-foreground">
-              Almost there: add {toAdd.slice(0, 2).join(" and ")}
-              {toAdd.length > 2 ? ", and more" : ""}.
-            </span>
-            <Button asChild variant="outline" className="min-h-11">
-              <Link to="/settings">Continue</Link>
-            </Button>
+          <div className="space-y-2 border-t border-border pt-3 text-sm">
+            <p className="text-muted-foreground">Almost there: you keep running while you add these.</p>
+            {/* The exact fix for each, as before START (setup-fixes.tsx); never a generic Settings page. */}
+            <SetupFixes unmet={unmet.filter((p) => p.key === "preferences" || p.key === "confirm")} />
           </div>
         ) : null}
         {refusal ? (
@@ -788,12 +774,3 @@ function AttentionLink({ to, hash, title, note }: { to: "/applications" | "/revi
   );
 }
 
-/** A setup step, linked to where it is done (a panel page) when there is one. */
-function StepLink({ to, children }: { to: string | undefined; children: React.ReactNode }) {
-  if (!to || !to.startsWith("/") || to === "/dashboard") return <>{children}</>;
-  return (
-    <a href={to} className="inline-flex min-h-11 items-center underline decoration-white/30 underline-offset-4 hover:decoration-current">
-      {children}
-    </a>
-  );
-}

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { Check, ChevronDown, Loader2, Plus, RefreshCw, RotateCcw, Trash2, X } from "lucide-react";
@@ -22,7 +22,8 @@ import type { EligibleRole, SearchMode } from "@/lib/eligible";
 // the roles the person's resume shows they could be hired for (each with its
 // reason and the resume lines behind it), approve / exclude / add, what was
 // not suggested and why, and when the list was last read from the resume.
-// Used on its own page (/roles, from Settings) and as onboarding step 10.
+// Used on its own page (/roles, from Settings) and as onboarding step 10, where
+// `beforeList` puts the step's Next above the (long) list of roles.
 // ============================================================================
 
 export const ELIGIBLE_KEY = ["eligible-roles"] as const;
@@ -54,12 +55,15 @@ export function EligibleRoles({
   onModeSaved,
   showTitle = true,
   wide = false,
+  beforeList,
 }: {
   /** Called with the mode after it was saved (onboarding step 10 uses it). */
   onModeSaved?: (mode: SearchMode) => void;
   showTitle?: boolean;
   /** Two columns of roles on a wide screen (the /roles page). */
   wide?: boolean;
+  /** Shown under the mode switch, above the roles (onboarding's Next, so nobody scrolls the whole list). */
+  beforeList?: ReactNode;
 }) {
   const qc = useQueryClient();
   const load = useServerFn(getEligibleRoles);
@@ -208,6 +212,8 @@ export function EligibleRoles({
           </div>
         ) : null}
       </section>
+
+      {beforeList}
 
       {s.needsResume ? (
         <div className={cn("p-4 text-sm text-muted-foreground", GLASS)}>

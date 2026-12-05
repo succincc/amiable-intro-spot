@@ -9,15 +9,17 @@ import {
   FileText,
   ListChecks,
   Power,
+  Rocket,
   Send,
   Sparkles,
 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
-import { INTRO_CARDS, SIGNATURE } from "@/lib/brand";
+import { INTRO_CARDS, INTRO_WELCOME, SIGNATURE } from "@/lib/brand";
 import { cn } from "@/lib/utils";
 
 const ICONS: Record<string, ComponentType<{ className?: string }>> = {
+  welcome: Rocket,
   applies: Send,
   servers: Cloud,
   eligible: Compass,
@@ -28,13 +30,19 @@ const ICONS: Record<string, ComponentType<{ className?: string }>> = {
   start: Power,
 };
 
+type Card = { key: string; title: string; body: string; credit?: string };
+const WITH_WELCOME: readonly Card[] = [INTRO_WELCOME, ...INTRO_CARDS];
+
 /**
- * The post-onboarding introduction: a short full-screen sequence, one idea per
- * card, swipeable (or arrow keys, or Next / Back), skippable at any point.
+ * The product introduction: a short full-screen sequence, one idea per card,
+ * swipeable (or arrow keys, or Next / Back), skippable at any point. It opens
+ * on the welcome card (INTRO_WELCOME, with its credit line) unless `welcome`
+ * is false. Shown before the sign-up form (routes/index.tsx) and replayed from
+ * Settings; no longer a step of onboarding (the first beta tester saw it twice).
  *
  * Contract (binding, Genesis): onClose on Skip, dismiss and the last card's
- * "Not yet"; onStart on the last card's "Start". With `doneLabel` (inside
- * onboarding, where nothing starts yet) the last card has one button of that
+ * "Not yet"; onStart on the last card's "Start". With `doneLabel` (before
+ * sign-up, where nothing starts yet) the last card has one button of that
  * name, calling onClose: "Start" there read as START. It never marks itself seen
  * and never changes autopilot: callers do both. Motion is short and stops
  * entirely under prefers-reduced-motion (styles.css).
@@ -44,16 +52,19 @@ export function ProductIntro({
   onClose,
   onStart,
   doneLabel,
+  welcome = true,
 }: {
   open: boolean;
   onClose: () => void;
   onStart?: () => void;
   doneLabel?: string;
+  welcome?: boolean;
 }) {
   const [index, setIndex] = useState(0);
   const startX = useRef<number | null>(null);
-  const last = INTRO_CARDS.length - 1;
-  const card = INTRO_CARDS[index] ?? INTRO_CARDS[0]!;
+  const cards: readonly Card[] = welcome ? WITH_WELCOME : INTRO_CARDS;
+  const last = cards.length - 1;
+  const card = cards[index] ?? cards[0]!;
   const Icon = ICONS[card.key] ?? Send;
 
   useEffect(() => {
@@ -86,7 +97,7 @@ export function ProductIntro({
           <div className="mx-auto flex w-full max-w-lg flex-1 flex-col px-4 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-4">
             <div className="flex items-center justify-between">
               <span className="text-sm text-muted-foreground" aria-live="polite">
-                {index + 1} of {INTRO_CARDS.length}
+                {index + 1} of {cards.length}
               </span>
               {index < last ? (
                 <Button type="button" variant="ghost" onClick={onClose}>
@@ -115,15 +126,20 @@ export function ProductIntro({
                 >
                   {card.body}
                 </DialogPrimitive.Description>
+                {card.credit ? (
+                  <p className="mx-auto max-w-sm pt-2 text-xs leading-relaxed tracking-wide text-muted-foreground/80">
+                    {card.credit}
+                  </p>
+                ) : null}
               </div>
             </div>
 
             <div
-              className="flex justify-center py-4"
+              className="-mx-4 flex justify-center py-4"
               role="tablist"
               aria-label="Introduction cards"
             >
-              {INTRO_CARDS.map((c, i) => (
+              {cards.map((c, i) => (
                 <button
                   key={c.key}
                   type="button"

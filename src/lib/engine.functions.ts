@@ -311,10 +311,15 @@ export const gmailStatus = createServerFn({ method: "POST" })
     return gmailConnectionState(data, profile?.email ?? null, sync ?? null);
   });
 
-/** START CONNECTING GMAIL — returns the Google consent URL for the panel to open. */
+/**
+ * START CONNECTING GMAIL — returns the Google consent URL for the panel to open.
+ * `returnTo`: the panel page to come back to (onboarding's next step); only one
+ * of the panel's own pages (oauthreturn.ts), else Settings as before.
+ */
 export const gmailAuthUrl = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .handler(async ({ context }) => {
+  .inputValidator((d: { returnTo?: string } | undefined) => ({ returnTo: d?.returnTo }))
+  .handler(async ({ context, data }) => {
     const { buildAuthUrl, clientConfig, signState, CONNECT_COOKIE, CONNECT_COOKIE_PATH, connectNonce } =
       await import("@/lib/google.server");
     const { id, secret } = clientConfig();
@@ -330,13 +335,21 @@ export const gmailAuthUrl = createServerFn({ method: "POST" })
     // to somebody else connects nothing.
     const { setCookie } = await import("@tanstack/react-start/server");
     const nonce = connectNonce();
-    setCookie(CONNECT_COOKIE, nonce, {
+    const cookie = {
       httpOnly: true,
       secure: !/^http:\/\/(127\.0\.0\.1|localhost)(:|\/|$)/.test(process.env["APP_URL"] ?? ""),
-      sameSite: "lax",
+      sameSite: "lax" as const,
       path: CONNECT_COOKIE_PATH,
       maxAge: 20 * 60,
-    });
+    };
+    setCookie(CONNECT_COOKIE, nonce, cookie);
+    // Where to come back to (the first beta tester: connecting from onboarding
+    // left them on Settings). Checked here and again by the callback; a
+    // connection started without one forgets any earlier one.
+    const { RETURN_COOKIE, safeReturnPath } = await import("@/lib/oauthreturn");
+    const back = safeReturnPath(data?.returnTo);
+    // (setCookie encodes the value; the callback decodes it.)
+    setCookie(RETURN_COOKIE, back ?? "", back ? cookie : { ...cookie, maxAge: 0 });
     return { ok: true as const, url: buildAuthUrl(await signState(context.userId, Date.now(), nonce)) };
   });
 

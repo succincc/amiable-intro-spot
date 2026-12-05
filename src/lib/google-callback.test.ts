@@ -173,3 +173,41 @@ describe("Google's return after consent", () => {
     expect(calls).toEqual(["exchanged"]);
   });
 });
+
+describe("back to the page that pressed connect (oauthreturn.ts)", () => {
+  it("onboarding: the browser lands on the onboarding step after Gmail, told it connected; the return cookie is cleared", async () => {
+    const r = await ask(
+      "code=c&state=passed-on-state",
+      `apn_gconnect=mine; apn_greturn=${encodeURIComponent("/onboarding?step=boards")}`,
+    );
+    const u = where(r);
+    expect(u.origin).toBe("https://applynow.test");
+    expect(u.pathname).toBe("/onboarding");
+    expect(u.searchParams.get("step")).toBe("boards");
+    expect(u.searchParams.get("gmail")).toBe("connected");
+    expect(u.searchParams.get("detail")).toBe("Connected person@example.test");
+    expect(r.headers.get("set-cookie")).toMatch(/apn_greturn=; Path=\/api\/public\/google\/callback; Max-Age=0/);
+  });
+
+  it("a cancelled consent from onboarding goes back to onboarding too", async () => {
+    const u = where(await ask("error=access_denied", "apn_greturn=%2Fonboarding%3Fstep%3Dboards"));
+    expect(u.pathname).toBe("/onboarding");
+    expect(u.searchParams.get("gmail")).toBe("failed");
+  });
+
+  it("never another site: a return cookie naming another host, a scheme or a page not allowed goes to Settings", async () => {
+    for (const bad of [
+      "//evil.example/x",
+      "https://evil.example/onboarding",
+      "/\\evil.example",
+      "javascript:alert(1)",
+      "/admin",
+      "/onboarding/../admin",
+      "%2F%2Fevil.example",
+    ]) {
+      const u = where(await ask("code=c&state=good-state", `apn_greturn=${encodeURIComponent(bad)}`));
+      expect(u.origin, bad).toBe("https://applynow.test");
+      expect(u.pathname, bad).toBe("/settings");
+    }
+  });
+});

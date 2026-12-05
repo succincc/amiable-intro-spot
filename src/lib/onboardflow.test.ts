@@ -5,11 +5,16 @@ import {
   move,
   patchFor,
   prefill,
+  RETIRED_STEPS,
   STEP_IDS,
+  stepAfter,
+  stepForMissing,
   STEPS,
   stepsFor,
   type FlowState,
 } from "@/lib/onboardflow";
+import { HOME_MISSING, WORK_AUTH_QUESTIONS } from "@/lib/journey";
+import { setupFixFor } from "@/lib/setupfix";
 import { getFlow, saveStep, setIntro } from "@/lib/onboardflow.server";
 // @ts-expect-error plain JavaScript fixtures
 import { fakeDb } from "../../loadtest/roles/fakedb.mjs";
@@ -22,12 +27,36 @@ const start: FlowState = {
   completedAt: null,
 };
 
-describe("the 18-step onboarding", () => {
-  it("has the owner's 18 steps in order, the optional ones marked", () => {
-    expect(STEP_IDS).toHaveLength(18);
+describe("the 17-step onboarding", () => {
+  it("has the owner's 17 steps in order, the optional ones marked", () => {
+    expect(STEP_IDS).toHaveLength(17);
     expect(STEP_IDS[0]).toBe("welcome");
-    expect(STEP_IDS[17]).toBe("enter");
-    expect(STEPS.filter((s) => s.optional).map((s) => s.id)).toEqual(["boards", "ai", "calendar"]);
+    expect(STEP_IDS[16]).toBe("enter");
+    expect(STEPS.filter((s) => s.optional).map((s) => s.id)).toEqual(["boards", "ai"]);
+  });
+  it("the first beta tester's pass: no Calendar and calls, no introduction, the U.S. questions before the foundation", () => {
+    expect(STEP_IDS as string[]).not.toContain("calendar");
+    expect(STEP_IDS as string[]).not.toContain("intro");
+    expect(STEP_IDS.indexOf("work_auth")).toBe(STEP_IDS.indexOf("foundation") - 1);
+    expect(stepOfUses("work_auth")).toEqual(["workAuthState", "confirmWorkAuthorization"]);
+    expect(stepAfter("gmail")).toBe("boards");
+    expect(stepAfter("enter")).toBeNull();
+    // A record saved on a retired step resumes where it was, never on the first step.
+    expect(RETIRED_STEPS).toEqual({ calendar: "review", intro: "enter" });
+  });
+  it("the review offers the step that collects each thing START still needs", () => {
+    expect(stepForMissing("resume", "a resume")).toBe("resume");
+    expect(stepForMissing("email", "a connected Gmail account")).toBe("gmail");
+    expect(stepForMissing("preferences", "at least one job title to look for")).toBe("search_mode");
+    expect(stepForMissing("preferences", HOME_MISSING)).toBe("home");
+    expect(stepForMissing("confirm", WORK_AUTH_QUESTIONS.work_authorized)).toBe("work_auth");
+    expect(stepForMissing("confirm", WORK_AUTH_QUESTIONS.needs_sponsorship)).toBe("work_auth");
+    for (const m of ["your full name", "your email address", "your phone number"])
+      expect(stepForMissing("confirm", m)).toBe("contact");
+    expect(stepForMissing("confirm", "2 facts we would otherwise assume for you")).toBe(
+      "foundation",
+    );
+    expect(stepForMissing("account", "the owner's approval")).toBeNull();
   });
   it("Continue, Back, Skip (optional only), Save and Exit, and a jump back", () => {
     let s = start;
@@ -63,6 +92,11 @@ describe("the 18-step onboarding", () => {
     expect(stepsFor("new_things", { foundationOpen: 2 })).toEqual([
       "search_mode",
       "foundation",
+      "enter",
+    ]);
+    expect(stepsFor("new_things", { workAuthOpen: 1 })).toEqual([
+      "search_mode",
+      "work_auth",
       "enter",
     ]);
   });
@@ -177,5 +211,127 @@ describe("the short path keeps the foundation step once reached", () => {
     const r = await saveStep(db, { step: "foundation", action: "continue" });
     expect(r.ok).toBe(true);
     expect(db.tables.member_setup.onboarding_step).toBe("enter");
+  });
+});
+
+const stepOfUses = (id: string) => STEPS.find((s) => s.id === id)?.uses;
+
+/** fakeDb with the review's record of the two U.S. questions (review_marks), as START reads them. */
+function withMarks(
+  db: ReturnType<typeof fakeDb>,
+  marks: Array<{ item: string; state: string; value: string }>,
+) {
+  return {
+    ...db,
+    from: (t: string) =>
+      t === "review_marks"
+        ? { select: () => ({ in: () => ({ limit: async () => ({ data: marks, error: null }) }) }) }
+        : db.from(t),
+  };
+}
+
+describe("the work authorization step (the first beta tester: asked on Home after onboarding)", () => {
+  const row = {
+    onboarding_path: "full",
+    onboarding_step: "work_auth",
+    onboarding_done: STEP_IDS.slice(0, STEP_IDS.indexOf("work_auth")),
+  };
+  it("Continue waits for both answers as the person's own; a former default is not one", async () => {
+    const db = withMarks(
+      fakeDb({ profile: { work_authorized: "Yes", needs_sponsorship: "No" }, row }),
+      [{ item: "fact:work_authorized", state: "confirmed", value: "Yes" }],
+    );
+    const r = await saveStep(db, { step: "work_auth", action: "continue" });
+    expect(r.ok).toBe(false);
+    expect(r.ok ? "" : r.message).toMatch(/Answer both questions/);
+    // Nothing is written through the flow: the answers are saved by confirmWorkAuthorization.
+    expect(
+      await saveStep(db, {
+        step: "work_auth",
+        action: "continue",
+        values: { work_authorized: "Yes" },
+      }),
+    ).toMatchObject({ ok: false });
+    expect(db.tables.member_setup.onboarding_step).toBe("work_auth");
+  });
+  it("both answered: Continue moves on to the foundation questions", async () => {
+    const db = withMarks(
+      fakeDb({ profile: { work_authorized: "No", needs_sponsorship: "Yes" }, row }),
+      [
+        { item: "fact:work_authorized", state: "confirmed", value: "No" },
+        { item: "fact:needs_sponsorship", state: "confirmed", value: "Yes" },
+      ],
+    );
+    const r = await saveStep(db, { step: "work_auth", action: "continue" });
+    expect(r.ok).toBe(true);
+    expect(db.tables.member_setup.onboarding_step).toBe("foundation");
+  });
+  it("an existing member with either question open gets it on the short path", async () => {
+    const db = withMarks(
+      fakeDb({
+        profile: { full_name: "Alex", resume_text: "x".repeat(300) },
+        search: { titles: ["Analyst"] },
+      }),
+      [],
+    );
+    expect((await getFlow(db)).steps.map((s) => s.id)).toEqual([
+      "search_mode",
+      "work_auth",
+      "enter",
+    ]);
+  });
+  it("a record saved on a retired step resumes on the step that replaced it", async () => {
+    for (const [saved, want] of [
+      ["calendar", "review"],
+      ["intro", "enter"],
+    ] as const) {
+      const db = fakeDb({
+        row: { onboarding_path: "full", onboarding_step: saved, onboarding_done: [] },
+      });
+      expect((await getFlow(db)).current).toBe(want);
+    }
+  });
+});
+
+describe("Home's setup list: each item's exact fix, never a generic Settings page (setupfix.ts)", () => {
+  it("answers on Home what can be answered there, and sends the rest to the one place that resolves it", () => {
+    expect(setupFixFor("confirm", WORK_AUTH_QUESTIONS.work_authorized)).toMatchObject({
+      kind: "dialog",
+      what: "work_auth",
+    });
+    expect(setupFixFor("confirm", WORK_AUTH_QUESTIONS.needs_sponsorship)).toMatchObject({
+      kind: "dialog",
+      what: "work_auth",
+    });
+    expect(setupFixFor("confirm", "your phone number")).toMatchObject({
+      kind: "dialog",
+      what: "contact",
+    });
+    expect(setupFixFor("preferences", HOME_MISSING)).toMatchObject({
+      kind: "dialog",
+      what: "home",
+    });
+    expect(setupFixFor("resume", "a resume")).toMatchObject({ kind: "dialog", what: "resume" });
+    expect(setupFixFor("email", "a connected Gmail account")).toMatchObject({ kind: "gmail" });
+    expect(setupFixFor("email", "the mailbox applications are sent as")).toMatchObject({
+      kind: "gmail",
+    });
+    expect(setupFixFor("preferences", "at least one job title to look for")).toMatchObject({
+      kind: "link",
+      to: "/roles",
+    });
+    expect(setupFixFor("confirm", "1 fact we would otherwise assume for you")).toMatchObject({
+      kind: "link",
+      to: "/review",
+    });
+    expect(setupFixFor("account", "the owner's approval")).toBeNull();
+    for (const [k, m] of [
+      ["confirm", "your full name"],
+      ["preferences", HOME_MISSING],
+      ["resume", "a resume"],
+    ] as const) {
+      const f = setupFixFor(k, m);
+      expect(f && "to" in f ? f.to : "").not.toBe("/settings");
+    }
   });
 });

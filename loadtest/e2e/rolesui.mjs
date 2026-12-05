@@ -197,7 +197,7 @@ try {
   await member.goto(`${PANEL}/onboarding`, { waitUntil: "domcontentloaded" });
   await member.waitForTimeout(8000);
   const body = await member.innerText("body").catch(() => "");
-  check("an existing member gets 'A few new things', not the whole flow", /a few new things/i.test(body) && !/\b\d+ of 18\b/.test(body), (body.match(/\d+ of \d+/) ?? [""])[0]);
+  check("an existing member gets 'A few new things', not the whole flow", /a few new things/i.test(body) && !/\b\d+ of 17\b/.test(body), (body.match(/\d+ of \d+/) ?? [""])[0]);
   await shot(member, "07-existing-member-375");
   await press(member, "Save and exit");
   check("Save and exit goes Home and is not sent back this session", member.url().includes("/dashboard"), member.url().replace(PANEL, ""));

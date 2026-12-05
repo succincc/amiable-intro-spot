@@ -172,6 +172,8 @@ for (const [i, c] of CANDIDATES.entries()) {
     await page.goto(`${PANEL}/`, { waitUntil: "domcontentloaded", timeout: 180000 });
     await page.waitForSelector("#email", { timeout: 180000 });
     await page.locator("p", { hasText: /No account\?/ }).locator("button").click();
+    // The introduction comes first (5 Dec 2026); Skip shows the form.
+    await page.getByRole("button", { name: "Skip", exact: true }).click({ timeout: 30000 }).catch(() => {});
     await page.fill("#fullName", `${c.first} ${c.last}`);
     await page.fill("#email", email(i));
     await page.fill("#password", pass(i));
