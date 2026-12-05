@@ -95,6 +95,48 @@ export function trendVerdict(recs, slowMs = PROBE.slowMs) {
   return { state: "green", why: `p95 ${s.p95} ms under ${slowMs} ms; ${down} down` };
 }
 
+/**
+ * The down alert (owner, 5 Dec 2026, after the data API stayed down for hours until Lovable restarted the database):
+ * minutes the database has been down without a break, from the records (oldest first) and the state now; 0 when it
+ * answers now. Pure.
+ */
+export function downFor(recs, stateNow, now = new Date()) {
+  if (stateNow !== "down") return 0;
+  let since = now.getTime();
+  for (let i = recs.length - 1; i >= 0; i--) {
+    if (recs[i]?.state !== "down") break;
+    const t = Date.parse(recs[i].at);
+    if (Number.isFinite(t)) since = Math.min(since, t);
+  }
+  return Math.max(0, Math.round((now.getTime() - since) / 60_000));
+}
+/** Down this long (two looks in a row, about half an hour), the owner is told. */
+export const DOWN_ALERT_MIN = 25;
+export const DOWN_TITLE = "Database down: tell Lovable to restart the database";
+/** What to do with the one down-alert issue: "open", "close" or "none". Told once; closed when it answers. Pure. */
+export function downAlertPlan(isOpen, minutes, stateNow) {
+  if (stateNow === "up") return isOpen ? "close" : "none";
+  if (stateNow === "down" && minutes >= DOWN_ALERT_MIN && !isOpen) return "open";
+  return "none";
+}
+export function downAlertBody(minutes) {
+  return [
+    `ApplyNow's database has not answered for about ${minutes} minutes.`,
+    "",
+    "ApplyNow has paused itself (nothing is lost) and starts again on its own once the database answers.",
+    "",
+    "What to do: tell Lovable \"Our data API is returning errors. Please restart the database.\"",
+    "",
+    "This issue closes itself when the database is back.",
+  ].join("\n");
+}
+
+async function ghSend(p, method, body) {
+  const res = await fetch(`https://api.github.com/${p}`, { method, headers: { Authorization: `Bearer ${process.env.GH_TOKEN ?? process.env.GITHUB_TOKEN ?? ""}`, Accept: "application/vnd.github+json", "User-Agent": "engine", "Content-Type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout(20_000) });
+  if (!res.ok) throw new Error(`GitHub ${res.status}`);
+  return res.json();
+}
+
 async function gh(p) {
   const res = await fetch(`https://api.github.com/${p}`, { headers: { Authorization: `Bearer ${process.env.GH_TOKEN ?? process.env.GITHUB_TOKEN ?? ""}`, Accept: "application/vnd.github+json", "User-Agent": "engine" }, signal: AbortSignal.timeout(20_000) });
   if (!res.ok) throw new Error(`GitHub ${res.status}`);
@@ -125,6 +167,35 @@ if (process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).
     console.log(`latency verdict: ${v.state}: ${v.why}`);
     if (v.state !== "green") console.log(`::warning title=database latency::${v.why}`);
     for (const r of recs) console.log(`  ${r.at} ${r.state} data API ${r.dbStatus} in ${r.dbMs} ms, sign-in service ${r.authStatus} in ${r.authMs} ms`);
+    process.exit(0);
+  }
+  if (mode === "alert") {
+    // The down alert: one issue, assigned to the repository's owner (GitHub emails them, and the GitHub app pushes it
+    // to their phone), opened after about half an hour down and closed when the database answers again.
+    const repo = process.env.REPO ?? process.env.GITHUB_REPOSITORY;
+    const stateNow = String(process.env.DB_STATE ?? "");
+    const runs = (await gh(`repos/${repo}/actions/workflows/health.yml/runs?per_page=6&branch=main&status=completed`)).workflow_runs ?? [];
+    const recs = [];
+    for (const r of runs) {
+      const jobs = (await gh(`repos/${repo}/actions/runs/${r.id}/jobs`).catch(() => ({ jobs: [] }))).jobs ?? [];
+      for (const j of jobs) {
+        const ann = await gh(`repos/${repo}/check-runs/${j.id}/annotations`).catch(() => []);
+        for (const a of ann) { const rec = parseRecord(a.message); if (rec) recs.push(rec); }
+      }
+    }
+    recs.sort((a, b) => a.at.localeCompare(b.at));
+    const minutes = downFor(recs, stateNow);
+    const open = ((await gh(`repos/${repo}/issues?state=open&per_page=100`)) ?? []).filter((i) => !i.pull_request && String(i.title ?? "").startsWith(DOWN_TITLE))[0] ?? null;
+    const plan = downAlertPlan(!!open, minutes, stateNow);
+    if (plan === "open") {
+      const owner = String(repo ?? "").split("/")[0];
+      await ghSend(`repos/${repo}/issues`, "POST", { title: DOWN_TITLE, body: downAlertBody(minutes), assignees: owner ? [owner] : [] })
+        .catch(() => ghSend(`repos/${repo}/issues`, "POST", { title: DOWN_TITLE, body: downAlertBody(minutes) }));
+    } else if (plan === "close") {
+      await ghSend(`repos/${repo}/issues/${open.number}/comments`, "POST", { body: "The database is answering again. ApplyNow starts again on its own; nothing is needed." });
+      await ghSend(`repos/${repo}/issues/${open.number}`, "PATCH", { state: "closed" });
+    }
+    console.log(`down alert: the database is ${stateNow || "not measured"} now${minutes ? `, down for about ${minutes} min` : ""}; ${plan === "open" ? "the owner is told (one issue)" : plan === "close" ? "the alert is closed" : open ? "the alert stays open" : "nothing to tell"}`);
     process.exit(0);
   }
   const v = await probe();

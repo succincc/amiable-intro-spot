@@ -16220,6 +16220,19 @@ if (process.features?.typescript) {
     ], ["No", "No", "N/A", null, "Email", "Email", "member@example.com", null, null]);
   }
   {
+    // The down alert (owner, 5 Dec 2026): told after about half an hour down, once; closed when the database answers.
+    const DH = await import("./dbhealth.mjs");
+    const fs = await import("node:fs");
+    const now = new Date("2026-12-05T14:41:00Z");
+    const recs = [{ at: "2026-12-05T13:00:54Z", state: "up" }, { at: "2026-12-05T13:26:36Z", state: "degraded" }, { at: "2026-12-05T13:50:33Z", state: "down" }, { at: "2026-12-05T14:15:06Z", state: "down" }];
+    check("down alert: minutes down without a break; opened once after about half an hour, never while it answers; closed when it is up", [
+      DH.downFor(recs, "down", now), DH.downFor(recs, "up", now), DH.downFor(recs.slice(0, 3), "down", new Date("2026-12-05T14:15:00Z")), DH.downFor([], "down", now),
+      DH.downAlertPlan(false, 51, "down"), DH.downAlertPlan(true, 51, "down"), DH.downAlertPlan(false, 10, "down"), DH.downAlertPlan(true, 0, "up"), DH.downAlertPlan(false, 0, "up"), DH.downAlertPlan(true, 0, "degraded"),
+      /restart the database/.test(DH.downAlertBody(51)) && /about 51 minutes/.test(DH.downAlertBody(51)),
+      /node dbhealth\.mjs alert/.test(fs.readFileSync(new URL("./.github/workflows/health.yml", import.meta.url), "utf8")),
+    ], [50, 0, 24, 0, "open", "none", "none", "close", "none", "none", true, true]);
+  }
+  {
     // Database load (5 Dec 2026, from the database's own heaviest-queries list): the panel's re-measuring writes a
     // distance only where it changed, and the review's employer list pages by the last id, not by offset.
     const fs = await import("node:fs");

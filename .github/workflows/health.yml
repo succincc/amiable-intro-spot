@@ -73,6 +73,15 @@ jobs:
       # About once an hour (a look in the first half of an hour), on main
       # only, and only while the database answered above; it never fails the
       # probe (the breaker reads this run's record, not this step).
+      - name: Database down alert (one issue to the owner after about half an hour down; closed when it answers)
+        if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
+        continue-on-error: true
+        timeout-minutes: 2
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          DB_STATE: ${{ steps.dbprobe.outputs.state }}
+        run: node dbhealth.mjs alert
       - name: Production alarm, the hour's turn
         id: alarmturn
         if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
