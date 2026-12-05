@@ -1,4 +1,5 @@
 import type { ResolveItem } from "@/lib/resolveall.server";
+import { timesLabel } from "@/lib/availability-input";
 import type { WorkAvailability } from "@/lib/workavailability";
 
 export const REVIEW_LAYERS = ["yours", "researchable", "recognition", "form execution", "external"] as const;
@@ -58,6 +59,8 @@ export function formatAvailabilitySummary(a: WorkAvailability | null | undefined
     const max = a.hours?.max != null ? String(a.hours.max) : "";
     parts.push(min && max ? `${min}–${max} hrs/wk` : `${min || max} hrs/wk`);
   }
+  const times = timesLabel(a.times);
+  if (times) parts.push(times);
   if (a.travel) parts.push(`travel: ${a.travel}`);
   return parts.length ? parts.join(" · ") : "Confirmed";
 }

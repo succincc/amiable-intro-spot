@@ -16,6 +16,9 @@
  *   full_time: true | false;  part_time: true | false        the kinds of job they take
  *   overtime:  true | false;  travel: "none" | "some" | "frequent"
  *   rotating:  true | false   (a rotating or changing schedule)
+ *   times:     { earliest, latest }   24-hour "HH:MM": the earliest start and
+ *              latest end on a work day (either may be left out; written by
+ *              the card through src/lib/availability-input.ts, never guessed)
  * The earliest start stays where it is (profile.earliest_start).
  *
  * Pure, so unit.mjs checks it; the same answers on every hiring system.
@@ -146,6 +149,48 @@ export function availabilityAnswer(question, a) {
   const okShift = wantShift.every((s) => a.shifts.includes(s));
   const okDays = wantDays.every((d) => a.days.includes(d));
   return okShift && okDays ? "Yes" : "No";
+}
+
+const CLOCK = /^([01]\d|2[0-3]):([0-5]\d)$/;
+/** "19:30" -> "7:30 PM"; anything else -> null. Pure. */
+export function clockWords(v) {
+  const m = String(v ?? "").match(CLOCK);
+  if (!m) return null;
+  const h = Number(m[1]);
+  return `${h % 12 === 0 ? 12 : h % 12}:${m[2]} ${h < 12 ? "AM" : "PM"}`;
+}
+
+/**
+ * A written question about the hours of the day the person can work ("What
+ * hours are you available to work?", "What times are you available?", "What
+ * is the latest time you are available?", "What time can you start your
+ * shift?"), answered from the start and end times they confirmed
+ * (`times`): "7:30 AM - 8:00 PM", "From 7:30 AM", "Until 8:00 PM", or one
+ * of them where only that end is asked. Null where they said neither, where
+ * the end asked is the one they did not say, or where the question is about
+ * hours a week, days, a yes or no, or a start date. Free text only: never a
+ * pick from a list. Pure.
+ */
+export function availabilityTimes(question, a) {
+  if (!a || !asksAvailability(question)) return null;
+  const t = a.times;
+  if (!t || typeof t !== "object") return null;
+  const from = clockWords(t.earliest);
+  const until = clockWords(t.latest);
+  if (!from && !until) return null;
+  const q = norm(question);
+  if (/^(are|can|will|would|do|is|have|could)\b/.test(q)) return null;
+  if (/\b(per|a|each) (week|day|month)\b|\bweekly\b|\bdaily\b|\bhow (many|much|long|soon)\b|desired hours|\b(start|begin) date\b|\bwhen\b/.test(q)) return null;
+  // Asked as the hours of the day, not as a count ("Hours available" alone may be hours a week: the person's).
+  if (!/\b(what|which) (hours|times?)\b|\b(what|which) are your (available |working |work )?(hours|times)\b|\b(earliest|latest) (time|hour)s?\b|\b(earliest|latest) you\b/.test(q)) return null;
+  // Days, shifts or weekends asked alongside: more than the times say.
+  if (/\b(days?|weekends?|weekdays?|shifts?)\b/.test(q.replace(/\b(work ?days?|days? shifts?|shifts? start|start (of )?(your |the )?shifts?|your shift)\b/g, ""))) return null;
+  const endAsked = /\b(latest|end|ends|finish|stop|leave|off)\b/.test(q);
+  const startAsked = /\b(earliest|start|begin|arrive)\b/.test(q);
+  if (endAsked && !startAsked) return until;
+  if (startAsked && !endAsked) return from;
+  if (from && until) return `${from} - ${until}`;
+  return from ? `From ${from}` : `Until ${until}`;
 }
 
 /**

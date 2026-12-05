@@ -50,7 +50,7 @@ import { standingOf } from "./standing.mjs";
 import { AFFILIATIONS_KEY, affiliationsOf, relativeAt } from "./affiliations.mjs";
 import { scopedRelationAnswer, scopedRelationNeeds } from "./contacts.mjs";
 import { withExceptions } from "./history.mjs";
-import { workAvailability, asksAvailability, availabilityPicks, availabilityAnswer } from "./availprofile.mjs";
+import { workAvailability, asksAvailability, availabilityPicks, availabilityAnswer, availabilityTimes } from "./availprofile.mjs";
 import { questionKey } from "./normalize.mjs";
 import { resumeRoles, knowledgeAnswer, askableOf } from "./knowledge.mjs";
 import { windowOf, windowSays } from "./priorwindow.mjs";
@@ -850,6 +850,9 @@ export function planAnswer(question, options = [], ctx = {}) {
       } else {
         const v = availabilityAnswer(question, av);
         if (v) return { source: "verified", answer: v, ask: null, modelCalls: 0, why: "the person's confirmed availability" };
+        // "What hours are you available to work?": the start and end times they confirmed, never guessed.
+        const t = availabilityTimes(question, av);
+        if (t) return { source: "verified", answer: t, ask: null, modelCalls: 0, why: "the person's confirmed start and end times" };
       }
     }
   }
