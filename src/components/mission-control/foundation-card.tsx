@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { Fragment, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -146,8 +146,17 @@ export function FoundationCard() {
   const retryRef = useRef<Record<string, () => void>>({});
   // A review item answered here leaves the review's list; its editor stays, as it was shown, so the answer can be changed.
   const reviewSeen = useRef(new Map<string, ReviewItem>());
+  // The same for this card's own items (owner, 5 Dec 2026: an answer stays chosen where it was given): a universal
+  // question answered here leaves the list on the next read, and stays on the card, in its place, until the page is left.
+  const seen = useRef(new Map<string, FoundationItem>());
+  // "Decline all for me" (Linda's report, 5 Dec 2026): the self-identification choices it made, shown as chosen.
+  const [forced, setForced] = useState<Record<string, string>>({});
+  const [decliningAll, setDecliningAll] = useState(false);
 
-  if (items.length === 0) return null;
+  for (const i of items) seen.current.set(i.ask, i);
+  const current = new Set(items.map((i) => i.ask));
+  const shownItems = [...seen.current.values()].filter((i) => current.has(i.ask) || savedLocally[i.ask]);
+  if (shownItems.length === 0) return null;
 
   for (const r of reviewQ.data?.items ?? []) reviewSeen.current.set(r.key, r);
   const reviewByKey = reviewSeen.current;
@@ -205,22 +214,45 @@ export function FoundationCard() {
     }
   }
 
-  async function handleReview(ask: string, answer?: string, skip = false) {
+  async function handleReview(ask: string, answer?: string, skip = false, refresh = true): Promise<boolean> {
     const trimmed = (answer ?? "").trim();
-    if (statusByAsk[ask] === "saving" || (!skip && !trimmed)) return;
+    if (statusByAsk[ask] === "saving" || (!skip && !trimmed)) return false;
     retryRef.current[ask] = () => void handleReview(ask, trimmed, skip);
     setStatusByAsk((c) => ({ ...c, [ask]: "saving" }));
     try {
       const res = await saveOneReview({ data: skip ? { key: ask, skip: true } : { key: ask, answer: trimmed } });
       if (!res.ok) {
         fail(ask, "message" in res ? res.message : undefined);
-        return;
+        return false;
       }
       setStatusByAsk((c) => ({ ...c, [ask]: "saved" }));
       if (!skip) setSavedLocally((c) => ({ ...c, [ask]: true }));
-      await invalidateAfterSave();
+      if (refresh) await invalidateAfterSave();
+      return true;
     } catch (e) {
       fail(ask, e);
+      return false;
+    }
+  }
+
+  const visible = shownItems.filter(foundationShown);
+  const selfIdOpen = visible.filter(
+    (i) => i.ask.startsWith("selfid:") && !i.answeredSincePass && !savedLocally[i.ask],
+  );
+  const firstSelfId = visible.find((i) => i.ask.startsWith("selfid:"))?.ask ?? null;
+
+  /** Every self-identification choice not yet made: declined, one after another, then the lists read again once. */
+  async function declineAll() {
+    if (decliningAll || selfIdOpen.length === 0) return;
+    setDecliningAll(true);
+    try {
+      for (const i of selfIdOpen) {
+        setForced((c) => ({ ...c, [i.ask]: SELFID_DECLINE }));
+        await handleReview(i.ask, SELFID_DECLINE, false, false);
+      }
+      await invalidateAfterSave();
+    } finally {
+      setDecliningAll(false);
     }
   }
 
@@ -231,14 +263,35 @@ export function FoundationCard() {
         <p className="text-sm text-muted-foreground">Each is asked once. ApplyNow never guesses these for you.</p>
       </div>
       <div className="space-y-3">
-        {items.filter(foundationShown).map((item) => {
+        {visible.map((item) => {
           // Answered before this page was opened: said so. Answered here: the editor stays, its answer chosen.
           const answered = item.answeredSincePass && !savedLocally[item.ask];
           const status = statusByAsk[item.ask] ?? "idle";
           const onRetry = () => retryRef.current[item.ask]?.();
 
           return (
-            <div key={item.ask} className="flex min-w-0 flex-col gap-3 rounded-2xl border border-border bg-white/[0.04] p-4">
+            <Fragment key={item.ask}>
+            {item.ask === firstSelfId ? (
+              <div className="flex flex-col gap-2 pt-2 sm:flex-row sm:items-end sm:justify-between">
+                <div className="space-y-0.5">
+                  <h3 className="text-base font-medium">Voluntary self-identification</h3>
+                  <p className="text-sm text-muted-foreground">
+                    Employers may ask these; answering is always optional. Choose yours, or decline them all in one tap.
+                  </p>
+                </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="min-h-11 shrink-0"
+                  disabled={decliningAll || selfIdOpen.length === 0}
+                  onClick={() => void declineAll()}
+                >
+                  {decliningAll ? "Declining…" : "Decline all for me"}
+                </Button>
+              </div>
+            ) : null}
+            <div className="flex min-w-0 flex-col gap-3 rounded-2xl border border-border bg-white/[0.04] p-4">
               {status === "failed" && reasonByAsk[item.ask] ? (
                 <p role="alert" className="order-last text-sm text-destructive">
                   Not saved: {reasonByAsk[item.ask]}
@@ -246,7 +299,7 @@ export function FoundationCard() {
               ) : null}
               <div className="space-y-0.5">
                 <p className="break-words text-base font-medium leading-snug">{item.label}</p>
-                <p className="text-sm text-primary">{releasesText(item)}</p>
+                {item.universal && item.releases <= 0 ? null : <p className="text-sm text-primary">{releasesText(item)}</p>}
               </div>
 
               {answered ? (
@@ -303,7 +356,14 @@ export function FoundationCard() {
                   choices={[...SELFID[item.ask.slice("selfid:".length) as SelfIdCategory].choices, SELFID_DECLINE]}
                   display={(c) => (c === SELFID_DECLINE ? "I don't wish to answer" : c)}
                   status={status}
-                  onPick={(c) => void handleReview(item.ask, c)}
+                  value={forced[item.ask] ?? null}
+                  onPick={(c) => {
+                    setForced((f) => {
+                      const { [item.ask]: _gone, ...rest } = f;
+                      return rest;
+                    });
+                    void handleReview(item.ask, c);
+                  }}
                   onRetry={onRetry}
                 />
               ) : item.ask === "profile:citizenship" ? (
@@ -350,6 +410,7 @@ export function FoundationCard() {
                 </Button>
               ) : null}
             </div>
+            </Fragment>
           );
         })}
       </div>
@@ -362,6 +423,7 @@ function ChoiceRow({
   choices,
   display = (c) => c,
   status,
+  value = null,
   onPick,
   onRetry,
 }: {
@@ -369,10 +431,13 @@ function ChoiceRow({
   choices: string[];
   display?: (c: string) => string;
   status: ItemSaveStatus;
+  /** A choice made for this row elsewhere ("Decline all for me"), shown as chosen. */
+  value?: string | null;
   onPick: (c: string) => void;
   onRetry: () => void;
 }) {
-  const [picked, setPicked] = useState<string | null>(null);
+  const [own, setPicked] = useState<string | null>(null);
+  const picked = value ?? own;
   return (
     <div className="space-y-2">
       <div role="group" aria-label={label} className="flex flex-wrap gap-2">

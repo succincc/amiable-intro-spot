@@ -211,8 +211,8 @@ export async function readResolve(db: Db, now: Date = new Date()): Promise<Resol
 
 /**
  * When the person last answered each thing a pass can ask of them, as the
- * pass names it: "fact:<field>" and "statement:<id>" from their confirmed
- * review marks, "standing:<key>" from their standing answers. A read that
+ * pass names it: "fact:<field>", "statement:<id>" and "selfid:<category>"
+ * from their confirmed review marks, "standing:<key>" from their standing answers. A read that
  * fails gives nothing (the list then stays as the pass left it).
  */
 export async function answeredAt(db: Db): Promise<Map<string, number>> {
@@ -231,7 +231,7 @@ export async function answeredAt(db: Db): Promise<Map<string, number>> {
   ]);
   if (!marks.error)
     for (const m of (marks.data ?? []) as Array<{ item?: string; value?: unknown; at?: unknown }>)
-      if (String(m.value ?? "").trim() && /^(fact|statement):/.test(String(m.item ?? "")))
+      if (String(m.value ?? "").trim() && /^(fact|statement|selfid):/.test(String(m.item ?? "")))
         put(String(m.item), m.at);
   const own = (standing.data as { standing_answers?: unknown } | null)?.standing_answers;
   if (!standing.error && own && typeof own === "object")

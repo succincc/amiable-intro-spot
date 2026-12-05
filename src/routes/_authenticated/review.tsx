@@ -7,6 +7,8 @@ import { AvailabilityCard } from "@/components/mission-control/availability-card
 import { EmployerAddressesCard } from "@/components/mission-control/employer-addresses-card";
 import { Cursor } from "@/components/mission-control/async-state";
 import { FoundationCard } from "@/components/mission-control/foundation-card";
+import { foundationShown } from "@/lib/foundation";
+import { getFoundation } from "@/lib/foundation.functions";
 import { PageHeader } from "@/components/mission-control/page-header";
 import { ConfirmedRow, FactItemEditor, StandingItemEditor } from "@/components/mission-control/questions-editors";
 import { RelativesCard } from "@/components/mission-control/relatives-card";
@@ -91,6 +93,7 @@ function Review() {
   const loadAvailability = useServerFn(getWorkAvailability);
   const saveOne = useServerFn(saveReview);
   const saveStanding = useServerFn(setStanding);
+  const loadFoundation = useServerFn(getFoundation);
 
   const resolveQ = useQuery({
     queryKey: ["resolve-status"],
@@ -103,6 +106,13 @@ function Review() {
     queryKey: ["review"],
     queryFn: () => withTimeout(loadReview()),
     retry: 1,
+    refetchOnWindowFocus: false,
+  });
+  // "Confirm these once" (the card above, the same list): Linda's report (5 Dec 2026), each question it asks is asked
+  // there only, never again under Needs you.
+  const foundationQ = useQuery({
+    queryKey: ["foundation"],
+    queryFn: () => loadFoundation(),
     refetchOnWindowFocus: false,
   });
   const standingQ = useQuery({
@@ -240,7 +250,9 @@ function Review() {
     (standingQ.data?.questions ?? []).filter((q) => q.askable === false).map((q) => `standing:${q.key}`),
   );
   const remaining = (resolveQ.data?.last?.remaining ?? []).filter((item) => !unasked.has(item.ask));
-  const needsResolve = needsAttentionResolveItems(remaining);
+  const foundationShownItems = (foundationQ.data?.items ?? []).filter(foundationShown);
+  const inFoundation = new Set(foundationShownItems.map((i) => i.ask));
+  const needsResolve = needsAttentionResolveItems(remaining).filter((item) => !inFoundation.has(item.ask));
   const handlingResolve = handlingResolveItems(remaining);
 
   const unansweredFacts = reviewQ.data
@@ -248,6 +260,7 @@ function Review() {
         .filter(
           (item) =>
             item.key !== "statement:relatives" &&
+            !inFoundation.has(item.key) &&
             (item.source === "fact" || item.source === "statement") &&
             !(item.key in savedFacts),
         )
@@ -258,7 +271,7 @@ function Review() {
   const relatives = standingAll.find((q) => q.key === "relative_employers") ?? null;
   const standingOther = standingAll.filter((q) => q.key !== "relative_employers");
   const unansweredStanding = standingOther
-    .filter((q) => q.value === null)
+    .filter((q) => q.value === null && !inFoundation.has(`standing:${q.key}`))
     .sort((a, b) => {
       const rank = (k: string) => {
         const i = CONSENT_ORDER.indexOf(k);
@@ -294,6 +307,7 @@ function Review() {
   for (const q of unansweredStanding) pendingAsks.add(`standing:${q.key}`);
   for (const f of unansweredFacts) pendingAsks.add(f.key);
   for (const r of needsResolve) pendingAsks.add(r.ask);
+  for (const i of foundationShownItems) if (!i.answeredSincePass) pendingAsks.add(i.ask);
 
   const needsCount = pendingAsks.size;
   const waitingApps = resolveQ.data?.waitingPostings ?? reviewQ.data?.waitingPostings ?? 0;

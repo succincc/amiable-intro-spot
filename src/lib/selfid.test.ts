@@ -327,7 +327,18 @@ describe("saving a standing choice", () => {
     ).toEqual({ choice: null, value: null });
   });
 
-  it("is not offered while the applier does not follow standing choices", async () => {
+  it("is not offered while the applier says it does not follow standing choices", async () => {
+    const t = tables();
+    t["candidate_knowledge"] = [{ summary: { intel: { on: false } } }];
+    const r = await saveReviewItem(fake(t).db, {
+      key: "selfid:gender",
+      answer: "Female",
+      skip: false,
+    });
+    expect(r).toEqual({ ok: false, message: "That is no longer waiting for you." });
+  });
+
+  it("is kept for a new member the applier has not reported on yet (Linda's report: asked in onboarding)", async () => {
     const t = tables();
     t["candidate_knowledge"] = [];
     const r = await saveReviewItem(fake(t).db, {
@@ -335,6 +346,7 @@ describe("saving a standing choice", () => {
       answer: "Female",
       skip: false,
     });
-    expect(r).toEqual({ ok: false, message: "That is no longer waiting for you." });
+    expect(r.ok).toBe(true);
+    expect((t["review_marks"] as SelfIdMark[]).find((m) => m.item === "selfid:gender")?.value).toBe("own:Female");
   });
 });

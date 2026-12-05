@@ -17,3 +17,11 @@ export function foundationShown(item: FoundationItem): boolean {
 export function foundationWaiting(items: FoundationItem[]): boolean {
   return items.some((item) => foundationShown(item) && !item.answeredSincePass);
 }
+
+/**
+ * Onboarding's "questions every application asks" (Linda's report, 5 Dec 2026): the screening questions and the
+ * self-identification choices still open there. Continue waits until none is, so none comes up after onboarding.
+ */
+export function foundationRequiredOpen(items: FoundationItem[]): number {
+  return items.filter((i) => /^(standing|selfid):/.test(i.ask) && foundationShown(i) && !i.answeredSincePass).length;
+}

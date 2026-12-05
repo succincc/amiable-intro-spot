@@ -182,6 +182,28 @@ export async function loadIntel(supabase: Db): Promise<boolean> {
 }
 
 /**
+ * Whether the self-identification choices are asked (Confirm these once, onboarding): where the applier follows them
+ * (loadIntel), and for a new member it has not reported on yet (no summary row): it follows them by default since
+ * 30 Nov 2026 (the repository variable CANDIDATE_INTEL, 1 unless set to 0), and an applier that does not says so
+ * (intel.on false). Linda's report (5 Dec 2026): asked in onboarding, never first during discovery.
+ */
+export async function selfIdAsked(supabase: Db): Promise<boolean> {
+  const { data, error } = await supabase
+    .from("candidate_knowledge")
+    .select("summary")
+    .limit(1)
+    .maybeSingle();
+  if (error) {
+    if (notThereYet(error)) return false;
+    throw new Error(error.message);
+  }
+  if (!data) return true;
+  const summary = (data as { summary?: unknown }).summary;
+  const intel = (summary as { intel?: { on?: unknown } } | null | undefined)?.intel;
+  return intel?.on === true;
+}
+
+/**
  * The signed-in person a session belongs to, where the server function said
  * (sessionowner.ts bindUser): two reads of the same person's review at the same moment (the
  * dashboard asks for the journey and the activity together) share one load.
@@ -395,8 +417,9 @@ export async function saveReviewItem(
   // Confirm these once (foundation.server.ts) asks every self-identification the person has not made a choice
   // for, also where the review lists none (no application waits on it yet): the same save, from the same
   // choices, so a tap there is kept instead of answered "That is no longer waiting for you".
-  // Only while the applier follows standing choices (intel): otherwise a self-identification is not offered at all.
-  if (!item && /^selfid:/.test(data.key) && !data.skip && (await loadIntel(supabase))) {
+  // Only where they are asked (selfIdAsked: the applier follows standing choices, or has not reported yet for a new
+  // member): otherwise a self-identification is not offered at all.
+  if (!item && /^selfid:/.test(data.key) && !data.skip && (await selfIdAsked(supabase))) {
     const cat = data.key.slice("selfid:".length) as SelfIdCategory;
     if (SELFID[cat])
       item = {

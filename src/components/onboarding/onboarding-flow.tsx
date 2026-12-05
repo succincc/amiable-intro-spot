@@ -27,6 +27,9 @@ import type { Profile } from "@/hooks/use-mission-control";
 import { gmailSync } from "@/lib/engine.functions";
 import { getJourney } from "@/lib/journey.functions";
 import { getOnboardingFlow, saveOnboardingStep } from "@/lib/onboardflow.functions";
+import { getFoundation } from "@/lib/foundation.functions";
+import { foundationRequiredOpen } from "@/lib/foundation";
+import { SELFID_CATEGORIES } from "@/lib/selfid";
 import { stepAfter, stepForMissing, type FlowAction, type StepId } from "@/lib/onboardflow";
 
 // ============================================================================
@@ -66,6 +69,9 @@ const ResumeUpload = lazy(() => CARDS.resume().then((m) => ({ default: m.ResumeU
 const ReviewCard = lazy(() => CARDS.review().then((m) => ({ default: m.ReviewCard })));
 const ExperienceBlock = lazy(() => CARDS.settings().then((m) => ({ default: m.ExperienceBlock })));
 const EligibleRoles = lazy(() => CARDS.roles().then((m) => ({ default: m.EligibleRoles })));
+
+/** The self-identification choices: asked by the foundation card only, never again by the review card under it. */
+const SELFID_ASKS = SELFID_CATEGORIES.map((c) => `selfid:${c}`);
 
 /** What each step borrows, fetched while the step before it is on screen. */
 const STEP_CARDS: Partial<Record<StepId, Array<keyof typeof CARDS>>> = {
@@ -254,6 +260,17 @@ export function OnboardingFlow() {
   const short = flow?.path === "new_things";
   const pct = steps.length ? Math.round(((at + 1) / steps.length) * 100) : 0;
   const workAuth = useWorkAuth(current === "work_auth");
+  // Linda's report (5 Dec 2026): every screening question and self-identification choice is asked on the foundation
+  // step, and Continue waits until each is answered, so none comes up after onboarding. The card's own list (same key).
+  const loadFoundation = useServerFn(getFoundation);
+  const foundationQ = useQuery({
+    queryKey: ["foundation"],
+    queryFn: () => loadFoundation(),
+    enabled: current === "foundation",
+    refetchOnWindowFocus: false,
+  });
+  const foundationLeft =
+    current === "foundation" && foundationQ.isSuccess ? foundationRequiredOpen(foundationQ.data.items) : 0;
   const mail = useGmailConnection(current === "gmail");
   const mailConnect = useGmailConnect(`/onboarding?step=${stepAfter("gmail", ids) ?? "gmail"}`);
 
@@ -313,7 +330,8 @@ export function OnboardingFlow() {
   const mailToConnect = current === "gmail" && mail.isSuccess && !mail.data?.connected;
   const blocked =
     (current === "review" && values["authorize"] !== true) ||
-    (current === "work_auth" && !workAuthAnswered(workAuth.data));
+    (current === "work_auth" && !workAuthAnswered(workAuth.data)) ||
+    foundationLeft > 0;
   const label =
     current === "enter"
       ? "Enter ApplyNow"
@@ -397,6 +415,7 @@ export function OnboardingFlow() {
             prefill={flow.prefill}
             onResume={() => void qc.invalidateQueries({ queryKey: ["onboarding-profile"] })}
             resumeSave={resumeSave}
+            foundationAsks={foundationQ.data?.items.map((i) => i.ask) ?? []}
             nextAbove={
               <Button className={PRIMARY} disabled={busy} onClick={() => void next()}>
                 {busy ? (
@@ -427,6 +446,11 @@ export function OnboardingFlow() {
               </Button>
             ) : null}
           </div>
+        ) : null}
+        {foundationLeft > 0 ? (
+          <p role="status" className="text-center text-sm text-muted-foreground">
+            {`Answer the ${foundationLeft === 1 ? "last question" : `${foundationLeft} questions`} above to continue.`}
+          </p>
         ) : null}
         <Button
           className={PRIMARY}
@@ -537,6 +561,7 @@ function StepBody({
   steps,
   onFix,
   busy,
+  foundationAsks = [],
 }: {
   id: StepId;
   values: Values;
@@ -552,6 +577,8 @@ function StepBody({
   steps: StepId[];
   onFix: (step: StepId) => void;
   busy: boolean;
+  /** What the foundation card asks: the review card below it never asks the same again. */
+  foundationAsks?: string[];
 }) {
   const types = useMemo(
     () =>
@@ -750,7 +777,7 @@ function StepBody({
             <FoundationCard />
           </Glass>
           <Glass>
-            <ReviewCard mode="setup" />
+            <ReviewCard mode="setup" excludedKeys={[...SELFID_ASKS, ...foundationAsks]} />
           </Glass>
         </div>
       );

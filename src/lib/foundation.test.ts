@@ -2,11 +2,18 @@ import { describe, expect, it } from "vitest";
 
 import {
   UNIVERSAL_FOUNDATION,
+  UNIVERSAL_STANDING,
   foundationAsked,
   foundationItems,
   readFoundation,
+  selfIdChosen,
   withUniversal,
 } from "./foundation.server";
+import { foundationRequiredOpen } from "./foundation";
+import { STANDING_DEFAULTS } from "./standing";
+
+const STANDING_ASKS = UNIVERSAL_STANDING.map((k) => `standing:${k}`);
+const SELFID_ASKS = ["selfid:gender", "selfid:race", "selfid:veteran", "selfid:disability", "selfid:orientation"];
 
 describe("foundation (Confirm these once)", () => {
   const kept = [
@@ -80,27 +87,138 @@ describe("foundation (Confirm these once)", () => {
     const s = await readFoundation(db(two));
     // The pass's items but the complete-history statement (the owner's default of 5 Dec 2026 settles it), then the
     // universal facts it did not list.
+    // (Self-identification is left out where the applier's following of it, or the profile, could not be read.)
     expect([s.ready, s.at, s.items.map((i) => i.ask)]).toEqual([
       true,
       "2026-12-03T10:00:00Z",
-      ["standing:drug_screen", "profile:citizenship", "profile:date_of_birth"],
+      [
+        "standing:drug_screen",
+        "profile:citizenship",
+        ...STANDING_ASKS.filter((a) => a !== "standing:drug_screen"),
+        "profile:date_of_birth",
+      ],
     ]);
     expect(s.items.slice(2).every((i) => i.universal && i.releases === 0 && i.atLeast)).toBe(true);
     // No pass yet (a new member): the universal facts, each once.
     expect((await readFoundation(db([]))).items.map((i) => i.ask)).toEqual(
-      UNIVERSAL_FOUNDATION.map((u) => u.ask),
+      UNIVERSAL_FOUNDATION.map((u) => u.ask).filter((a) => !a.startsWith("selfid:")),
     );
     expect((await readFoundation(db(null, { message: "x" }))).ready).toBe(false);
   });
 
   it("lists a universal fact only until it is given (the date of birth by the profile)", () => {
-    expect(withUniversal([], new Map(), false).map((i) => i.ask)).toEqual(["profile:date_of_birth"]);
-    expect(withUniversal([], new Map(), true).map((i) => i.ask)).toEqual([]);
+    const off = { selfId: false };
+    expect(withUniversal([], new Map(), false, off).map((i) => i.ask)).toEqual([...STANDING_ASKS, "profile:date_of_birth"]);
+    expect(withUniversal([], new Map(), true, off).map((i) => i.ask)).toEqual(STANDING_ASKS);
+    // A screening question answered (a standing answer on file) is not listed again.
+    const answered = new Map([["standing:english", 1]]);
+    expect(withUniversal([], answered, true, off).map((i) => i.ask)).not.toContain("standing:english");
+  });
+
+  it("Linda's report (5 Dec 2026): every screening question and self-identification choice is asked up front, once", () => {
+    // The questions she was asked after onboarding, during discovery: every one is now a universal fact.
+    for (const k of [
+      "reliable_transportation",
+      "drivers_license",
+      "essential_functions",
+      "lift_pounds",
+      "english",
+      "text_messages",
+      "contact_employer",
+      "drug_screen",
+      "background_check",
+    ])
+      expect(UNIVERSAL_FOUNDATION.map((u) => u.ask)).toContain(`standing:${k}`);
+    expect(UNIVERSAL_FOUNDATION.map((u) => u.ask)).toEqual(expect.arrayContaining(SELFID_ASKS));
+    // Each once.
+    const asks = UNIVERSAL_FOUNDATION.map((u) => u.ask);
+    expect(new Set(asks).size).toBe(asks.length);
+    // A new member (no pass), the applier following self-identification: all of them, each once.
+    const all = withUniversal([], new Map(), false).map((i) => i.ask);
+    expect(all).toEqual(asks);
+    // A pass's own item is not listed a second time as a universal one.
+    const fromPass = foundationItems(kept, new Map(), "2026-12-03T10:00:00Z");
+    const merged = withUniversal(fromPass, new Map(), false).map((i) => i.ask);
+    expect(merged.filter((a) => a === "standing:drug_screen")).toHaveLength(1);
+    // A self-identification choice made (the review's record, a confirmed column, or a column changed) is not asked.
+    const chosen = selfIdChosen(
+      { gender: "Decline to self-identify", race_ethnicity: "Asian", veteran_status: "I am not a protected veteran" },
+      new Map([["selfid:orientation", 1], ["fact:disability_status", 1]]),
+    );
+    expect([...chosen].sort()).toEqual(["selfid:disability", "selfid:orientation", "selfid:race"]);
+    expect(withUniversal([], new Map(), true, { chosen }).map((i) => i.ask).filter((a) => a.startsWith("selfid:"))).toEqual([
+      "selfid:gender",
+      "selfid:veteran",
+    ]);
+  });
+
+  it("reads a new member's list with self-identification where the applier follows it, without a choice already made", async () => {
+    const one = (data: unknown) => ({ maybeSingle: async () => ({ data, error: null }) });
+    const dbWith = (knowledge: unknown) => ({
+      from: (t: string) => ({
+        select: () => ({
+          limit: (n: number) =>
+            t === "resolve_passes"
+              ? Promise.resolve({ data: [], error: null })
+              : t === "candidate_knowledge"
+                ? one(knowledge)
+                : t === "profile" && n === 1
+                  ? one({ date_of_birth: "1990-01-01", standing_answers: null })
+                  : Promise.resolve({ data: [], error: null }),
+          eq: () => {
+            const chain = { eq: () => chain, limit: async () => ({ data: [], error: null }) };
+            return chain;
+          },
+        }),
+      }),
+    });
+    const selfIds = async (knowledge: unknown) =>
+      (await readFoundation(dbWith(knowledge))).items.map((i) => i.ask).filter((a) => a.startsWith("selfid:"));
+    // A new member: the applier has not reported yet (no row), and follows them by default: asked in onboarding.
+    expect(await selfIds(null)).toEqual(SELFID_ASKS);
+    // An applier that follows them: asked. One that says it does not (CANDIDATE_INTEL=0), or never said: not asked.
+    expect(await selfIds({ summary: { intel: { on: true } } })).toEqual(SELFID_ASKS);
+    expect(await selfIds({ summary: { intel: { on: false } } })).toEqual([]);
+    expect(await selfIds({ summary: {} })).toEqual([]);
+    const db = {
+      from: (t: string) => ({
+        select: () => ({
+          limit: (n: number) =>
+            t === "resolve_passes"
+              ? Promise.resolve({ data: [], error: null })
+              : t === "candidate_knowledge"
+                ? one({ summary: { intel: { on: true } } })
+                : t === "profile" && n === 1
+                  ? one({ date_of_birth: "1990-01-01", standing_answers: { english: { value: "Yes", at: "2026-12-05T10:00:00Z" } }, gender: "Female" })
+                  : Promise.resolve({ data: [], error: null }),
+          eq: () => {
+            const chain = { eq: () => chain, limit: async () => ({ data: [], error: null }) };
+            return chain;
+          },
+        }),
+      }),
+    };
+    const s = await readFoundation(db);
+    expect(s.items.map((i) => i.ask)).toEqual([
+      ...STANDING_ASKS.filter((a) => a !== "standing:english"),
+      ...SELFID_ASKS.filter((a) => a !== "selfid:gender"),
+    ]);
+  });
+
+  it("onboarding's Continue waits for each screening question and self-identification choice, not the optional date of birth", () => {
+    const items = withUniversal([], new Map(), false);
+    expect(foundationRequiredOpen(items)).toBe(STANDING_ASKS.length + SELFID_ASKS.length);
+    expect(foundationRequiredOpen(items.filter((i) => i.ask === "profile:date_of_birth"))).toBe(0);
+    // An item from a pass answered since it ran no longer holds Continue.
+    const fromPass = foundationItems(kept, new Map([["standing:drug_screen", Date.parse("2026-12-03T11:00:00Z")]]), "2026-12-03T10:00:00Z");
+    expect(foundationRequiredOpen(fromPass)).toBe(0);
+    expect(foundationRequiredOpen([])).toBe(0);
   });
 
   it("never asks what the owner's defaults answer (5 Dec 2026): the employment history statements, the consents, how-heard", () => {
-    // Not one of them is a universal fact any more.
-    expect(UNIVERSAL_FOUNDATION.map((u) => u.ask)).toEqual(["profile:date_of_birth"]);
+    // Not one of them is a universal fact, nor the age (the date of birth answers it).
+    for (const k of [...Object.keys(STANDING_DEFAULTS), "age_21"])
+      expect(UNIVERSAL_FOUNDATION.map((u) => u.ask)).not.toContain(`standing:${k}`);
     for (const k of [
       "unlisted_employers",
       "relative_employers",

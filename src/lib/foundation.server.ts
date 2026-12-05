@@ -10,7 +10,7 @@
 // ============================================================================
 
 import { answeredAt } from "@/lib/resolveall.server";
-import { SELFID } from "@/lib/selfid";
+import { SELFID, SELFID_CATEGORIES } from "@/lib/selfid";
 import { confirmedHistory } from "@/lib/questionnaire";
 import { STANDING, type StandingKey, standingAskable } from "@/lib/standing";
 
@@ -94,13 +94,57 @@ export function foundationItems(
 // Owner's decision of 5 Dec 2026: the employment history statements (the employers not on the resume, where relatives
 // and contacts work, and so whether the resume lists every employer) are assumed for every member ("none", "unsure")
 // and are no longer asked here; they are shown, and changed, in Profile (standing.ts STANDING_DEFAULTS).
+// Linda's report (5 Dec 2026): the screening questions nearly every application asks (transportation, a driver's
+// license, English, lifting, a drug screen...) and the voluntary self-identification choices came up only after
+// onboarding, as discovery found forms asking them, some twice. Every one of them is now asked here, once, for every
+// member before any pass: onboarding's "questions every application asks" step, and "Confirm these once" after.
+/** The screening questions with no owner's default, in the order onboarding asks them (standing.ts STANDING). */
+export const UNIVERSAL_STANDING: StandingKey[] = [
+  "reliable_transportation",
+  "drivers_license",
+  "english",
+  "essential_functions",
+  "lift_pounds",
+  "drug_screen",
+  "background_check",
+  "text_messages",
+  "contact_employer",
+];
+
 export const UNIVERSAL_FOUNDATION: { ask: string; label: string }[] = [
+  ...UNIVERSAL_STANDING.map((k) => ({ ask: `standing:${k}`, label: STANDING[k].label })),
   {
     ask: "profile:date_of_birth",
     label:
       "Your date of birth (optional; kept private; never typed into a form: used only to answer age questions yes or no, or by age range)",
   },
+  ...SELFID_CATEGORIES.map((c) => ({
+    ask: `selfid:${c}`,
+    // Under the card's "Voluntary self-identification" heading (foundation-card.tsx): the category's name alone.
+    label: SELFID[c].label,
+  })),
 ];
+
+const SELFID_FIELDS = SELFID_CATEGORIES.map((c) => SELFID[c].field).filter((f): f is string => !!f);
+
+/**
+ * The self-identification categories the person has made a choice for (selfid.ts selfIdPrefs, read from what
+ * answeredAt and the profile hold): their review record or a confirmed column, else a column they changed from its
+ * default. Pure.
+ */
+export function selfIdChosen(profile: Record<string, unknown> | null, answered: Map<string, number>): Set<string> {
+  const out = new Set<string>();
+  for (const c of SELFID_CATEGORIES) {
+    const spec = SELFID[c];
+    const ask = `selfid:${c}`;
+    if (answered.has(ask) || (spec.field && answered.has(`fact:${spec.field}`))) out.add(ask);
+    else if (spec.field) {
+      const v = String(profile?.[spec.field] ?? "").trim();
+      if (v && v !== spec.default) out.add(ask);
+    }
+  }
+  return out;
+}
 
 /**
  * Whether an item is asked at all (owner's decisions of 5 Dec 2026): never a standing answer the owner's default gives
@@ -127,17 +171,25 @@ export function panelCanSave(ask: string): boolean {
   return ["statement", "fact", "profile", "availability"].includes(String(kind));
 }
 
-/** Pure: the universal facts not on the pass's list and not yet given, after the pass's own (releases unknown: 0, at least). */
+/**
+ * Pure: the universal facts not on the pass's list and not yet given, after the pass's own (releases unknown: 0, at
+ * least). The self-identification choices only where the applier follows them (`selfId`), as the review asks them.
+ */
 export function withUniversal(
   items: FoundationItem[],
   answered: Map<string, number>,
   dobOnFile: boolean,
+  { selfId = true, chosen = new Set<string>() }: { selfId?: boolean; chosen?: Set<string> } = {},
 ): FoundationItem[] {
   const have = new Set(items.map((i) => i.ask));
   const more = UNIVERSAL_FOUNDATION.filter(
     (u) =>
       panelCanSave(u.ask) &&
-      !have.has(u.ask) && !answered.has(u.ask) && !(u.ask === "profile:date_of_birth" && dobOnFile),
+      !have.has(u.ask) &&
+      !answered.has(u.ask) &&
+      !chosen.has(u.ask) &&
+      !(u.ask.startsWith("selfid:") && !selfId) &&
+      !(u.ask === "profile:date_of_birth" && dobOnFile),
   ).map((u) => ({
     ask: u.ask,
     label: u.label,
@@ -158,18 +210,26 @@ export async function readFoundation(db: Db): Promise<FoundationState> {
     .filter((r) => r?.detail && Array.isArray(r.detail.foundation) && r.at)
     .sort((a, b) => String(b.at).localeCompare(String(a.at)));
   const newest = rows[0];
-  const answered = await answeredAt(db).catch(() => new Map<string, number>());
+  const [answered, selfId] = await Promise.all([
+    answeredAt(db).catch(() => new Map<string, number>()),
+    // The self-identification choices: where the applier follows them, or a new member's has not reported yet.
+    import("@/lib/review.server").then(({ selfIdAsked }) => selfIdAsked(db)).catch(() => false),
+  ]);
   let dobOnFile = false;
+  let chosen = new Set<string>();
+  let profileRead = false;
   // Unread, the owner's default stands (most members said nothing): the history is taken as settled.
   let historySettled = true;
   try {
     const { data: prof } = await db
       .from("profile")
-      .select("date_of_birth, standing_answers")
+      .select(`date_of_birth, standing_answers, ${SELFID_FIELDS.join(", ")}`)
       .limit(1)
       .maybeSingle();
-    const row = (prof ?? null) as { date_of_birth?: unknown; standing_answers?: unknown } | null;
+    const row = (prof ?? null) as ({ date_of_birth?: unknown; standing_answers?: unknown } & Record<string, unknown>) | null;
     dobOnFile = Boolean(String(row?.date_of_birth ?? "").trim());
+    chosen = selfIdChosen(row, answered);
+    profileRead = row !== null;
     const { data: marks } = await db
       .from("review_marks")
       .select("item, state, value")
@@ -188,7 +248,9 @@ export async function readFoundation(db: Db): Promise<FoundationState> {
   }
   const asked = (items: FoundationItem[]) =>
     items.filter((i) => foundationAsked(i.ask, { dobOnFile, historySettled }));
-  if (!newest) return { ready: true, at: null, items: asked(withUniversal([], answered, dobOnFile)) };
+  // Unread, a self-identification choice may be on file: none is asked rather than one asked twice.
+  const opts = { selfId: selfId && profileRead, chosen };
+  if (!newest) return { ready: true, at: null, items: asked(withUniversal([], answered, dobOnFile, opts)) };
   return {
     ready: true,
     at: String(newest.at),
@@ -197,6 +259,7 @@ export async function readFoundation(db: Db): Promise<FoundationState> {
         foundationItems(newest.detail?.foundation, answered, String(newest.at)),
         answered,
         dobOnFile,
+        opts,
       ),
     ),
   };
