@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { Loader2 } from "lucide-react";
 
@@ -12,12 +12,9 @@ import { supabase } from "@/integrations/supabase/client";
 import { signupProblem, standing, standingMessage } from "@/lib/access";
 import { SIGNUP_CONSENT_LINE } from "@/lib/standing";
 
-// The product introduction comes before the sign-up form (the owner, 5 Dec 2026): pressing
-// "Request access" opens it on its welcome card, and the form shows once it is finished or
-// skipped. Loaded when the page is idle, so signing in never waits for it.
-const loadIntro = () => import("@/components/mission-control/product-intro");
-const ProductIntro = lazy(() => loadIntro().then((m) => ({ default: m.ProductIntro })));
-const INTRO_SEEN = "applynow.intro.before-signup";
+// The product introduction is shown once the person is approved, on their first sign-in, and leads into onboarding
+// (components/onboarding/first-login-intro.tsx; the owner, 5 Dec 2026: "it shouldn't happen after sign up is pressed,
+// it should be after sign up is approved"). "Request access" opens the form at once.
 
 export const Route = createFileRoute("/")({
   ssr: false,
@@ -53,35 +50,14 @@ function LoginPage() {
   const [notice, setNotice] = useState<string | null>(null);
   const [reference, setReference] = useState<string | null>(null);
   const [canRetry, setCanRetry] = useState(false);
-  const [introOpen, setIntroOpen] = useState(false);
-
-  // Sign up: the introduction first, once per browser session.
+  // Sign up: the form at once (the introduction comes after approval).
   function toSignUp() {
-    let seen = false;
-    try {
-      seen = sessionStorage.getItem(INTRO_SEEN) === "1";
-    } catch {
-      seen = false;
-    }
     setMode("up");
     setNotice(null);
     setReference(null);
     setCanRetry(false);
-    if (!seen) setIntroOpen(true);
-  }
-  function introDone() {
-    setIntroOpen(false);
-    try {
-      sessionStorage.setItem(INTRO_SEEN, "1");
-    } catch {
-      // Private mode: shown again next time "Request access" is pressed.
-    }
     window.setTimeout(() => document.getElementById("fullName")?.focus(), 50);
   }
-  useEffect(() => {
-    const t = window.setTimeout(() => void loadIntro().catch(() => undefined), 1500);
-    return () => window.clearTimeout(t);
-  }, []);
 
   // A login is let through only as the owner or once approved; anyone else
   // is signed back out and told where their request stands.
@@ -189,7 +165,7 @@ function LoginPage() {
 
   return (
     <main className="flex min-h-dvh items-center justify-center px-4 py-10">
-      <div className={introOpen ? "hidden" : "w-full max-w-md space-y-8 md:max-w-lg"}>
+      <div className="w-full max-w-md space-y-8 md:max-w-lg">
         <div className="space-y-8 text-left">
           <div className="flex items-center gap-2">
             <Wordmark size="lg" />
@@ -269,11 +245,6 @@ function LoginPage() {
         </form>
         <PoweredBy withAbout />
       </div>
-      {introOpen ? (
-        <Suspense fallback={<div className="fixed inset-0 z-50 bg-background" aria-busy="true" />}>
-          <ProductIntro open={introOpen} onClose={introDone} doneLabel="Continue to sign up" />
-        </Suspense>
-      ) : null}
     </main>
   );
 }

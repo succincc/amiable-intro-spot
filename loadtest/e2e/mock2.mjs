@@ -172,8 +172,7 @@ for (const [i, c] of CANDIDATES.entries()) {
     await page.goto(`${PANEL}/`, { waitUntil: "domcontentloaded", timeout: 180000 });
     await page.waitForSelector("#email", { timeout: 180000 });
     await page.locator("p", { hasText: /No account\?/ }).locator("button").click();
-    // The introduction comes first (5 Dec 2026); Skip shows the form.
-    await page.getByRole("button", { name: "Skip", exact: true }).click({ timeout: 30000 }).catch(() => {});
+    // No introduction before sign-up any more (5 Dec 2026): it opens on the first sign-in after approval.
     await page.fill("#fullName", `${c.first} ${c.last}`);
     await page.fill("#email", email(i));
     await page.fill("#password", pass(i));
@@ -205,6 +204,8 @@ for (const [i, c] of CANDIDATES.entries()) {
   });
   await step(who, "signs in after approval: the setup steps", async () => {
     await signIn(page, email(i), pass(i));
+    // The welcome and introduction, once, on the first sign-in after approval (first-login-intro.tsx); Skip opens onboarding.
+    await page.getByRole("button", { name: "Skip", exact: true }).click({ timeout: 15000 }).catch(() => {});
     if (!/dashboard/.test(page.url())) await page.goto(`${PANEL}/dashboard`, { waitUntil: "domcontentloaded" });
     await page.getByText(/Step \d of 4|Ready to start/).first().waitFor({ timeout: 90000 });
     await shot(page, `${who}-4-setup`);

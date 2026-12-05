@@ -37,8 +37,9 @@ const WITH_WELCOME: readonly Card[] = [INTRO_WELCOME, ...INTRO_CARDS];
  * The product introduction: a short full-screen sequence, one idea per card,
  * swipeable (or arrow keys, or Next / Back), skippable at any point. It opens
  * on the welcome card (INTRO_WELCOME, with its credit line) unless `welcome`
- * is false. Shown before the sign-up form (routes/index.tsx) and replayed from
- * Settings; no longer a step of onboarding (the first beta tester saw it twice).
+ * is false. Shown once on a new member's first sign-in after approval, leading
+ * into onboarding (onboarding/first-login-intro.tsx), and replayed from
+ * Settings; never before sign-up (the owner, 5 Dec 2026).
  *
  * Contract (binding, Genesis): onClose on Skip, dismiss and the last card's
  * "Not yet"; onStart on the last card's "Start". With `doneLabel` (before

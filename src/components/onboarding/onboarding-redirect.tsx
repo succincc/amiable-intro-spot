@@ -6,7 +6,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { getOnboardingFlow } from "@/lib/onboardflow.functions";
 import { FLOW_KEY, LATER_KEY } from "./flow-keys";
 
-const SENT_KEY = "applynow.onboarding.redirected";
+export const SENT_KEY = "applynow.onboarding.redirected";
 
 /**
  * Sends a person whose setup is not finished to /onboarding once per browser
@@ -32,6 +32,8 @@ export function OnboardingRedirect() {
     // never force a member who already set up through onboarding again. "A few new things" is offered from Home's
     // setup card instead; a new member is sent at most once per browser session, then moves freely.
     if (f.path === "new_things") return;
+    // A new member's first sign-in: the introduction first (first-login-intro.tsx), which then opens onboarding.
+    if (!f.introSeen) return;
     let later = false;
     try {
       later = sessionStorage.getItem(LATER_KEY) === "1" || sessionStorage.getItem(SENT_KEY) === "1";
