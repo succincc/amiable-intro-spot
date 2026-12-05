@@ -172,7 +172,7 @@ const NOT_EMPLOYMENT =
 const CAPACITY_WORDS = new Set([
   "a", "an", "or", "and", "as", "former", "current", "regular", "full", "part", "time", "seasonal",
   "temporary", "temp", "contingent", "contract", "employee", "employees", "worker", "workers",
-  "contractor", "contractors", "consultant", "consultants", "intern", "interns", "co", "op", "coop",
+  "contractor", "contractors", "consultant", "consultants", "intern", "interns", "extern", "externs", "apprentice", "trainee", "co", "op", "coop",
   "staff", "member", "team", "associate", "in", "any", "capacity", "other", "otherwise", "before",
   "previously", "past", "the", "ever", "now", "currently", "of", "either", "including",
 ]);
@@ -255,6 +255,13 @@ export function priorEmployment(question: string, company = ""): Prior | null {
   const phrased = priorPhraseQuestion(question);
   if (phrased) return priorEmployment(phrased, company);
   const k = employmentKey(coreQuestion(question, company).text, company);
+  // As the engine (answerpath.mjs): "Are you a former X employee", and "Are you a current X employee" (the employer
+  // before the word "employee"), read as the questions they are.
+  const former = k.match(/^are you (?:a |an )?(?:former|previous|past) employee (?:of|at|with) (.+)$/);
+  if (former) return priorEmployment(`Have you previously been employed by ${former[1]}?`, company);
+  const currentOf = k.match(/^are you (?:a |an )?(?:current|present) (.+?) (?:employee|associate|team member|staff member)$/);
+  if (currentOf && !/\b(employee|of|at|with|for|or|and|previous|former|past)\b/.test(currentOf[1] ?? ""))
+    return priorEmployment(`Are you currently employed by ${currentOf[1]}?`, company);
   if (!k || !/^(have|had|were|are|did|do|has|is) you\b/.test(k)) return null;
   if (FOLLOW_UP.test(k) || NOT_EMPLOYMENT.test(k.replace(/\bpart time\b/g, "parttime").replace(/\bfamily of (?:companies|brands|businesses)\b/g, "companies"))) return null;
   if (
@@ -306,7 +313,7 @@ export function priorEmployment(question: string, company = ""): Prior | null {
   if (!names.length) return null;
   const all = `${head} ${tail}`.replace(/\s+/g, " ").trim();
   const current =
-    /\b(currently|now|presently|still)\b/.test(all) && !/\b(ever|previously|former|before|past)\b/.test(all);
+    /\b(currently|current|now|presently|still)\b/.test(all) && !/\b(ever|previously|former|before|past)\b/.test(all);
   const plain = all
     .replace(
       /\b(worked|work|working) as an? (contractor|consultant|intern|temp|temporary worker|contingent worker|seasonal worker)\b/g,

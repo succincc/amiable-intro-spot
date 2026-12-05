@@ -262,7 +262,7 @@ function employmentKey(question, company) {
 
 const FOLLOW_UP = /\b(explain|describe|details?|reason|why|when|where|which|what|list|provide|if so|if yes|please (state|indicate|specify)|dates?|name of|employee (id|number)|manager|supervisor|department|location|position|title)\b/;
 const NOT_EMPLOYMENT = /\b(applied|interview\w*|referred|relatives?|family|household|related to|spouse|partner|competitor|client|customer|vendor|supplier|agency|government|federal|state of|public|military|union|board|director|officer|shareholder|stock|investor|volunteer\w*|student|school|university|college)\b/;
-const CAPACITY_WORDS = new Set(["a", "an", "or", "and", "as", "former", "current", "regular", "full", "part", "time", "seasonal", "temporary", "temp", "contingent", "contract", "employee", "employees", "worker", "workers", "contractor", "contractors", "consultant", "consultants", "intern", "interns", "co", "op", "coop", "staff", "member", "team", "associate", "in", "any", "capacity", "other", "otherwise", "before", "previously", "past", "the", "ever", "now", "currently", "of", "either", "including"]);
+const CAPACITY_WORDS = new Set(["a", "an", "or", "and", "as", "former", "current", "regular", "full", "part", "time", "seasonal", "temporary", "temp", "contingent", "contract", "employee", "employees", "worker", "workers", "contractor", "contractors", "consultant", "consultants", "intern", "interns", "extern", "externs", "apprentice", "trainee", "co", "op", "coop", "staff", "member", "team", "associate", "in", "any", "capacity", "other", "otherwise", "before", "previously", "past", "the", "ever", "now", "currently", "of", "either", "including"]);
 const NOT_A_NAME = new Set(["in", "last", "past", "months", "month", "years", "year", "since", "during", "within", "before", "after", "as", "when", "while", "capacity", "previously", "ever", "currently", "now", "time", "any", "your", "you", "if", "who", "which", "where"]);
 const GROUP_TAIL = /\s+(?:or|and|and or|including)?\s*(?:any|one|1)?\s*(?:of\s+)?(?:its|their|our|the|either compan(?:y s|ys)|each compan(?:y s|ys)|both companies|these companies)\s+(?:(?:current|former|affiliated|related|subsidiary|parent|sister|member|operating)\s+)?(?:companies|company|subsidiaries|subsidiary|affiliates|affiliated companies|affiliate|divisions|brands|business units|entities|group companies|banks|family of companies)(?:\s+(?:or|and)\s+(?:affiliates|subsidiaries|divisions|brands|entities|companies))?(?:\s+or\s+(?:any\s+)?(?:predecessor|successor)\s+\w+)?\b/;
 
@@ -360,6 +360,10 @@ export function priorEmploymentStrict(question, company = "") {
   const k = employmentKey(core.text, company);
   const former = k.match(/^are you (?:a |an )?(?:former|previous|past) employee (?:of|at|with) (.+)$/);
   if (former) return priorEmploymentStrict(`Have you previously been employed by ${former[1]}?`, company);
+  // Beta acceptance (SuccessFactors canary, 5 Dec 2026): "Are you a current X employee?", the employer before the
+  // word "employee", with no "of / at / by" for the reader below to find it by.
+  const currentOf = k.match(/^are you (?:a |an )?(?:current|present) (.+?) (?:employee|associate|team member|staff member)$/);
+  if (currentOf && !/\b(employee|of|at|with|for|or|and|previous|former|past)\b/.test(currentOf[1])) return priorEmploymentStrict(`Are you currently employed by ${currentOf[1]}?`, company);
   if (!k || !/^(have|had|were|are|did|do|has|is) you\b/.test(k)) return null;
   if (FOLLOW_UP.test(k) || NOT_EMPLOYMENT.test(k.replace(/\bpart time\b/g, "parttime").replace(/\bfamily of (?:companies|brands|businesses)\b/g, "companies"))) return null;
   if (!/\b(employed|worked|work|working|interned|employee|contract work|contractor|consultant|contingent worker|temporary worker|provided (any )?services|performed (any )?services|done (any )?work|been engaged)\b/.test(k)) return null;
@@ -401,7 +405,8 @@ export function priorEmploymentStrict(question, company = "") {
   const names = [company, ...parts].filter((n) => firmWords(n).length);
   if (!names.length) return null;
   const all = `${head} ${tail}`.replace(/\s+/g, " ").trim();
-  const current = /\b(currently|now|presently|still)\b/.test(all) && !/\b(ever|previously|former|before|past)\b/.test(all);
+  // "a current employee" asks of now as "currently" does (a job that ended is a No to it, never a Yes).
+  const current = /\b(currently|current|now|presently|still)\b/.test(all) && !/\b(ever|previously|former|before|past)\b/.test(all);
   // Only as a contractor, an intern, a contingent worker: a work history
   // does not say in which capacity a job was held.
   const plain = all.replace(/\b(worked|work|working) as an? (contractor|consultant|intern|temp|temporary worker|contingent worker|seasonal worker)\b/g, " ").replace(/\bas an? (contractor|consultant|intern|temp|temporary worker|contingent worker)\b/g, " ");
