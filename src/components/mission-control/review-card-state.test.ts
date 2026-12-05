@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import type { ReviewItem } from "@/lib/review";
-import { formatReviewHeadline, partitionReviewItems } from "./review-card-state";
+import {
+  correctable,
+  formatReviewHeadline,
+  keepAnsweredItems,
+  partitionReviewItems,
+  shouldAutosave,
+} from "./review-card-state";
 
 function item(overrides: Partial<ReviewItem>): ReviewItem {
   return {
@@ -71,5 +77,47 @@ describe("formatReviewHeadline", () => {
       headline: "5 answers to give",
       detail: null,
     });
+  });
+});
+// Owner's decision of 5 Dec 2026 ("What we will say for you" and every confirm card like it): no "Save answer" or
+// "Keep" buttons; a click saves, a typed answer saves on leaving the box or Enter, and the card stays.
+describe("a confirm card keeps what was answered on it, where it was", () => {
+  const a = item({ key: "fact:can_background_check", source: "fact", reason: "default_fact", kind: "yesno", options: ["Yes", "No"] });
+  const b = item({ key: "fact:willing_to_relocate", source: "fact", reason: "default_fact", kind: "yesno", options: ["Yes", "No"] });
+  const c = item({ key: "fact:earliest_start", source: "fact", reason: "default_fact", kind: "text" });
+  it("an item answered here stays in its place after the list no longer has it; one answered elsewhere goes", () => {
+    const first = keepAnsweredItems([], [a, b, c], {});
+    expect(first.items.map((i) => i.key)).toEqual([a.key, b.key, c.key]);
+    // b answered here (No): the refetched list drops it, the card keeps it where it was.
+    const after = keepAnsweredItems(first.order, [a, c], { [b.key]: b });
+    expect(after.items.map((i) => i.key)).toEqual([a.key, b.key, c.key]);
+    // c answered somewhere else: gone.
+    expect(keepAnsweredItems(after.order, [a], { [b.key]: b }).items.map((i) => i.key)).toEqual([a.key, b.key]);
+    // A new item is added after the ones already shown.
+    const d = item({ key: "fact:over_18", source: "fact", reason: "default_fact" });
+    expect(keepAnsweredItems(after.order, [d, a, c], { [b.key]: b }).items.map((i) => i.key)).toEqual([a.key, b.key, c.key, d.key]);
+  });
+  it("a typed answer is saved once it says something new", () => {
+    expect([shouldAutosave("", null), shouldAutosave("  ", null), shouldAutosave("Two weeks", null)]).toEqual([false, false, true]);
+    expect([shouldAutosave("Two weeks ", "Two weeks"), shouldAutosave("One month", "Two weeks")]).toEqual([false, true]);
+  });
+  it("a fact, a statement or a self-identification choice can be answered again there; a question or a saved answer cannot", () => {
+    expect([correctable(a), correctable(item({ key: "statement:terminated", source: "statement", reason: "statement" }))]).toEqual([true, true]);
+    expect(correctable(item({ key: "selfid:gender", source: "fact", reason: "selfid_preference" }))).toBe(true);
+    expect([correctable(item({ key: "q:can you work weekends" })), correctable(item({ key: "a:can you work weekends | yes,no", source: "answer", reason: "unverified_answer" }))]).toEqual([false, false]);
+  });
+});
+
+describe("the confirm cards' source: no Save answer or Keep buttons", () => {
+  it("are gone from What we will say for you, Confirm these once and the Questions editors", async () => {
+    const { readFileSync } = await import("node:fs");
+    const read = (f: string) => readFileSync(new URL(f, import.meta.url), "utf8");
+    for (const f of ["./review-card.tsx", "./foundation-card.tsx", "./questions-editors.tsx", "./employment-statements-card.tsx"]) {
+      const src = read(f);
+      // As a button's words (in a comment, the decision is named).
+      expect([f, /"Save answer"|>\s*(Save answer|Confirm answer)\s*<|Keep: \{/.test(src)]).toEqual([f, false]);
+    }
+    expect(read("./review-card.tsx")).toContain("These are all correct — confirm all");
+    expect(read("./review-card.tsx")).toMatch(/onBlur=\{\(\) => \{ if \(shouldAutosave\(draft, lastSaved\)\) void submit\(draft\); \}\}/);
   });
 });

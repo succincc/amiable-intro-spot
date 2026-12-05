@@ -62,3 +62,37 @@ export function formatReviewHeadline(counts: ReviewHeadlineCounts): { headline: 
   }
   return { headline, detail: parts.length > 0 ? parts.join("; ") : null };
 }
+
+/**
+ * The rows a confirm card shows (owner's decision of 5 Dec 2026): every item still waiting, and every item answered on
+ * this page, which stays where it was (with its answer chosen) so a mis-click can be corrected there. `order` is the
+ * keys in the order first shown; `kept` the items answered here, by key. Returns the rows and the order to keep. Pure.
+ */
+export function keepAnsweredItems(
+  order: string[],
+  waiting: ReviewItem[],
+  kept: Record<string, ReviewItem>,
+): { order: string[]; items: ReviewItem[] } {
+  const byKey = new Map(waiting.map((item) => [item.key, item]));
+  const keys = [...order, ...waiting.map((item) => item.key).filter((key) => !order.includes(key))];
+  const items: ReviewItem[] = [];
+  for (const key of keys) {
+    const item = byKey.get(key) ?? kept[key];
+    if (item) items.push(item);
+  }
+  return { order: items.map((item) => item.key), items };
+}
+
+/** Whether an answer typed in a box is worth saving now (on leaving the box or pressing Enter): something new. */
+export function shouldAutosave(draft: string, lastSaved: string | null): boolean {
+  const v = draft.trim();
+  return v !== "" && v !== (lastSaved ?? "").trim();
+}
+
+/** Whether the server lets an item answered on this page be answered again there (review.ts correctionEntry). */
+export function correctable(item: Pick<ReviewItem, "key" | "source" | "reason">): boolean {
+  return (
+    item.reason === "selfid_preference" ||
+    /^(fact|statement):[a-z_0-9]+$/.test(item.key)
+  );
+}

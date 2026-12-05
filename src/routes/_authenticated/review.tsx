@@ -234,7 +234,12 @@ function Review() {
     }
   }
 
-  const remaining = resolveQ.data?.last?.remaining ?? [];
+  // Owner's decisions of 5 Dec 2026: the employment history statements, the consents given at sign-up, how-heard and
+  // (with a date of birth on file) the age are answered for the person and changed in Profile, never asked here.
+  const unasked = new Set(
+    (standingQ.data?.questions ?? []).filter((q) => q.askable === false).map((q) => `standing:${q.key}`),
+  );
+  const remaining = (resolveQ.data?.last?.remaining ?? []).filter((item) => !unasked.has(item.ask));
   const needsResolve = needsAttentionResolveItems(remaining);
   const handlingResolve = handlingResolveItems(remaining);
 
@@ -249,7 +254,7 @@ function Review() {
         .sort((a, b) => b.frees - a.frees || b.blocks - a.blocks)
     : [];
 
-  const standingAll = standingQ.data?.questions ?? [];
+  const standingAll = (standingQ.data?.questions ?? []).filter((q) => q.askable !== false);
   const relatives = standingAll.find((q) => q.key === "relative_employers") ?? null;
   const standingOther = standingAll.filter((q) => q.key !== "relative_employers");
   const unansweredStanding = standingOther

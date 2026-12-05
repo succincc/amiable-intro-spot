@@ -6,13 +6,19 @@ import {
   FileText,
   ListChecks,
   Search,
+  ShieldCheck,
   SlidersHorizontal,
   UserRound,
+  UsersRound,
 } from "lucide-react";
 import type { ComponentType, ReactNode } from "react";
 
 import { PageHeader } from "@/components/mission-control/page-header";
 import { SettingsSection } from "@/components/mission-control/settings-controls";
+import {
+  EmploymentStatementsCard,
+  StandingDefaultsCard,
+} from "@/components/mission-control/employment-statements-card";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { getActivity } from "@/lib/journey.functions";
@@ -63,6 +69,14 @@ function ProfilePage() {
 
       <Group id="work" icon={BriefcaseBusiness} title="Work history">
         <SettingsSection name="work" />
+      </Group>
+
+      <Group id="employment-statements" icon={UsersRound} title="Employment history statements">
+        <EmploymentStatementsCard />
+      </Group>
+
+      <Group id="standing-answers" icon={ShieldCheck} title="Standing answers">
+        <StandingDefaultsCard />
       </Group>
 
       <Group id="answers" icon={ListChecks} title="Answers on file">

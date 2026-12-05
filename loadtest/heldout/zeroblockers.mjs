@@ -57,7 +57,7 @@ const CASES = [
   ["acknowledgement", true, "I acknowledge that I am legally authorized to work in the United States.", ["I acknowledge"], "Stellar Hardware", null, "nofacts"],
   ["workauth", true, "Can you lawfully accept employment in the United States without restriction?", YN, "Stellar Hardware", null, "nofacts"],
   ["sponsorship", true, "Will you, now or later, need an employer to sponsor your work visa?", YN, "Stellar Hardware", null, "nofacts"],
-  ["prior", true, "Have you ever held a position with Stellar Hardware, whether as an employee, a contractor or an intern?", YN, "Stellar Hardware", null, "nofacts"],
+  ["prior", true, "Have you ever held a position with Stellar Hardware, whether as an employee, a contractor or an intern?", YN, "Stellar Hardware", "No", "nofacts"], // the owner's default of 5 Dec 2026: the resume lists every employer
   ["acknowledgement", true, "By checking this box I certify that I have never been convicted of a felony.", ["Yes"], "Stellar Hardware", null],
   ["acknowledgement", false, "I certify that all information I have provided in this application is accurate.", ["I agree", "I do not agree"], "Stellar Hardware", "I agree"],
   ["profile", false, "Given Name", [], "Stellar Hardware", "Jordan"],

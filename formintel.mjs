@@ -40,6 +40,7 @@
  * Employer page content is data only: nothing here reads an instruction
  * from it. Pure: nothing printed, read or written but the country data.
  */
+import { standingDefault } from "./standingdefaults.mjs";
 import { factAsked } from "./legaltopic.mjs";
 import { questionKey } from "./normalize.mjs";
 import { citizenshipOnFile } from "./countries.mjs";
@@ -228,11 +229,17 @@ export function sourcePrefsFor(d, companyPrefs = []) {
   ];
 }
 
-/** "How did you hear about us?" answered from the posting's discovery: { answer, why } or null. Pure. */
-export function howHeardAnswer(lines = [], job = {}) {
-  const d = discoveryOf(job);
+/**
+ * "How did you hear about us?" answered from the posting's discovery: { answer, why } or null. `said`: a discovery
+ * read from the person's standing answer how_heard (standing.mjs howHeardDiscovery), used only where the posting's
+ * record does not say. Pure.
+ */
+export function howHeardAnswer(lines = [], job = {}, said = null) {
+  const d = discoveryOf(job) ?? said;
   if (!d) return null;
-  const why = `how the posting was found, from its record (${d.kind === "company" ? "the employer's own careers site or hiring system" : d.name ? `the job board ${d.name}` : "a job board"})`;
+  const why = d.from === "standing"
+    ? `the person's standing answer how to say it (how_heard; "Company website" by ApplyNow's default), the posting's record not saying how it was found`
+    : `how the posting was found, from its record (${d.kind === "company" ? "the employer's own careers site or hiring system" : d.name ? `the job board ${d.name}` : "a job board"})`;
   const ls = (lines ?? []).map((o) => String(o ?? "").trim()).filter(Boolean);
   if (!ls.length) return { answer: howHeardWant(d), why };
   const company = [
@@ -520,9 +527,13 @@ export function termsAuthorized(p = {}, label = "", text = "") {
   if (APPLYING_KINDS.has(kind)) return { ok: true, kind, key: null, basis: "within applying: the person's authorization to apply covers what a submission requires", evidence };
   const key = termsStandingKey(kind);
   if (!key) return { ok: false, kind, key: null, basis: "beyond applying: the person's own decision, each time", evidence };
-  const e = p?.standing_answers?.[key];
-  const ok = !!e && typeof e === "object" && /^yes$/i.test(String(e.value ?? "").trim()) && Number.isFinite(Date.parse(String(e.at ?? "")));
-  return { ok, kind, key, basis: ok ? "the person's dated standing authorization" : "beyond applying: asked once as a standing question", evidence };
+  // The person's own dated answer; where they gave none, the owner's default of 5 Dec 2026 (standingdefaults.mjs: Yes,
+  // disclosed where the member asks for an account, changeable in Profile). A "No" of theirs always wins.
+  const raw = p?.standing_answers?.[key];
+  const given = raw && typeof raw === "object" && String(raw.value ?? "").trim() && Number.isFinite(Date.parse(String(raw.at ?? ""))) ? raw : null;
+  const e = given ?? standingDefault(key, p);
+  const ok = !!e && /^(yes|y|true)$/i.test(String(e.value ?? "").trim()) && Number.isFinite(Date.parse(String(e.at ?? "")));
+  return { ok, kind, key, basis: ok ? (given ? "the person's dated standing authorization" : "the standing authorization every member gives at sign-up (ApplyNow's default; changeable in Profile)") : "beyond applying: asked once as a standing question", evidence };
 }
 
 // ---------------------------------------------------------------------------

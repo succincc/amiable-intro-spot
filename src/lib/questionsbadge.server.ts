@@ -41,7 +41,7 @@ export function actionableKeys(input: {
   workAuth: { authorized: "Yes" | "No" | null; sponsorship: "Yes" | "No" | null } | null;
   availabilityConfirmedAt: string | null | undefined;
   availabilityRead: boolean;
-  standing: Array<{ key: string; value: unknown }> | null;
+  standing: Array<{ key: string; value: unknown; askable?: boolean }> | null;
   reviewEntries: Array<{ key: string; source: string }> | null;
   remaining: Array<{ ask: string; layer?: string; answeredSincePass?: boolean }> | null;
 }): string[] {
@@ -51,15 +51,20 @@ export function actionableKeys(input: {
     if (input.workAuth.sponsorship === null) keys.add("fact:needs_sponsorship");
   }
   if (input.availabilityRead && !input.availabilityConfirmedAt) keys.add("availability:profile");
+  // Owner's decisions of 5 Dec 2026: a standing answer the owner's default gives, or the age with a date of birth on
+  // file, is never asked (readStanding's `askable`), so it is never counted.
+  const unasked = new Set((input.standing ?? []).filter((q) => q.askable === false).map((q) => `standing:${q.key}`));
   for (const q of input.standing ?? []) {
     const v = q.value;
+    if (q.askable === false) continue;
     if (v === null || v === undefined || String(v).trim() === "") keys.add(`standing:${q.key}`);
   }
   for (const e of input.reviewEntries ?? [])
     if ((e.source === "fact" || e.source === "statement") && e.key !== "statement:relatives")
       keys.add(e.key);
   for (const r of input.remaining ?? [])
-    if ((r.layer ?? "yours") === "yours" && r.answeredSincePass !== true && r.ask) keys.add(r.ask);
+    if ((r.layer ?? "yours") === "yours" && r.answeredSincePass !== true && r.ask && !unasked.has(r.ask))
+      keys.add(r.ask);
   return [...keys].sort();
 }
 

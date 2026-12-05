@@ -15,6 +15,7 @@
 import { FACT_DEFAULTS, STATEMENTS } from "./factgate.mjs";
 import { STANDING } from "./standing.mjs";
 import { whatIf } from "./qzero.mjs";
+import { historyWithExceptions } from "./history.mjs";
 
 export const ONE_TIME = /^(statement|fact|standing|selfid|profile|availability):[a-z_0-9]+$/;
 
@@ -82,7 +83,9 @@ export function foundation(remaining = [], order = [], o = {}) {
   {
     const rc = one.find((e) => e.ask === "statement:resume_complete");
     const own = o.ctx?.profile?.standing_answers?.unlisted_employers;
-    if (rc && o.ctx?.profile?.statements?.resume_complete !== "Yes" && !String(own?.value ?? "").trim() && !one.some((e) => e.ask === "standing:unlisted_employers"))
+    // Owner's decision of 5 Dec 2026: "none" is assumed until the person says otherwise (history.mjs), so it is offered
+    // only where neither their answer nor the default confirms the history.
+    if (rc && o.ctx?.profile?.statements?.resume_complete !== "Yes" && !String(own?.value ?? "").trim() && !historyWithExceptions(o.ctx?.profile ?? {}) && !one.some((e) => e.ask === "standing:unlisted_employers"))
       one.unshift({ ...rc, ask: "standing:unlisted_employers" });
   }
   let tryLeft = one.filter((e) => hypothesisFor(e.ask) && !answeredAlready(e.ask, o.ctx)).length;

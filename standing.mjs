@@ -7,7 +7,9 @@
  * it (provenance "preference"), in `profile.standing_answers` (migration
  * 20261203130000): { key: { value, at } }. A key with no entry is no
  * answer: nothing here is ever assumed, and nothing is changed for the
- * person. Work availability (days, shifts, hours, weekends, overtime,
+ * person, except the answers the owner set a default for
+ * (standingdefaults.mjs STANDING_DEFAULTS; read only through
+ * standingWithDefaults, never written). Work availability (days, shifts, hours, weekends, overtime,
  * travel) is the person's confirmed availability profile
  * (availprofile.mjs, `profile.work_availability`); relocation, earliest
  * start, work authorization, sponsorship and age are the profile's own
@@ -34,7 +36,8 @@
 import { questionKey } from "./normalize.mjs";
 import { fitAnswer } from "./options.mjs";
 import { isCompound } from "./screening.mjs";
-import { ageThreshold, termsKind } from "./formintel.mjs";
+import { ageThreshold, termsKind, discoveryOf } from "./formintel.mjs";
+import { STANDING_DEFAULTS, standingDefault } from "./standingdefaults.mjs";
 
 /** What a follow-up or a history question starts with: never a standing answer. */
 const FOLLOW_UP = /^(if (yes|so|no|applicable|not|you answered|other)\b|please (explain|describe|list|provide)|explain|describe|list\b|provide\b|which\b|what\b(?! is the (heaviest|most))|when\b|where\b|why\b)/;
@@ -187,6 +190,42 @@ export function standingOf(profile = {}) {
   return out;
 }
 
+// The owner's defaults (owner's decisions of 5 Dec 2026): standingdefaults.mjs, which formintel.mjs reads too.
+export { STANDING_DEFAULT_AT, STANDING_DEFAULTS, standingDefault, DOB_DERIVED_KEYS } from "./standingdefaults.mjs";
+
+/** Whether a key's answer is the owner's default (the person gave none of their own). Pure. */
+export function standingAssumed(profile = {}, key = "") {
+  return !standingOf(profile)[key] && Boolean(standingDefault(key, profile));
+}
+
+/**
+ * How the person wants "How did you hear about this job?" said (standing answer how_heard, "Company website" by the
+ * owner's default), as a discovery formintel.mjs reads ({ kind: "company" | "board", name, from: "standing" }), for a
+ * posting whose own record does not say how it was found; null where their words are neither (standingAnswer reads
+ * those as written). Pure.
+ */
+export function howHeardDiscovery(profile = {}) {
+  const e = standingWithDefaults(profile).how_heard;
+  if (!e) return null;
+  const k = questionKey(e.value);
+  if (/^(the )?(company|employer|corporate|careers?|our)('?s)? ?(career|careers|jobs?)? ?(web ?site|site|page|portal)$|^(web ?site|company|employer|careers?)$/.test(k)) return { kind: "company", name: "Company website", from: "standing" };
+  const board = discoveryOf({ source: k.replace(/\s+/g, "") });
+  if (board?.kind === "board") return { ...board, from: "standing" };
+  if (/^(an? |other |online )?(job (board|site|search( engine| site)?)s?|online job (board|site)s?)$/.test(k)) return { kind: "board", name: null, from: "standing" };
+  return null;
+}
+
+/** standingOf, with the owner's defaults where the person gave no answer of their own. Pure. */
+export function standingWithDefaults(profile = {}) {
+  const own = standingOf(profile);
+  for (const key of Object.keys(STANDING_DEFAULTS)) {
+    if (own[key]) continue;
+    const d = standingDefault(key, profile);
+    if (d) own[key] = d;
+  }
+  return own;
+}
+
 /** The question as read for a standing answer: the offer it is conditional on taken off. */
 export function standingKey(question, company = "") {
   return questionKey(question, company).replace(UPON, "").trim();
@@ -220,7 +259,8 @@ export function standingNegated(question, company = "") {
 export function standingAnswer(question, options = [], profile = {}, company = "") {
   const keys = standingAsked(question, company);
   if (!keys.length) return null;
-  const own = standingOf(profile);
+  // The owner's defaults (standingdefaults.mjs) where the person gave no answer of their own.
+  const own = standingWithDefaults(profile);
   if (!keys.every((k) => own[k])) return null;
   const lines = (options ?? []).map((o) => String(o?.text ?? o ?? "").trim()).filter(Boolean);
   const neg = standingNegated(question, company);
@@ -247,10 +287,12 @@ export function standingAnswer(question, options = [], profile = {}, company = "
   if (new Set(answers).size !== 1) return null;
   const answer = answers[0];
   const at = keys.map((id) => own[id].at).sort()[0];
-  const rule = `the person's standing answer (${keys.join(", ")}), authorized ${at.slice(0, 10)}`;
+  const rule = keys.some((id) => own[id].assumed)
+    ? `ApplyNow's standing default (${keys.join(", ")}), agreed for every member at sign-up until they change it in Profile`
+    : `the person's standing answer (${keys.join(", ")}), authorized ${at.slice(0, 10)}`;
   if (!lines.length) return { answer, pick: null, keys, class: "preference", at, rule, negated: neg };
   let pick = null;
-  if (STANDING[keys[0]].kind === "ack") pick = lines.find((o) => /^(yes|i (agree|certify|acknowledge|confirm|attest)|agree|i do|true|accept)\b/i.test(o) && !/\bnot\b|\bdisagree\b/i.test(o)) ?? null;
+  if (STANDING[keys[0]].kind === "ack") pick = lines.find((o) => /^(yes|i (agree|certify|acknowledge|confirm|attest|consent|accept|authori[sz]e)|agree|i do|true|accept|consent)\b/i.test(o) && !/\bnot\b|\bdisagree\b|\bdon ?t\b/i.test(o)) ?? null;
   else if (STANDING[keys[0]].kind === "text") pick = fitAnswer(answer, lines, question) ?? howHeardLine(answer, lines);
   else pick = fitAnswer(answer, lines, question);
   // "Yes, I consent" / "No, I do not consent": the one line that starts with the answer.

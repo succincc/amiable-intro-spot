@@ -14,11 +14,14 @@
  * "Yes" where any needed list names the employer; "No" only where every needed list says "none" for it; otherwise
  * (a list not given, "unsure", a past friendship, the employer's group with a list kept) the person's, per employer.
  * Never a government official, a board member, a business partner, a client, a vendor or a financial interest (a
- * conflict of interest: theirs). A question asking who or how (names, details) is settled only by a "No". Pure.
+ * conflict of interest: theirs). A question asking who or how (names, details) is settled only by a "No".
+ * Owner's decision of 5 Dec 2026 (standing.mjs STANDING_DEFAULTS): a list the person never gave reads "unsure", so the
+ * question is theirs for that employer (or the form's own "not sure" line, where the applier's rules take one); it is
+ * never asked as the list itself any more. Pure.
  */
 import { questionKey } from "./normalize.mjs";
 import { affiliationsOf, relativeAt, AFFILIATIONS_KEY } from "./affiliations.mjs";
-import { standingOf } from "./standing.mjs";
+import { standingWithDefaults } from "./standing.mjs";
 
 export const FORMER_KEY = "relative_former_employers";
 export const CONTACTS_KEY = "contact_employers";
@@ -63,7 +66,7 @@ export function relationScope(question, company = "") {
 export function scopedRelationAnswer(question, company = "", p = {}, same = (a, b) => String(a).toLowerCase() === String(b).toLowerCase(), near = undefined) {
   const sc = relationScope(question, company);
   if (!sc) return undefined;
-  const own = standingOf(p);
+  const own = standingWithDefaults(p);
   const lists = sc.keys.map((key) => [key, affiliationsOf(own[key]?.value)]);
   if (lists.some(([, a]) => !a)) return null;
   const each = lists.map(([key, a]) => [key, a, relativeAt(company, a, same, near)]);
@@ -75,10 +78,11 @@ export function scopedRelationAnswer(question, company = "", p = {}, same = (a, 
   return { answer: "No", why: `the person said they know of nobody at an employer they did not list (${sc.keys.join(", ")})` };
 }
 
-/** The standing list a scoped question still needs (the first not given), for the one item to ask; null otherwise. */
+/** The standing list a scoped question still needs (the first not readable), for the one item to ask; null otherwise
+ *  (with the owner's defaults, only a list the person wrote that does not read). */
 export function scopedRelationNeeds(question, company = "", p = {}) {
   const sc = relationScope(question, company);
   if (!sc) return null;
-  const own = standingOf(p);
+  const own = standingWithDefaults(p);
   return sc.keys.find((key) => !affiliationsOf(own[key]?.value)) ?? null;
 }

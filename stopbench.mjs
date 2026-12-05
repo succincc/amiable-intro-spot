@@ -52,7 +52,9 @@ export function heldOut() {
   const out = [];
   const ap = read("./loadtest/answer-path.json");
   for (const e of ap.deduce ?? []) {
-    out.push({ set: "answer-path deduce", q: e.q, company: e.company ?? "", want: e.answer ?? null, ctx: { profile: { resume_text: e.resume ?? "", citizenship: e.citizenship ?? "", statements: e.statements ?? {} }, at: { resume_complete: e.at ?? null }, waiting: [], wordings: [], model: false } });
+    // An example's own standing answers ("standing"), as the person gave them; without, the owner's defaults (standing.mjs).
+    const standing_answers = Object.fromEntries(Object.entries(e.standing ?? {}).map(([k, v]) => [k, { value: v, at: "2026-12-03T00:00:00Z" }]));
+    out.push({ set: "answer-path deduce", q: e.q, company: e.company ?? "", want: e.answer ?? null, ctx: { profile: { resume_text: e.resume ?? "", citizenship: e.citizenship ?? "", statements: e.statements ?? {}, standing_answers }, at: { resume_complete: e.at ?? null }, waiting: [], wordings: [], model: false } });
   }
   const oc = read("./loadtest/option-corpus.json");
   for (const c of oc.cases ?? []) {

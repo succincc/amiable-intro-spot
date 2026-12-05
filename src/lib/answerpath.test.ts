@@ -21,6 +21,7 @@ type Ex = {
     resume: string;
     citizenship?: string;
     statements: Record<string, string>;
+    standing?: Record<string, string>;
     at: string | null;
     answer: string | null;
   }>;
@@ -56,13 +57,22 @@ describe("the answer path, the panel's copy against the engine's", () => {
   });
   it("settles a wording by the person's statement exactly where the engine answers it No", () => {
     for (const e of ex.deduce) {
-      const p = { citizenship: e.citizenship ?? "" };
+      // An example's own standing answers; without, the owner's defaults of 5 Dec 2026 on both sides.
+      const standing_answers = Object.fromEntries(
+        Object.entries(e.standing ?? {}).map(([k, v]) => [k, { value: v, at: "2026-12-03T00:00:00Z" }]),
+      );
+      const p = { citizenship: e.citizenship ?? "", resume_text: e.resume, standing_answers };
       const st = A.moreStatementFor(e.q, e.company, p);
       if (!st) continue;
-      const settles = A.moreSettles(st, e.q, e.company, e.statements[st], e.resume, e.at);
+      // The record as deduce reads it: the history (the person's or the default) stands for resume_complete.
+      const h = Q.withHistory(p, e.statements, e.at ? { resume_complete: e.at } : {});
+      const settles =
+        st === "relatives"
+          ? Q.relativesSettled(p, e.statements)
+          : A.moreSettles(st, e.q, e.company, h.statements[st], h.profile?.["resume_text"], h.statementTimes[st]);
       const got = engine.deduce(
         e.q,
-        { posting_company: e.company, resume_text: e.resume, citizenship: e.citizenship ?? "", statements: e.statements },
+        { posting_company: e.company, resume_text: e.resume, citizenship: e.citizenship ?? "", statements: e.statements, standing_answers },
         [],
         { resume_complete: e.at },
       );
@@ -90,17 +100,33 @@ describe("the review asks one item for every wording and employer one answer set
     job("3", "Gamma Freight", "Have you ever worked for Gamma Freight?", "Do you have relatives working at Gamma Freight?"),
     job("4", "Delta Corp", "Do you have a family member who currently works for Delta Corp?", "Are you a citizen of Cuba, Iran, North Korea or Syria?"),
   ];
-  const profile = { resume_text: "EXPERIENCE\nCashier | Echo Retail | 2021 - Present\n", citizenship: "United States" };
+  const profile0 = { resume_text: "EXPERIENCE\nCashier | Echo Retail | 2021 - Present\n", citizenship: "United States" };
+  // A person not sure their resume lists every employer: the owner's default of 5 Dec 2026 ("none") does not stand.
+  const profile = { ...profile0, standing_answers: { unlisted_employers: { value: "unsure", at: "2026-12-03T00:00:00Z" } } };
+  const relativesKeys = [
+    "do you have relatives working at this employer @gamma freight",
+    "do you have a family member who currently works for this employer @delta",
+  ];
   it("one statement each, however many employers and wordings", () => {
     const q = Q.buildQuestionnaire({ jobs, answers: [], profile });
     const keys = q.groups.map((g) => [g.key, g.blocks]);
     expect(keys).toContainEqual(["statement:resume_complete", 3]);
-    expect(keys).toContainEqual(["statement:relatives", 2]);
     expect(keys).toContainEqual(["statement:other_citizenship", 1]);
-    expect(q.groups.length).toBe(3);
+    // A relative here is each employer's own question ("unsure" by the owner's default), never the statement.
+    expect(keys.filter(([k]) => k === "statement:relatives")).toEqual([]);
+    expect(q.groups.map((g) => g.key).filter((k) => relativesKeys.includes(k)).sort()).toEqual([...relativesKeys].sort());
+    expect(q.groups.length).toBe(4);
     expect(q.groups.find((g) => g.key === "statement:resume_complete")?.question).toBe(
       Q.STATEMENT_LABELS["resume_complete"],
     );
+  });
+  it("with nothing said, the owner's defaults: no prior-employment question waits, and the relatives questions are each employer's", () => {
+    const q = Q.buildQuestionnaire({ jobs, answers: [], profile: profile0 });
+    expect(q.groups.map((g) => g.key).sort()).toEqual([...relativesKeys, "statement:other_citizenship"].sort());
+    for (const j of jobs.slice(0, 2)) expect(engine.planPosting(j, { profile: profile0 }).answerable).toBe(true);
+    expect(engine.planPosting(jobs[2], { profile: profile0 }).asks).toEqual([
+      "q:do you have relatives working at this employer @gamma freight",
+    ]);
   });
   it("and every posting goes once the statements are answered the way that settles, the larger company only after the widened wording", () => {
     const before = Q.buildQuestionnaire({
@@ -126,10 +152,11 @@ describe("the review asks one item for every wording and employer one answer set
   it("the review offers the answer path's statements only while a posting waits on one", () => {
     const r = R.buildReview({ profile, jobs, answers: [], marks: [], employers: [] });
     const st = r.entries.filter((e) => e.source === "statement").map((e) => [e.key, e.blocks]);
-    expect(st).toContainEqual(["statement:relatives", 2]);
+    // The relatives statement is never offered: "unsure" by the owner's default, each employer's question instead.
+    expect(st.some(([k]) => k === "statement:relatives")).toBe(false);
     expect(st).toContainEqual(["statement:other_citizenship", 1]);
     const none = R.buildReview({ profile, jobs: jobs.slice(0, 2), answers: [], marks: [], employers: [] });
-    expect(none.entries.some((e) => e.key === "statement:relatives")).toBe(false);
+    expect(none.entries.some((e) => e.key === "statement:other_citizenship")).toBe(false);
     const said = R.buildReview({
       profile,
       jobs,
@@ -154,7 +181,13 @@ describe("a stop the note kept only the start of, and Workday's box id", () => {
   // 60 characters: the note's own cut.
   const stem = "Are you a former employee (including as a co-op/intern but n";
   const jobs = [cutJob("a", "Delta Corp", stem), cutJob("b", "Echo Co", "candidateispreviousworker")];
-  const profile = { resume_text: "EXPERIENCE\nCashier | Gamma Retail | 2021 - Present\n" };
+  const profile0 = { resume_text: "EXPERIENCE\nCashier | Gamma Retail | 2021 - Present\n" };
+  // Not sure of the complete history (the owner's default otherwise settles both, below).
+  const profile = { ...profile0, standing_answers: { unlisted_employers: { value: "unsure", at: "2026-12-03T00:00:00Z" } } };
+  it("with nothing said, the owner's default settles both, in the panel and the engine alike", () => {
+    expect(Q.buildQuestionnaire({ jobs, answers: [], profile: profile0 }).groups).toEqual([]);
+    for (const j of jobs) expect(engine.planPosting(j, { profile: profile0 }).answerable).toBe(true);
+  });
   it("is asked as the statement, once, and settled by it as the engine offers it again", () => {
     expect(stem.length).toBe(60);
     const q = Q.buildQuestionnaire({ jobs, answers: [], profile });

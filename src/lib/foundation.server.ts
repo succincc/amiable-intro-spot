@@ -11,7 +11,8 @@
 
 import { answeredAt } from "@/lib/resolveall.server";
 import { SELFID } from "@/lib/selfid";
-import { STANDING } from "@/lib/standing";
+import { confirmedHistory } from "@/lib/questionnaire";
+import { STANDING, type StandingKey, standingAskable } from "@/lib/standing";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Db = any;
@@ -90,38 +91,32 @@ export function foundationItems(
  * Question Zero 2.0: the facts every member confirms once (each settles a family of questions on every employer's
  * form): listed for a new member before any pass, and for everyone until given. Labels are the person's.
  */
+// Owner's decision of 5 Dec 2026: the employment history statements (the employers not on the resume, where relatives
+// and contacts work, and so whether the resume lists every employer) are assumed for every member ("none", "unsure")
+// and are no longer asked here; they are shown, and changed, in Profile (standing.ts STANDING_DEFAULTS).
 export const UNIVERSAL_FOUNDATION: { ask: string; label: string }[] = [
-  {
-    ask: "standing:unlisted_employers",
-    label:
-      'Your resume plus the employers you list here are every employer you have ever worked for. List each employer that is NOT on your resume, or say "none" (your resume lists them all), or "unsure".',
-  },
-  {
-    ask: "statement:resume_complete",
-    label:
-      "Does your work history list every employer you have ever worked for (as an employee, contractor, consultant, temporary or contingent worker, or intern), up to today?",
-  },
-  {
-    ask: "standing:relative_employers",
-    label:
-      "Where does a relative or a member of your household work now, as far as you know? (a list, or none, or unsure)",
-  },
-  {
-    ask: "standing:relative_former_employers",
-    label:
-      "Where did a relative or a member of your household work in the past, as far as you know? (a list, or none, or unsure)",
-  },
-  {
-    ask: "standing:contact_employers",
-    label:
-      "Where do your friends or personal or professional contacts work now, as far as you know? (a list, or none, or unsure)",
-  },
   {
     ask: "profile:date_of_birth",
     label:
       "Your date of birth (optional; kept private; never typed into a form: used only to answer age questions yes or no, or by age range)",
   },
 ];
+
+/**
+ * Whether an item is asked at all (owner's decisions of 5 Dec 2026): never a standing answer the owner's default gives
+ * (standing.ts STANDING_DEFAULTS), nor the age while a date of birth is on file, nor the complete-history statement or
+ * the relatives statement where the history and the relatives are read from the person's answers or the defaults. Pure.
+ */
+export function foundationAsked(
+  ask: string,
+  { dobOnFile = false, historySettled = true }: { dobOnFile?: boolean; historySettled?: boolean } = {},
+): boolean {
+  const [kind, key = ""] = ask.split(":");
+  if (kind === "standing") return standingAskable(key as StandingKey, { dobOnFile });
+  if (ask === "statement:relatives") return false;
+  if (ask === "statement:resume_complete") return !historySettled;
+  return true;
+}
 
 /** Whether this panel has a working save for an ask: a standing key it knows, a self-identification category it
  *  knows; every other kind (statement, fact, profile, availability) is saved by its own known path. */
@@ -165,22 +160,44 @@ export async function readFoundation(db: Db): Promise<FoundationState> {
   const newest = rows[0];
   const answered = await answeredAt(db).catch(() => new Map<string, number>());
   let dobOnFile = false;
+  // Unread, the owner's default stands (most members said nothing): the history is taken as settled.
+  let historySettled = true;
   try {
-    const { data: prof } = await db.from("profile").select("date_of_birth").limit(1).maybeSingle();
-    dobOnFile = Boolean(
-      String((prof as { date_of_birth?: unknown } | null)?.date_of_birth ?? "").trim(),
-    );
+    const { data: prof } = await db
+      .from("profile")
+      .select("date_of_birth, standing_answers")
+      .limit(1)
+      .maybeSingle();
+    const row = (prof ?? null) as { date_of_birth?: unknown; standing_answers?: unknown } | null;
+    dobOnFile = Boolean(String(row?.date_of_birth ?? "").trim());
+    const { data: marks } = await db
+      .from("review_marks")
+      .select("item, state, value")
+      .eq("item", "statement:resume_complete")
+      .eq("state", "confirmed")
+      .limit(1);
+    const said = String((marks as { value?: unknown }[] | null)?.[0]?.value ?? "").trim();
+    const statements: Record<string, string> = /^y/i.test(said)
+      ? { resume_complete: "Yes" }
+      : /^n/i.test(said)
+        ? { resume_complete: "No" }
+        : {};
+    historySettled = confirmedHistory({ standing_answers: row?.standing_answers ?? null }, statements) !== null;
   } catch {
     dobOnFile = false;
   }
-  if (!newest) return { ready: true, at: null, items: withUniversal([], answered, dobOnFile) };
+  const asked = (items: FoundationItem[]) =>
+    items.filter((i) => foundationAsked(i.ask, { dobOnFile, historySettled }));
+  if (!newest) return { ready: true, at: null, items: asked(withUniversal([], answered, dobOnFile)) };
   return {
     ready: true,
     at: String(newest.at),
-    items: withUniversal(
-      foundationItems(newest.detail?.foundation, answered, String(newest.at)),
-      answered,
-      dobOnFile,
+    items: asked(
+      withUniversal(
+        foundationItems(newest.detail?.foundation, answered, String(newest.at)),
+        answered,
+        dobOnFile,
+      ),
     ),
   };
 }

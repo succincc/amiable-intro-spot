@@ -1,5 +1,5 @@
 {
- "about": "One list of examples for the answer path (answerpath.mjs, the engine; src/lib/answerpath.ts, the panel's review), held to it by unit.mjs and src/lib/answerpath.test.ts. Made-up employers and people only. prior: what a prior-employment question asks (null where it is not one read with certainty: a follow-up, another organisation, a time limit, a competitor). relatives: whether a question asks if a relative works for this employer. citizenship: the countries a question lists (null where it is not one read whole). deduce: what the record answers, from the work history and the person's statements, and null where the person is asked.",
+ "about": "One list of examples for the answer path (answerpath.mjs, the engine; src/lib/answerpath.ts, the panel's review), held to it by unit.mjs and src/lib/answerpath.test.ts. Made-up employers and people only. prior: what a prior-employment question asks (null where it is not one read with certainty: a follow-up, another organisation, a time limit, a competitor). relatives: whether a question asks if a relative works for this employer. citizenship: the countries a question lists (null where it is not one read whole). deduce: what the record answers, from the work history and the person's statements, and null where the person is asked. deduce: \"standing\" holds an example's own standing answers (as { key: value }); an example without one has the owner's defaults of 5 Dec 2026 (standing.mjs STANDING_DEFAULTS: the resume lists every employer, \"none\", from GROUP_WORDING_AT, unless resume_complete is \"No\"; relatives and contacts \"unsure\"), so the last six are the six above them marked \"unsure\" with nothing said.",
  "prior": [
   {
    "q": "Have you ever been employed by Acme Parts or any of its companies?",
@@ -444,7 +444,10 @@
    "resume": "EXPERIENCE\nSales Associate, Acme Parts   Jan 2019 - Mar 2021\n",
    "statements": {},
    "at": null,
-   "answer": null
+   "answer": null,
+   "standing": {
+    "unlisted_employers": "unsure"
+   }
   },
   {
    "q": "Are you currently employed by Acme Parts?",
@@ -462,7 +465,10 @@
    "resume": "EXPERIENCE\nCashier | Gamma Retail | 2021 - Present\n",
    "statements": {},
    "at": null,
-   "answer": null
+   "answer": null,
+   "standing": {
+    "unlisted_employers": "unsure"
+   }
   },
   {
    "q": "Have you ever worked for Delta Corp?",
@@ -482,7 +488,10 @@
     "resume_complete": "Yes"
    },
    "at": "2026-11-29T00:00:00Z",
-   "answer": null
+   "answer": null,
+   "standing": {
+    "unlisted_employers": "unsure"
+   }
   },
   {
    "q": "Have you ever been employed by Delta Corp or any of its companies?",
@@ -765,7 +774,10 @@
    "resume": "EXPERIENCE\nCashier | Gamma Retail | 2021 - Present\n",
    "statements": {},
    "at": null,
-   "answer": null
+   "answer": null,
+   "standing": {
+    "unlisted_employers": "unsure"
+   }
   },
   {
    "q": "Are you currently or have you ever been employed by a competitor of Acme Parts?",
@@ -795,7 +807,10 @@
     "resume_complete": "Yes"
    },
    "at": "2026-11-29T00:00:00Z",
-   "answer": null
+   "answer": null,
+   "standing": {
+    "unlisted_employers": "unsure"
+   }
   },
   {
    "q": "Have you ever been employed with any of the Acme Parts Family of Companies?",
@@ -803,7 +818,10 @@
    "resume": "EXPERIENCE\nCashier | Gamma Retail | 2021 - Present\n",
    "statements": {},
    "at": null,
-   "answer": null
+   "answer": null,
+   "standing": {
+    "unlisted_employers": "unsure"
+   }
   },
   {
    "q": "Have you ever been employed with any of the Acme Parts Family of Companies?",
@@ -840,6 +858,58 @@
    "statements": {},
    "at": null,
    "answer": "Yes"
+  },
+  {
+   "q": "Are you currently employed by Acme Parts?",
+   "company": "Acme Parts",
+   "resume": "EXPERIENCE\nSales Associate, Acme Parts   Jan 2019 - Mar 2021\n",
+   "statements": {},
+   "at": null,
+   "answer": "No"
+  },
+  {
+   "q": "Have you ever worked for Delta Corp?",
+   "company": "Delta Corp",
+   "resume": "EXPERIENCE\nCashier | Gamma Retail | 2021 - Present\n",
+   "statements": {},
+   "at": null,
+   "answer": "No"
+  },
+  {
+   "q": "Have you ever been employed by Delta Corp or any of its companies?",
+   "company": "Delta Corp",
+   "resume": "EXPERIENCE\nCashier | Gamma Retail | 2021 - Present\n",
+   "statements": {
+    "resume_complete": "Yes"
+   },
+   "at": "2026-11-29T00:00:00Z",
+   "answer": "No"
+  },
+  {
+   "q": "Are you currently or have you ever been employed by Acme Parts?",
+   "company": "Acme Parts",
+   "resume": "EXPERIENCE\nCashier | Gamma Retail | 2021 - Present\n",
+   "statements": {},
+   "at": null,
+   "answer": "No"
+  },
+  {
+   "q": "Have you ever been employed with any of the Acme Parts Family of Companies?",
+   "company": "Acme Parts",
+   "resume": "EXPERIENCE\nCashier | Gamma Retail | 2021 - Present\n",
+   "statements": {
+    "resume_complete": "Yes"
+   },
+   "at": "2026-11-29T00:00:00Z",
+   "answer": "No"
+  },
+  {
+   "q": "Have you ever been employed with any of the Acme Parts Family of Companies?",
+   "company": "Acme Parts",
+   "resume": "EXPERIENCE\nCashier | Gamma Retail | 2021 - Present\n",
+   "statements": {},
+   "at": null,
+   "answer": "No"
   }
  ],
  "licences": [

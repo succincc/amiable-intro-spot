@@ -27,6 +27,7 @@ import { ownerOf } from "@/lib/sessionowner";
 import { SELFID, SELFID_ASK, SELFID_DECLINE, SELFID_ITEM, selfIdSave, type SelfIdCategory } from "@/lib/selfid";
 import {
   buildReview,
+  correctionEntry,
   FACTS,
   REVIEW_WRITABLE,
   reviewValue,
@@ -370,6 +371,10 @@ export async function saveReviewItem(
         options: [SELFID_DECLINE, SELFID_ASK, ...SELFID[cat].choices],
       } as unknown as ReviewEntry;
   }
+  // A fact or statement answered a moment ago on the same page: the other answer may still be chosen (a confirm card
+  // stays after a click; owner's decision of 5 Dec 2026). Saved exactly as the first answer was.
+  if (!item && !data.skip && /^(fact|statement):[a-z_0-9]+$/.test(data.key))
+    item = correctionEntry(data.key, await loadProfile(supabase)) ?? undefined;
   if (!item) return { ok: false, message: "That is no longer waiting for you." };
   if (data.skip) {
     if (!item.skippable)
