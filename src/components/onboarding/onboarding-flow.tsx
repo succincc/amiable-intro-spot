@@ -7,6 +7,7 @@ import { CheckCircle2, ChevronLeft, Loader2 } from "lucide-react";
 import { FLOW_KEY, LATER_KEY } from "./flow-keys";
 import { AddressFields } from "./address-fields";
 import { PayFields } from "./pay-fields";
+import { AssessAutoChoice } from "./assess-auto-choice";
 import { ConsentAllChoice } from "./consent-all-choice";
 import { WorkStyleChoice } from "./work-style-choice";
 import { OutreachChoice } from "./outreach-choice";
@@ -822,6 +823,7 @@ function StepBody({
             </Label>
           </div>
           <ConsentAllChoice className={`p-4 ${GLASS}`} />
+          <AssessAutoChoice className={`p-4 ${GLASS}`} />
           <WorkStyleChoice className={`p-4 ${GLASS}`} />
         </div>
       );

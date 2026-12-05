@@ -15,7 +15,7 @@ import { personalKindsFor, SET_ASIDE, SET_ASIDE_WHY } from "./assesspolicy";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- a supabase client or forUser's scoped proxy
 type Db = any;
-type Profile = { assess_delegate?: unknown } | null | undefined;
+type Profile = { assess_delegate?: unknown; standing_answers?: unknown } | null | undefined;
 
 export async function setAsidePass(
   db: Db,

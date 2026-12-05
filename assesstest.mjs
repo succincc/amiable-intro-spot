@@ -363,8 +363,17 @@ try {
     const db3 = fakeDb({ assessments: [row("written2", "/t/written", { test_kind: "written_questions" })], jobs: [] });
     const ctx3 = await browser.newContext();
     const before3 = POSTS.length;
-    await runLane({ db: db3, context: ctx3, mode: "on", limit: 5, profile: { ...PROFILE, assess_delegate: undefined }, resume: RESUME, answer: model });
-    check(POSTS.length === before3 && db3.A.get("written2").executor_reason === "member_not_authorized", `without the member's consent nothing is done for them (${db3.A.get("written2").executor_reason})`);
+    await runLane({ db: db3, context: ctx3, mode: "on", limit: 5, profile: { ...PROFILE, assess_delegate: undefined, standing_answers: { assess_auto: { value: "No", at: "2026-12-05T12:00:00Z" } } }, resume: RESUME, answer: model });
+    check(POSTS.length === before3 && db3.A.get("written2").executor_reason === "member_not_authorized", `with "Complete assessments for me" switched off, nothing is done for them (${db3.A.get("written2").executor_reason})`);
+    // On by default: a member who never touched the switch has it done for them.
+    {
+      const db8 = fakeDb({ assessments: [row("written3", "/t/written", { test_kind: "written_questions" })], jobs: [] });
+      const ctx8 = await browser.newContext();
+      const b8 = POSTS.length;
+      await runLane({ db: db8, context: ctx8, mode: "on", limit: 5, profile: { ...PROFILE, assess_delegate: undefined }, resume: RESUME, answer: model });
+      check(POSTS.slice(b8).filter((x) => x.path === "/t/written").length === 1 && db8.A.get("written3").status === "completed", `on by default: completed for a member who never touched the switch (${db8.A.get("written3").status}/${db8.A.get("written3").executor_reason ?? ""})`);
+      await ctx8.close();
+    }
     await ctx3.close();
 
     // Adaptable: the shapes employers' questionnaires and exercises come in most.

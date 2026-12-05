@@ -34,7 +34,7 @@
 // ============================================================================
 
 import { cardAnswer } from "./workstyle.mjs";
-import { consentAllOn } from "./consentall.mjs";
+import { assessAutoOn } from "./consentall.mjs";
 import { questionOf } from "./formkit.mjs";
 import { PERSON_TOPIC, factClass } from "./factgate.mjs";
 
@@ -70,8 +70,8 @@ export const DELEGABLE = new Set(["work_sample", "written_questions"]);
  * explicit switch. An explicit No wins.
  */
 export function delegationAuthorized(profile) {
-  if (profile?.assess_delegate === false) return false;
-  return profile?.assess_delegate === true || consentAllOn(profile);
+  // On by default, the member's own switch on the consent screen (owner, 5 Dec 2026; consentall.mjs assessAutoOn).
+  return assessAutoOn(profile);
 }
 
 // ----------------------------------------------------------------------------

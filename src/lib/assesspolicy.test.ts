@@ -82,11 +82,15 @@ const world = () =>
     ],
   });
 
+/** "Complete assessments for me" switched off by the member (on by default: consentall.mjs assessAutoOn). */
+const OFF = { standing_answers: { assess_auto: { value: "No", at: "2026-12-05T00:00:00Z" } } };
+
 describe("Never show me assessments (cert/assess)", () => {
   it("after the pass, a set-aside item is counted nowhere in attention; nothing is submitted", async () => {
     const db = world();
     expect(feedOf(db).counts.assessment).toBeGreaterThan(0);
-    expect(await setAsidePass(db)).toEqual({ applications: 1, invitations: 3 });
+    // With "Complete assessments for me" switched off (it is on by default since 5 Dec 2026): a work sample is the member's too.
+    expect(await setAsidePass(db, OFF)).toEqual({ applications: 1, invitations: 3 });
     const A = (id: string) => db.tables["assessments"]!.find((r) => r.id === id);
     const J = (id: string) => db.tables["jobs"]!.find((r) => r.id === id);
     expect([
@@ -138,7 +142,7 @@ describe("Never show me assessments (cert/assess)", () => {
 
   it("Set aside lists each application once; reopen puts it back where it was and it stays", async () => {
     const db = world();
-    await setAsidePass(db);
+    await setAsidePass(db, OFF);
     const listed = await listSetAside(db);
     // j1 and its portal record a3 are one application; j4 was set aside before its form opened.
     expect(listed.items.map((i) => `${i.kind}:${i.jobId ?? i.assessmentId}`).sort()).toEqual(

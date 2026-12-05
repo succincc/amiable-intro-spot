@@ -17,7 +17,7 @@
 //
 // Pure: no network, nothing printed.
 
-import { consentAllOn } from "./consentall.mjs";
+import { assessAutoOn } from "./consentall.mjs";
 import { workStyleOf } from "./workstyle.mjs";
 
 export const SET_ASIDE = "set aside: personal assessment required";
@@ -28,7 +28,7 @@ export const PERSONAL_KINDS = new Set(["cognitive", "skills_test", "coding", "pe
 /** A work sample or written exercise stays open (the lane completes it) where the member authorized it: their consent to all, or their own switch (assessexec.mjs delegationAuthorized). */
 export function personalKindsFor(profile) {
   const kinds = [...PERSONAL_KINDS];
-  const on = profile?.assess_delegate === false ? false : profile?.assess_delegate === true || consentAllOn(profile);
+  const on = assessAutoOn(profile);
   // A personality questionnaire too, where the member's own work style is on file (workstyle.mjs).
   return on ? kinds.filter((k) => k !== "work_sample" && k !== "written_questions" && !(k === "personality" && workStyleOf(profile))) : kinds;
 }

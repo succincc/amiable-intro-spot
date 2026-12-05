@@ -410,7 +410,7 @@ const PAUSED_WORDS: Record<string, string> = {
   could_not_fill: "the form could not be completed",
   outbound_held: "the form would send your answers to a site other than the employer's",
   inside_their_account: "it is inside your account on the employer's hiring site",
-  member_not_authorized: "you have not given ApplyNow your consent to complete assessments for you",
+  member_not_authorized: "you switched off Complete assessments for me (Profile, Standing answers)",
   would_not_open: "its page would not open",
   human_check: "it shows a check that only a person may complete",
   verification_code: "it asks for a code sent to you, which only you can enter",

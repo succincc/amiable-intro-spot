@@ -328,3 +328,18 @@ export function withConsentAll(standing: unknown, on: boolean, at = new Date().t
   base[CONSENT_ALL] = { value: on ? "Yes" : "No", at };
   return base;
 }
+
+// "Complete assessments for me" (owner, 5 Dec 2026): on by default, on the consent screen; consentall.mjs assessAutoOn.
+export const ASSESS_AUTO = "assess_auto";
+export function assessAutoOn(profile: Row): boolean {
+  if ((profile as Record<string, unknown> | null)?.["assess_delegate"] === false) return false;
+  const raw = profile?.["standing_answers"] as Record<string, unknown> | null | undefined;
+  const o = raw && typeof raw === "object" ? (raw[ASSESS_AUTO] as { value?: unknown } | undefined) : undefined;
+  const v = o && typeof o === "object" ? o.value : o;
+  return String(v ?? "").trim().toLowerCase() !== "no";
+}
+export function withAssessAuto(standing: unknown, on: boolean, at = new Date().toISOString()): Record<string, unknown> {
+  const base = standing && typeof standing === "object" && !Array.isArray(standing) ? { ...(standing as Record<string, unknown>) } : {};
+  base[ASSESS_AUTO] = { value: on ? "Yes" : "No", at };
+  return base;
+}

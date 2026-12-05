@@ -21,6 +21,20 @@ export function consentAllOn(profile = {}) {
   return v === "yes" && Number.isFinite(at);
 }
 
+/**
+ * "Complete assessments for me" (owner, 5 Dec 2026: "on by default, but part of the consent screen"): ON unless the
+ * member turned it off (their dated standing answer assess_auto "No", or the older switch assess_delegate false).
+ * What it covers is assessexec.mjs's: questionnaires, written exercises, work samples, and personality questionnaires
+ * from the member's own work style, unless the employer forbids AI or anyone else; never a test of the person.
+ */
+export const ASSESS_AUTO = "assess_auto";
+export function assessAutoOn(profile = {}) {
+  if (profile?.assess_delegate === false) return false;
+  const e = profile?.standing_answers?.[ASSESS_AUTO];
+  const v = String((e && typeof e === "object" ? e.value : e) ?? "").trim().toLowerCase();
+  return v !== "no";
+}
+
 /** What consent to all never covers: money, and payment or bank details. */
 export const MONEY = /\b(pay(ing|ment)?s? (a |an |the )?(fee|deposit|charge)|fees?|deposit|bank( account)?|banking|routing number|credit card|debit card|card number|payment (details|information|method)|wire|purchase|subscription|charge (my|your))\b/i;
 

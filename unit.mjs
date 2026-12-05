@@ -15287,7 +15287,7 @@ if (process.features?.typescript) {
     X.planFor({ assessment: { test_kind: "work_sample", link: "https://x.test/w", ...both }, snap, model: true }).reason,
     X.planFor({ assessment: { test_kind: "work_sample", link: "https://x.test/w", ...both }, snap, model: true, authorized: true }).method,
     X.planFor({ assessment: { test_kind: "skills_test", link: "https://x.test/s", ...both }, snap, model: true, authorized: true }).method,
-    X.delegationAuthorized({}), X.delegationAuthorized({ assess_delegate: false, standing_answers: { consent_all: { value: "Yes", at: "2026-12-05T00:00:00Z" } } }), X.delegationAuthorized({ standing_answers: { consent_all: { value: "Yes", at: "2026-12-05T00:00:00Z" } } }),
+    X.delegationAuthorized({}), X.delegationAuthorized({ standing_answers: { assess_auto: { value: "No", at: "2026-12-05T00:00:00Z" } } }), X.delegationAuthorized({ assess_delegate: false }),
     // Nothing said either way: a written exercise is done (with the member's consent); a word against AI or anyone else
     // keeps it the member's; a test of their own ability is always theirs.
     X.beforeOpening({ link: "https://x.test/q", test_kind: "written_questions", ai_stance: "not stated", delegation: "not stated" }, { authorized: true }).reason,
@@ -15295,7 +15295,7 @@ if (process.features?.typescript) {
     X.beforeOpening({ link: "https://x.test/c", test_kind: "cognitive", ai_stance: "not stated", delegation: "not stated" }, { authorized: true }).reason,
     X.planFor({ assessment: { test_kind: "work_sample", link: "https://x.test/w", ai_stance: "not stated", delegation: "not stated" }, snap: { ...snap, text: "Work sample." }, model: true, authorized: true }).method,
     lines[1], /^  #1 portal_stop assessment workday\/unknown -> personal \(inside_their_account\); go to: portal_task/.test(lines[3]), lines.join("\n").includes("traitify.com"),
-  ], ["member_not_authorized", true, "measures_the_person", "member_not_authorized", "agent", "handoff", false, false, true,
+  ], ["member_not_authorized", true, "measures_the_person", "member_not_authorized", "agent", "handoff", true, false, false,
     "not_prohibited", "ai_prohibited", "measures_the_person", "agent",
     '  by category {"personal":1,"expired_duplicate":1}', true, false]);
 }

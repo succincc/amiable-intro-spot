@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import type { ComponentType, ReactNode } from "react";
 
+import { AssessAutoChoice } from "@/components/onboarding/assess-auto-choice";
 import { ConsentAllChoice } from "@/components/onboarding/consent-all-choice";
 import { WorkStyleChoice } from "@/components/onboarding/work-style-choice";
 import { PageHeader } from "@/components/mission-control/page-header";
@@ -79,6 +80,7 @@ function ProfilePage() {
 
       <Group id="standing-answers" icon={ShieldCheck} title="Standing answers">
         <ConsentAllChoice className="glass rounded-2xl p-4" />
+        <AssessAutoChoice className="glass rounded-2xl p-4" />
         <WorkStyleChoice className="glass rounded-2xl p-4" />
         <StandingDefaultsCard />
       </Group>

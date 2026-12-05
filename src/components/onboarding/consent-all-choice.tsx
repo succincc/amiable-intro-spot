@@ -63,9 +63,7 @@ export function ConsentAllChoice({ className = "", defaultOpen = false }: { clas
               </p>
               <p>
                 When this is checked, ApplyNow gives that consent for you on every application, so none of them stops
-                to wait for you. It also lets ApplyNow complete the questionnaires, written exercises and work samples
-                employers send, unless the employer says AI or anyone else may not be used. Tests of your own ability
-                (aptitude, skills, coding, personality, video interviews) are always yours to take. It never agrees to anything that costs you money or asks for bank or card details, and
+                to wait for you. It never agrees to anything that costs you money or asks for bank or card details, and
                 never signs you up for marketing emails. You can turn this off any time in Profile; any single consent
                 you have said No to stays No.
               </p>
