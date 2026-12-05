@@ -374,36 +374,47 @@ export async function findVerificationCode(
   return null;
 }
 
+/** The first part of a host that names the employer ("comcast" of comcast.wd5.myworkdayjobs.com), past generic ones. Pure. */
+export function employerWord(host: string): string {
+  const parts = String(host ?? "").toLowerCase().replace(/^www\./, "").split(".").filter(Boolean);
+  const generic = /^(careers?|jobs?|apply|recruiting|talent|hr|myjobs|join|work|wd\d+)$/;
+  const word = parts.find((x) => !generic.test(x)) ?? parts[0] ?? "";
+  return word.replace(/[^a-z0-9-]/g, "");
+}
+
 /**
- * The activation link a portal emails after registration.
- *
- * Workday does not send a code. It sends a URL — "Click this link to confirm
- * your email address and complete setup for your candidate account" — valid
- * for 24 hours. findVerificationCode looks for digits and would never have
- * found one, so a registration that worked still stopped here.
- *
- * Matched on the portal's own host rather than on wording, because the
- * sentence varies by employer and the host does not: a link to
- * comcast.wd115.myworkdayjobs.com in a message received minutes ago, for an
- * account just registered on that host, is the link.
+ * The Gmail searches for a portal's emailed link, most specific first (Tim's and Linda's Workday applications,
+ * 5 Dec 2026). The lookup used to read the eight newest messages of the last hour from the whole mailbox: with a
+ * round under way those were "we saved a draft", "thank you for applying" and job alerts, the verification mail was
+ * not among them, and reading eight whole messages on every check spent the mailbox's query allowance ("Quota
+ * exceeded for quota metric 'Total Query Cost'"). Now: that employer's verification mail by name, then any recent
+ * mail whose subject is a verification, a few at a time. Pure.
  */
-export async function findVerificationLink(
-  supabase: any,
+export function verificationQueries(host: string, kind: "activate" | "reset" = "activate"): { q: string; max: number }[] {
+  const word = employerWord(host);
+  const what = kind === "reset" ? "(reset OR password)" : "(verify OR verification OR confirm OR activate OR activation)";
+  const subject = kind === "reset" ? "subject:(reset OR password)" : 'subject:(verify OR verification OR confirm OR activate OR activation OR "candidate account")';
+  const when = kind === "reset" ? "newer_than:1d" : "newer_than:2d";
+  const out: { q: string; max: number }[] = [];
+  if (word) out.push({ q: `in:anywhere ${when} ${word} ${what}`, max: 5 });
+  out.push({ q: `in:anywhere ${when} ${subject}`, max: 12 });
+  return out;
+}
+
+/** The link for a portal among messages, by the rules below; null where none. Pure. */
+export function pickVerificationLink(
+  messages: { subject: string; body: string; received_at: string }[],
   portalHost: string,
-  withinMinutes = 30,
+  cutoff: number,
   kind: "activate" | "reset" = "activate",
-): Promise<string | null> {
+): string | null {
   const host = String(portalHost ?? "").toLowerCase().replace(/^www\./, "");
   if (!host) return null;
-
   // The tenant, e.g. "comcast" from comcast.wd115.myworkdayjobs.com — the
   // mail can arrive from a different Workday host than the one registered on.
   const tenant = host.split(".")[0] ?? "";
-
-  const messages = await fetchMessages(supabase, `in:anywhere newer_than:1h`, 8);
-  const cutoff = Date.now() - withinMinutes * 60_000;
-
-  for (const message of messages) {
+  const newest = [...messages].sort((a, b) => Date.parse(b.received_at) - Date.parse(a.received_at));
+  for (const message of newest) {
     if (new Date(message.received_at).getTime() < cutoff) continue;
     const text = `${message.subject}\n${message.body}`;
     // Links in plain-text mail wrap across lines; join them back up before
@@ -424,6 +435,27 @@ export async function findVerificationLink(
       if (kind !== "reset" && !/\/(activate|verify|confirm|activation|email-verif|verification)/i.test(lower)) continue;
       return url;
     }
+  }
+  return null;
+}
+
+/**
+ * A portal's emailed activation or reset link, from the connected mailbox. An activation link is good for a day
+ * (Workday: 24 hours), so one sent earlier is still found; a reset link only within `withinMinutes`.
+ */
+export async function findVerificationLink(
+  supabase: any,
+  portalHost: string,
+  withinMinutes = 30,
+  kind: "activate" | "reset" = "activate",
+): Promise<string | null> {
+  const host = String(portalHost ?? "").toLowerCase().replace(/^www\./, "");
+  if (!host) return null;
+  const cutoff = Date.now() - (kind === "reset" ? withinMinutes : Math.max(withinMinutes, 24 * 60)) * 60_000;
+  for (const { q, max } of verificationQueries(host, kind)) {
+    const messages = await fetchMessages(supabase, q, max);
+    const url = pickVerificationLink(messages, host, cutoff, kind);
+    if (url) return url;
   }
   return null;
 }

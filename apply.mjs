@@ -3854,7 +3854,10 @@ async function ensureAccount(page, profile, job) {
   // link when the account is made, not each time it is used.
   if (!/verified/i.test(String(existing?.note ?? "")) && !CHECKED_INBOX.has(host)) {
     CHECKED_INBOX.add(host);
-    const quiet = await waitForVerificationLink(host, signup ? 3 : 1, 6000);
+    // A new account's mail takes 20 to 40 seconds to arrive (Tim's and Linda's Workday sign-ups, 5 Dec 2026: three
+    // looks over sixteen seconds missed it, the account was kept unconfirmed, and its next sign-in failed). Once per
+    // employer, so a new account is waited for; an older one's mail is already there (the lookup reads a day back).
+    const quiet = await waitForVerificationLink(host, signup ? 6 : 1, 8000);
     if (quiet) verifiedNow = await openVerificationLink(page, quiet);
   }
 
@@ -6469,6 +6472,9 @@ async function waitForVerificationLink(host, attempts = 8, gapMs = 8000, kind = 
       }
       const data = await res.json();
       if (data?.error) console.log(`    verification link lookup said: ${String(data.error).slice(0, 120)}`);
+      // The mailbox's own allowance spent for the minute ("Quota exceeded ... Total Query Cost"): asking again at
+      // once only spends it again. The next look waits out the rest of the minute.
+      if (data?.error && /quota|rate ?limit|429/i.test(String(data.error)) && i < attempts - 1) await new Promise((r) => setTimeout(r, 15000));
       if (data?.url) {
         // A panel that predates "kind" answers every request with an
         // activation link; that is not the one a reset is waiting for.
