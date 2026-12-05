@@ -120,6 +120,17 @@ export const REFIXED = [
     at: "2026-11-30T19:40:17Z",
   },
   {
+    // Owner, 5 Dec 2026 (a major bug: Tim's J&J Workday stop at its sign-in page): account creation was off for every
+    // member who never opened Settings, the column's default. It is on now unless the member turned it off
+    // (standing.mjs accountsOn); the postings parked under the old default's words are offered once more. Parked by the
+    // new code, a stop says "Account creation is turned off in your Settings", which this never matches.
+    key: "accounts-default-on",
+    why: "a portal that asks for an account first is registered for every member unless they turned it off in Settings (standing.mjs accountsOn; selftest: workday sign-in step)",
+    note: /Turn on account creation in Settings/,
+    ats: /.*/,
+    at: "2026-12-05T06:00:00Z",
+  },
+  {
     key: "walled-not-tried",
     why: "a posting never tried because its portal refused an earlier posting's sign-in that run is no longer filed as its own repeat stop, and its attempt is given back (signinrest.mjs notTriedHere)",
     note: /this portal's sign-in already refused an earlier job in this run/,
@@ -388,7 +399,7 @@ export const FIXTURE_BACKLOG = {
   "check at Submit": { n: 3, none: "human checks are never retried as such (RETRYABLE_PARKED); capability changes offer once through humangate.mjs CAPABILITIES" },
   "board page": { n: 3, refixed: ["board-apply-link"] },
   "board form": { n: 3, none: CAPABILITY },
-  "workday sign-in step": { n: 3, refixed: ["workday-account-step"] },
+  "workday sign-in step": { n: 3, refixed: ["workday-account-step", "accounts-default-on"] },
   "ukg": { n: 2, none: "account recovery on a UKG board is the person's step (recovery_off): not a stop a retry changes" },
   "icims": { n: 2, refixed: ["icims-door", "door-email-step", "icims-frame-detached"] },
   // Its two fixes: labeltail.mjs changes what the answer pass settles (the pass releases those postings, answerback.mjs);
@@ -424,7 +435,7 @@ export const FIXTURE_BACKLOG = {
 };
 const PART = "a part of the applier older than this list: its recorded stop fixes are the entries named under their fixture groups";
 export const MODULE_BACKLOG = {
-  "apply.mjs": { refixed: ["oracle-apply-now", "oracle-email-first", "board-apply-link", "security-questions", "workday-maintenance", "workday-account-step", "walled-not-tried"] },
+  "apply.mjs": { refixed: ["oracle-apply-now", "oracle-email-first", "board-apply-link", "security-questions", "workday-maintenance", "workday-account-step", "walled-not-tried", "accounts-default-on"] },
   "humancheck.mjs": { refixed: ["icims-door", "door-email-step"] },
   "resumeread.mjs": { none: PART }, "sealed.mjs": { none: PART }, "answers.mjs": { none: PART }, "normalize.mjs": { none: PART },
   "tailor.mjs": { none: PART }, "ats.mjs": { none: PART }, "quality.mjs": { none: PART }, "candidate.mjs": { none: PART },

@@ -36,6 +36,7 @@ import { aliasFor } from "./quiet.mjs";
 import { REFIXED, MARK, fixFor, markedOfferable, stopClass, RETRYABLE_PARKED } from "./refixed.mjs";
 import { pressEvidence } from "./submitgate.mjs";
 import { ukgRecoveryOffNote, resetRecently } from "./recovery.mjs";
+import { recoveryOn } from "./standing.mjs";
 import { ADP_SIGNIN_NOTE, SECURITY_QUESTIONS_NOTE } from "./pageshape.mjs";
 
 const SUPABASE_URL = process.env.SUPABASE_URL;
@@ -254,9 +255,9 @@ if (process.env.RECOVERED_IMPORT_ONLY !== "1") {
 
   // ---- 3. UKG account recovery ----------------------------------------------
   {
-    const res = await fetch(`${SUPABASE_URL}/rest/v1/profile?select=account_recovery&limit=1`, { headers });
+    const res = await fetch(`${SUPABASE_URL}/rest/v1/profile?select=account_recovery,standing_answers&limit=1`, { headers });
     const [p] = res.ok ? await res.json() : [];
-    const on = res.ok ? p?.account_recovery === true : null;
+    const on = res.ok ? recoveryOn(p ?? {}) : null;
     console.log(`UKG account recovery switch for this person: ${on === null ? `unreadable (${res.status})` : on ? "on" : "off"}`);
     const ukg = await rows("jobs?ats=eq.ukg&status=eq.needs_help&select=id,company,status,help_reason,last_error,updated_at&limit=2000");
     const by = ukg.reduce((o, r) => add(o, ukgKind(r) ?? `other: ${stopClass(r)}`), {});

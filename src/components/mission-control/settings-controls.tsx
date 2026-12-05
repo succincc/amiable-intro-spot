@@ -1,4 +1,5 @@
 import { AiKey } from "@/components/mission-control/ai-key";
+import { accountsOn, recoveryOn, withAccountsChoice, withOptOut, RECOVERY_OPT_OUT } from "@/lib/standing";
 import { IntroAgain } from "@/components/onboarding/intro-again";
 import { TownField } from "@/components/mission-control/town-field";
 import { addEligibleTitles, afterResume } from "@/lib/setup.functions";
@@ -55,7 +56,7 @@ const SETTINGS_PROFILE_COLUMNS = [
   "gender", "hispanic_latino", "race_ethnicity",
   "home_city", "home_state",
   "resume_file_path", "resume_file_name", "resume_word_count", "resume_error", "tailor_resumes",
-  "create_accounts", "account_recovery",
+  "create_accounts", "account_recovery", "standing_answers",
   "availability", "availability_slots", "interview_holds",
   "daily_summary", "notify_moments", "follow_up", "auto_reply",
   "calls_enabled", "calls_min_score", "calls_targets_only",
@@ -751,8 +752,10 @@ function YourDataBlock() {
  */
 function ApplyingBlock({ initial }: { initial: Profile }) {
   const qc = useQueryClient();
-  const [createAccounts, setCreateAccounts] = useState(initial.create_accounts ?? false);
-  const [accountRecovery, setAccountRecovery] = useState(initial.account_recovery ?? false);
+  // Owner (5 Dec 2026): on for every member unless they turned it off (standing.ts accountsOn).
+  const [createAccounts, setCreateAccounts] = useState(accountsOn(initial as Record<string, unknown>));
+  // Owner (5 Dec 2026): on for every member unless they turned it off (standing.ts recoveryOn).
+  const [accountRecovery, setAccountRecovery] = useState(recoveryOn(initial as Record<string, unknown>));
   const [recoverySaving, setRecoverySaving] = useState(false);
   const [recoveryError, setRecoveryError] = useState<string | null>(null);
   const [saveErr, setSaveErr] = useState<string | null>(null);
@@ -824,22 +827,28 @@ function ApplyingBlock({ initial }: { initial: Profile }) {
               const v = e.target.checked;
               setCreateAccounts(v);
               setSaveErr(null);
-              const { error } = await supabase.from("profile").update({ create_accounts: v }).eq("id", 1);
+              // Merged into what is stored now (not what this page loaded), so no answer given elsewhere is lost.
+              const { data: now } = await supabase.from("profile").select("standing_answers").eq("id", 1).maybeSingle();
+              const standing = withAccountsChoice(now?.standing_answers ?? (initial as Record<string, unknown>)["standing_answers"], v);
+              const { error } = await supabase
+                .from("profile")
+                .update({ create_accounts: v, standing_answers: standing as never })
+                .eq("id", 1);
               if (error) {
                 setCreateAccounts(!v);
                 setSaveErr(error.message);
               } else {
-                patchSettingsProfile(qc, { create_accounts: v });
+                patchSettingsProfile(qc, { create_accounts: v, standing_answers: standing as never });
               }
             }}
           />
           Register an account when a portal demands one
         </label>
         <p className="text-xs text-muted-foreground">
-          Off: a posting behind a sign-in is parked for you to do by hand. On: the applier registers
-          with your email and a password generated for that one employer — never the password you use
-          here, so a portal being breached costs exactly that portal. Workday requires an account
-          before it will show a form, and Workday is most of the Fortune 500.
+          On for everyone by default. ApplyNow registers with your email and a password made for that
+          one employer — never the password you use here, so a portal being breached costs exactly that
+          portal. Workday requires an account before it will show a form, and Workday is most of the
+          Fortune 500. Off: a posting behind a sign-in is parked for you to do by hand.
         </p>
         {saveErr ? <ErrorLine error={saveErr} /> : null}
       </div>
@@ -857,12 +866,15 @@ function ApplyingBlock({ initial }: { initial: Profile }) {
               setRecoverySaving(true);
               setRecoveryError(null);
               try {
+                // Merged into what is stored now, so no answer given elsewhere is lost.
+                const { data: now } = await supabase.from("profile").select("standing_answers").eq("id", 1).maybeSingle();
+                const standing = withOptOut(now?.standing_answers ?? (initial as Record<string, unknown>)["standing_answers"], RECOVERY_OPT_OUT, value);
                 const { data, error } = await supabase.from("profile")
-                  .update({ account_recovery: value }).eq("id", 1)
-                  .select("account_recovery").single();
+                  .update({ account_recovery: value, standing_answers: standing as never }).eq("id", 1)
+                  .select("account_recovery, standing_answers").single();
                 if (error) throw error;
-                setAccountRecovery(data.account_recovery);
-                patchSettingsProfile(qc, { account_recovery: data.account_recovery });
+                setAccountRecovery(recoveryOn(data as Record<string, unknown>));
+                patchSettingsProfile(qc, { account_recovery: data.account_recovery, standing_answers: data.standing_answers });
               } catch (error) {
                 setAccountRecovery(previous);
                 setRecoveryError(error instanceof Error ? error.message : "Could not save account recovery permission.");

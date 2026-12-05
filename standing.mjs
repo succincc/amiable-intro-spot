@@ -349,3 +349,25 @@ export function withStanding(current = {}, given = {}, now = new Date()) {
   }
   return out;
 }
+
+/**
+ * Owner (5 Dec 2026, a major bug): employer accounts are made for every member, existing ones included, and a portal
+ * that already holds an account under the member's email may have its password reset through the member's own
+ * mailbox (at most once a week per portal), unless the member turned either off in Settings. Both columns
+ * (create_accounts, account_recovery) were false by default, so false alone no longer means off: the Settings switch
+ * records an explicit opt-out (standing_answers.accounts_opt_out / recovery_opt_out, "Yes") when turned off, and
+ * writes the column true and removes the opt-out when turned on. Pure.
+ */
+export const ACCOUNTS_OPT_OUT = "accounts_opt_out";
+export const RECOVERY_OPT_OUT = "recovery_opt_out";
+export function optedOut(profile = {}, key = "") {
+  const o = profile?.standing_answers?.[key];
+  const v = o && typeof o === "object" ? o.value : o;
+  return v !== undefined && v !== null && String(v).trim().toLowerCase() === "yes";
+}
+export function accountsOn(profile = {}) {
+  return profile?.create_accounts === true || !optedOut(profile, ACCOUNTS_OPT_OUT);
+}
+export function recoveryOn(profile = {}) {
+  return profile?.account_recovery === true || !optedOut(profile, RECOVERY_OPT_OUT);
+}

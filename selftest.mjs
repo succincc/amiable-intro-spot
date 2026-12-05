@@ -1850,6 +1850,9 @@ const profile = {
   needs_sponsorship: "No",
   over_18: "Yes",
   create_accounts: false,
+  // Account creation is on for every member unless they turned it off (standing.mjs accountsOn, owner 5 Dec 2026);
+  // so is password recovery (recoveryOn); the fixture person has turned both off, so a case that wants either says so.
+  standing_answers: { accounts_opt_out: { value: "Yes", at: "2026-12-05T00:00:00Z" }, recovery_opt_out: { value: "Yes", at: "2026-12-05T00:00:00Z" } },
   resume_text:
     "Sam Fixture\nPrinceton, NJ\n\nEXPERIENCE\nOwner, Fixture Goods LLC, 2019 - 2025\n" +
     "Managed vendor relationships, scheduling and inventory. Handled upset customers and " +
@@ -1935,10 +1938,12 @@ const profile = {
     // Nothing the person said, and answered "No" for everybody until 29 Nov:
     // earlier work for the employer, a dismissal, relatives there, a
     // restrictive agreement, a debarment, a notice period, a team size.
-    ["Have you ever worked for Employer Example?", us, null],
-    ["Have you previously been employed by this company?", us, null],
+    // Except earlier work for this employer: the owner's default (5 Dec 2026, standingdefaults.mjs) takes the résumé
+    // as the complete list of employers, so an employer not on it is "No" until the person says otherwise.
+    ["Have you ever worked for Employer Example?", us, "No"],
+    ["Have you previously been employed by this company?", us, "No"],
     ["Have you ever been terminated from a job?", us, null],
-    ["Do you have any relatives working for this company?", us, null],
+    ["Do you have any relatives working for this company?", us, "No"], // the owner's rule of 5 Dec 2026 (ownerrules.mjs)
     ["Are you bound by a non-compete or non-solicitation agreement?", us, null],
     ["Do you have any agreements that would restrict you from working here?", us, null],
     ["Have you ever been debarred by the FDA?", us, null],
@@ -1952,7 +1957,7 @@ const profile = {
     ["Have you ever been fired or asked to resign from any position?", said, "No"],
     ["Are you bound by a non-compete or non-solicitation agreement?", said, "No"],
     ["Have you ever been debarred by the FDA?", said, "No"],
-    ["Do you have any relatives working for this company?", said, null],
+    ["Do you have any relatives working for this company?", said, "No"], // the owner's rule of 5 Dec 2026 (ownerrules.mjs)
     // What the record does hold, still answered.
     ["Are you willing to undergo a background check?", us, "Yes"],
     // The pay asked about against what the person said they hope for (a
@@ -2651,7 +2656,8 @@ const cases = [
   {
     name: "workday sign-in step: a Create Account/Sign In step with the posting's title, a language picker its one control and its boxes behind Sign in with email, is taken as the wall it is; an account is made and the posting requeued, no third party pressed",
     job: { id: "selftest-wdsi", url: `${WORKDAY}/wdsi/job`, apply_url: `${WORKDAY}/wdsi/job`, title: "Dock Lead", company: "Example Freight", ats: "workday", location: "Princeton, NJ", description: "Requirements: scheduling, receiving and inventory counts." },
-    profile: { create_accounts: true },
+    // The default: the column's old false and no opt-out recorded is on (owner, 5 Dec 2026: Tim's J&J Workday stop).
+    profile: { create_accounts: false, standing_answers: { recovery_opt_out: { value: "Yes", at: "2026-12-05T00:00:00Z" } } },
     // No account on file for this portal at the start (the stub keeps what a case saves since 4038b12, as the database does).
     before: () => { acctCreated = null; wdsiThirdParty = 0; wdsiEmail = 0; acctDeclined = 0; UKGX_SAVED.length = 0; },
     expect: (o) =>

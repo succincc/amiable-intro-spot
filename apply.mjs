@@ -133,7 +133,7 @@ import { mustRead, notThere, readFailedLine } from "./recordread.mjs";
 import { heldFacts, confirmedBlankFacts, factStates, factStatesLine, asVerified, statementsFrom, statementAnswer, statementFor, noteWithFacts, factOfQuestion, PERSON_TOPIC, FACT_ITEM } from "./factgate.mjs";
 import { deduce, statementsWithTimes, writtenSound } from "./answerpath.mjs";
 import { historyWithExceptions } from "./history.mjs";
-import { howHeardDiscovery } from "./standing.mjs";
+import { howHeardDiscovery, accountsOn, recoveryOn } from "./standing.mjs";
 import { answerableBack } from "./answerback.mjs";
 import { applierAnswer, applierPick, secondCondition, whyLeft } from "./resolveall.mjs";
 const WORK_LEFT = {}; // asr/rec5: why work-status rows are left on the Answers page (counts only)
@@ -9166,7 +9166,7 @@ async function ukgAccount(page, form, profile, job, { signInOnly = false } = {})
     // bot made there: a link is mailed, and a new password set through it.
     // Only where the person allowed recovery in Settings, as below: the
     // board's reset is asked for at most once a run and once a week.
-    const mayReset = process.env.UKG_RESET === "1" && ukgRecovery({ allowed: profile.account_recovery, triedThisRun: RESET_TRIED.has(key), recent: !(await resetNotRecent(key)) }).go;
+    const mayReset = process.env.UKG_RESET === "1" && ukgRecovery({ allowed: recoveryOn(profile), triedThisRun: RESET_TRIED.has(key), recent: !(await resetNotRecent(key)) }).go;
     if (mayReset) RESET_TRIED.add(key);
     if (mayReset && (await press(/create or reset your password|forgot (your )?password|reset (your )?password/i))) {
       await page.waitForTimeout(3500);
@@ -9366,11 +9366,11 @@ async function ukgAccount(page, form, profile, job, { signInOnly = false } = {})
   console.log(`    and the board stands: ${JSON.stringify(await stands())}`);
   if (shape.exists) {
     // Recovered through the person's own mailbox, where they have allowed it
-    // (profile.account_recovery), at most once a week for this board: the
+    // (recoveryOn: on unless turned off in Settings), at most once a week for this board: the
     // board's own "forgot password", its link read from their inbox, a new
     // password saved sealed, and the sign-in done again with it.
     let asked = false;
-    const recovery = ukgRecovery({ allowed: profile.account_recovery, triedThisRun: RESET_TRIED.has(key), recent: !(await resetNotRecent(key)) });
+    const recovery = ukgRecovery({ allowed: recoveryOn(profile), triedThisRun: RESET_TRIED.has(key), recent: !(await resetNotRecent(key)) });
     if (!recovery.go) console.log(`    UKG holds an account under this email; no password reset asked (${recovery.why === "off" ? "account recovery is switched off in Settings" : recovery.why})`);
     if (recovery.go) {
       RESET_TRIED.add(key);
@@ -12334,11 +12334,11 @@ async function applyToJobOnce(context, job, profile, answers) {
       // person's to do.
       const adp = await adpSignInWall(page);
       if (adp) return adp;
-      if (profile.create_accounts !== true) {
+      if (!accountsOn(profile)) {
         return {
           status: "needs_help",
           help_reason: "login",
-          note: "This portal needs an account. Turn on account creation in Settings to let the applier register.",
+          note: "This portal needs an account. Account creation is turned off in your Settings; turn it on to let ApplyNow register for you.",
         };
       }
       stepReached(job, "signing in or registering"); // closure REL (phasecap.mjs): a sign-in that never answers ends here, said as that
@@ -15155,14 +15155,13 @@ async function applyToJobOnce(context, job, profile, answers) {
     if (missing.some((m) => /password/i.test(m))) {
       const adp = await adpSignInWall(page);
       if (adp) return { ...adp, filled };
-      if (profile.create_accounts !== true) {
+      if (!accountsOn(profile)) {
         return {
           status: "needs_help",
           help_reason: "login",
           filled,
           note:
-            "This portal needs an account. Turn on account creation in " +
-            "Settings → applying to let the applier register.",
+            "This portal needs an account. Account creation is turned off in your Settings; turn it on to let ApplyNow register for you.",
         };
       }
 
@@ -15289,7 +15288,7 @@ async function applyToJobOnce(context, job, profile, answers) {
         if (looksLikeWall && !blockedBy.length) {
           console.log(
             `    the page is a sign-in wall with no fields rendered; ` +
-              `account creation is ${profile.create_accounts === true ? "on" : "OFF"}`,
+              `account creation is ${accountsOn(profile) ? "on" : "OFF"}`,
           );
           // A page read while it was still being drawn looks the same. Give
           // it a few seconds; fields that turn up mean there was no wall.
@@ -15310,7 +15309,7 @@ async function applyToJobOnce(context, job, profile, answers) {
           }
           const adp = await adpSignInWall(page);
           if (adp) return adp;
-          if (profile.create_accounts === true) {
+          if (accountsOn(profile)) {
             stepReached(job, "signing in or registering"); // closure REL (phasecap.mjs): a sign-in that never answers ends here, said as that
             const account = await bounded(ensureAccount(page, profile, job), SIGNIN_MS, signInLateOn(page));
             console.log(
@@ -15335,7 +15334,7 @@ async function applyToJobOnce(context, job, profile, answers) {
               status: "needs_help",
               help_reason: "login",
               filled,
-              note: "This portal needs an account. Turn on account creation in Settings to let the applier register.",
+              note: "This portal needs an account. Account creation is turned off in your Settings; turn it on to let ApplyNow register for you.",
             };
           }
         }
@@ -15623,7 +15622,7 @@ async function applyToJobOnce(context, job, profile, answers) {
                         // Where the person allowed account recovery: what the
                         // password screen offers, as evidence for building the
                         // reset (its controls' words only, nothing typed).
-                        if (profile.account_recovery === true) {
+                        if (recoveryOn(profile)) {
                           const offers = await page.locator("a, button, sdf-button, [role=button]").filter({ visible: true }).allInnerTexts().catch(() => []);
                           console.log(`    ADP's password screen offers: ${JSON.stringify(offers.map((t) => t.replace(/\s+/g, " ").trim()).filter((t) => t && t.length < 40).slice(0, 12))}`);
                         }
@@ -15704,7 +15703,7 @@ async function applyToJobOnce(context, job, profile, answers) {
           // one; UKG_ACCOUNTS=1 turns the attempt back on.
           // UKG_ACCOUNTS=1 is the only switch (owner decision 5: certified first),
           // never in a rehearsal, and only where the person allowed accounts (ukgflow.mjs).
-          const rule = ukgAccountsAllowed({ dryRun: DRY_RUN, createAccounts: profile.create_accounts });
+          const rule = ukgAccountsAllowed({ dryRun: DRY_RUN, createAccounts: accountsOn(profile) });
           if (wall && rule.go && !UKG_SIGNED.has(job.id)) {
             UKG_SIGNED.add(job.id);
             const account = await ukgAccount(page, form, profile, job).catch((e) => ({ ok: false, reason: String(e?.message ?? e).slice(0, 120) }));

@@ -136,7 +136,7 @@ const { runAgent, resetPlans, resetTrial, COUNTED, REQUEST_KINDS, PROMPT_MAX, TR
 const profile = {
   id: 1, full_name: "Sam Fixture", first_name: "Sam", last_name: "Fixture", email: "sam.fixture@example.com", phone: "7325550100",
   address: "1 Main St", city: "Princeton", state: "NJ", postal_code: "08540", country: "United States",
-  work_authorized: "Yes", needs_sponsorship: "No", over_18: "Yes", create_accounts: false, education_level: "Bachelor's",
+  work_authorized: "Yes", needs_sponsorship: "No", over_18: "Yes", create_accounts: false, standing_answers: { accounts_opt_out: { value: "Yes", at: "2026-12-05T00:00:00Z" }, recovery_opt_out: { value: "Yes", at: "2026-12-05T00:00:00Z" } }, education_level: "Bachelor's",
   resume_text: "Sam Fixture\nPrinceton, NJ\n\nEXPERIENCE\nOwner, Fixture Goods LLC, 2019 - 2025\nManaged vendor relationships, scheduling and inventory. Handled upset customers and complaint resolution daily. Built weekly sales reports.\n\nEDUCATION\nB.S. Business, Rutgers University, 2018",
 };
 

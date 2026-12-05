@@ -182,9 +182,9 @@ export const STANDING_DEFAULT_AT = "2026-11-30T14:00:00Z";
 
 export const STANDING_DEFAULTS: Partial<Record<StandingKey, string>> = {
   unlisted_employers: "none",
-  relative_employers: "unsure",
-  relative_former_employers: "unsure",
-  contact_employers: "unsure",
+  relative_employers: "none",
+  relative_former_employers: "none",
+  contact_employers: "none",
   accuracy_attestation: "Yes",
   ai_screening: "Yes",
   future_roles: "Yes",
@@ -275,4 +275,37 @@ export function age21FromBirth(dob: unknown, now = new Date()): "Yes" | "No" | n
   let age = now.getUTCFullYear() - y;
   if (now.getUTCMonth() + 1 < mo || (now.getUTCMonth() + 1 === mo && now.getUTCDate() < d)) age--;
   return age >= 21 ? "Yes" : "No";
+}
+
+/**
+ * Owner (5 Dec 2026, a major bug): employer accounts are made, and a portal's password may be reset through the
+ * member's own mailbox (at most once a week per portal), for every member, existing ones included, unless they turned
+ * it off in Settings, as the engine (standing.mjs accountsOn, recoveryOn). The columns' old default (false) no longer
+ * means off: turning a switch off records standing_answers.<key> = "Yes"; turning it on writes the column true and
+ * removes it.
+ */
+export const ACCOUNTS_OPT_OUT = "accounts_opt_out";
+export const RECOVERY_OPT_OUT = "recovery_opt_out";
+type Row = Record<string, unknown> | null | undefined;
+export function optedOut(profile: Row, key: string): boolean {
+  const raw = profile?.["standing_answers"] as Record<string, unknown> | null | undefined;
+  const o = raw && typeof raw === "object" ? raw[key] : undefined;
+  const v = o && typeof o === "object" ? (o as { value?: unknown }).value : o;
+  return v !== undefined && v !== null && String(v).trim().toLowerCase() === "yes";
+}
+export function accountsOn(profile: Row): boolean {
+  return profile?.["create_accounts"] === true || !optedOut(profile, ACCOUNTS_OPT_OUT);
+}
+export function recoveryOn(profile: Row): boolean {
+  return profile?.["account_recovery"] === true || !optedOut(profile, RECOVERY_OPT_OUT);
+}
+/** standing_answers with a switch's opt-out set (off) or removed (on); every other answer kept. */
+export function withOptOut(standing: unknown, key: string, on: boolean, at = new Date().toISOString()): Record<string, unknown> {
+  const base = standing && typeof standing === "object" && !Array.isArray(standing) ? { ...(standing as Record<string, unknown>) } : {};
+  if (on) delete base[key];
+  else base[key] = { value: "Yes", at };
+  return base;
+}
+export function withAccountsChoice(standing: unknown, on: boolean, at = new Date().toISOString()): Record<string, unknown> {
+  return withOptOut(standing, ACCOUNTS_OPT_OUT, on, at);
 }

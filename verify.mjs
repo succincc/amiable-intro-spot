@@ -140,9 +140,10 @@ if (Array.isArray(assess)) {
   // Migration 20261128060000 (the delegation column): the database answers for it, or does not.
   const res = await fetch(`${SUPABASE_URL}/rest/v1/assessments?select=delegation&limit=1`, { headers });
   console.log(`assessments.delegation (migration 060000): ${res.ok ? "applied" : `not applied (${res.status})`}`);
-  const rec = await fetch(`${SUPABASE_URL}/rest/v1/profile?select=account_recovery&limit=1`, { headers });
+  const rec = await fetch(`${SUPABASE_URL}/rest/v1/profile?select=account_recovery,standing_answers&limit=1`, { headers });
   const [p] = rec.ok ? await rec.json() : [];
-  console.log(`profile.account_recovery (migration 070000): ${rec.ok ? `applied; this person has it ${p?.account_recovery ? "on" : "off"}` : `not applied (${rec.status})`}`);
+  const { recoveryOn } = await import("./standing.mjs");
+  console.log(`profile.account_recovery (migration 070000): ${rec.ok ? `applied; this person has it ${recoveryOn(p ?? {}) ? "on" : "off"}` : `not applied (${rec.status})`}`);
   // 29 Nov: the questionnaire's helpers (20261129050000) answer a call that
   // changes nothing; the archive ledger (20261129070000) can be read.
   const qk = await fetch(`${SUPABASE_URL}/rest/v1/rpc/question_key`, { method: "POST", headers: { ...headers, "Content-Type": "application/json" }, body: JSON.stringify({ q: "Are you at least 18 years of age?", company: "" }) });
