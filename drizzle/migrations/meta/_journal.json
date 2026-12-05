@@ -953,6 +953,13 @@
       "when": 1796488790870,
       "tag": "0135_20261217100000_assessment_not_prohibited",
       "breakpoints": true
+    },
+    {
+      "idx": 136,
+      "version": "7",
+      "when": 1796493152368,
+      "tag": "0136_assessment_personality_own_style",
+      "breakpoints": true
     }
   ]
 }
