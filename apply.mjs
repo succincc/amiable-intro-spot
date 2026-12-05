@@ -20,7 +20,7 @@
 
 import { LEAVE_BLANK, requiredByLabel, askOnlyMandatory } from "./leaveblank.mjs";
 import { basisAnswer } from "./basis.mjs";
-import { employmentAnswer } from "./employmentrows.mjs";
+import { employmentAnswer, employmentBox } from "./employmentrows.mjs";
 import { oneMonthOut } from "./startdefault.mjs";
 import { ownerRuleAnswer } from "./ownerrules.mjs";
 import { withResumeLinkedin } from "./linkedinlink.mjs";
@@ -1658,12 +1658,6 @@ function fieldValue(label, p) {
   // wording (how heard, a start date, pay, notice, a signature, years) keep `has`.
   const head = fieldWords(label);
   const field = (_l, ...needles) => has(head, ...needles);
-  // An employment section's own rows (employmentrows.mjs, 5 Dec 2026): "start-date-month-0" is the first job's start
-  // month from the work history, never the person's availability.
-  {
-    const emp = employmentAnswer(label, ROLE_ROWS);
-    if (emp !== undefined) return emp ?? undefined;
-  }
   if (field(label, "first name", "given name", "forename")) return p.first_name;
   if (field(label, "last name", "surname", "family name")) return p.last_name;
   if (field(label, "preferred name", "nickname")) return p.preferred_name || p.first_name;
@@ -1829,6 +1823,9 @@ function fieldValue(label, p) {
   );
   if (
     !asksWhereOrHow &&
+    // A past job's or a school's date box ("Start date month start-date-month-0") is never when the person can start
+    // (5 Dec 2026: such boxes took the availability answer; with the one-month default they would take that).
+    !eduDateBox(label) &&
     (has(label, "start date", "when can you start", "available to start", "availability date",
                 "date available", "earliest start", "when are you available") ||
       (has(label, "available", "earliest", "availability") &&
@@ -13372,21 +13369,30 @@ async function applyToJobOnce(context, job, profile, answers) {
           // (The person's own saved answer for the box still comes first; only the job's dates are kept out of it.)
           let eduBox = false;
           let eduWant = null;
+          // 5 Dec 2026 (employmentrows.mjs): a date box under an employment section's company and title boxes
+          // (Greenhouse's "start-date-month-0") is that row's job on the work history, most recent first; a part the
+          // record does not state is left empty, and it is never the person's availability.
+          let jobBox = false;
+          let jobWant = null;
           if (blockWant == null && eduDateBox(label)) {
             const eb = await el.evaluate(blockKindInPage).catch(() => null);
             if (eb?.kind === "education") {
               eduBox = true;
               eduWant = eduDateValue(label, educationOf(job?.tailored_resume || profile?.resume_text), eb.index);
               if (eduWant == null && !EDU_DATE_SAID.has(job.id)) { EDU_DATE_SAID.add(job.id); console.log("    an education date box: the record does not state that part of the date; nothing is taken from a job's dates"); }
+            } else if (eb?.kind === "experience" && employmentBox(label)) {
+              jobBox = true;
+              jobWant = employmentAnswer(label, ROLE_ROWS) ?? null;
             }
           }
           const want =
             blockWant ??
+            (jobBox ? jobWant : null) ??
             answerQuestion(label, profile) ??
-            fieldValue(label, profile) ??
+            (eduBox || jobBox ? null : fieldValue(label, profile)) ??
             lookupSaved(label) ??
-            (eduBox ? eduWant : await workAnswer(label, profile, job)) ??
-            lastResort(label, profile, job) ??
+            (eduBox ? eduWant : jobBox ? null : await workAnswer(label, profile, job)) ??
+            (eduBox || jobBox ? null : lastResort(label, profile, job)) ??
             // A list with nothing on file for it is still opened and read:
             // what it offers often settles it — a notice with one answer,
             // the levels of education, the places one might be.

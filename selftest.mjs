@@ -1948,7 +1948,8 @@ const profile = {
     ["Do you have any agreements that would restrict you from working here?", us, null],
     ["Have you ever been debarred by the FDA?", us, null],
     ["Do you have a conflict of interest with this company?", us, null],
-    ["How much notice do you need to give your current employer?", us, null],
+    // The owner's rule (startdefault.mjs, 5 Dec 2026): no start date from the member, so a month's notice.
+    ["How much notice do you need to give your current employer?", us, "1 month"],
     ["Which best represents the size of the teams you have led?", us, null],
     ["Are you willing to relocate?", { ...us, willing_to_relocate: null }, null],
     // What the person said once, in the review, answers every wording.
