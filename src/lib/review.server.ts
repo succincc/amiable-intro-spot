@@ -195,9 +195,23 @@ export async function loadReview(supabase: Db): Promise<{ review: Review; ready:
   if (!who) return loadReviewNow(supabase);
   const going = LOADING.get(who);
   if (going) return going;
-  const p = loadReviewNow(supabase).finally(() => LOADING.delete(who));
+  // At most REVIEW_LIMIT_MS: a slow or failed load is dropped from the shared map either way, so the next read starts
+  // afresh rather than waiting on it (Linda's report, 5 Dec 2026).
+  const p = withLimit(loadReviewNow(supabase), REVIEW_LIMIT_MS, "the review took too long").finally(() => LOADING.delete(who));
   LOADING.set(who, p);
   return p;
+}
+
+/** The longest the review is waited for. */
+export const REVIEW_LIMIT_MS = 9_000;
+
+/** A promise that rejects after ms, whatever the one it races does. */
+export function withLimit<T>(p: Promise<T>, ms: number, why: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(why)), ms);
+  });
+  return Promise.race([p, late]).finally(() => clearTimeout(timer));
 }
 
 async function loadReviewNow(supabase: Db): Promise<{ review: Review; ready: boolean }> {

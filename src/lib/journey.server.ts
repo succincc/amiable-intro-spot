@@ -63,6 +63,25 @@ async function standingOf(db: JourneyDb): Promise<Standing> {
 }
 
 /** Everything the journey is read from, as booleans and counts. */
+/**
+ * What Home counts as still to confirm before START: a fact on file, a statement, or an answer contradicting another,
+ * as the Questions page asks them (questionsbadge.server.ts). Never the relatives statement (the owner's default
+ * answers it: No), never a self-identification preference, never the two work-authorization questions (START asks
+ * those itself). Pure.
+ */
+export function toConfirmOf<E extends { key: string; source: string; reason?: string | null; profileField?: string | null; conflicting?: boolean }>(entries: E[]): E[] {
+  return entries.filter(
+    (e) =>
+      e.key !== "statement:relatives" &&
+      ((e.source === "fact" &&
+        e.reason !== "selfid_preference" &&
+        e.profileField !== "work_authorized" &&
+        e.profileField !== "needs_sponsorship") ||
+        e.source === "statement" ||
+        (e.source === "answer" && e.conflicting)),
+  );
+}
+
 export async function loadFacts(db: JourneyDb): Promise<JourneyFacts> {
   // The review, as the onboarding review card reads it: started with the rest,
   // not after it (P0, 3 Dec). Its failure is still this read's failure.
@@ -114,21 +133,22 @@ export async function loadFacts(db: JourneyDb): Promise<JourneyFacts> {
     value: string | null;
   }>;
 
-  const { review, ready } = await reviewLoad;
+  // Home and START never wait on a slow or failed review (Linda's report, 5 Dec 2026): without it, nothing is counted
+  // as still to confirm (each such fact is one ApplyNow would otherwise assume anyway), and the Questions page reads
+  // it on its own.
+  const { review, ready } = await reviewLoad.catch(() => ({
+    review: { entries: [], requiredToUnblock: 0, waitingPostings: 0 } as unknown as Awaited<typeof reviewLoad>["review"],
+    ready: false,
+  }));
   // Not the standing choices for voluntary self-identification (selfid.ts):
   // nothing is assumed or sent where none is made, so none is ever a
   // precondition of anything.
   // Work authorization and sponsorship are START's own two questions
   // (journey.ts WORK_AUTH_QUESTIONS), never counted twice as review facts.
-  const toConfirm = review.entries.filter(
-    (e) =>
-      (e.source === "fact" &&
-        e.reason !== "selfid_preference" &&
-        e.profileField !== "work_authorized" &&
-        e.profileField !== "needs_sponsorship") ||
-      e.source === "statement" ||
-      (e.source === "answer" && e.conflicting),
-  );
+  // Linda's report (5 Dec 2026): Home said "1 fact we would otherwise assume for you" and held START on the relatives
+  // statement, which the owner's default answers (No) and the Questions page and its badge never show. What Home
+  // counts is what those pages ask (questionsbadge.server.ts): never the relatives statement.
+  const toConfirm = toConfirmOf(review.entries);
 
   return {
     standing,

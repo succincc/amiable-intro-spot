@@ -10,8 +10,9 @@ export function JourneyHome({ gmailBanner = null }: { gmailBanner?: { ok: boolea
   const q = useQuery({ queryKey: ["journey"], queryFn: () => load(), refetchInterval: 60_000, refetchOnWindowFocus: true, staleTime: 15_000 });
   useRealtimeInvalidate("jobs", [["jobs"], ["activity"], ["journey"], ["stats"]]);
   useRealtimeInvalidate("emails", [["emails"], ["activity"]]);
-  if (q.isPending) return <div aria-busy="true" className="mx-auto max-w-[28rem] space-y-3 px-4">{[0, 1, 2, 3].map((i) => <div key={i} className="h-16 animate-pulse bg-muted" />)}</div>;
-  if (q.isError || !q.data) {
+  if (q.isPending && !q.data) return <div aria-busy="true" className="mx-auto max-w-[28rem] space-y-3 px-4">{[0, 1, 2, 3].map((i) => <div key={i} className="h-16 animate-pulse bg-muted" />)}</div>;
+  // The last good answer stays shown while a refresh fails; only with none at all is it "Status unknown".
+  if (!q.data) {
     return (
       <div role="alert" className="border border-destructive/50 px-3 py-2 text-sm text-destructive">
         <button type="button" onClick={() => void q.refetch()} className="text-left underline">
@@ -26,6 +27,6 @@ export function JourneyHome({ gmailBanner = null }: { gmailBanner?: { ok: boolea
   // /onboarding and Settings hold every step.
   return <div className="space-y-6">
     {gmailBanner ? <p role="status" className={`glass rounded-2xl px-4 py-3 text-sm ${gmailBanner.ok ? "text-success" : "text-warning"}`}>{gmailBanner.text}</p> : null}
-    <HomeDashboard journey={q.data} journeyPending={q.isPending} journeyError={q.isError} onRetryJourney={() => void q.refetch()} />
+    <HomeDashboard journey={q.data} journeyPending={q.isPending} journeyError={false} onRetryJourney={() => void q.refetch()} />
   </div>;
 }

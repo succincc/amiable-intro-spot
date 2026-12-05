@@ -82,18 +82,20 @@ export function AppShell({
   // The Home badge is the "Needs your attention" count: one definition (journey.ts attentionCount).
   const questionCount = attentionCount(activity.data?.items ?? [], activity.data?.counts.question ?? 0, openAssessments);
   const unread = emailStats?.unread ?? 0;
-  const loadedJourney = journey.isPending || journey.isError ? undefined : journey.data;
+  // The last good answer stays shown while a refresh fails (Linda's report, 5 Dec 2026): "Status unknown" only when
+  // there has never been one.
+  const loadedJourney = journey.data;
   const running = loadedJourney?.running === true;
   const hasSent =
     (activity.data?.counts.sent ?? 0) > 0 ||
     (activity.data?.byYou.sent ?? 0) > 0 ||
     (stats ? stats.applied + stats.interviews + stats.offers + stats.rejected > 0 : false);
   // Only loaded data: "…" while loading, "Status unknown — Retry" on error.
-  const statusNode = journey.isPending ? (
+  const statusNode = journey.isPending && !loadedJourney ? (
     <span className="text-sm text-muted-foreground" aria-label="Loading status">
       …
     </span>
-  ) : journey.isError || !loadedJourney ? (
+  ) : !loadedJourney ? (
     <button
       type="button"
       onClick={() => void journey.refetch()}

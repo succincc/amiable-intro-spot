@@ -26,7 +26,11 @@ function createSupabaseFetch(supabaseKey: string): typeof fetch {
     }
 
     headers.set('apikey', supabaseKey);
-    return fetch(input, { ...init, headers });
+    // Never a request without an end (Linda's report, 5 Dec 2026): a database request that hangs once held every
+    // later read of the same person behind it, and the page loaded for minutes. Each one ends after 12 s.
+    const limit = AbortSignal.timeout(12_000);
+    const signal = init?.signal && typeof AbortSignal.any === 'function' ? AbortSignal.any([init.signal, limit]) : (init?.signal ?? limit);
+    return fetch(input, { ...init, headers, signal });
   };
 }
 
