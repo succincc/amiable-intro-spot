@@ -13011,7 +13011,7 @@ if (process.features?.typescript) {
     // as these lists write it ("United States +1"); another country is the record's own word
     ["US", "usa", "U.S.", "U.S.A.", "United States of America", "UK", "Canada"].map((country) => P.phoneCountryAnswer({ country })),
     // asked before the general phone rule, which would answer it with the number
-    (() => { const src = fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8"); const a = src.indexOf("if (phoneCountryAsked(label)) return phoneCountryAnswer(p);"); const b = src.indexOf('(label, "phone", "mobile", "telephone", "cell", "contact number")) return p.phone;'); return a > 0 && b > a; })(),
+    (() => { const src = fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8"); const a = src.indexOf("if (phoneCountryAsked(label)) return phoneCountryAnswer(p);"); const b = src.indexOf('(label, "phone", "mobile", "telephone", "cell", "contact number")) return nationalPhone(p.phone);'); return a > 0 && b > a; })(),
   ], [[true, true, true, true, true], [false, false, false, false, false, false, false, false, false, false, false], "United States", null, null, null,
     ["United States", "United States", "United States", "United States", "United States", "United Kingdom", "Canada"], true]);
 
@@ -14131,7 +14131,13 @@ if (process.features?.typescript) {
     check("quick speed: a run whose guesses were too high reads on while its counted requests allow (all ten boards, none twice), stops at its budget when reads are as costly as guessed, and reads only the first plan with refills off", [
       read.length, new Set(read).size, run.planned, run.deferred, run2.planned < 10, counts2.requests <= 100 + 30, none.planned,
     ], [10, 10, 10, 0, true, true, 2]);
-    check("quick speed: a person's saves go in chunks of at most a hundred, in order; the caps let a catch-up save several hundred a run", [
+    {
+    const { nationalPhone } = await import("./phone.mjs");
+    check("phone (Linda, 5 Dec 2026): a North American number kept with its country code goes into a phone box as its ten national digits (Workday refused +1 as not valid for the region); a ten-digit or foreign number goes as written", [
+      ["+1 (732) 555-0100", "1-732-555-0100", "+17325550100", "(732) 555-0100", "732.555.0100", "+44 20 7946 0958", "", null, "555-0100"].map(nationalPhone),
+    ], [["7325550100", "7325550100", "7325550100", "(732) 555-0100", "732.555.0100", "+44 20 7946 0958", "", "", "555-0100"]]);
+  }
+  check("quick speed: a person's saves go in chunks of at most a hundred, in order; the caps let a catch-up save several hundred a run", [
       qk.chunksOf(Array.from({ length: 250 }, (_, i) => i)).map((c) => c.length), qk.chunksOf([]).length, qk.SAVE_CHUNK, qk.SAVE_PER_PERSON >= 400, qk.BACKFILL_SAVE_PER_PERSON >= 250,
     ], [[100, 100, 50], 0, 100, true, true]);
   }

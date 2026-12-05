@@ -18,6 +18,7 @@
 // person "First Name".
 // ============================================================================
 
+import { nationalPhone } from "./phone.mjs";
 import { LEAVE_BLANK, requiredByLabel, askOnlyMandatory } from "./leaveblank.mjs";
 import { basisAnswer } from "./basis.mjs";
 import { employmentAnswer, employmentBox } from "./employmentrows.mjs";
@@ -1696,7 +1697,9 @@ function fieldValue(label, p) {
   // number on file is a mobile for virtually everyone, and leaving it blank
   // stopped a Johnson & Johnson application dead.
   if (field(label, "phone device type", "device type", "phone type")) return "Mobile";
-  if (field(label, "phone", "mobile", "telephone", "cell", "contact number")) return p.phone;
+  // A North American number kept with its country code is given as its national digits (phone.mjs): Workday chooses
+  // the dialling code in its own box and refused "+1 …" as not valid for the region (Linda, 5 Dec 2026).
+  if (field(label, "phone", "mobile", "telephone", "cell", "contact number")) return nationalPhone(p.phone);
   if (field(label, "linkedin")) return p.linkedin_url;
   if (field(label, "github")) return p.github_url;
   if (field(label, "portfolio", "website", "personal site")) return p.portfolio_url;
