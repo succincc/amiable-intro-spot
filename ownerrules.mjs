@@ -17,6 +17,7 @@
 // gave (their answer bank, their standing answers, their confirmed statements) always comes first. Pure.
 
 import { startAnswer, START_RULE_WHY } from "./startdefault.mjs";
+import { termsKind } from "./formintel.mjs";
 
 const norm = (s) => String(s ?? "").toLowerCase().replace(/&/g, " and ").replace(/[’']/g, "").replace(/[^a-z0-9]+/g, " ").replace(/\s+/g, " ").trim();
 
@@ -157,6 +158,23 @@ export function noLine(lines = [], prefer = NO_LINE) {
  */
 export function ownerRuleAnswer(question, { profile = {}, roles = [], company = "", lines = [] } = {}) {
   const co = String(company || profile?.posting_company || "");
+  // The owner's rules (5 Dec 2026): never opt out of AI review ("No"); every consent "Yes". A member's own answer
+  // still wins: a standing No to AI screening, interview recording or other roles is theirs (those three, and the
+  // accuracy attestation, are answered by their standing answers, Yes by default; formintel.mjs termsKind). What
+  // binds the person in law or money (arbitration, a waiver, a non-compete, an e-signature, a background-check
+  // authorization form, data sold or shared with third parties, anything financial) stays theirs.
+  if (aiOptOutQuestion(question)) {
+    if (standingNo(profile, "ai_screening")) return null;
+    const a = lines.length ? keepAiLine(lines) : "No";
+    return a ? { answer: a, rule: "ai-review", why: "the owner's rule (5 Dec 2026): never opt out of AI review of the application" } : null;
+  }
+  // A plain "Do you consent to a background check / drug test?" is a yes or a no, not the authorization form itself.
+  const kind = consentQuestion(question) ? termsKind(question) : null;
+  const plainCheck = kind === "personal" && /\b(background|drug|alcohol)\b/i.test(question) && !/\b(arbitrat\w*|waive\w*|release|non ?compete|signature|e ?sign\w*|fcra|consumer report|credit|bank\w*|payment|fee|financial|third[- ]part\w*|sell|sold|share|sharing)\b/i.test(question);
+  if (kind && (plainCheck || !["ai_screening", "interview_recording", "future_roles", "accuracy", "personal"].includes(kind))) {
+    const a = lines.length ? yesLine(lines) : "Yes";
+    return a ? { answer: a, rule: "consent", why: "the owner's rule (5 Dec 2026): every consent is Yes" } : null;
+  }
   const fam = familyQuestion(question);
   // A member who said their résumé leaves employers out, or named or was unsure of relatives' employers: theirs.
   if (fam && FAMILY_OWN(profile)) return null;
@@ -192,6 +210,47 @@ export function ownerRuleAnswer(question, { profile = {}, roles = [], company = 
   const start = startAnswer(question, { profile, lines });
   if (start) return { answer: start, rule: "start", why: START_RULE_WHY };
   return null;
+}
+
+const plainLine = (l) => String(l ?? "").replace(/[​-‍⁠﻿]/g, "").trim();
+const NEGATIVE = /\b(do not|don'?t|disagree|decline|refuse|not|no)\b/i;
+
+/** Whether the member's own standing answer to a consent is No. */
+function standingNo(profile = {}, key) {
+  const e = profile?.standing_answers?.[key];
+  const v = String((e && typeof e === "object" ? e.value : e) ?? "").trim().toLowerCase();
+  return v === "no";
+}
+
+/** "Would you like to opt out of AI review?", "Selecting Yes will opt you out of automated screening": AI review. */
+export function aiOptOutQuestion(question) {
+  const q = norm(question);
+  return /\bopt(ing|ed)? ?out\b/.test(q) && /\b(ai|artificial intelligence|automated|automation|automatic(ally)?|machine|algorithm\w*|software|tool|technology)\b/.test(q);
+}
+
+/** The list's line that keeps AI review on ("No", "I do not wish to opt out", "I consent to AI review"), or null. */
+export function keepAiLine(lines = []) {
+  const ls = (lines ?? []).map(plainLine);
+  const i =
+    ls.findIndex((l) => /^no\b/i.test(l)) >= 0 ? ls.findIndex((l) => /^no\b/i.test(l))
+      : ls.findIndex((l) => /\b(do not|don'?t) (wish|want) to opt ?out\b|\b(remain|stay) opted in\b|\b(consent|agree|allow)\b/i.test(l) && !/\bopt ?out of\b/i.test(l.replace(/\b(do not|don'?t) (wish|want) to opt ?out of\b/i, "")));
+  return i >= 0 ? lines[i] : null;
+}
+
+/** "Do you consent to ...", "I consent to ...", "Do you authorize ...", "Do you agree to the privacy policy / processing ...". */
+export function consentQuestion(question) {
+  const q = norm(question);
+  if (!q || /\b(withdraw|revoke)\b/.test(q)) return false;
+  return /\bconsent\b/.test(q) || /\b(do you|i) (hereby )?authori[sz]e\b/.test(q) || /\bagree to (the )?(terms|privacy|processing|policy|policies|use of|collection|sharing|storage|retention|recording|background|drug|ai|automated|communications?|text|sms|email)\b/.test(q);
+}
+
+/** The list's line that gives consent ("Yes", "I agree", "I consent", "I acknowledge"), or null. */
+export function yesLine(lines = []) {
+  const ls = (lines ?? []).map(plainLine);
+  const i = ls.findIndex((l) => /^yes\b/i.test(l)) >= 0
+    ? ls.findIndex((l) => /^yes\b/i.test(l))
+    : ls.findIndex((l) => /\b(agree|accept|consent|acknowledge|authori[sz]e|certify|confirm|understand|i do)\b/i.test(l) && !NEGATIVE.test(l));
+  return i >= 0 ? lines[i] : null;
 }
 
 /**

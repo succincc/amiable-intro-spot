@@ -245,6 +245,17 @@ answered with that minimum (pay.mjs).
   panel, the inbox ApplyNow reads, so the employer's replies reach the synced Gmail (ownerrules.mjs
   contactAnswer). Never a consent to texts or marketing, nor a reference's or a manager's email.
 
+## Consents and AI review (owner's rules, 5 Dec 2026)
+
+- "Do you consent ...": Yes (the list's own yes line), including text messages from the employer and a plain
+  "Do you consent to a background check / drug test?". A member's own No always wins. Consents with their own
+  standing answers (AI screening, interview recording, other roles, the accuracy attestation) follow those, Yes
+  by default. What binds the member in law or money is never consented to for them: arbitration, a waiver or
+  release, a non-compete, an e-signature, a background-check authorization form or credit report, data sold or
+  shared with third parties, anything financial (formintel.mjs termsKind "personal").
+- "Would you like to opt out of AI review?": No (the list's line that keeps AI review on), unless the member's
+  own standing answer to AI screening is No.
+
 ## Start date (owner's rule, 5 Dec 2026)
 
 "Whenever it says start date and there's no answer from users default to one month from current date"

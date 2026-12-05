@@ -16197,11 +16197,11 @@ if (process.features?.typescript) {
     const OR = await import("./ownerrules.mjs");
     const pr = { email: "member@example.com", resume_text: "Shift Supervisor, Target" };
     const a = (q, lines = []) => OR.ownerRuleAnswer(q, { profile: pr, company: "Stripe", lines })?.answer ?? null;
-    check("owner rules: interviewed before No (details N/A); contact by email at the panel's email; never consent, a reference or a scheduled interview", [
+    check("owner rules: interviewed before No (details N/A); contact by email at the panel's email; a text consent Yes; never a reference or a scheduled interview", [
       a("Have you previously interviewed with Stripe?"), a("Have you ever interviewed with us?", ["Yes", "No"]), a("If yes, when did you interview and for which role?"), a("Are you available to interview next week?"),
       a("What is your preferred method of contact?", ["Phone", "Email", "Text"]), a("Preferred contact method"), a("What email address should we use to contact you?"),
       a("Do you consent to receive text messages?", ["Yes", "No"]), a("Reference email"),
-    ], ["No", "No", "N/A", null, "Email", "Email", "member@example.com", null, null]);
+    ], ["No", "No", "N/A", null, "Email", "Email", "member@example.com", "Yes", null]); // texts: every consent Yes (owner, 5 Dec 2026)
   }
   {
     const B = await import("./leaveblank.mjs");
