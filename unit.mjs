@@ -14133,6 +14133,11 @@ if (process.features?.typescript) {
     ], [10, 10, 10, 0, true, true, 2]);
     {
     const { nationalPhone } = await import("./phone.mjs");
+    const { dialCountryIndex } = await import("./phone.mjs");
+    const WD = ["Afghanistan (+93)", "American Samoa (+1)", "United States Minor Outlying Islands (+1)", "United States of America (+1)", "Canada (+1)"];
+    check("phone (Linda and Tim, 5 Dec 2026: 46 refused as 'not valid for this region'): Workday's dialling code is the country's own line, never American Samoa or the first line a search answers; none at all where the country's line is not offered", [
+      dialCountryIndex(WD), dialCountryIndex(WD, "US"), dialCountryIndex(WD, "Canada"), dialCountryIndex(WD.slice(0, 3)), dialCountryIndex(["Afghanistan (+93)", "Åland Islands (+358)"]), dialCountryIndex(["United States (+1)"]), dialCountryIndex([{ text: "United States of America (+1)" }]),
+    ], [3, 3, 4, -1, -1, 0, 0]);
     check("phone (Linda, 5 Dec 2026): a North American number kept with its country code goes into a phone box as its ten national digits (Workday refused +1 as not valid for the region); a ten-digit or foreign number goes as written", [
       ["+1 (732) 555-0100", "1-732-555-0100", "+17325550100", "(732) 555-0100", "732.555.0100", "+44 20 7946 0958", "", null, "555-0100"].map(nationalPhone),
     ], [["7325550100", "7325550100", "7325550100", "(732) 555-0100", "732.555.0100", "+44 20 7946 0958", "", "", "555-0100"]]);

@@ -14,3 +14,23 @@ export function nationalPhone(value) {
   const m = /^(?:\+1|1)(\d{10})$/.exec(bare);
   return m ? m[1] : raw;
 }
+
+/**
+ * The line of a dialling-code list that is the country itself (Linda's and Tim's Workday applications, 5 Dec 2026:
+ * 46 refused "Enter a phone number in the valid format: The number is not valid for this region"). Workday's list is
+ * every country, alphabetical, and its search answers "American Samoa (+1)" before "United States of America (+1)";
+ * taking the first line, or the first that mentions America, chose another country. Only the line that is the country
+ * by its own name (with or without its dialling code) is taken; none is better than another country. Pure.
+ */
+export function dialCountryIndex(lines, country = "United States of America") {
+  const norm = (s) => String(s ?? "").toLowerCase().replace(/\(\s*\+?\d[\d\s-]*\)/g, " ").replace(/[^a-z]+/g, " ").trim();
+  const want = norm(country);
+  const us = /^(us|usa|u s a|united states|united states of america)$/.test(want);
+  const names = us ? ["united states of america", "united states", "usa"] : [want];
+  const texts = (lines ?? []).map((l) => norm(typeof l === "string" ? l : l?.text));
+  for (const n of names) {
+    const i = texts.indexOf(n);
+    if (i >= 0) return i;
+  }
+  return -1;
+}

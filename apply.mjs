@@ -18,7 +18,7 @@
 // person "First Name".
 // ============================================================================
 
-import { nationalPhone } from "./phone.mjs";
+import { nationalPhone, dialCountryIndex } from "./phone.mjs";
 import { LEAVE_BLANK, requiredByLabel, askOnlyMandatory } from "./leaveblank.mjs";
 import { basisAnswer } from "./basis.mjs";
 import { employmentAnswer, employmentBox } from "./employmentrows.mjs";
@@ -7528,6 +7528,76 @@ async function workdayStudyPrompt(form, page, label, want) {
  *
  * Returns how many values the widget holds at the end.
  */
+/**
+ * Workday's dialling-code box ("Country Phone Code"), chosen by the country's own line only (phone.mjs
+ * dialCountryIndex). Linda's and Tim's applications on 5 Dec 2026 stopped 46 times at "The number is not valid for
+ * this region": the list is every country, alphabetical, its search answers "American Samoa (+1)" first, and the
+ * general chooser took that line. Here: a country already chosen is kept when it is the right one and taken out when
+ * it is not (a draft remembers); otherwise the country is searched for (Workday searches on Enter) and only its own
+ * line is clicked. Nothing chosen is better than another country. Answers the count held, or null (no such widget).
+ */
+async function workdayPhoneCountry(form, page, label, want) {
+  const { mark, held, input, options } = workdayWidget(form, label, "phoneNumber--countryPhoneCode");
+  let st = await mark();
+  if (!st) return null;
+  const sitting = async () =>
+    await form
+      .evaluate(() => {
+        const box = document.querySelector('[data-ap-src="1"]');
+        const field = box?.closest('[data-automation-id^="formField"]') ?? box?.parentElement ?? box;
+        return Array.from(field?.querySelectorAll('[data-automation-id="selectedItem"]') ?? [])
+          .map((e) => (e.innerText || "").replace(/\s+/g, " ").trim())
+          .filter(Boolean);
+      })
+      .catch(() => []);
+  if (held(st) > 0) {
+    const now = await sitting();
+    if (!now.length || now.some((t) => dialCountryIndex([t], want) === 0)) return held(st);
+    console.log("    country phone code: another country was chosen; taking it out");
+    for (let i = 0; i < 4 && held(st) > 0; i++) {
+      const x = await form
+        .$('[data-ap-src="1"] [data-automation-id="DELETE_charm"], [data-ap-src="1"] [data-automation-id="selectedItem"] [role=button]')
+        .catch(() => null);
+      if (x) await x.click({ timeout: 3000 }).catch(() => x.click({ force: true, timeout: 3000 }).catch(lost("press")));
+      await page.waitForTimeout(700);
+      st = await mark();
+    }
+    if (held(st) > 0) return 0;
+  }
+  const country = /^(us|usa|united states( of america)?)$/i.test(String(want ?? "").trim()) ? "United States of America" : String(want ?? "");
+  for (const term of [country, country.split(/\s+/).slice(0, 2).join(" ")]) {
+    const box = await input();
+    if (!box) return 0;
+    await box.click({ force: true, timeout: 3000 }).catch(lost("press"));
+    await box.fill("", { timeout: 3000 }).catch(lost("box"));
+    await box.type(term, { delay: 35 }).catch(lost("box"));
+    await box.press("Enter").catch(lost("key"));
+    await page.waitForTimeout(2000);
+    st = await mark();
+    // A search with one result is taken by Workday itself: kept only if it is the country.
+    if (held(st) > 0) {
+      const now = await sitting();
+      if (!now.length || now.some((t) => dialCountryIndex([t], want) === 0)) return held(st);
+      const x = await form.$('[data-ap-src="1"] [data-automation-id="DELETE_charm"]').catch(() => null);
+      if (x) await x.click({ force: true, timeout: 3000 }).catch(lost("press"));
+      await page.waitForTimeout(700);
+      continue;
+    }
+    const found = await options(true);
+    const i = dialCountryIndex(found.map((o) => o.text), want);
+    console.log(`    country phone code: searched; ${found.length} line(s), ${i >= 0 ? "the country's own line found" : "not the country's own line"}`);
+    if (i < 0) continue;
+    const pick = found[i];
+    const inner = (await pick.el.$('[data-automation-id="promptOption"]').catch(() => null)) ?? pick.el;
+    await inner.click({ timeout: 3000 }).catch(() => inner.click({ force: true, timeout: 3000 }).catch(lost("press")));
+    await page.waitForTimeout(1000);
+    st = await mark();
+    if (held(st) > 0) return held(st);
+  }
+  await closePopups(page, form).catch(() => {});
+  return held(await mark());
+}
+
 async function workdaySourcePrompt(form, page, label, want, company = "") {
   const trace = [];
   const { mark, held, input, options } = workdayWidget(form, label, "source--source");
@@ -12593,12 +12663,21 @@ async function applyToJobOnce(context, job, profile, answers) {
                   // native box and draw a label next to it that points at it
                   // by id. Four such boxes were skipped as invisible on a
                   // required list, twice, in live rounds (selftest: regions).
-                  const box =
-                    n.closest("label, [data-automation-id], [role=radiogroup]") ??
-                    (n.id ? document.querySelector(`label[for="${CSS.escape(n.id)}"]`) : null);
-                  if (!box) return false;
-                  const r = box.getBoundingClientRect();
-                  return r.width > 0 && r.height > 0;
+                  // Any of the places the drawn control can be (Linda's and Tim's Workday forms, 5 Dec 2026: the
+                  // nearest wrapper of "Have you previously worked for ...?" is a box of no size while its drawn
+                  // Yes/No sits in a label beside it; the group was skipped as invisible and the portal refused
+                  // the page 30 times).
+                  const boxes = [
+                    n.id ? document.querySelector(`label[for="${CSS.escape(n.id)}"]`) : null,
+                    n.closest("label"),
+                    n.closest("[role=radiogroup], [role=group], fieldset"),
+                    n.closest("[data-automation-id]"),
+                    n.parentElement,
+                  ].filter(Boolean);
+                  return boxes.some((box) => {
+                    const r = box.getBoundingClientRect();
+                    return r.width > 0 && r.height > 0;
+                  });
                 })
                 .catch(() => false));
             if (!painted) {
@@ -13539,6 +13618,16 @@ async function applyToJobOnce(context, job, profile, answers) {
               if (got !== null) {
                 console.log(`    combo "${label.slice(0, 34)}" skills -> ${got} selected`);
                 if (got > 0) { filled++; continue; }
+              }
+            }
+
+            // Workday's dialling code: the country's own line, never the first a search answers (workdayPhoneCountry).
+            if (combo && /country phone code|phone (country )?code|dial(l?ing)? code/i.test(label) && /myworkday/i.test(page.url())) {
+              const got = await workdayPhoneCountry(form, page, label, want);
+              if (got !== null) {
+                console.log(`    combo "${label.slice(0, 34)}" country phone code -> ${got} selected`);
+                if (got > 0) filled++;
+                continue;
               }
             }
 
