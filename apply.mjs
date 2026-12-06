@@ -24,7 +24,7 @@ import { basisAnswer } from "./basis.mjs";
 import { employmentAnswer, employmentBox } from "./employmentrows.mjs";
 import { oneMonthOut, asksStart } from "./startdefault.mjs";
 import { ownerRuleAnswer } from "./ownerrules.mjs";
-import { withResumeLinkedin, linkedinOrNone, LINKEDIN_NONE } from "./linkedinlink.mjs";
+import { withResumeLinkedin, linkedinOrNone, LINKEDIN_NONE, LINKEDIN_URL_FALLBACK, linkedinForBox, asksLinkedinLink } from "./linkedinlink.mjs";
 import { login, memberActAs, ownerRound, signInEmail } from "./enginecreds.mjs";
 import { sendsReviewBand, storedReviewChoice } from "./reviewband.mjs";
 import { passwordFits, makePassword } from "./passwords.mjs";
@@ -9104,6 +9104,8 @@ async function workHistory(profile, job) {
 
 // fc-thru3: postings told once that a work-experience date box was left (counts only).
 const BLOCK_DATE_SAID = new Set();
+// Postings whose form refused "N/A" in a LinkedIn box: the owner's fallback link is typed there instead (linkedinlink.mjs).
+const LINKEDIN_REFUSED = new Set();
 // ren/exe: postings told once that an education date box was left (edublock.mjs).
 const EDU_DATE_SAID = new Set();
 /**
@@ -13610,6 +13612,13 @@ async function applyToJobOnce(context, job, profile, answers) {
             console.log("    workday: the phone box held the number with its country code in front; the national digits put in its place");
             continue;
           }
+          // The owner's rule (6 Dec 2026): a LinkedIn box the form refused "N/A" in takes https://linkedin.com.
+          if (existing && existing.trim() === LINKEDIN_NONE && LINKEDIN_REFUSED.has(job.id) && asksLinkedinLink(label)) {
+            await el.fill(LINKEDIN_URL_FALLBACK, { timeout: 3000 }).catch(lost("box"));
+            filled++;
+            console.log("    linkedin: the form refused \"N/A\"; the owner's fallback link typed instead");
+            continue;
+          }
           if (existing && existing.trim() && /myworkday/i.test(page.url()) && /phone ?number|phonenumber/i.test(String(label)) && !/code|extension|device|type/i.test(String(label))) {
             console.log(`    workday: the phone box already holds ${existing.replace(/\D/g, "").length} digit(s); left as it is`);
           }
@@ -13655,7 +13664,7 @@ async function applyToJobOnce(context, job, profile, answers) {
               jobWant = employmentAnswer(label, ROLE_ROWS) ?? null;
             }
           }
-          const want =
+          let want =
             blockWant ??
             (jobBox ? jobWant : null) ??
             answerQuestion(label, profile) ??
@@ -13708,8 +13717,12 @@ async function applyToJobOnce(context, job, profile, answers) {
               if (texts.length < 2 || texts.length > 40) return null;
               return evidenceOption(label.replace(/\s+question_\d+.*$/, ""), texts, job?.tailored_resume || profile?.resume_text);
             })());
-          // A box that takes only a web address refuses "N/A": the owner's LinkedIn default is not typed there.
-          if (want === LINKEDIN_NONE && String(type ?? "").toLowerCase() === "url") { skips.no_answer++; continue; }
+          // A box that takes only a web address refuses "N/A", and a form that refused it once refuses it again: the
+          // owner's fallback link instead (6 Dec 2026).
+          if (want === LINKEDIN_NONE) {
+            const pattern = await el.getAttribute("pattern").catch(() => null);
+            want = linkedinForBox(want, { type: pattern && /http|\/\//.test(pattern) ? "url" : type, refused: LINKEDIN_REFUSED.has(job.id) });
+          }
           if (want) {
             // A Workday "search" field is a combobox, not a text box.
             //
@@ -15223,6 +15236,15 @@ async function applyToJobOnce(context, job, profile, answers) {
         }
       }
       const why = JSON.stringify(moved.rejected ?? []);
+      // The owner's rule (6 Dec 2026): a screen refused over a LinkedIn box holding "N/A" is answered again with
+      // https://linkedin.com there (the walker types it over the "N/A"), once a posting.
+      if (/linked ?in/i.test(why) && !LINKEDIN_REFUSED.has(job.id)) {
+        LINKEDIN_REFUSED.add(job.id);
+        console.log(`    step ${step + 1}: refused over the LinkedIn box; the owner's fallback link goes in place of "N/A", pressing again`);
+        lastRefusal = why;
+        step--;
+        continue;
+      }
       if (why === lastRefusal) {
         console.log(`    step ${step + 1}: refused for the same reason again, so not retrying`);
         break;

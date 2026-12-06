@@ -86,7 +86,9 @@ function namesAskedIn(question, company = "") {
     /\b(are|were) you (ever )?(an? )?(current(ly)?|former(ly)?|previous(ly)?|past|present(ly)?|prior)\b/.test(q) ||
     /\bare you (currently )?(employed|working) (by|for|at|with)\b/.test(q) ||
     /\b(previous(ly)?|prior|former(ly)?) (employment|employed|worked)\b/.test(q) ||
-    /\b(current|former|previous|past|prior) (or (current|former|previous|past|prior) )?(employee|associate|team member|contractor|intern)\b/.test(q);
+    /\b(current|former|previous|past|prior) (or (current|former|previous|past|prior) )?(employee|associate|team member|contractor|intern)\b/.test(q) ||
+    // "Are you now or have you ever been a Globex employee?" (6 Dec 2026, two Greenhouse forms of a beta tester's round).
+    /\b(have|had) you ever been an? [a-z0-9 &.'-]{2,60}? (employee|associate|team member|staff member)\b/.test(q);
   if (!asks) return null;
   const names = [];
   const add = (s) => {
@@ -111,6 +113,11 @@ function namesAskedIn(question, company = "") {
   for (const m of q.matchAll(new RegExp(`\\bemployed\\s+with\\s+(.+?)${STOP}`, "g"))) { if (THIS_EMPLOYER.test(m[1]) || /^us\b/.test(m[1])) add(company); else if (!/^(a|an|any|some)\b/.test(m[1])) add(m[1]); }
   for (const m of q.matchAll(new RegExp(`\\b(?:current|former|previous|past|prior|present)\\s+(?:or\\s+(?:current|former|previous|past|prior|present)\\s+)?(.+?)\\s+(?:${EMPLOYEE})\\b`, "g"))) add(m[1]);
   for (const m of q.matchAll(/\b(?:or|an?)\s+(.+?)\s+(?:affiliate|subsidiary)\b/g)) add(m[1]);
+  // 6 Dec 2026 (a beta tester's Greenhouse round): "are you currently or previously an employee of X", "currently or
+  // formerly an X employee".
+  for (const m of q.matchAll(new RegExp(`\\b(?:${EMPLOYEE})s?\\s+of\\s+(.+?)${STOP}`, "g"))) { if (THIS_EMPLOYER.test(m[1]) || /^us\b/.test(m[1])) add(company); else if (!/^(a|an|any|some|the month|the year)\b|\b(have|has|had|you|been|ever)\b/.test(m[1])) add(m[1]); }
+  for (const m of q.matchAll(new RegExp(`\\bever been an?\\s+(.+?)\\s+(?:${EMPLOYEE})\\b`, "g"))) if (!/^(a|an|any|some)\b|\b(have|has|had|you|been|ever|or|and|with|for|by|at|of)\b/.test(m[1])) add(m[1]);
+  for (const m of q.matchAll(new RegExp(`\\b(?:currently|formerly|previously)\\s+(?:or\\s+(?:currently|formerly|previously)\\s+)?(?:an?\\s+)?(.+?)\\s+(?:${EMPLOYEE})\\b`, "g"))) if (!/^(a|an|any|some|employed|working)\b|\b(have|has|had|you|been|ever|or|and|with|for|by|at)\b/.test(m[1])) add(m[1]);
   if (THIS_EMPLOYER.test(q) || /\b(worked|work|working|employed) here\b/.test(q)) add(company);
   // "Are you a current or former employee?" on an employer's own form: of that employer.
   if (!names.length && /\b(current|former|previous|past|prior)\b( or (current|former|previous|past|prior))? (employee|associate|team member)\b/.test(q)) add(company);

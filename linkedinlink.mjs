@@ -24,6 +24,17 @@ export function withResumeLinkedin(profile) {
  * for every member, until they put one in. Never a link made up, never anything looked up.
  */
 export const LINKEDIN_NONE = "N/A";
+/**
+ * The owner's second rule (6 Dec 2026, a beta tester's round: about a dozen applications stopped on a required LinkedIn
+ * box that takes only a web address): where a box will not take "N/A" (it is a web-address box, or the form refused
+ * "N/A"), "https://linkedin.com" is typed instead. A member's own link always comes first.
+ */
+export const LINKEDIN_URL_FALLBACK = "https://linkedin.com";
+
+/** The value for a LinkedIn box: "N/A" stays, unless the box takes only a web address or the form refused it. Pure. */
+export function linkedinForBox(value, { type = "", refused = false } = {}) {
+  return value === LINKEDIN_NONE && (String(type ?? "").toLowerCase() === "url" || refused) ? LINKEDIN_URL_FALLBACK : value;
+}
 
 /** Whether a field asks for the person's LinkedIn link: not how they heard of the job, not a yes/no, not a sign-in. Pure. */
 export function asksLinkedinLink(label) {

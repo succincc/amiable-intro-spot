@@ -9981,7 +9981,7 @@ if (process.features?.typescript) {
   check("thru3: paylocity: a pick-one's list opened by a press, the arrow key, its own open button, then the state's own words typed; only an exact line pressed; typed words taken back when none",
     [/el\.press\("ArrowDown"\)/.test(pay), /\[aria-label="open" i\]/.test(pay), /stateName\(stateCode\(want\) \?\? ""\) \|\| String\(want\)/.test(pay), /if \(typed\) await el\.fill\(""\)/.test(pay), /if \(!sameChoice\(text, want\)\) continue;/.test(pay)], [true, true, true, true, true]);
   check("thru3: apply.mjs: a block's date box answered before the latest-role reader, and its 'I currently work here' by the block's own role",
-    [/const want =\s*blockWant \?\?/.test(src), /const w = wb \? roleForBlock\(wb, rolesFor\(profile\)\) : await workHistory\(profile, job\);/.test(src)], [true, true]);
+    [/(?:const|let) want =\s*blockWant \?\?/.test(src), /const w = wb \? roleForBlock\(wb, rolesFor\(profile\)\) : await workHistory\(profile, job\);/.test(src)], [true, true]);
 }
 {
   // fc-thru3: wdhistory.mjs (report only): which sent Workday applications the old work-history reader may have reached.
@@ -11892,7 +11892,7 @@ if (process.features?.typescript) {
       family.map((q) => raP.applierAnswer(q, { resume_text: resume, posting_company: "Globex" }, {}, roles, { said: { resume_complete: "Yes" }, at: { resume_complete: at } })).filter((a) => a === "No").length,
       family.map((q) => raP.applierAnswer(q, { resume_text: resume, posting_company: "Globex", standing_answers: { unlisted_employers: { value: "unsure", at: "2026-12-03T00:00:00Z" } } }, {}, roles, {})).filter(Boolean).length,
       never.map((q) => raP.applierAnswer(q, { resume_text: resume, posting_company: "Globex" }, {}, roles, { said: { resume_complete: "Yes" }, at: { resume_complete: at } })).filter(Boolean).length],
-    [true, 14, 10, 5]); // the owner's rule of 5 Dec 2026: of the six, only "applied before" stays unanswered; the family wordings are No without the statement too (second word)
+    [true, 14, 12, 5]); // 12 (6 Dec 2026): "a previous worker or contractor of X" and "now or have you ever been an X employee" read too. The owner's rule of 5 Dec 2026: of the six, only "applied before" stays unanswered; the family wordings are No without the statement too (second word)
 }
 // closure REL (blankscreen.mjs, phasecap.mjs): the production holds report's two largest defect classes. A screen with
 // nothing to press or type into is given its time and a reload before it is called anything, and then it is the
@@ -16716,10 +16716,11 @@ if (process.features?.typescript) {
   const none = { resume_text: "Lin Test" }, has = { linkedin_url: "https://www.linkedin.com/in/lintest" }, onResume = { resume_text: "Lin Test linkedin.com/in/lin-test-1" };
   const boxes = ["linkedin profile linkedin profile question_123", "linkedin url ✱ urls[linkedin]", "LinkedIn Profile type here...", "Please provide a link to your LinkedIn"];
   const notBoxes = ["How did you hear about us? LinkedIn", "Do you have a LinkedIn profile?", "Yes No linkedin", "Apply with LinkedIn"];
-  check("linkedin: N/A where no link is on file, the member's own link where there is one, nothing for how heard, yes/no or sign-in, never into a web-address-only box", [
+  // The owner's second rule (6 Dec 2026): a web-address-only box takes https://linkedin.com, never "N/A".
+  check("linkedin: N/A where no link is on file, the member's own link where there is one, nothing for how heard, yes/no or sign-in; a web-address-only box gets the owner's fallback link", [
     boxes.map((b) => L.linkedinOrNone(none, b)), boxes.map((b) => fromProfile(b, none)), boxes.map((b) => L.linkedinOrNone(has, b)), L.linkedinOrNone(onResume, boxes[0]),
     notBoxes.map((b) => L.linkedinOrNone(none, b)), notBoxes.map((b) => fromProfile(b, none)),
-    /want === LINKEDIN_NONE && String\(type \?\? ""\)\.toLowerCase\(\) === "url"/.test(src) && /return linkedinOrNone\(p, label\) \?\? p\.linkedin_url/.test(src),
+    /want = linkedinForBox\(want, \{ type: [^}]*refused: LINKEDIN_REFUSED\.has\(job\.id\) \}\)/.test(src) && /return linkedinOrNone\(p, label\) \?\? p\.linkedin_url/.test(src),
   ], [boxes.map(() => "N/A"), boxes.map(() => "N/A"), boxes.map(() => has.linkedin_url), "https://www.linkedin.com/in/lin-test-1", notBoxes.map(() => null), notBoxes.map(() => null), true]);
 }
 
@@ -16819,7 +16820,15 @@ if (process.features?.typescript) {
     /target === "mobile"[\s\S]{0,400}cell\|cellular/.test(src),
     /if \(now\.some\(\(t\) => dialCountryIndex\(\[t\], want\) === 0\)\) return held\(st\);/.test(src),
     /the role's town is not on file: the member's own town and state/.test(src),
-  ], ["No", false, "Yes", null, "Yes", "No", "No", "No", null, null, "No", null, "No", true, true, true]);
+    // The owner's LinkedIn fallback (6 Dec 2026): "N/A" where the box takes it; https://linkedin.com where it does not.
+    (await import("./linkedinlink.mjs")).linkedinForBox("N/A", { type: "url" }), (await import("./linkedinlink.mjs")).linkedinForBox("N/A", { type: "text" }),
+    (await import("./linkedinlink.mjs")).linkedinForBox("N/A", { type: "text", refused: true }), (await import("./linkedinlink.mjs")).linkedinForBox("https://www.linkedin.com/in/someone", { type: "url" }),
+    /if \(\/linked \?in\/i\.test\(why\) && !LINKEDIN_REFUSED\.has\(job\.id\)\)/.test(src) && /existing\.trim\(\) === LINKEDIN_NONE && LINKEDIN_REFUSED\.has\(job\.id\)/.test(src),
+    // "Are you currently or previously an employee of X" (6 Dec 2026, a Greenhouse form): the owner's prior rule.
+    or.ownerRuleAnswer("Are you currently or previously an employee of Acme Pay? question_88568 are you currently or previously an employee of Acme Pay?", { profile: { resume_text: "Cashier, ShopRite" }, company: "Acme Pay" })?.answer ?? null,
+    or.ownerRuleAnswer("Are you currently or previously an employee of ShopRite?", { profile: { resume_text: "Cashier, ShopRite" }, company: "ShopRite" })?.answer ?? null,
+    or.priorEmploymentNames("Have you ever been employee of the month?", "Acme Pay"),
+  ], ["No", false, "Yes", null, "Yes", "No", "No", "No", null, null, "No", null, "No", true, true, true, "https://linkedin.com", "N/A", "https://linkedin.com", "https://www.linkedin.com/in/someone", true, "No", null, null]);
 }
 
 {

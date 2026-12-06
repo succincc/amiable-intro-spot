@@ -263,6 +263,15 @@ export const REFIXED = [
     at: "2026-12-05T23:30:00Z",
   },
   {
+    // The owner's second LinkedIn rule (6 Dec 2026): a box that will not take "N/A" (a web-address box, or a form that
+    // refused it) takes https://linkedin.com; the next round's dozen stops on such boxes are offered once more.
+    key: "linkedin-link-fallback",
+    why: "a LinkedIn box that will not take \"N/A\" given https://linkedin.com, the owner's rule of 6 Dec 2026 (linkedinlink.mjs; unit: linkedin fallback)",
+    note: /Stopped before clicking:[^\n]{0,400}?\blinked ?in\b/i,
+    ats: /./,
+    at: "2026-12-06T01:00:00Z",
+  },
+  {
     // The beta testers' 23:01 round of 5 Dec 2026: sponsorship asked "do you require, or at any time in the future will
     // you require" (read as two questions), the essential functions with no accommodation words, relatives where the
     // member had said "unsure", "Mobile" offered as "Personal Cell Phone", a held dialling code whose pill could not be
@@ -466,7 +475,7 @@ export const FIXTURE_BACKLOG = {
 };
 const PART = "a part of the applier older than this list: its recorded stop fixes are the entries named under their fixture groups";
 export const MODULE_BACKLOG = {
-  "apply.mjs": { refixed: ["oracle-apply-now", "oracle-email-first", "board-apply-link", "security-questions", "workday-maintenance", "workday-account-step", "walled-not-tried", "accounts-default-on", "linkedin-na", "evening-round-stops"] },
+  "apply.mjs": { refixed: ["oracle-apply-now", "oracle-email-first", "board-apply-link", "security-questions", "workday-maintenance", "workday-account-step", "walled-not-tried", "accounts-default-on", "linkedin-na", "evening-round-stops", "linkedin-link-fallback"] },
   "humancheck.mjs": { refixed: ["icims-door", "door-email-step"] },
   "resumeread.mjs": { none: PART }, "sealed.mjs": { none: PART }, "answers.mjs": { none: PART }, "normalize.mjs": { none: PART },
   "tailor.mjs": { none: PART }, "ats.mjs": { none: PART }, "quality.mjs": { none: PART }, "candidate.mjs": { none: PART },
