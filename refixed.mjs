@@ -275,10 +275,10 @@ export const REFIXED = [
     // The beta testers' 23:01 round of 5 Dec 2026: sponsorship asked "do you require, or at any time in the future will
     // you require" (read as two questions), the essential functions with no accommodation words, relatives where the
     // member had said "unsure", "Mobile" offered as "Personal Cell Phone", a held dialling code whose pill could not be
-    // read ("not valid for this region"), and a work-experience Location with no town on the résumé.
+    // read ("not valid for this region").
     key: "evening-round-stops",
-    why: "now-or-later sponsorship in one breath, the essential functions asked plainly, relatives beside an \"unsure\", a cell phone's kind, the dialling code and a past role's town (unit: 23:01 round)",
-    note: /\b(?:at any time in the future will you require|essential functions of the (?:position|job|role)|relatives? who works? for|immediate family members?|phone device type|not valid for this region|field location is required|invalid date)\b/i,
+    why: "now-or-later sponsorship in one breath, the essential functions asked plainly, relatives beside an \"unsure\", a cell phone's kind and the dialling code (unit: 23:01 round)",
+    note: /\b(?:at any time in the future will you require|essential functions of the (?:position|job|role)|relatives? who works? for|immediate family members?|phone device type|not valid for this region|invalid date)\b/i,
     ats: /./,
     at: "2026-12-06T00:30:00Z",
   },

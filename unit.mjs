@@ -16793,7 +16793,7 @@ if (process.features?.typescript) {
   // A beta tester's 23:01 round (5 Dec 2026): what stopped applications that the record answers. Sponsorship asked
   // "do you require, or at any time in the future will you require"; the essential functions with no accommodation
   // words; relatives where the member had said "unsure" or named other employers; "Mobile" as "Personal Cell Phone";
-  // a held dialling code whose pill could not be read; a work-experience Location with no town on the résumé.
+  // a held dialling code whose pill could not be read.
   process.env.RESOLVEALL_IMPORT_ONLY = "1";
   const ra = await import("./resolveall.mjs");
   const or = await import("./ownerrules.mjs");
@@ -16810,7 +16810,7 @@ if (process.features?.typescript) {
   const fam = (p, q = "Do you have relatives who work for our company?") => or.ownerRuleAnswer(q, { profile: p, roles: [], company: "Acme Foods", lines: [] })?.answer ?? null;
   const sw = (k, v) => ({ standing_answers: { [k]: { value: v, at: "2026-12-01T00:00:00Z" } } });
   const src = fsx.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
-  check("23:01 round: sponsorship asked now-or-later in one breath, essential functions without the accommodation words, relatives beside other lists; cell phones; the held dialling code read; a role's town", [
+  check("23:01 round: sponsorship asked now-or-later in one breath, essential functions without the accommodation words, relatives beside other lists; cell phones; the held dialling code read", [
     ra.resolveQuestion(SP, yn, ctx).answer ?? null, sc.isCompound("Do you require, or at any time in the future will you require, sponsorship?"),
     say("Can you perform the essential functions of the position for which you are applying?"), say("Can you perform the essential functions of this job without any accommodation?"), say("Can you perform the essential functions of this job with or without reasonable accommodation?"),
     fam({}), fam(sw("relative_employers", "unsure")), fam(sw("relative_employers", "unsure other: Globex")), fam(sw("relative_employers", "unsure other: Acme")), fam({ statements: { relatives: "Yes" } }),
@@ -16819,7 +16819,6 @@ if (process.features?.typescript) {
     or.ownerRuleAnswer("In the past 7 years, have you or your immediate family members been employed by any government agencies?", { profile: { resume_text: "Cashier, ShopRite, 2019 - 2022" }, company: "Acme Foods" })?.answer ?? null,
     /target === "mobile"[\s\S]{0,400}cell\|cellular/.test(src),
     /if \(now\.some\(\(t\) => dialCountryIndex\(\[t\], want\) === 0\)\) return held\(st\);/.test(src),
-    /the role's town is not on file: the member's own town and state/.test(src),
     // The owner's LinkedIn fallback (6 Dec 2026): "N/A" where the box takes it; https://linkedin.com where it does not.
     (await import("./linkedinlink.mjs")).linkedinForBox("N/A", { type: "url" }), (await import("./linkedinlink.mjs")).linkedinForBox("N/A", { type: "text" }),
     (await import("./linkedinlink.mjs")).linkedinForBox("N/A", { type: "text", refused: true }), (await import("./linkedinlink.mjs")).linkedinForBox("https://www.linkedin.com/in/someone", { type: "url" }),
@@ -16828,7 +16827,7 @@ if (process.features?.typescript) {
     or.ownerRuleAnswer("Are you currently or previously an employee of Acme Pay? question_88568 are you currently or previously an employee of Acme Pay?", { profile: { resume_text: "Cashier, ShopRite" }, company: "Acme Pay" })?.answer ?? null,
     or.ownerRuleAnswer("Are you currently or previously an employee of ShopRite?", { profile: { resume_text: "Cashier, ShopRite" }, company: "ShopRite" })?.answer ?? null,
     or.priorEmploymentNames("Have you ever been employee of the month?", "Acme Pay"),
-  ], ["No", false, "Yes", null, "Yes", "No", "No", "No", null, null, "No", null, "No", true, true, true, "https://linkedin.com", "N/A", "https://linkedin.com", "https://www.linkedin.com/in/someone", true, "No", null, null]);
+  ], ["No", false, "Yes", null, "Yes", "No", "No", "No", null, null, "No", null, "No", true, true, "https://linkedin.com", "N/A", "https://linkedin.com", "https://www.linkedin.com/in/someone", true, "No", null, null]);
 }
 
 {
