@@ -1,3 +1,9 @@
+# Database pressure and optimization — 6 December 2026
+- [x] Measure current health, compute usage, slow queries and existing indexes; compare Tiny and Mini costs.
+- [x] Rank read/write bottlenecks using cumulative I/O statistics and trace the largest callers.
+- [x] Save the evidence and cost comparison in Files as database-check-2026-12-06.md.
+- [ ] Implement targeted discovery/scoring fixes: blocked pending the owner's exception to engine-file ownership; any new helper/index also needs explicitly named migration authorization. Prepared the engineer handoff instead.
+
 # Vanguard Checkpoint 8 — Native Read-Only ApplyNow MCP Integration
 - [x] Evaluate existing MCP/hosting infrastructure and adopt official `@modelcontextprotocol/sdk` (`McpServer` + `WebStandardStreamableHTTPServerTransport`).
 - [x] Implement fail-closed Bearer JWT + `is_active_member()` + `is_app_owner()` auth, per-caller rate limiting, and redaction in `src/lib/mcp/auth.server.ts`.
