@@ -53,6 +53,19 @@ async function claim(supabase: any, name: string, everyMin: number): Promise<boo
   return (data?.length ?? 0) > 0;
 }
 
+/** The shared employer list copied to every member: at most this often. */
+const CATALOGUE_EVERY_MIN = 360;
+
+/**
+ * claim, for a turn whose heartbeat row may not exist yet: the first caller
+ * makes the row, taken now; a second gets the key's conflict and is told no.
+ */
+async function due(supabase: any, name: string, everyMin: number): Promise<boolean> {
+  if (await claim(supabase, name, everyMin)) return true;
+  const { error } = await supabase.from("heartbeat").insert({ name, at: new Date().toISOString() });
+  return !error;
+}
+
 /**
  * Who is asking, and how long they will wait.
  *
@@ -90,13 +103,16 @@ async function tick(asking: Asking = { patient: false, rest: false }) {
   }
 
   // Logins follow the owner's answers (accesshold.server.ts, deep scan of
-  // 6c993ac): held until approved, held again when denied. Counts only.
-  try {
-    const { syncHolds } = await import("@/lib/accesshold.server");
-    const h = await syncHolds(supabase, supabase.auth.admin);
-    out.holds = `${h.ok ? "in line" : "not all in line"}: held ${h.held}, released ${h.released}, failed ${h.failed}`;
-  } catch {
-    out.holds = "not checked";
+  // 6c993ac): held until approved, held again when denied. Counts only. Once
+  // a turn: a call carrying on with the rest (a shard) does not do it again.
+  if (!asking.rest) {
+    try {
+      const { syncHolds } = await import("@/lib/accesshold.server");
+      const h = await syncHolds(supabase, supabase.auth.admin);
+      out.holds = `${h.ok ? "in line" : "not all in line"}: held ${h.held}, released ${h.released}, failed ${h.failed}`;
+    } catch {
+      out.holds = "not checked";
+    }
   }
 
   // The watch first: it is one quick request, and must not wait behind a
@@ -144,8 +160,15 @@ async function tick(asking: Asking = { patient: false, rest: false }) {
     forUser = scope.forUser;
     people = await scope.everyone(everybody);
     // Whatever the shared list of employers has gained is copied into each
-    // person's own list of boards to read. Cheap, and quiet when nothing is new.
-    if (people.length > 1) await everybody.rpc("catalogue_sync").then(() => undefined, () => undefined);
+    // person's own list of boards to read. Not cheap (6 Dec 2026): it weighs
+    // every shared employer against every member, and it ran on every call,
+    // up to 49 a clock run with the mailbox shards, on a database whose disk
+    // budget had already run out once; the database fell over that night.
+    // Now at most once in six hours, never on a shard's call. A new member is
+    // given the whole list when their workspace is made (make_workspace).
+    if (people.length > 1 && !asking.rest && (await due(everybody, "catalogue", CATALOGUE_EVERY_MIN).catch(() => false))) {
+      await everybody.rpc("catalogue_sync").then(() => undefined, () => undefined);
+    }
   } catch (e) {
     return { ok: false, error: `could not tell whose turn it is: ${String((e as Error)?.message ?? e).slice(0, 80)}` };
   }
