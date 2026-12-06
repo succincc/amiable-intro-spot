@@ -393,8 +393,15 @@ export function verifyAnswer(question, options = [], r = {}, ctx = {}) {
     if (!writtenSound(a, { resume: record, job: ctx.posting ?? { company } })) return { ok: false, why: "the prose says what the record does not" };
   }
   if (r.source === "preference" && !r.compound) {
-    const again = standingAnswer(question, lines, ctx.profile ?? {}, company);
-    if (!again || (again.pick ?? again.answer) !== a) return { ok: false, why: "the standing answer does not read the same again" };
+    const heard = lines.length && HOW_HEARD_Q.test(questionKey(question, company));
+    // "How did you hear about us?" with no words of the member's own: the owner's default ("Company website",
+    // formIntelAnswer), read again the same way (6 Dec 2026: refused on every list, then handed to the member).
+    let again = standingAnswer(question, lines, ctx.profile ?? {}, company);
+    if (!again && heard) { const f = formIntelAnswer(question, lines, { profile: ctx.profile ?? {}, posting: ctx.posting ?? null, company }); again = f?.answer ? { answer: f.answer } : null; }
+    // "How did you hear about us?": read again in the list's own words, as the answer was put (howHeardLine).
+    const back = again ? (again.pick ?? again.answer) : null;
+    const same = back === a || (heard && howHeardLine(lines, back) === a);
+    if (!again || !same) return { ok: false, why: "the standing answer does not read the same again" };
   }
   // The owner's rules (ownerrules.mjs): read again from the question and the record; another reading, or none, refuses it.
   if (/^resolve:owner-/.test(String(r.path ?? ""))) {

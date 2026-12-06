@@ -88,9 +88,11 @@ export const STANDING = {
     // you are applying?" says nothing of accommodation, and an employer may only ask it as "with or without"; a
     // question that says "without accommodation" (or any other condition on it) stays the member's.
     asks: (k) =>
-      /\bessential (job )?(functions|duties)\b/.test(k) &&
+      // 6 Dec 2026 (a beta tester's Questions page, 8 postings): "With or without accommodation, can you perform the
+      // duties outlined in the job posting?" is the same question.
+      (/\bessential (job )?(functions|duties)\b/.test(k) || (/\bwith or without (a |any )?(reasonable )?accommodations?\b/.test(k) && /\b(perform|carry out|fulfill|do)\b[a-z ]{0,30}\b(duties|functions|responsibilities|requirements|tasks)\b/.test(k))) &&
       (/\bwith or without (a )?(reasonable )?accommodations?\b/.test(k) || !/\baccommodat|\bwithout\b|\bexcept\b|\bunless\b|\bexplain\b|\bdescribe\b|\blist\b/.test(k)) &&
-      /^(are you able|can you|could you|will you be able|would you be able|are you capable)\b/.test(k),
+      /^(are you able|can you|could you|will you be able|would you be able|are you capable)\b/.test(k.replace(/^with or without (a |any )?(reasonable )?accommodations? /, "")),
   },
   lift_pounds: {
     label: "The heaviest weight, in pounds, you can lift and carry at work",

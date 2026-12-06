@@ -12904,9 +12904,11 @@ if (process.features?.typescript) {
     const said = "Are you comfortable working in a freezer? Are you comfortable in a freezer?";
     const { questionKey } = await import("./normalize.mjs");
     const withOwn = { ...ctx, answers: [{ q_key: questionKey(said, C), question: said, answer: "Yes", confirmed: true, provenance: "person" }] };
-    check("label said again: the person's own answer to the label as stored (it was not found before) answers the question read once; never another wording", [
-      ra.asAsked(said), ans(said, withOwn), ans(said, ctx), ans("Are you comfortable working in a freezer?", withOwn),
-    ], ["Are you comfortable working in a freezer?", "Yes", null, null]);
+    // Owner, 6 Dec 2026 ("Duplicate questions ... this cannot happen"): a copy with a word dropped is the same question
+    // (normalize.mjs undouble), so the member's answer to the doubled label answers the question said once as well.
+    check("label said again: the person's own answer to the label as stored (it was not found before) answers the question read once, and the same question said once", [
+      ra.asAsked(said), ans(said, withOwn), ans(said, ctx), ans("Are you comfortable working in a freezer?", withOwn), ans("Are you comfortable working outdoors?", withOwn),
+    ], ["Are you comfortable working in a freezer?", "Yes", null, "Yes", null]);
   }
   // The production-derived benchmark is a permanent check: no wrong answer, and the share settled never falls below what was certified.
   const { spawnSync } = await import("node:child_process");
@@ -17086,6 +17088,54 @@ if (process.features?.typescript) {
     /removePersonFiles\(supabaseAdmin, id, \["artifacts", "support"\]\)/.test(fn),
     /useServerFn\(resetMember\)/.test(admin) && !/rpc\("admin_reset_workspace"/.test(admin),
   ], [true, true, true, true, true, true, true, true, true, true, true, true, true, true, true]);
+}
+{
+  // Owner, 6 Dec 2026: "there should be ALMOST NO questions sent to user unless it's something that they need to
+  // answer". Two beta testers' Resolve All leftovers, by their own wordings (employer names replaced).
+  process.env.RESOLVEALL_IMPORT_ONLY = "1";
+  const RA = await import("./resolveall.mjs");
+  const { undouble } = await import("./normalize.mjs");
+  const { everydayAnswer } = await import("./everyday.mjs");
+  const YN = ["Yes", "No"];
+  const base = { resume_text: "EXPERIENCE\nSales Manager, Example Corp, 2015 - Present\nAccount Executive, Sample Media, 2010 - 2015", city: "Edison", state: "NJ", country: "United States",
+    work_authorized: "Yes", needs_sponsorship: "No", over_18: "Yes", willing_to_relocate: "No", date_of_birth: "1980-04-02", linkedin_url: "https://www.linkedin.com/in/example",
+    standing_answers: {}, statements: { licences_complete: "Yes", resume_complete: "No", terminated: "No", debarment: "No", restrictive_agreement: "No" } };
+  const ctx = (p = base) => ({ profile: p, company: "Acme", search: { radius_miles: 25, employment_types: ["full_time"], remote_only: false },
+    posting: { company: "Acme", title: "Sales Manager", location: "Iselin, NJ", distance_miles: 6, employment_type: "Full-time", salary_text: "$90,000 - $120,000" },
+    roles: [{ company: "Example Corp", title: "Sales Manager", start: "2015-01", end: null }] });
+  const A = (q, lines = YN, p = base) => { const r = RA.resolveQuestion(q, lines, ctx(p)); return r.source === "person" ? null : r.answer; };
+  check("age of majority: \"under applicable law\" is not \"under 18\"; \"are you under 18?\" still turns the fact round", [
+    A("are you at least the age of majority under applicable law (i.e., age 18 or older)?"), A("Are you under the age of 18?"), A("are you younger than 18 years old?"),
+  ], ["Yes", "No", "No"]);
+  check("a label said twice with a word dropped, or a stray mark between, is one question; two questions that start alike are two", [
+    undouble("what is your eligibility to work in the us? what is your to work in the us?"), undouble("what is your age range? # what is your age range?"),
+    undouble("are you willing to travel? are you willing to relocate?"), undouble("How many years of experience do you have? How many years of experience do you have in sales?"),
+  ], ["what is your eligibility to work in the us?", "what is your age range?", "are you willing to travel? are you willing to relocate?", "How many years of experience do you have? How many years of experience do you have in sales?"]);
+  check("family and relationships at the employer, in the testers' wordings: No under the owner's rule, and their follow-ups nothing to give", [
+    A("do you have any personal or family relationship with a current company employee? do you have any personal or family with a current company employee?"),
+    A("Do you know, or are you related to, anyone at Acme?"), A("Please confirm whether the government official mentioned above has any role in the hiring decision"),
+    A("If you answered “yes,” please list the U.S. government entity you work for", []),
+    A("Have you ever been employed with any of Acme & Acme Family of Companies as an employee or in any other capacity?"),
+  ], ["No", "No", "No", "N/A", "No"]);
+  check("work status from the member's two U.S. facts, in every wording the testers met; never another country, never a compound, never a line about another fact", [
+    A("will you, or do you currently, require visa sponsorship? will you, or do you currently, require visa sponsorship?"),
+    A("do you need sponsorship or will you need within the next 3 years? do you need or will you need within the next 3 years?"),
+    A("will you now or in the future require sponsorship or support for employment visa status?", ["Permanently authorized for any employer", "Temporarily authorized for any employer", "Authorized only for current employer and/or transfer of visa", "Sponsorship required"]),
+    A("in what countries are you legally authorized to work in?", []), A("are you able to legally work in the region you are applying for?"),
+    A("Federal law and our policies, as a condition of employment, require employees show proof of legal eligibility to work in the United States.", ["I understand", "I do not understand"]),
+    A("what is your work eligibility status in the us?", ["US Citizen", "Permanent Resident", "Visa holder"]),
+    A("what is your work eligibility status in the us?", ["US Citizen", "Permanent Resident", "Visa holder"], { ...base, citizenship: "United States" }),
+    A("Are you legally authorized to work in Canada?"), A("Are you under 18 years of age and authorized to work in the US?"),
+    everydayAnswer("will you now or in the future require the company to sponsor an employment-based visa petition?", { profile: base, lines: ["Yes, I currently hold an H-1B", "No, I do not currently hold an H-1B"] }),
+    everydayAnswer("Are you able to work in a facility that has cold temperatures?", { profile: base, lines: YN }),
+  ], ["No", "No", "Permanently authorized for any employer", "United States", "Yes", "I understand", null, "US Citizen", null, null, null, null]);
+  check("everyday questions the member never needs to be asked: pay type, salary in range, other roles, the site's link, scores not on the résumé, the age range, relocation", [
+    A("desired pay rate type:", ["Hourly", "Salary"]), A("does your salary fall within our estimated range for this role?"),
+    A("if not selected for this position, would you be interested in being considered for other roles?"), A("website, blog or portfolio:", []),
+    A("sat score sat score", []), A("gpa (undergraduate) gpa (undergraduate) select...", ["3.5-4.0", "3.0-3.49", "Below 3.0", "N/A"]),
+    A("what is your age range? # what is your age range?", ["18-24", "25-34", "35-44", "45+"]), A("if this role or future roles require relocation:", ["I am willing to relocate", "I am not willing to relocate"]),
+    A("Where did you hear about this opportunity?", ["LinkedIn", "Company Website", "Indeed", "Other"]), A("Nickname", []), A("GPA", []),
+  ], ["Salary", "Yes", "Yes", "https://www.linkedin.com/in/example", "N/A", "N/A", "45+", "I am not willing to relocate", "Company Website", null, null]);
 }
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

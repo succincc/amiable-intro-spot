@@ -584,6 +584,10 @@ export function chooseByMeaning({ question, options, profile = {}, posting = {},
     const c = String(p.citizenship ?? "").trim();
     if (!c || !aboutUS(q, p)) return person("citizenship not on file, or another country's");
     if (/^\s*(are|is) you (a )?(us|american) citizen\b|\bare you a citizen of (the )?us\b/.test(k)) {
+      // "A U.S. citizen, a lawful permanent resident, or a protected individual?" (a beta tester's Questions page,
+      // 6 Dec 2026): a citizen says Yes; anyone else may be one of the others, which the citizenship does not say.
+      const orOthers = /\b(permanent resident|green card|lawful permanent|protected individual|refugee|asylee|u s national|noncitizen national)\b/.test(k);
+      if (orOthers && !usCitizen(p)) return person("a citizen or a permanent resident or a protected individual: the citizenship on file says only that it is not the United States");
       return det(fitAnswer(usCitizen(p) ? "Yes" : "No", lines, q, usWords), "citizenship on file") ?? person("citizenship against a list that does not say it plainly");
     }
     if (onlyUS(p) && /\b(which|what)\b[^?]{0,40}\bcountr(y|ies)\b|\bcountry of citizenship\b|\bcitizenship\b$/.test(k)) {

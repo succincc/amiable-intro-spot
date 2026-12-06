@@ -247,9 +247,31 @@ export function undouble(text) {
     if (k === 2 ? rest !== 2 : rest < Math.max(3, Math.ceil(k * 0.5))) continue;
     let same = true;
     for (let i = 0; i < rest && same; i++) if (w[k + i] !== w[i] || !w[i] && w[k + i]) same = false;
-    if (same && w.slice(0, k).some(Boolean)) return words.slice(0, k).join(" ");
+    if (same && w.slice(0, k).some(Boolean)) return words.slice(0, k).join(" ").replace(/\s+[^A-Za-z0-9\s]+$/, "");
   }
-  return raw;
+  return nearDouble(words, w) ?? raw;
+}
+
+// A copy with a word or two the page dropped ("what is your eligibility to work in the us? what is your to work in
+// the us?": a member's Questions page, 6 Dec 2026): the second part's words, in order, all among the first part's,
+// at least 70% of them, starting with the same word, the first part ending a sentence. Only a whole copy: two
+// questions that start alike ("are you willing to travel? are you willing to relocate?") differ in a word the first
+// does not have, and stay as they are.
+function nearDouble(words, w) {
+  const idx = w.map((x, i) => (x ? i : -1)).filter((i) => i >= 0);
+  const m = idx.length;
+  if (m < 8) return null;
+  for (let k = Math.ceil(m / 2); k <= m - 4; k++) {
+    const first = idx.slice(0, k).map((i) => w[i]);
+    const second = idx.slice(k).map((i) => w[i]);
+    if (second.length > k || second.length < Math.max(4, Math.ceil(k * 0.7)) || second[0] !== first[0]) continue;
+    const cut = words.slice(0, idx[k]).join(" ").replace(/\s+[^A-Za-z0-9\s]+$/, "");
+    if (!/[?.:!]$/.test(cut)) continue;
+    let j = 0;
+    for (const x of first) if (j < second.length && x === second[j]) j++;
+    if (j === second.length) return cut;
+  }
+  return null;
 }
 
 export function questionKey(question, company = "") {

@@ -80,6 +80,9 @@ const DATA = (() => {
  * asked that, and settles only the questions about the employer itself.
  */
 export const GROUP_WORDING_AT = "2026-11-30T14:00:00Z";
+// "Are you under 18?" turns the fact round; "the age of majority under applicable law (18 or older)" does not
+// (6 Dec 2026: a member over 18 was answered No there). The under-words must name the age itself.
+export const UNDER_AGE = /\b(under|younger than|below|less than)\s+(the\s+)?(legal\s+)?(age\s+(of\s+)?)?(\d{2}|eighteen|majority)\b/;
 
 /** The statements this file adds to factgate.mjs's four: asked once, each settling every wording. */
 export const MORE_STATEMENTS = {
@@ -879,7 +882,7 @@ export function planAnswer(question, options = [], ctx = {}) {
     // fc/answers: the fact turned round where the question is ("are you under
     // 18?"), and "authorized to work without sponsorship" as the two facts it
     // is (as apply.mjs answerQuestion reads both); never the fact as it stands.
-    if (said === "over_18" && /\b(under|younger than|below|less than)\b/.test(fk)) fv = /^(y|true)/i.test(v) ? "No" : /^(n|false)/i.test(v) ? "Yes" : null;
+    if (said === "over_18" && UNDER_AGE.test(fk) && !/\b(at least|or older|and older|over)\b/.test(fk)) fv = /^(y|true)/i.test(v) ? "No" : /^(n|false)/i.test(v) ? "Yes" : null;
     if (said === "needs_sponsorship" && WORK_AUTH_WORDS.test(fk)) {
       const auth = /^(y|true)/i.test(String(p.work_authorized ?? "").trim()) ? "Yes" : /^(n|false)/i.test(String(p.work_authorized ?? "").trim()) ? "No" : null;
       let free = null;
@@ -903,7 +906,13 @@ export function planAnswer(question, options = [], ctx = {}) {
       if (line) return { source: "verified", answer: line, ask: null, modelCalls: 0, why: "the person's profile facts (authorized, no sponsorship)" };
     }
     if (lines.length && !fits(fv)) return { path: "planAnswer:fact-no-line", source: "person", answer: null, ask: `q:${questionKey(question, company)}`, modelCalls: 0, why: statusList(lines) ? "a list of immigration statuses: the person's to choose" : "the fact on file, but no line of this list says it" };
-    if (said !== "veteran_status" && said !== "country") return { source: "verified", answer: lines.length ? fits(fv) : fv, ask: null, modelCalls: 0, why: "the person's profile fact" };
+    // A box that asks for a value ("In what countries are you legally authorized to work?") is never a bare Yes or No
+    // (6 Dec 2026: a member's countries box was given "Yes"). Authorized in the United States names the United States.
+    const openAsk = !lines.length && /^(in |for )?(what|which|list|name|where|please list|please name)\b/.test(fk);
+    if (openAsk && said === "work_authorized" && /\bcountr/.test(fk) && /^(y|yes|true)$/i.test(String(fv)) && !/\b(other than|besides|apart from|except)\b/.test(fk)) {
+      return { source: "verified", answer: "United States", ask: null, modelCalls: 0, why: "the person's profile fact: authorized to work in the United States" };
+    }
+    if (!openAsk && said !== "veteran_status" && said !== "country") return { source: "verified", answer: lines.length ? fits(fv) : fv, ask: null, modelCalls: 0, why: "the person's profile fact" };
   }
   // Sponsorship and work rights for the United States, asking nothing else:
   // the applier's rules answer them from the facts on file (apply.mjs

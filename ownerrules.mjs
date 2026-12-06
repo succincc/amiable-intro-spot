@@ -33,6 +33,7 @@ import { termsKind } from "./formintel.mjs";
 import { coveredByConsentAll } from "./consentall.mjs";
 import { mayName } from "./employerfamily.mjs";
 import { locationsOfInterest } from "./basis.mjs";
+import { everydayAnswer } from "./everyday.mjs";
 
 const norm = (s) => String(s ?? "").toLowerCase().replace(/&/g, " and ").replace(/[’']/g, "").replace(/[^a-z0-9]+/g, " ").replace(/\s+/g, " ").trim();
 
@@ -58,7 +59,7 @@ const EMPLOYEE = "employee|employees|associate|associates|team member|team membe
 /** This employer, in a form's own words (never a bare "us", which is also the United States, outside "by/for us"). */
 const THIS_EMPLOYER = /\b(our company|our organi[sz]ation|this company|this organi[sz]ation|this employer|the company|the organi[sz]ation|the employer|this firm|our firm|this bank|our bank|this hospital|our hospital|this location|our stores?|this store)\b/;
 /** Never a prior-employment question, whatever else it says: work rights, the law, the person's conduct, a skill. */
-const NOT_PRIOR = /\b(authori[sz]\w*|sponsor\w*|visa|citizen\w*|eligible to work|legally|permit|clearance|convict\w*|terminat\w*|fired|discharg\w*|dismiss\w*|disciplin\w*|resign\w*|background|drug|licen[cs]\w*|years old|age of|at least \d+|experience|skills?|familiar|proficien\w*|applied|application|interview\w*|non ?compete|agreement|relative|family|related to)\b/;
+const NOT_PRIOR = /\b(authori[sz]\w*|sponsor\w*|visa|citizen\w*|eligible to work|legally|permit|clearance|convict\w*|terminat\w*|fired|discharg\w*|dismiss\w*|disciplin\w*|resign\w*|background|drug|licen[cs]\w*|years old|age of|at least \d+|experience|skills?|familiar|proficien\w*|applied|application|interview\w*|non ?compete|agreement|relative|family(?! of companies)|related to)\b/;
 /** Words of a sector or a kind of employer, not one employer: "a startup", "the federal government". */
 const GENERIC = /\b(government|federal|state|county|city|municipal|military|armed forces|public sector|private sector|non ?profit|startup|start up|agency|agencies|hospital|school|university|college|retail|restaurant|competitor|competitors|vendor|vendors|customer|customers|client|clients|supplier|suppliers|similar|another|other|same|industry|field|company that|organi[sz]ation that|employer that)\b/;
 
@@ -121,6 +122,15 @@ function namesAskedIn(question, company = "") {
       continue;
     }
     add(raw);
+  }
+  // "Have you ever been employed with any of Acme & Acme Family of Companies ...?" (a member's Questions page, 6 Dec
+  // 2026): the employer's own group, named.
+  for (const m of q.matchAll(new RegExp(`\\b(?:employed|worked|work|working|been)\\s+(?:with|for|by|at)\\s+any\\s+of\\s+(?:the\\s+)?(.+?)${STOP}`, "g"))) {
+    for (const part of m[1].replace(/\b(family|group) of companies\b|\bcompanies\b|\bbrands\b|\bsubsidiaries\b|\baffiliates\b/g, " ").split(/\s+and\s+|\s*,\s*/)) {
+      const n = part.replace(/\s+/g, " ").trim();
+      if (!n) continue;
+      if (THIS_EMPLOYER.test(n) || /^(us|our)\b/.test(n) || sameEmployer(n, company)) add(company); else if (!/^(a|an|any|some|its|their)\b/.test(n)) add(n);
+    }
   }
   for (const m of q.matchAll(new RegExp(`\\bemployed\\s+with\\s+(.+?)${STOP}`, "g"))) { if (THIS_EMPLOYER.test(m[1]) || /^us\b/.test(m[1])) add(company); else if (!/^(a|an|any|some)\b/.test(m[1])) add(m[1]); }
   for (const m of q.matchAll(new RegExp(`\\b(?:current|former|previous|past|prior|present)\\s+(?:or\\s+(?:current|former|previous|past|prior|present)\\s+)?(.+?)\\s+(?:${EMPLOYEE})\\b`, "g"))) add(m[1]);
@@ -220,8 +230,10 @@ const familyOwnHere = (p, co, q = "") => {
 const GROUP_ASKED = /\b(subsidiar\w*|affiliat\w*|parent (company|organi[sz]ation)|family of companies|group of companies|sister compan\w*|related (compan\w*|entit\w*))\b/;
 
 const RELATIVES = /\b(relatives?|family members?|immediate family|household members?|members? of (your|my) (family|household)|in ?laws?|spouse|spouses|domestic partner|significant other|your family|in your family|my family)\b/;
-const RELATION = /\b(related to|relative of|close personal relationship|personal relationship|romantic\w* (relationship|involved|relationship with)|dating|married to)\b/;
+const RELATION = /\b(related to|relative of|close personal relationship|personal relationship|(personal|family|familial)( or (personal|family|familial|business))? relationships?|romantic\w* (relationship|involved|relationship with)|dating|married to)\b/;
 const AT_EMPLOYER = /\b(work|works|worked|working|employ\w*|staff|associate|associates|team members?|director|directors|officer|officers|board|company|organi[sz]ation|firm|bank|here|subsidiar\w*|affiliat\w*|official|officials|position of authority|supervis\w*|report to|vendor|supplier|customer|client|competitor)\b/;
+// "Do you know, or are you related to, anyone at Acme?" (a member's Questions page, 6 Dec 2026).
+const ANYONE_AT = /\b(anyone|anybody|someone|any one|any person|any individual)\s+(at|with|who (works|is employed|currently works))\b/;
 const KNOWS = /\b(do you know|are you acquainted with|are you friends with)\s+(anyone|someone|any (one|current|employees?|staff|team members?|people|person)|a (current )?(employee|staff member|team member))\b/;
 const REFERRED = /\b(were you|have you been) referred (to this (job|position|role|opportunity) )?by (a|an|any) (current )?(employee|associate|team member|staff member)\b/;
 
@@ -235,7 +247,7 @@ export function familyQuestion(question) {
   // "If yes, the name and relationship of your relative": the details of a "No", wherever the form prints them.
   const followUp = !startsAsQuestion && /^(if (yes|so)|please (list|provide|specify|explain|describe|indicate|identify|enter|give|state|name)|names?\b|who\b|what is (their|his|her)|relationship\b|their names?)/.test(q);
   if (followUp && family) return { followUp: true };
-  const about = (family && AT_EMPLOYER.test(q)) || KNOWS.test(q) || REFERRED.test(q);
+  const about = (family && (AT_EMPLOYER.test(q) || ANYONE_AT.test(q))) || KNOWS.test(q) || REFERRED.test(q) || (/\bdo you know\b/.test(q) && ANYONE_AT.test(q));
   if (!about || OPEN_QUESTION.test(q)) return null;
   return { followUp };
 }
@@ -360,6 +372,9 @@ export function ownerRuleAnswer(question, { profile = {}, roles = [], company = 
   // The owner's rules of 6 Dec 2026 (6 to 10 above).
   const more = sixDecAnswer(question, { profile, roles, lines, posting });
   if (more) return more;
+  // Everyday questions a member never needs to be asked (everyday.mjs, 6 Dec 2026).
+  const every = everydayAnswer(question, { profile, roles, lines, posting });
+  if (every) return every;
   return null;
 }
 
