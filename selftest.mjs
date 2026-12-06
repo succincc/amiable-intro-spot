@@ -1088,6 +1088,21 @@ const ORC_FORM = `<!doctype html><html><head><meta charset="utf-8"><title>Job ap
   setTimeout(() => { document.body.innerHTML = "<h2>Thank you for applying</h2><p>We have received your application.</p>"; }, 800);
 });</script>
 </body></html>`;
+// Oracle's email step with an invisible check (6 Dec 2026, the 03:13 and 03:35 rounds, five postings): the first
+// Next only starts the check, whose answer lands a moment later; nothing is shown. A second Next, after it, goes on.
+const ORC_EMAIL_INVISIBLE = `<!doctype html><html><head><meta charset="utf-8"><title>Job application form</title></head><body>
+<h2>Job application form</h2><p>Enter your email to start.</p>
+<p><label for="primary-email-0">Email Address</label><input id="primary-email-0" type="email"></p>
+<p><input type="checkbox" id="legal-0"><label for="legal-0">I have read and agree to the privacy terms</label></p>
+<textarea id="g-recaptcha-response" name="g-recaptcha-response" style="display:none"></textarea>
+<p><button type="button" id="next">NEXT</button></p>
+<script>document.getElementById("next").addEventListener("click", () => {
+  if (!document.getElementById("primary-email-0").value || !document.getElementById("legal-0").checked) return;
+  const token = document.getElementById("g-recaptcha-response");
+  if (!token.value) { setTimeout(() => { token.value = "answered"; }, 1500); return; }
+  location.href = location.pathname.replace(/email$/, "section/1");
+});</script>
+</body></html>`;
 let orcGot = null;
 
 // A SuccessFactors portal's registration, the commonest programming defect
@@ -1709,6 +1724,9 @@ const server = http.createServer((req, res) => {
   if (/\/sites\/CX_1\/job\/5041$/.test(url.pathname)) return send("text/html", ORC_JOB);
   if (/\/sites\/CX_1\/job\/5041\/apply\/email$/.test(url.pathname)) return send("text/html", ORC_EMAIL);
   if (/\/sites\/CX_1\/job\/5041\/apply\/section\/1$/.test(url.pathname)) return send("text/html", ORC_FORM);
+  if (/\/sites\/CX_2\/job\/5042$/.test(url.pathname)) return send("text/html", ORC_JOB);
+  if (/\/sites\/CX_2\/job\/5042\/apply\/email$/.test(url.pathname)) return send("text/html", ORC_EMAIL_INVISIBLE);
+  if (/\/sites\/CX_2\/job\/5042\/apply\/section\/1$/.test(url.pathname)) return send("text/html", ORC_FORM);
   if (url.pathname === "/leaves/search") return send("text/html", LEAVES_SEARCH);
   if (url.pathname === "/lever/example/apply") return send("text/html", LEVER_FORM);
   if (url.pathname === "/lever/choice/apply") return send("text/html", LEVER_CHOICE_FORM);
@@ -2359,6 +2377,15 @@ const cases = [
       : orcGot.host !== "selftest.oraclecloud.com" ? `it was sent from ${orcGot.host}`
       : orcGot.first !== "Sam" || orcGot.email !== "sam.fixture@example.com" ? "the application's boxes were not filled from the profile"
       : !/_Resume_/.test(orcGot.resume ?? "") ? `the resume box holds ${orcGot.resume ?? "nothing"}`
+      : null,
+  },
+  {
+    name: "oracle: an email step whose invisible check answers after the first Next is pressed once more and its application sent; nothing shown, nothing solved",
+    job: { id: "selftest-orc-invisible", url: `${ORACLE}/hcmUI/CandidateExperience/en/sites/CX_2/job/5042`, apply_url: `${ORACLE}/hcmUI/CandidateExperience/en/sites/CX_2/job/5042`, title: "Yard Lead", company: "Yard Co", ats: "oracle", location: "Princeton, NJ", description: "Requirements: scheduling and safety." },
+    before: () => { orcGot = null; },
+    check: () =>
+      !orcGot ? "the application never got past the email step"
+      : orcGot.first !== "Sam" ? "the application's boxes were not filled from the profile"
       : null,
   },
   {

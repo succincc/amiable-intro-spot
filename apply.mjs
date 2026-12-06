@@ -6447,6 +6447,26 @@ async function oracleStart(page, profile, job) {
     await page.waitForTimeout(4000);
   }
   if (await blockingCaptcha(page)) return { stop: { status: "needs_help", help_reason: "captcha", note: await checkNote(page, "after Next on the first screen") } };
+  // 6 Dec 2026, the 03:13 and 03:35 rounds (five postings): still on the email step after Next, an invisible check's
+  // answer field on the page and nothing shown. An invisible check runs on the press and can take some seconds to
+  // answer; Next is pressed once more after it has had them (the owner's rule: an invisible check, press; nothing is
+  // ticked, solved or waited out, and a check that shows itself is the member's).
+  {
+    const emailStill = await page.$('input[id^="primary-email"]').catch(() => null);
+    const invisible = await page.$$eval('textarea[id^="g-recaptcha-response"], textarea[id^="h-captcha-response"], input[name="cf-turnstile-response"]', (els) => els.length).catch(() => 0);
+    if (emailStill && (await shown(emailStill)) && invisible > 0) {
+      await page.waitForTimeout(6000);
+      if (await blockingCaptcha(page)) return { stop: { status: "needs_help", help_reason: "captcha", note: await checkNote(page, "after Next on the first screen") } };
+      const again = await press(/^(next|continue)$/i);
+      if (again) {
+        went = again;
+        await page.waitForTimeout(5000);
+        const box = await page.$('input[id^="primary-email"]').catch(() => null);
+        const moved = !(box && (await shown(box).catch(() => false)));
+        console.log(`    oracle: an invisible check's field on the email step; Next pressed once more after it had time: ${moved ? "moved on" : "still on the email step"}`);
+      }
+    }
+  }
 
   const codeBox = async () => {
     for (const el of await page.$$('input[autocomplete="one-time-code"], input[id*="pin" i], input[id*="code" i], input[maxlength="1"]').catch(() => [])) {

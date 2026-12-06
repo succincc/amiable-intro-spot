@@ -352,6 +352,16 @@ export const REFIXED = [
     ats: /^oracle$/i,
     at: "2026-12-06T05:30:00Z",
   },
+  {
+    // 6 Dec 2026, the 03:13 and 03:35 rounds (five postings): Oracle's email step did not move after Next, an invisible
+    // check's answer field on the page and nothing shown. Next is pressed once more after the check has had time to
+    // answer (the owner's rule for invisible checks; nothing ticked or solved) (selftest: oracle).
+    key: "oracle-invisible-next",
+    why: "Oracle's email step pressed once more after an invisible check has had time to answer (selftest: oracle)",
+    note: /showed no human check \(an invisible/i,
+    ats: /^oracle$/i,
+    at: "2026-12-06T05:45:00Z",
+  },
 ];
 
 /**
@@ -542,7 +552,7 @@ export const FIXTURE_BACKLOG = {
   "portal down": { n: 1, refixed: ["workday-maintenance"] },
   "plain form": { n: 1, none: CAPABILITY },
   "own site": { n: 1, refixed: ["board-signup-wall"] },
-  "oracle": { n: 1, refixed: ["oracle-apply-now", "oracle-email-first", "oracle-terms-tick"] },
+  "oracle": { n: 2, refixed: ["oracle-apply-now", "oracle-email-first", "oracle-terms-tick", "oracle-invisible-next"] },
   "lever choice cards": { n: 1, none: CAPABILITY },
   "lever cards": { n: 1, none: CAPABILITY },
   "iframe form": { n: 1, none: CAPABILITY },
@@ -556,7 +566,7 @@ export const FIXTURE_BACKLOG = {
 };
 const PART = "a part of the applier older than this list: its recorded stop fixes are the entries named under their fixture groups";
 export const MODULE_BACKLOG = {
-  "apply.mjs": { refixed: ["oracle-apply-now", "oracle-email-first", "board-apply-link", "security-questions", "workday-maintenance", "workday-account-step", "walled-not-tried", "accounts-default-on", "linkedin-na", "evening-round-stops", "linkedin-link-fallback", "oracle-emailed-code", "workday-question-stops", "phone-region-retype", "workday-education-years", "sf-accept-list", "oracle-terms-tick"] },
+  "apply.mjs": { refixed: ["oracle-apply-now", "oracle-email-first", "board-apply-link", "security-questions", "workday-maintenance", "workday-account-step", "walled-not-tried", "accounts-default-on", "linkedin-na", "evening-round-stops", "linkedin-link-fallback", "oracle-emailed-code", "workday-question-stops", "phone-region-retype", "workday-education-years", "sf-accept-list", "oracle-terms-tick", "oracle-invisible-next"] },
   "humancheck.mjs": { refixed: ["icims-door", "door-email-step"] },
   "resumeread.mjs": { none: PART }, "sealed.mjs": { none: PART }, "answers.mjs": { none: PART }, "normalize.mjs": { none: PART },
   "tailor.mjs": { none: PART }, "ats.mjs": { none: PART }, "quality.mjs": { none: PART }, "candidate.mjs": { none: PART },
