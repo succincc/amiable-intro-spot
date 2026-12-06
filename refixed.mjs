@@ -263,6 +263,16 @@ export const REFIXED = [
     at: "2026-12-05T23:30:00Z",
   },
   {
+    // A beta tester's inbox (6 Dec 2026): Oracle's "Confirm your identity" code typed into the first of six one-digit
+    // boxes, and two workers' codes taken for each other; both fixed (apply.mjs typeCode, one Oracle first step at a
+    // time for the mailbox, gmail.server.ts employerNames).
+    key: "oracle-emailed-code",
+    why: "Oracle's emailed code typed one character a box, one first step at a time for the mailbox, and read by the employer's own name (unit: emailed code)",
+    note: /^Oracle emailed a verification code and it could not be read from the inbox\.|Oracle asked for a code/i,
+    ats: /^oracle$/i,
+    at: "2026-12-06T01:30:00Z",
+  },
+  {
     // The owner's second LinkedIn rule (6 Dec 2026): a box that will not take "N/A" (a web-address box, or a form that
     // refused it) takes https://linkedin.com; the next round's dozen stops on such boxes are offered once more.
     key: "linkedin-link-fallback",
@@ -475,7 +485,7 @@ export const FIXTURE_BACKLOG = {
 };
 const PART = "a part of the applier older than this list: its recorded stop fixes are the entries named under their fixture groups";
 export const MODULE_BACKLOG = {
-  "apply.mjs": { refixed: ["oracle-apply-now", "oracle-email-first", "board-apply-link", "security-questions", "workday-maintenance", "workday-account-step", "walled-not-tried", "accounts-default-on", "linkedin-na", "evening-round-stops", "linkedin-link-fallback"] },
+  "apply.mjs": { refixed: ["oracle-apply-now", "oracle-email-first", "board-apply-link", "security-questions", "workday-maintenance", "workday-account-step", "walled-not-tried", "accounts-default-on", "linkedin-na", "evening-round-stops", "linkedin-link-fallback", "oracle-emailed-code"] },
   "humancheck.mjs": { refixed: ["icims-door", "door-email-step"] },
   "resumeread.mjs": { none: PART }, "sealed.mjs": { none: PART }, "answers.mjs": { none: PART }, "normalize.mjs": { none: PART },
   "tailor.mjs": { none: PART }, "ats.mjs": { none: PART }, "quality.mjs": { none: PART }, "candidate.mjs": { none: PART },

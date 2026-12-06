@@ -302,6 +302,16 @@ function companyKey(name?: string | null): string {
     .trim();
 }
 
+const GENERIC_NAME_WORD =
+  /^(american|national|international|united|general|global|first|new|north|south|east|west|us|usa|company|companies|services|solutions|systems|health|healthcare|group|careers|jobs|bank|financial|energy|technologies|technology)$/;
+/** The whole employer key, and its first word where that word names it alone (4+ letters, not a generic word). Pure. */
+export function employerNames(key: string): string[] {
+  const k = String(key ?? "").trim();
+  if (!k) return [];
+  const first = k.split(" ")[0] ?? "";
+  return first !== k && first.length >= 4 && !GENERIC_NAME_WORD.test(first) ? [k, first] : [k];
+}
+
 export async function findVerificationCode(
   supabase: any,
   portalHost: string,
@@ -357,9 +367,16 @@ export async function findVerificationCode(
   // Block". Match on that.
   const want = companyKey(company);
   if (want) {
+    // The whole name, or its first distinctive word (6 Dec 2026, a beta tester's inbox: "Marriott International"
+    // against the sender "Marriott Careers", "Caesars Entertainment" against "Caesars Careers"; four Oracle
+    // employers' codes at once, none tied to its employer by the whole name).
+    const names = employerNames(want);
     const mine = found.filter((f) => {
-      const escaped = want.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-      return new RegExp(`(?<![a-z0-9])${escaped}(?![a-z0-9])`).test(companyKey(f.text));
+      const text = companyKey(f.text);
+      return names.some((n) => {
+        const escaped = n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        return new RegExp(`(?<![a-z0-9])${escaped}(?![a-z0-9])`).test(text);
+      });
     });
     const newest = mine.sort((a, b) => b.at - a.at)[0];
     if (newest) return newest.code;

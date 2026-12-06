@@ -6233,6 +6233,46 @@ async function oracleOpenItems(form) {
 
 const HOST_LOCKS = new Map();
 /** Run `fn` when nothing else is running for this host; others queue behind it. */
+/**
+ * A code typed into the portal's own boxes: one box per character ("pin-code-1" .. "pin-code-6", Oracle's "Confirm
+ * Your Identity"), each given its own character, or one box given the whole code. 6 Dec 2026: typed at the first of
+ * Oracle's six boxes, the six characters went into the first, the other five stayed empty ("required and still
+ * open"), Oracle refused the step and emailed a new code at the next attempt. Answers how it was typed (counts only).
+ */
+async function typeCode(page, first, code) {
+  const digits = String(code).split("");
+  const boxes = [];
+  for (const el of await page.$$('input[id^="pin-code" i], input[maxlength="1"], input[autocomplete="one-time-code"]').catch(() => [])) {
+    if (!(await el.isVisible().catch(() => false))) continue;
+    const id = (await el.getAttribute("id").catch(() => "")) || "";
+    if (/postal|zip|honey/i.test(id)) continue;
+    const max = await el.getAttribute("maxlength").catch(() => null);
+    boxes.push({ el, id, max });
+  }
+  const single = boxes.filter((b) => b.max === "1" || /pin-code-?\d/i.test(b.id));
+  if (single.length >= 2 && single.length === digits.length) {
+    const n = (id) => Number((id.match(/(\d+)\D*$/) ?? [])[1] ?? NaN);
+    if (single.every((b) => Number.isFinite(n(b.id)))) single.sort((a, b) => n(a.id) - n(b.id));
+    for (let i = 0; i < digits.length; i++) {
+      const box = single[i].el;
+      await box.click({ timeout: 3000 }).catch(() => box.click({ force: true, timeout: 3000 }).catch(lost("press")));
+      await box.fill("", { timeout: 2000 }).catch(lost("box"));
+      await page.keyboard.type(digits[i], { delay: 40 }).catch(lost("box"));
+    }
+    const held = await Promise.all(single.map((b) => b.el.inputValue().catch(() => "")));
+    if (held.every((v) => v.length === 1)) return `one character in each of ${single.length} boxes`;
+    // A component that moves the caret itself: the whole code from the first box.
+    for (const b of single) await b.el.fill("", { timeout: 2000 }).catch(lost("box"));
+    await single[0].el.click({ timeout: 3000 }).catch(lost("press"));
+    await page.keyboard.type(String(code), { delay: 60 }).catch(lost("box"));
+    const again = await Promise.all(single.map((b) => b.el.inputValue().catch(() => "")));
+    return `${again.filter((v) => v).length} of ${single.length} boxes hold a character after typing from the first`;
+  }
+  await first.click({ timeout: 3000 }).catch(lost("press"));
+  await page.keyboard.type(String(code), { delay: 60 }).catch(lost("box"));
+  return "one box";
+}
+
 async function withHostLock(host, fn) {
   const before = HOST_LOCKS.get(host) ?? Promise.resolve();
   let release;
@@ -6356,7 +6396,9 @@ async function oracleStart(page, profile, job) {
   const body = ((await page.innerText("body").catch(() => "")) || "").toLowerCase();
   if ((await codeBox()) && /code|verif|pin/.test(body)) {
     console.log("    oracle: the portal emailed a code; reading it from the inbox");
-    const code = await waitForVerificationCode(host, job.company, 10, 10_000, askedAt);
+    // Up to two and a half minutes: Gmail's search can take a minute or more to show a new message, and Oracle's
+    // code lasts ten.
+    const code = await waitForVerificationCode(host, job.company, 15, 10_000, askedAt);
     if (!code) {
       await say("code never arrived");
       return { stop: { status: "needs_help", help_reason: "email_verification", note: "Oracle emailed a verification code and it could not be read from the inbox." } };
@@ -6367,8 +6409,8 @@ async function oracleStart(page, profile, job) {
       await say("code box not found");
       return { stop: { status: "needs_help", help_reason: "email_verification", note: "Oracle asked for a code and no box for it was found." } };
     }
-    await first.click({ timeout: 3000 }).catch(lost("press"));
-    await page.keyboard.type(String(code), { delay: 60 }).catch(lost("box"));
+    const typedIn = await typeCode(page, first, String(code));
+    console.log(`    oracle: code typed (${typedIn})`);
     await page.waitForTimeout(800);
     await press(/^(verify|next|continue|submit|confirm)$/i);
     await page.waitForTimeout(5000);
@@ -12575,7 +12617,11 @@ async function applyToJobOnce(context, job, profile, answers) {
       // can tell which is its own: one typed the other's and was refused,
       // the other waited for a "newer" code that never came. Taking turns,
       // the newest code is always the one just asked for.
-      const start = await withHostLock(hostOf(page.url()) ?? "oracle", () => oracleStart(page, profile, job));
+      // One Oracle first step at a time for the whole mailbox, not per employer's site (6 Dec 2026, a beta tester's
+      // inbox: four employers' "Confirm your identity" codes at once, up to five each). Two workers on two employers
+      // asked together; the reader, finding one code it could not tie to an employer, gave one worker the other's,
+      // and the other waited ten times on a code "already used". The step that asks for a code now has the inbox alone.
+      const start = await withHostLock("oracle:mailbox", () => oracleStart(page, profile, job));
       if (start.stop) return start.stop;
       // The application draws itself after the code is accepted; a look
       // taken at once finds the three boxes that have arrived so far.
@@ -16600,7 +16646,8 @@ async function applyToJobOnce(context, job, profile, answers) {
 
       // The employer, so four workers applying at once cannot take each
       // other's codes: every Greenhouse form shares one host.
-      const code = await waitForVerificationCode(hostOf(page.url()), job.company);
+      // Two minutes, from just before the press (6 Dec 2026: Gmail's search can take a minute to show new mail).
+      const code = await waitForVerificationCode(hostOf(page.url()), job.company, 12, 10_000, Date.now() - 120_000);
       if (!code) {
         return {
           status: "needs_help",
