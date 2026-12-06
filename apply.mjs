@@ -1650,6 +1650,19 @@ export function workdayPhoneHeldWithCode(held, ownPhone, label = "", url = "") {
 }
 
 /**
+ * A Workday phone box holding anything but the member's own ten digits (6 Dec 2026, a beta tester's round: 57 boxes
+ * "already holds 10 digit(s)", 52 refusals "The number is not valid for this region"; the portal's profile kept a
+ * number from an earlier attempt, and a held number other than the member's was left as theirs). The member's
+ * number on file is the one to send; it goes in place of any other. Pure. Answers false where nothing is held.
+ */
+export function workdayPhoneHeldNotOwn(held, ownPhone, label = "", url = "") {
+  if (!/myworkday/i.test(String(url)) || !/phone ?number|phonenumber/i.test(String(label)) || /code|extension|device|type/i.test(String(label))) return false;
+  const digits = String(held ?? "").replace(/\D/g, "");
+  const own = String(nationalPhone(ownPhone)).replace(/\D/g, "");
+  return own.length === 10 && digits.length > 0 && digits !== own;
+}
+
+/**
  * The button that accepts a statement a portal makes the person open (SuccessFactors' Terms of Use, its data privacy
  * statement): "Accept", "I agree", "Accept Terms", "I accept the Terms of Use", "Agree and continue", "I have read and
  * accept ...", "OK". Never "Decline", "Do not accept", "Cancel" or "Close". Pure.
@@ -7728,7 +7741,10 @@ async function workdayPhoneCountry(form, page, label, want) {
       .catch(() => []);
   if (held(st) > 0) {
     const now = await sitting();
-    if (now.some((t) => dialCountryIndex([t], want) === 0)) return held(st);
+    if (now.some((t) => dialCountryIndex([t], want) === 0)) {
+      console.log(`    country phone code: kept the country chosen (${String(now[0]).replace(/[^A-Za-z ()+0-9-]/g, "").slice(0, 40)})`);
+      return held(st);
+    }
     console.log(now.length ? `    country phone code: another country was chosen (${now[0].replace(/[^A-Za-z ()+0-9-]/g, "").slice(0, 40)}); taking it out` : "    country phone code: the chosen country could not be read; chosen again");
     for (let i = 0; i < 4 && held(st) > 0; i++) {
       const x = await form
@@ -13652,10 +13668,14 @@ async function applyToJobOnce(context, job, profile, answers) {
           // digits, kept by the portal's profile from an earlier attempt) and was skipped as already filled, while
           // the country code beside it is chosen apart. The national digits go in its place; a different number is
           // the member's own and is left.
-          if (existing && workdayPhoneHeldWithCode(existing, profile.phone, label, page.url())) {
+          if (existing && workdayPhoneHeldNotOwn(existing, profile.phone, label, page.url())) {
+            const withCode = workdayPhoneHeldWithCode(existing, profile.phone, label, page.url());
+            const heldDigits = existing.replace(/\D/g, "");
             await el.fill(String(nationalPhone(profile.phone)).replace(/\D/g, ""), { timeout: 3000 }).catch(lost("box"));
             filled++;
-            console.log("    workday: the phone box held the number with its country code in front; the national digits put in its place");
+            console.log(withCode
+              ? "    workday: the phone box held the number with its country code in front; the national digits put in its place"
+              : `    workday: the phone box held another number (${heldDigits.length} digit(s)${heldDigits.startsWith("1") ? ", starting with 1" : ""}); the member's own number put in its place`);
             continue;
           }
           // The owner's rule (6 Dec 2026): a LinkedIn box the form refused "N/A" in takes https://linkedin.com.

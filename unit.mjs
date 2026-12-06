@@ -16705,6 +16705,16 @@ if (process.features?.typescript) {
     held("12015550123", "(201) 555-0123", "phone number", "https://boards.greenhouse.io/acme/jobs/1"),
     /workdayPhoneHeldWithCode\(existing, profile\.phone, label, page\.url\(\)\)/.test(src),
   ], [true, true, false, false, false, false, false, true]);
+  // 6 Dec 2026 (a beta tester's round: 57 boxes held ten digits, 52 refusals "not valid for this region"): any number
+  // held that is not the member's own goes; their own, an empty box, another kind of box or site never.
+  const body2 = src.match(/export function workdayPhoneHeldNotOwn[\s\S]*?\n}\n/)?.[0] ?? "";
+  const notOwn = body2 ? new Function("nationalPhone", `${body2.replace("export ", "")}; return workdayPhoneHeldNotOwn;`)(nationalPhone) : () => null;
+  check("workday phone: any number held that is not the member's own is replaced by theirs", [
+    notOwn("1201555012", "(201) 555-0123", "phone number", wd), notOwn("9735550199", "(201) 555-0123", "phone number", wd), notOwn("12015550123", "(201) 555-0123", "phone number", wd),
+    notOwn("2015550123", "(201) 555-0123", "phone number", wd), notOwn("", "(201) 555-0123", "phone number", wd), notOwn("9735550199", "(201) 555-0123", "phone extension", wd),
+    notOwn("9735550199", "(201) 555-0123", "phone number", "https://boards.greenhouse.io/acme/jobs/1"),
+    /workdayPhoneHeldNotOwn\(existing, profile\.phone, label, page\.url\(\)\)/.test(src),
+  ], [true, true, true, false, false, false, false, true]);
 }
 
 {
@@ -16819,7 +16829,7 @@ if (process.features?.typescript) {
     or.ownerRuleAnswer("In the past 7 years, have you or your immediate family members been employed by any government agencies?", { profile: { resume_text: "Clerk, County of Mercer, 2019 - 2022" }, company: "Acme Foods" })?.answer ?? null,
     or.ownerRuleAnswer("In the past 7 years, have you or your immediate family members been employed by any government agencies?", { profile: { resume_text: "Cashier, ShopRite, 2019 - 2022" }, company: "Acme Foods" })?.answer ?? null,
     /target === "mobile"[\s\S]{0,400}cell\|cellular/.test(src),
-    /if \(now\.some\(\(t\) => dialCountryIndex\(\[t\], want\) === 0\)\) return held\(st\);/.test(src),
+    /if \(now\.some\(\(t\) => dialCountryIndex\(\[t\], want\) === 0\)\) \{\n\s*console\.log\(`    country phone code: kept the country chosen/.test(src),
     /the role's town is not on file: the member's own town and state \(the owner's rule\)/.test(src),
     // The owner's LinkedIn fallback (6 Dec 2026): "N/A" where the box takes it; https://linkedin.com where it does not.
     (await import("./linkedinlink.mjs")).linkedinForBox("N/A", { type: "url" }), (await import("./linkedinlink.mjs")).linkedinForBox("N/A", { type: "text" }),
