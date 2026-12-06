@@ -561,6 +561,8 @@ jobs:
           # apx/perf modelpace.mjs: each person's part of a shared model's minute; off unless the variable is 1.
           MODEL_PACE: ${{ vars.MODEL_PACE || '' }}
           GEMINI_MODEL: ${{ secrets.GEMINI_MODEL || 'gemini-3.8-flash' }}
+          # Gemini's own daily ceiling across everybody (provision.mjs geminiCeiling): unset, 300; "0" for none.
+          GEMINI_PER_DAY: ${{ vars.GEMINI_PER_DAY }}
           # Per run. Eight scheduled runs a day, so this is also the ceiling
           # on a day's volume whatever daily_cap says: at 25 the cap could
           # never exceed 200 and setting it higher in the panel would have

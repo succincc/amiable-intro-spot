@@ -165,9 +165,31 @@ export function setShare({ people, present, usedToday = 0, perDayOverride }) {
   return { ...SHARE };
 }
 
+/**
+ * Gemini's own ceiling for the day (6 Dec 2026: the owner's Gemini key may carry billing, paid from the AI Pro plan's
+ * monthly credit, where no free limit stops it): GEMINI_PER_DAY requests a day across everybody, this person's fair
+ * share of it. Unset: 300 (about 9,000 a month). "0" or "off": no ceiling but the provider's own. Past it, the free
+ * providers answer, as when Gemini's free allowance is spent.
+ */
+const GEM = { perDay: Infinity, usedToday: 0, usedHere: 0 };
+export function geminiCeiling(env = process.env) {
+  const v = String(env?.GEMINI_PER_DAY ?? "").trim().toLowerCase();
+  if (v === "0" || v === "off") return Infinity;
+  const n = Number(v);
+  return Number.isFinite(n) && n > 0 ? Math.floor(n) : 300;
+}
+export function setGeminiShare({ people = 1, usedToday = 0, env = process.env } = {}) {
+  const all = geminiCeiling(env);
+  GEM.perDay = Number.isFinite(all) ? fairShare({ perDay: all, people: Math.max(1, Math.floor(Number(people) || 1)), reserve: 0 }) : Infinity;
+  GEM.usedToday = Math.max(0, Number(usedToday) || 0);
+  GEM.usedHere = 0;
+  return { ...GEM };
+}
+
 /** Whether a request may go to this provider's SHARED key for this person. Own keys are never held to the share. */
 export function withinShare(name) {
   if (OWN.has(name) || name === "local") return true;
+  if (name === "gemini" && GEM.usedToday + GEM.usedHere >= GEM.perDay) return false;
   return SHARE.usedToday + SHARE.usedHere < SHARE.perDay;
 }
 
@@ -175,6 +197,7 @@ export function withinShare(name) {
 export function spend(name) {
   if (OWN.has(name) || name === "local") return;
   SHARE.usedHere++;
+  if (name === "gemini") GEM.usedHere++;
 }
 
 /** This person's allocation, in counts. */
@@ -227,6 +250,7 @@ export function resetProvision() {
   CACHE.clear();
   HITS = 0;
   Object.assign(SHARE, { perDay: Infinity, usedToday: 0, usedHere: 0, people: 1 });
+  Object.assign(GEM, { perDay: Infinity, usedToday: 0, usedHere: 0 });
 }
 
 /** Which shared providers this runner has, as yes/no (never the keys). */
@@ -278,8 +302,12 @@ export async function provisionRound(db, env = process.env) {
     const since = new Date(new Date().toISOString().slice(0, 10) + "T00:00:00Z").toISOString();
     const rows = await db(`runs?select=detail&kind=eq.apply&started_at=gte.${since}&limit=200`);
     usedToday = usedTodayFromRuns(rows, { gemini: OWN.has("gemini"), second: OWN.has("groq") });
+    // Gemini's own share of today (geminiCeiling): its requests are the rounds' model requests less those that went to
+    // another provider.
+    setGeminiShare({ people: Number(env.AP_PEOPLE) || 1, usedToday: OWN.has("gemini") ? 0 : usedTodayFromRuns(rows, { gemini: false, second: true }), env });
   } catch {
     /* not readable here: the share counts from this round */
+    setGeminiShare({ people: Number(env.AP_PEOPLE) || 1, usedToday: 0, env });
   }
   return setShare({ people: Number(env.AP_PEOPLE) || 1, present: sharedPresent(env), usedToday, perDayOverride: env.MODEL_POOL_PER_DAY });
 }

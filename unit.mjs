@@ -16875,6 +16875,22 @@ if (process.features?.typescript) {
 }
 
 {
+  // Gemini's own daily ceiling (6 Dec 2026: the owner's key may carry billing from the AI Pro plan's monthly credit):
+  // GEMINI_PER_DAY across everybody, 300 unset, none at "0"; past this person's share, the free providers answer.
+  const PV = await import("./provision.mjs");
+  PV.resetProvision?.();
+  const ceil = [PV.geminiCeiling({}), PV.geminiCeiling({ GEMINI_PER_DAY: "120" }), PV.geminiCeiling({ GEMINI_PER_DAY: "0" }), PV.geminiCeiling({ GEMINI_PER_DAY: "off" })];
+  PV.setGeminiShare({ people: 3, usedToday: 98, env: { GEMINI_PER_DAY: "300" } });
+  const before = PV.withinShare("gemini");
+  PV.spend("gemini"); PV.spend("gemini");
+  const after = [PV.withinShare("gemini"), PV.withinShare("groq")];
+  PV.setGeminiShare({ people: 3, usedToday: 5000, env: { GEMINI_PER_DAY: "0" } });
+  const off = PV.withinShare("gemini");
+  PV.resetProvision?.();
+  check("gemini ceiling: 300 a day unset, the variable's number, none at 0 or off; a person's fair share of it, then the free providers", [ceil, before, after, off], [[300, 120, Infinity, Infinity], true, [false, true], true]);
+}
+
+{
   // The owner's rules of 6 Dec 2026 (a beta tester's Questions page: "IF NOT ON RESUME AUTOMATIC NO"), on the wordings
   // he sent, over a sales résumé that names no clearance, no government work, no pharma, no K-12 edtech.
   const O = await import("./ownerrules.mjs");
