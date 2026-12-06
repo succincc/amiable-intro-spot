@@ -16886,6 +16886,13 @@ if (process.features?.typescript) {
   const nanp = new Function(`${(src.match(/export function nanpShape[\s\S]*?\n}\n/)?.[0] ?? "function nanpShape() { return 'missing'; }").replace("export ", "")}; return nanpShape;`)();
   const KN = await import("./knowledge.mjs");
   const eduYears = new Function("resumeEducation", `${(src.match(/export function educationYears[\s\S]*?\n}\n/)?.[0] ?? "function educationYears() { return 'missing'; }").replace("export ", "")}; return educationYears;`)(KN.resumeEducation);
+  {
+    // 6 Dec 2026, the 03:13 round: every SuccessFactors application stopped on "(intermediate value) is not iterable":
+    // the Terms of Use Accept search walked f.$(…), one element or none, as if it were a list. No module does that now.
+    const FS = await import("node:fs");
+    const walksOne = FS.readdirSync(".").filter((n) => n.endsWith(".mjs")).filter((n) => /\bof \(?await [\w.()]+\.\$\(/.test(FS.readFileSync(n, "utf8")));
+    check("no loop walks a single-element lookup ($ rather than $$)", [walksOne], [[]]);
+  }
   check("education years: the résumé's dated school, less the degree's usual length; none dated, nothing", [
     eduYears("EDUCATION\nB.S. Business, Sample University, 2019"), eduYears("EDUCATION\nAssociate of Applied Science, County College, 2015"), eduYears("EXPERIENCE\nClerk, Store, 2019 - 2020"),
     /filled \+= await workdayEducationYears\(page, form, profile\)/.test(src),

@@ -2745,7 +2745,7 @@ async function successFactorsAccount(page, profile, job) {
     }
     await where.waitForTimeout(500).catch(() => {});
     for (const f of where.frames()) {
-      for (const c of await f.$("button, a, input[type=button], input[type=submit], [role=button]").catch(() => [])) {
+      for (const c of await f.$$("button, a, input[type=button], input[type=submit], [role=button]").catch(() => [])) {
         if (!(await c.isVisible().catch(() => false))) continue;
         const t = plainWords(((await c.innerText().catch(() => "")) || (await c.getAttribute("value").catch(() => "")) || (await c.getAttribute("aria-label").catch(() => "")) || ""));
         if (!sfAcceptWords(t)) continue;
