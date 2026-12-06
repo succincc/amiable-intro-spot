@@ -405,7 +405,7 @@ export function verifyAnswer(question, options = [], r = {}, ctx = {}) {
   }
   // The owner's rules (ownerrules.mjs): read again from the question and the record; another reading, or none, refuses it.
   if (/^resolve:owner-/.test(String(r.path ?? ""))) {
-    const again = ownerRuleAnswer(question, { profile: ctx.profile ?? {}, roles: ctx.roles ?? [], company, lines, posting: ctx.posting ?? null });
+    const again = ownerRuleAnswer(question, { profile: ctx.profile ?? {}, roles: ctx.roles ?? [], company, lines, posting: ctx.posting ?? null, applier: ctx.applier === true });
     if (!again || again.answer !== a) return { ok: false, why: "the owner's rule does not read the same again" };
   }
   // Best fit (bestfit.mjs): read again from the member's own settings; another reading, or none, refuses it.
@@ -962,7 +962,7 @@ function resolveLayers(question0, options = [], ctx0 = {}) {
     // The owner's two rules for every member (ownerrules.mjs, 5 Dec 2026): earlier employment at an employer the
     // résumé does not name, and relatives or family at the employer, are "No"; never asked. Reached only where
     // nothing the person said, and none of the engine's own rules, answered.
-    const own = ownerRuleAnswer(question, { profile: p, roles: ctx.roles ?? [], company, lines, posting: ctx.posting ?? null });
+    const own = ownerRuleAnswer(question, { profile: p, roles: ctx.roles ?? [], company, lines, posting: ctx.posting ?? null, applier: ctx.applier === true });
     // "deduced": the owner's standing statement for every member (the résumé names every employer; no relatives at
     // any employer) over the person's record, read again by verifyAnswer below.
     if (own) r = { path: `resolve:owner-${own.rule}`, source: "deduced", answer: own.answer, ask: null, modelCalls: 0, why: own.why };
@@ -1581,6 +1581,8 @@ export function applierContext(p = {}, prefs = null, roles = [], more = {}) {
     facts: { work_authorized: p?.work_authorized ?? null, needs_sponsorship: p?.needs_sponsorship ?? null, citizenship: p?.citizenship ?? null },
     posting: more?.posting ?? { source: p?.posting_source ?? null, url: p?.posting_url ?? null, company: p?.posting_company ?? "" },
     fieldRelease: true, written: false,
+    // The applier's own call (everyday.mjs: without the form's lines, only what is typed into a box).
+    applier: true,
   };
 }
 export function applierResolve(label, p = {}, prefs = null, roles = [], more = {}) {
