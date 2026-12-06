@@ -131,7 +131,7 @@ export function ResolveAllCard({ onOpenItem }: { onOpenItem: (item: ResolveItem)
           <p className="font-semibold">
             Answered {last.resolved.toLocaleString()} question{last.resolved === 1 ? "" : "s"}.{" "}
             {last.released.toLocaleString()} application{last.released === 1 ? " is" : "s are"} back in line to send.{" "}
-            {yoursItems.length > 0 ? `${last.remainingCount.toLocaleString()} still need you.` : ""}
+            {yoursItems.length > 0 ? `${yoursItems.length.toLocaleString()} still need${yoursItems.length === 1 ? "s" : ""} you.` : ""}
           </p>
           {last.released === 0 && yoursItems.length > 0 ? (
             <p className="text-muted-foreground">
@@ -157,10 +157,13 @@ export function ResolveAllCard({ onOpenItem }: { onOpenItem: (item: ResolveItem)
         <div className="min-w-0 flex-1 space-y-1">
           <h2 className="type-section">Resolve all</h2>
           <p className="text-xs text-muted-foreground">
-            {questions === null ? "…" : `${questions.toLocaleString()} question${questions === 1 ? "" : "s"} waiting on you`}
+            {last
+              ? `${yours.toLocaleString()} question${yours === 1 ? "" : "s"} need${yours === 1 ? "s" : ""} you`
+              : questions === null ? "…" : `${questions.toLocaleString()} question${questions === 1 ? "" : "s"} waiting on you`}
             {data.waitingPostings > 0 ? `, holding ${data.waitingPostings.toLocaleString()} jobs` : ""}. Resolve all answers what your profile and resume
-            support, and never guesses citizenship, work authorization, sponsorship, clearance, disability, veteran, criminal,
-            prior employment, termination, conflict, non-compete, SSN or date of birth.
+            support. Experience, prior employment and a clearance your resume does not show are answered No; it never guesses
+            citizenship, work authorization, sponsorship, disability, veteran, criminal, termination, conflict, non-compete, SSN or
+            date of birth.
           </p>
         </div>
         <Button type="button" className="min-h-11 w-full sm:w-auto" disabled={!data.ready || busy || Boolean(data.pending)} onClick={() => void onResolve()}>
@@ -180,7 +183,7 @@ export function ResolveAllCard({ onOpenItem }: { onOpenItem: (item: ResolveItem)
       {last ? (
         <details className="group space-y-3" open={finishedAfterRequest && Boolean(data.requestedAt)}>
           <summary className="flex min-h-11 cursor-pointer items-center justify-between gap-2 rounded-xl text-sm font-medium text-primary">
-            What was settled, and what is left ({last.remainingCount} left)
+            What was settled, and what is left ({(yours + ours).toLocaleString()} left)
             <ChevronDown aria-hidden="true" className="size-4 transition-transform duration-200 group-open:rotate-180" />
           </summary>
           <div className="space-y-3 pt-3">
@@ -196,7 +199,7 @@ export function ResolveAllCard({ onOpenItem }: { onOpenItem: (item: ResolveItem)
               <p className="text-xs text-muted-foreground">applications back in the queue; they are sent in the next rounds, within your daily cap</p>
             </div>
             <div className="rounded-2xl border border-border bg-muted p-3">
-              <div className="text-2xl font-medium">{last.remainingCount}</div>
+              <div className="text-2xl font-medium">{(yours + ours).toLocaleString()}</div>
               <div className="text-xs font-medium">Left</div>
               <p className="text-xs text-muted-foreground">{yours} for you to answer, {ours} we are working on</p>
             </div>
