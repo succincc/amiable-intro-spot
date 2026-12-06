@@ -234,9 +234,39 @@ jobs:
         with:
           path: ~/selftest-proved
           key: selftest-proved-pw1.63.0-${{ steps.week.outputs.week }}-intel${{ vars.CANDIDATE_INTEL || '1' }}-${{ hashFiles('*.mjs', '*.json', 'loadtest/**') }}
+      # A proof left by checks.yml on beta-acceptance is not visible here (a
+      # branch's saved proof reaches only that branch), and main's own checks
+      # of a promoted commit take ~25 minutes. A round that began meanwhile
+      # proved the same code again first: on 6 Dec the 13:01 round's lanes
+      # waited until 13:32 (parts of 1048 s and 1224 s) and members heard
+      # nothing for half an hour after a push. So the gate asks GitHub too:
+      # a "fixtures" check that passed in the last 7 days on a recent commit
+      # whose applying code (every root *.mjs, *.json and loadtest file, the
+      # proof key's own) is the same as this one's is the same proof.
+      # Anything in doubt (no such commit, the API unanswered): the self-test
+      # runs here as before.
+      - name: Was this code proved by its checks
+        id: bychecks
+        if: ${{ steps.proved.outputs.cache-hit != 'true' }}
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          since=$(date -u -d '7 days ago' +%Y-%m-%dT%H:%M:%SZ)
+          for sha in $(git rev-list -n 40 HEAD); do
+            git diff --quiet "$sha" HEAD -- ':(glob)*.mjs' ':(glob)*.json' 'loadtest' || continue
+            n=$(gh api "repos/$REPO/commits/$sha/check-runs?check_name=fixtures&per_page=20" --jq "[.check_runs[] | select(.app.slug == \"github-actions\" and .conclusion == \"success\" and .completed_at > \"$since\")] | length" 2>/dev/null) || n=0
+            case "$n" in ''|*[!0-9]*) n=0 ;; esac
+            if [ "$n" -gt 0 ]; then
+              echo "self-test: this applying code passed its fixtures check on ${sha:0:8}"
+              echo "hit=true" >> "$GITHUB_OUTPUT"
+              break
+            fi
+          done
       - name: Self-test
         id: selftest
-        if: ${{ steps.proved.outputs.cache-hit != 'true' && !(github.event_name == 'workflow_dispatch' && github.event.inputs.quick == 'true' && github.event.inputs.as_scheduled != 'true') }}
+        if: ${{ steps.proved.outputs.cache-hit != 'true' && steps.bychecks.outputs.hit != 'true' && !(github.event_name == 'workflow_dispatch' && github.event.inputs.quick == 'true' && github.event.inputs.as_scheduled != 'true') }}
         env:
           # The gate runs the way the round will (intel.mjs): its cases on the
           # three former defaults set the switch by hand and run either way.
@@ -260,6 +290,7 @@ jobs:
       - name: Self-test, in short
         run: |
           if [ "${{ steps.proved.outputs.cache-hit }}" = "true" ]; then echo "self-test: this version of the scripts was proved earlier this week ($(cat ~/selftest-proved/at 2>/dev/null)); not run again";
+          elif [ "${{ steps.bychecks.outputs.hit }}" = "true" ]; then echo "self-test: proved by the fixtures check of the same applying code; not run again";
           elif [ "${{ steps.selftest.outputs.passed }}" = "1" ]; then echo "self-test: run now and passed; remembered for this version";
           else echo "self-test: not run (a quick round asked by hand)"; fi
 
