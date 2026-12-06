@@ -1799,8 +1799,13 @@ export type Database = {
           archive_slim_due: boolean | null
           compact_kind: string | null
           full_description: string | null
+          retention_prunable: boolean | null
         }
-        ComputedFields: "archive_slim_due" | "compact_kind" | "full_description"
+        ComputedFields:
+          | "archive_slim_due"
+          | "compact_kind"
+          | "full_description"
+          | "retention_prunable"
         Insert: {
           applied_at?: string | null
           apply_mode?: string | null
@@ -3744,7 +3749,17 @@ export type Database = {
         }
         Returns: boolean
       }
+      retention_prunable: {
+        Args: {
+          j: Omit<
+            Database["public"]["Tables"]["jobs"]["Row"],
+            Database["public"]["Tables"]["jobs"]["ComputedFields"]
+          >
+        }
+        Returns: boolean
+      }
       retention_unreferenced: { Args: { job: string }; Returns: boolean }
+      retention_unreferenced_all: { Args: { job: string }; Returns: boolean }
       save_panel_summary: { Args: { p_body: Json }; Returns: boolean }
       schema_export: { Args: Record<PropertyKey, never>; Returns: Json }
       schema_report: { Args: Record<PropertyKey, never>; Returns: Json }
