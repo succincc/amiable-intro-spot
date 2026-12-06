@@ -330,6 +330,33 @@ export function languageAnswer(question, resume = "") {
  * Checked again, independently of what produced it, against the record and
  * the form: { ok, why }. Pure.
  */
+/** "How did you hear about this job?" and its wordings (after questionKey). */
+export const HOW_HEARD_Q = /\b(how|where) (did|do) you (first )?(hear|learn|find out|find|come across|see)\b|\b(referral|recruiting|application|candidate|lead) source\b|\bhow were you referred\b|^source$|^(how|where) (heard|found)\b/;
+/**
+ * The line of a "How did you hear about us?" list that says the answer: the same words; an employer's own site in
+ * any wording ("Company Career Site", "Careers page", "Corporate website"); a board by its name; else the internet
+ * or an online search; else "Other". Null where the list has none of these. Pure.
+ */
+export function howHeardLine(lines = [], answer = "") {
+  const k = (x) => questionKey(String(x ?? ""));
+  const want = k(answer);
+  const ls = lines.map((l) => ({ l, k: k(l) })).filter((x) => x.k);
+  const same = ls.find((x) => x.k === want);
+  if (same) return same.l;
+  const company = /\b(company|employer|corporate|career|careers|our) ?(web ?site|site|page|portal|careers?)?\b|\bweb ?site\b/;
+  const board = /\b(indeed|linkedin|ziprecruiter|glassdoor|monster|careerbuilder|dice|handshake|simplyhired|google)\b/;
+  if (company.test(want) || !board.test(want)) {
+    const c = ls.find((x) => /\b(company|employer|corporate|career|careers)\b/.test(x.k) && /\b(web ?site|site|page|portal|careers?)\b/.test(x.k)) ?? ls.find((x) => /\bweb ?site\b/.test(x.k) && !board.test(x.k));
+    if (c) return c.l;
+  }
+  const named = want.match(board)?.[1];
+  if (named) { const b = ls.find((x) => x.k.includes(named)); if (b) return b.l; }
+  const net = ls.find((x) => /\b(internet|online|web search|search engine|google)\b/.test(x.k));
+  if (net) return net.l;
+  const other = ls.find((x) => /^other\b/.test(x.k));
+  return other ? other.l : null;
+}
+
 export function verifyAnswer(question, options = [], r = {}, ctx = {}) {
   const lines = (options ?? []).map((o) => String(o ?? "").trim()).filter(Boolean);
   const a = String(r?.answer ?? "").trim();
@@ -938,6 +965,12 @@ function resolveLayers(question0, options = [], ctx0 = {}) {
     let lt = null;
     try { lt = legalTopic(question, company); } catch { lt = null; }
     if ((lt === "workauth" || lt === "sponsorship") && jobCountryElsewhere(question, ctx.posting ?? null)) return done({ path: "resolve:workauth/job-country-elsewhere", source: "person", answer: null, ask: askFor(question, company, p, base), modelCalls: 0, why: "work authorization asked of the posting's country, which is not the United States", verified: false });
+  }
+  // "How did you hear about us?" (6 Dec 2026: refused on 15 postings, then handed to the member): the answer put in
+  // the list's own words (howHeardLine), never left as a line the list does not have.
+  if (Array.isArray(lines) && lines.length && r.answer && HOW_HEARD_Q.test(questionKey(question, company))) {
+    const line = howHeardLine(lines, r.answer);
+    if (line && line !== r.answer) r = { ...r, answer: line, why: `${r.why ?? ""}; in the list's own words`.replace(/^; /, "") };
   }
   // 5: checked again.
   const v = verifyAnswer(question, lines, r, { ...ctx, profile: p });

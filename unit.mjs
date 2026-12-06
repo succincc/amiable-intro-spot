@@ -16887,6 +16887,16 @@ if (process.features?.typescript) {
   const KN = await import("./knowledge.mjs");
   const eduYears = new Function("resumeEducation", `${(src.match(/export function educationYears[\s\S]*?\n}\n/)?.[0] ?? "function educationYears() { return 'missing'; }").replace("export ", "")}; return educationYears;`)(KN.resumeEducation);
   {
+    // 6 Dec 2026 (Resolve All: "how did you hear about us?" refused on 15 postings): the answer in the list's own words.
+    process.env.RESOLVEALL_IMPORT_ONLY = "1";
+    const RA = await import("./resolveall.mjs");
+    check("how heard: the list's own words for the answer; Other where the list has nothing like it; none where not even that", [
+      RA.howHeardLine(["Company Career Site", "LinkedIn"], "Company website"), RA.howHeardLine(["LinkedIn", "Indeed", "Other"], "Company website"),
+      RA.howHeardLine(["Indeed", "LinkedIn"], "Indeed"), RA.howHeardLine(["Internet Search", "Friend"], "Company website"), RA.howHeardLine(["Friend", "Newspaper"], "Company website"),
+      RA.HOW_HEARD_Q.test("how did you hear about us search source"), RA.HOW_HEARD_Q.test("are you willing to relocate"),
+    ], ["Company Career Site", "Other", "Indeed", "Internet Search", null, true, false]);
+  }
+  {
     // 6 Dec 2026 (Resolve All: 303 open questions that were 14): a label read twice and glued is one question.
     const NZ = await import("./normalize.mjs");
     const SD = await import("./standingdefaults.mjs");
