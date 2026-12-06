@@ -80,7 +80,7 @@ import { laneKey, perAtsTally, requestParts } from "./lanecount.mjs";
 import { holdToFixtures, fenceFor, fenceLine } from "./testfence.mjs";
 import { protectContext, beforePress, outboundState, heldPress, bannerMayPress, bannerFacts, pageChain, outboundOutcome, outboundCounts, outboundForget, outboundLines, vendorHost } from "./outbound.mjs";
 import { chooseByMeaning, fitAnswer, pickKey, topicOf, NEVER_MODEL, memoryIndex, aboutEmployer, savedForEmployer } from "./options.mjs";
-import { knowledgeAnswer, knowledgeBlocks, chooseKnown, buildKnowledge, knowledgeSummary, intelKind } from "./knowledge.mjs";
+import { knowledgeAnswer, knowledgeBlocks, resumeEducation, chooseKnown, buildKnowledge, knowledgeSummary, intelKind } from "./knowledge.mjs";
 import { intelOn, makeLedger, noteWithAsks, stopBeforeSubmit, notUsedNow, tallyOf } from "./intel.mjs";
 import { selfIdPrefs, maskSelfId, declines as declinesToSay } from "./selfid.mjs";
 import { readRequirements } from "./requirements.mjs";
@@ -7143,6 +7143,58 @@ async function workdayStartDates(page, form, profile) {
   return filled;
 }
 
+/**
+ * The years of the résumé's first dated school (6 Dec 2026, the 02:37 round: Workday's education entry refused
+ * "From ... is required" and "To (Actual or Expected) ... is required" on ten forms): "To" is the year it ended or is
+ * expected to; "From" that less the degree's usual length (four years; two for an associate's or a master's, five for
+ * a doctorate, one for a certificate). Null where the résumé dates no school. Pure.
+ */
+export function educationYears(resumeText, now = new Date()) {
+  let rows = [];
+  try { rows = resumeEducation(String(resumeText ?? ""), now); } catch { rows = []; }
+  const dated = rows.find((r) => r.end && /(19|20)\d{2}/.test(String(r.end)));
+  if (!dated) return null;
+  const to = Number(String(dated.end).match(/(19|20)\d{2}/)[0]);
+  const lv = String(dated.level ?? "").toLowerCase();
+  const span = /doctor|ph\.?d/.test(lv) ? 5 : /master|associate/.test(lv) ? 2 : /certificate|certification/.test(lv) ? 1 : 4;
+  return { from: to - span, to };
+}
+
+/** Workday's education entry: its "From" and "To (Actual or Expected)" year boxes, empty, from educationYears. */
+async function workdayEducationYears(page, form, profile) {
+  if (!/myworkday(jobs|site)?\.com$/i.test(hostOf(page.url()) ?? "")) return 0;
+  const years = educationYears(profile?.resume_text);
+  if (!years) return 0;
+  const blocks = await form.$$('[data-automation-id^="formField-"]').catch(() => []);
+  let filled = 0;
+  for (const b of blocks.slice(0, 80)) {
+    const about = await b
+      .evaluate((n) => ({
+        label: (n.querySelector("label, legend")?.innerText || "").replace(/\*/g, "").replace(/\s+/g, " ").trim(),
+        key: n.getAttribute("data-automation-id") || "",
+        years: n.querySelectorAll('[data-automation-id="dateSectionYear-input"], [id$="dateSectionYear-input"]').length,
+        months: n.querySelectorAll('[data-automation-id="dateSectionMonth-input"], [id$="dateSectionMonth-input"]').length,
+        school: Boolean(n.closest('[data-automation-id^="education"], [aria-label*="Education" i], [id^="education"]')) || /YearAttended/i.test(n.getAttribute("data-automation-id") || ""),
+      }))
+      .catch(() => null);
+    if (!about || about.years !== 1 || about.months !== 0 || !about.school) continue;
+    const which = /^from\b|firstyear/i.test(`${about.label} ${about.key}`) ? "from" : /^to\b|lastyear|actual or expected/i.test(`${about.label} ${about.key}`) ? "to" : null;
+    if (!which) continue;
+    const box = await b.$('[data-automation-id="dateSectionYear-input"], [id$="dateSectionYear-input"]').catch(() => null);
+    if (!box) continue;
+    const held = String((await box.inputValue().catch(() => "")) || "").trim();
+    if (held) continue;
+    await box.click({ force: true, timeout: 3000 }).catch(lost("education year press"));
+    await page.keyboard.type(String(years[which]), { delay: 40 }).catch(lost("education year box"));
+    if (!String((await box.inputValue().catch(() => "")) || "").trim()) await box.fill(String(years[which])).catch(lost("education year box"));
+    if (String((await box.inputValue().catch(() => "")) || "").trim()) {
+      filled++;
+      console.log(`    workday: an education entry's ${which === "from" ? "From" : "To"} year from the résumé's school`);
+    }
+  }
+  return filled;
+}
+
 async function workdaySigning(page, form, profile) {
   if (!/myworkday(jobs|site)?\.com$/i.test(hostOf(page.url()) ?? "")) return 0;
   const blocks = await form
@@ -12932,6 +12984,7 @@ async function applyToJobOnce(context, job, profile, answers) {
         filled += await workdayWorkHistory(page, form, profile).catch(() => 0);
         filled += await workdaySigning(page, form, profile).catch(() => 0);
         filled += await workdayStartDates(page, form, profile).catch(() => 0);
+        filled += await workdayEducationYears(page, form, profile).catch(() => 0);
       }
 
       const controls = await form.$$("input, select, textarea");

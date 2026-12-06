@@ -16884,6 +16884,12 @@ if (process.features?.typescript) {
   const fsx = await import("node:fs");
   const src = fsx.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
   const nanp = new Function(`${(src.match(/export function nanpShape[\s\S]*?\n}\n/)?.[0] ?? "function nanpShape() { return 'missing'; }").replace("export ", "")}; return nanpShape;`)();
+  const KN = await import("./knowledge.mjs");
+  const eduYears = new Function("resumeEducation", `${(src.match(/export function educationYears[\s\S]*?\n}\n/)?.[0] ?? "function educationYears() { return 'missing'; }").replace("export ", "")}; return educationYears;`)(KN.resumeEducation);
+  check("education years: the résumé's dated school, less the degree's usual length; none dated, nothing", [
+    eduYears("EDUCATION\nB.S. Business, Sample University, 2019"), eduYears("EDUCATION\nAssociate of Applied Science, County College, 2015"), eduYears("EXPERIENCE\nClerk, Store, 2019 - 2020"),
+    /filled \+= await workdayEducationYears\(page, form, profile\)/.test(src),
+  ], [{ from: 2015, to: 2019 }, { from: 2013, to: 2015 }, null, true]);
   check("phone region: the held number's shape in words; a region refusal retypes once a posting", [
     nanp("(609) 555-0123"), nanp("1 609 867 5309"), nanp("012-345-6789"), nanp("911-234-5678"), nanp("12345"),
     /if \(\/not valid for this region\/i\.test\(why\) && !PHONE_RETYPE\.has\(job\.id\)\)/.test(src),

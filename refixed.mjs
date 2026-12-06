@@ -324,6 +324,15 @@ export const REFIXED = [
     ats: /^workday$/i,
     at: "2026-12-06T05:00:00Z",
   },
+  {
+    // 6 Dec 2026, the 02:37 round: Workday's education entry refused "From" and "To (Actual or Expected)" on ten
+    // forms; the years now come from the résumé's dated school (educationYears).
+    key: "workday-education-years",
+    why: "Workday's education From and To years from the résumé's school (unit: education years)",
+    note: /To \(Actual or Expected\)|datesectionyear-input/i,
+    ats: /^workday$/i,
+    at: "2026-12-06T05:15:00Z",
+  },
 ];
 
 /**
@@ -528,7 +537,7 @@ export const FIXTURE_BACKLOG = {
 };
 const PART = "a part of the applier older than this list: its recorded stop fixes are the entries named under their fixture groups";
 export const MODULE_BACKLOG = {
-  "apply.mjs": { refixed: ["oracle-apply-now", "oracle-email-first", "board-apply-link", "security-questions", "workday-maintenance", "workday-account-step", "walled-not-tried", "accounts-default-on", "linkedin-na", "evening-round-stops", "linkedin-link-fallback", "oracle-emailed-code", "workday-question-stops", "phone-region-retype"] },
+  "apply.mjs": { refixed: ["oracle-apply-now", "oracle-email-first", "board-apply-link", "security-questions", "workday-maintenance", "workday-account-step", "walled-not-tried", "accounts-default-on", "linkedin-na", "evening-round-stops", "linkedin-link-fallback", "oracle-emailed-code", "workday-question-stops", "phone-region-retype", "workday-education-years"] },
   "humancheck.mjs": { refixed: ["icims-door", "door-email-step"] },
   "resumeread.mjs": { none: PART }, "sealed.mjs": { none: PART }, "answers.mjs": { none: PART }, "normalize.mjs": { none: PART },
   "tailor.mjs": { none: PART }, "ats.mjs": { none: PART }, "quality.mjs": { none: PART }, "candidate.mjs": { none: PART },
