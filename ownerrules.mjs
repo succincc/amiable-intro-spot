@@ -511,6 +511,22 @@ export function sixDecAnswer(question, { profile = {}, roles = [], lines = [], p
     if (a) return { answer: a, rule: "government", why: "the owner's rule (6 Dec 2026): the record shows no public employment, so the member is not, and has not acted as, a government official" };
   }
 
+  // 8b. Military service, current or former, asked yes or no (a beta tester's round, 6 Dec 2026): No unless the
+  // record shows service. Never the self-identification list (a protected veteran's status keeps its own decline).
+  if (EXP_ASKED_YN.test(q) && /\b(military|armed forces|u s military|service member|servicemember|national guard|reserves?)\b/.test(q) && /\b(current|former|served|serve|serving|member|active duty|ever)\b/.test(q)
+      && !/\b(spouse|family|relative|dependent|protected veteran|disabled veteran|veteran status)\b/.test(q)
+      && recordKnown(profile, roles) && !/\b(army|navy|air force|marine corps|marines|coast guard|national guard|military|armed forces|veteran|usmc|usaf|usn|reserves?)\b/.test(record)) {
+    const a = pick(false);
+    if (a) return { answer: a, rule: "military", why: "the owner's rule (6 Dec 2026): the record shows no military service" };
+  }
+
+  // 8c. Employment by a client, customer, vendor or competitor of this employer (a disclosure question): No; the
+  // record names no such relationship (the owner's rule: not on the résumé, so No).
+  if (/\b(have|had|are|were|do|did) you\b/.test(q) && /\b(employed|worked|work) (by|for|at) (an?|any) (organization|organisation|company|entity|firm|business)\b[^?]{0,80}\b(client|customer|vendor|supplier|partner|competitor)s?\b/.test(q)) {
+    const a = pick(false);
+    if (a) return { answer: a, rule: "client-disclosure", why: "the owner's rule (6 Dec 2026): the record shows no employment by a client, customer, vendor or competitor of the employer" };
+  }
+
   // 10. Where the member would work.
   const where = lines.length ? null : locationsOfInterest(question, { city: profile?.city, state: profile?.state, postingLocation: posting?.location ?? "" });
   if (where) return { answer: where, rule: "locations", why: "the owner's rule (6 Dec 2026): the member's own town and the posting's" };

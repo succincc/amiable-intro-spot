@@ -1731,7 +1731,7 @@ function fieldValue(label, p) {
   const field = (_l, ...needles) => has(head, ...needles);
   if (field(label, "first name", "given name", "forename")) return p.first_name;
   if (field(label, "last name", "surname", "family name")) return p.last_name;
-  if (field(label, "preferred name", "nickname")) return p.preferred_name || p.first_name;
+  if (field(label, "preferred name", "nickname") || /^\s*preferred_?name\b/i.test(String(label))) return p.preferred_name || p.first_name;
   if (field(label, "full name", "your name", "legal name")) return p.full_name;
   // Workday repeats a label into its own id, so a bare signature box reads
   // "name name name" and matched none of the rules above it.
