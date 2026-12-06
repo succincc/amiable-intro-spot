@@ -1,5 +1,5 @@
 import { assessAutoOn } from "./standing";
-import { ratingsOf, WORK_STYLE_MIN } from "./workstyle";
+import { ratingsWithDefault, WORK_STYLE_MIN } from "./workstyle";
 // ============================================================================
 // assesspolicy.ts — cert/assess: "Never show me assessments"
 // (profile.assess_never_show, migration 20261213141500). The panel's words and
@@ -25,7 +25,7 @@ export function personalKindsFor(
   profile: { assess_delegate?: unknown; standing_answers?: unknown } | null | undefined,
 ): string[] {
   const on = assessAutoOn((profile ?? {}) as Record<string, unknown>);
-  const styled = Object.keys(ratingsOf((profile ?? {}) as Record<string, unknown>)).length >= WORK_STYLE_MIN;
+  const styled = Object.keys(ratingsWithDefault((profile ?? {}) as Record<string, unknown>)).length >= WORK_STYLE_MIN;
   return on
     ? PERSONAL_TEST_KINDS.filter((k) => k !== "work_sample" && k !== "written_questions" && !(k === "personality" && styled))
     : PERSONAL_TEST_KINDS;

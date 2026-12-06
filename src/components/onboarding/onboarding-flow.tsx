@@ -269,8 +269,11 @@ export function OnboardingFlow() {
     enabled: current === "foundation",
     refetchOnWindowFocus: false,
   });
+  // What the card itself shows as open (6 Dec 2026: Continue stayed blocked over "the last question above" while
+  // every question on the card was answered and saved); the list's own count until the card has reported.
+  const [cardOpen, setCardOpen] = useState<number | null>(null);
   const foundationLeft =
-    current === "foundation" && foundationQ.isSuccess ? foundationRequiredOpen(foundationQ.data.items) : 0;
+    current !== "foundation" ? 0 : cardOpen !== null ? cardOpen : foundationQ.isSuccess ? foundationRequiredOpen(foundationQ.data.items) : 0;
   const mail = useGmailConnection(current === "gmail");
   const mailConnect = useGmailConnect(`/onboarding?step=${stepAfter("gmail", ids) ?? "gmail"}`);
 
@@ -416,6 +419,7 @@ export function OnboardingFlow() {
             onResume={() => void qc.invalidateQueries({ queryKey: ["onboarding-profile"] })}
             resumeSave={resumeSave}
             foundationAsks={foundationQ.data?.items.map((i) => i.ask) ?? []}
+            onFoundationOpen={setCardOpen}
             nextAbove={
               <Button className={PRIMARY} disabled={busy} onClick={() => void next()}>
                 {busy ? (
@@ -562,6 +566,7 @@ function StepBody({
   onFix,
   busy,
   foundationAsks = [],
+  onFoundationOpen,
 }: {
   id: StepId;
   values: Values;
@@ -579,6 +584,8 @@ function StepBody({
   busy: boolean;
   /** What the foundation card asks: the review card below it never asks the same again. */
   foundationAsks?: string[];
+  /** The foundation card's own count of what it shows as open (onboarding's Continue waits on it). */
+  onFoundationOpen?: (open: number) => void;
 }) {
   const types = useMemo(
     () =>
@@ -774,7 +781,7 @@ function StepBody({
       return (
         <div className="space-y-4">
           <Glass>
-            <FoundationCard />
+            <FoundationCard onOpenChange={onFoundationOpen} />
           </Glass>
           <Glass>
             <ReviewCard mode="setup" excludedKeys={[...SELFID_ASKS, ...foundationAsks]} />

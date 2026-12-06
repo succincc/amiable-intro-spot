@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { supabase } from "@/integrations/supabase/client";
-import { ratingsOf, TRAITS, WORK_STYLE_MIN, withWorkStyle, type Rating } from "@/lib/workstyle";
+import { ratingsWithDefault, TRAITS, WORK_STYLE_MIN, withWorkStyle, type Rating } from "@/lib/workstyle";
 
 /**
  * "Your work style" (owner, 5 Dec 2026): about 40 quick "Me / Not Me" taps, so ApplyNow can complete personality
@@ -18,7 +18,8 @@ export function WorkStyleChoice({ className = "" }: { className?: string }) {
     queryFn: async () => {
       const { data, error } = await supabase.from("profile").select("standing_answers").eq("id", 1).maybeSingle();
       if (error) throw error;
-      return ratingsOf((data ?? {}) as Record<string, unknown>);
+      // The owner's default (6 Dec 2026): the traits employers read well are chosen as "Me" until the member taps otherwise.
+      return ratingsWithDefault((data ?? {}) as Record<string, unknown>);
     },
     staleTime: 60_000,
   });
@@ -32,7 +33,7 @@ export function WorkStyleChoice({ className = "" }: { className?: string }) {
       // Read, merge, write: the member's other standing answers are kept as they are.
       const { data, error } = await supabase.from("profile").select("standing_answers").eq("id", 1).maybeSingle();
       if (error) throw error;
-      const merged = { ...ratingsOf((data ?? {}) as Record<string, unknown>), [key]: r };
+      const merged = { ...ratingsWithDefault((data ?? {}) as Record<string, unknown>), [key]: r };
       const { error: e2 } = await supabase.from("profile").update({ standing_answers: withWorkStyle(data?.standing_answers, merged) as never }).eq("id", 1);
       if (e2) throw e2;
     } catch {

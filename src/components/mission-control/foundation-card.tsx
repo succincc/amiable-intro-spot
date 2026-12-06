@@ -1,4 +1,4 @@
-import { Fragment, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -106,7 +106,7 @@ function FallbackReviewConfirm({
   );
 }
 
-export function FoundationCard() {
+export function FoundationCard({ onOpenChange }: { onOpenChange?: ((open: number) => void) | undefined } = {}) {
   const qc = useQueryClient();
   const loadFoundation = useServerFn(getFoundation);
   const loadReview = useServerFn(listReview);
@@ -156,6 +156,14 @@ export function FoundationCard() {
   for (const i of items) seen.current.set(i.ask, i);
   const current = new Set(items.map((i) => i.ask));
   const shownItems = [...seen.current.values()].filter((i) => current.has(i.ask) || savedLocally[i.ask]);
+  // Onboarding's Continue (6 Dec 2026, a beta tester: "Answer the last question above to continue" with every answer on
+  // the card saved): what this card shows as still open, by the same reading it shows, reported to whoever gates on it.
+  const openHere = shownItems.filter(
+    (i) => /^(standing|selfid):/.test(i.ask) && foundationShown(i) && !i.answeredSincePass && !savedLocally[i.ask],
+  ).length;
+  useEffect(() => {
+    onOpenChange?.(openHere);
+  }, [openHere, onOpenChange]);
   if (shownItems.length === 0) return null;
 
   for (const r of reviewQ.data?.items ?? []) reviewSeen.current.set(r.key, r);

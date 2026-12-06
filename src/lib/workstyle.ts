@@ -48,6 +48,18 @@ export const TRAITS: Array<[string, string]> = [
   ["humble", "Humble"],
 ];
 
+/**
+ * The owner's default (6 Dec 2026: "All positive ones / looks good should be selected as me"): every trait an employer
+ * reads well is "me", the rest "not me" (workstyle.mjs OWNER_DEFAULT). The member's own taps always win.
+ */
+const NOT_ME_BY_DEFAULT = new Set(["spontaneous", "adventurous", "risk_taker", "cautious", "talkative", "reserved", "works_alone", "relaxed", "worrier", "traditional"]);
+export const OWNER_DEFAULT: Record<string, Rating> = Object.fromEntries(TRAITS.map(([k]) => [k, NOT_ME_BY_DEFAULT.has(k) ? "not_me" : "me"])) as Record<string, Rating>;
+
+/** The ratings as the member sees them: their own taps over the owner's default. */
+export function ratingsWithDefault(profile: Record<string, unknown> | null | undefined): Record<string, Rating> {
+  return { ...OWNER_DEFAULT, ...ratingsOf(profile) };
+}
+
 /** Enough of it to answer by: at least this many traits rated (workstyle.mjs workStyleOf). */
 export const WORK_STYLE_MIN = 25;
 

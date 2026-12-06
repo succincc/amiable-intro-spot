@@ -15500,7 +15500,9 @@ if (process.features?.typescript) {
     P.isPersonalRecord({ status: "invited", source: "portal" }), P.isPersonalRecord({ status: "invited", test_kind: "cognitive", submission: { by: "x" } }),
     P.isPersonalRecord({ status: "invited", test_kind: "work_sample" }, { assess_delegate: true }), P.claimVerdict({ assess_reopened_at: "2026-12-03", description: "Applicants are required to complete a pre-employment assessment." }, { on: true }).setAside,
     P.neverShow({}), P.neverShow({ assess_never_show: "true" }), P.neverShow({ assess_never_show: true }),
-  ], [true, true, false, false, false, false, true, true, false, { setAside: false, learned: true }, [2, { workday: 1, icims: 1 }], true, false, true, false, false, false, false, false, true]);
+    // A personality test: ApplyNow's, since every member has a work style now (their taps over the owner's default of
+    // 6 Dec 2026, workstyle.mjs OWNER_DEFAULT).
+  ], [true, true, false, false, false, false, true, true, false, { setAside: false, learned: true }, [2, { workday: 1, icims: 1 }], false, false, true, false, false, false, false, false, true]);
 }
 
 
@@ -16340,12 +16342,14 @@ if (process.features?.typescript) {
     const all = (v) => ({ standing_answers: { work_style: { value: Object.fromEntries(WS.TRAITS.map(([k], i) => [k, i % 3 ? "me" : "not_me"])), at: v } } });
     const few = { standing_answers: { work_style: { value: { organized: "me" }, at: "2026-12-05T00:00:00Z" } } };
     const style = WS.workStyleOf(all("2026-12-05T00:00:00Z"));
-    check("work style: one list in the engine and the panel; only a dated, full enough description answers; a card is matched by its whole wording, never a shared word", [
+    // The owner's default (6 Dec 2026): the traits employers read well are "me", the rest "not me"; the member's own
+    // dated taps win over it, an undated one does not count.
+    check("work style: one list in the engine and the panel; the member's dated taps over the owner's default; a card is matched by its whole wording, never a shared word", [
       JSON.stringify(panel) === JSON.stringify(WS.TRAITS), WS.TRAITS.length,
-      Boolean(style), WS.workStyleOf(few), WS.workStyleOf(all(undefined)),
+      Boolean(style), [WS.workStyleOf(few).organized, WS.workStyleOf(few).worrier, WS.workStyleOf({}).calm, Object.keys(WS.workStyleOf({})).length], WS.workStyleOf(all(undefined)).organized,
       ["Future Oriented", "Shy", "I am organized", "Detail-Oriented", "Big Thinker", "I enjoy solving puzzles"].map(WS.traitOf),
       /^The person describes themselves as: /.test(WS.styleWords(style)) && !/@/.test(WS.styleWords(style)),
-    ], [true, 40, true, null, null, ["plans_ahead", "reserved", "organized", "detail", null, null], true]);
+    ], [true, 40, true, ["me", "not_me", "me", 40], "me", ["plans_ahead", "reserved", "organized", "detail", null, null], true]);
     // The lane's rules read the panel's TypeScript (assessexec.mjs): where Node strips types.
     if (process.features?.typescript) {
       const X = await import("./assessexec.mjs");

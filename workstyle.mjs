@@ -23,6 +23,13 @@ export const TRAITS = [
   ["traditional", "Traditional"], ["easygoing", "Easygoing"], ["confident", "Confident"], ["humble", "Humble"],
 ];
 
+/**
+ * The owner's default (6 Dec 2026, of the work style card: "All positive ones / looks good should be selected as me"):
+ * every trait an employer reads well is "me", the rest "not me". The member's own taps always win over it.
+ */
+const NOT_ME_BY_DEFAULT = new Set(["spontaneous", "adventurous", "risk_taker", "cautious", "talkative", "reserved", "works_alone", "relaxed", "worrier", "traditional"]);
+export const OWNER_DEFAULT = Object.fromEntries(TRAITS.map(([k]) => [k, NOT_ME_BY_DEFAULT.has(k) ? "not_me" : "me"]));
+
 /** Other words a questionnaire uses for the same trait (a card's title, a statement's key words). */
 const ALSO = {
   organized: ["orderly", "neat", "tidy", "structured", "systematic", "well organized"],
@@ -69,15 +76,17 @@ const ALSO = {
 
 const norm = (s) => String(s ?? "").toLowerCase().replace(/[^a-z]+/g, " ").trim();
 
-/** The member's own work style, where they gave enough of it (a dated answer, at least 25 traits): or null. Pure. */
+/**
+ * The member's work style: their own taps (a dated answer), over the owner's default for every trait they did not
+ * tap (OWNER_DEFAULT, 6 Dec 2026). Always a whole map. Pure.
+ */
 export function workStyleOf(profile = {}) {
   const e = profile?.standing_answers?.[WORK_STYLE];
   const v = e && typeof e === "object" ? e.value : null;
   const at = e && typeof e === "object" ? Date.parse(String(e.at ?? "")) : NaN;
-  if (!v || typeof v !== "object" || !Number.isFinite(at)) return null;
-  const map = {};
-  for (const [k] of TRAITS) if (v[k] === "me" || v[k] === "not_me") map[k] = v[k];
-  return Object.keys(map).length >= 25 ? map : null;
+  const map = { ...OWNER_DEFAULT };
+  if (v && typeof v === "object" && Number.isFinite(at)) for (const [k] of TRAITS) if (v[k] === "me" || v[k] === "not_me") map[k] = v[k];
+  return map;
 }
 
 /** Words that say nothing about the trait ("I am", "a very", "someone who is"). */
