@@ -390,7 +390,10 @@ const SECOND = [
   { name: "groq", key: () => process.env.GROQ_API_KEY, base: "https://api.groq.com/openai/v1", model: () => process.env.GROQ_MODEL, prefer: /llama.*70b|versatile/i },
   // Cerebras (owner, 6 Dec 2026: one free key per provider, never several of one): OpenAI-shaped, its own free allowance.
   { name: "cerebras", key: () => process.env.CEREBRAS_API_KEY, base: "https://api.cerebras.ai/v1", model: () => process.env.CEREBRAS_MODEL, prefer: /llama-?3\.3-70b|gpt-oss-120b|qwen-3-235b/i },
-  { name: "openrouter", key: () => process.env.OPENROUTER_API_KEY, base: "https://openrouter.ai/api/v1", model: () => process.env.OPENROUTER_MODEL, prefer: /:free$/i },
+  // OpenRouter's free models only (its list, filtered to ":free" below). NVIDIA's Nemotron 3 Ultra first (owner, 6 Dec
+  // 2026: "can we integrate or use that"): a 550B open model, free there (nvidia/nemotron-3-ultra-550b-a55b:free); its
+  // free endpoint logs what it is sent, and nothing that identifies a member is ever sent (the kinds kept back below).
+  { name: "openrouter", key: () => process.env.OPENROUTER_API_KEY, base: "https://openrouter.ai/api/v1", model: () => process.env.OPENROUTER_MODEL, prefer: /nemotron-3-ultra/i },
   // Cloudflare Workers AI (owner, 6 Dec 2026): its OpenAI-shaped endpoint under the account
   // (developers.cloudflare.com/workers-ai/configuration/open-ai-compatibility); it lists no models there, so the
   // named one is asked (CLOUDFLARE_MODEL, else Llama 3.3 70B). Both the token and the account are needed.
