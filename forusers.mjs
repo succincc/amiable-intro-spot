@@ -19,6 +19,7 @@
 import { actAsFor, hasLogin, loginKind, signInBody } from "./enginecreds.mjs";
 import { spawn, spawnSync } from "node:child_process";
 import os from "node:os";
+import { createHash } from "node:crypto";
 // What this prints, and what every job it starts prints, goes through the
 // nets in quiet.mjs. The job is started with them already in place, so a
 // script that forgot to ask for them has them all the same.
@@ -108,6 +109,22 @@ export function freshShare(people, eachMin, roomMin = 20) {
   return Math.max(1, Math.min(eachMin, Math.floor((roomMin * 0.9) / people)));
 }
 
+/** A person's key for peek.mjs's answers: a short hash, never the id itself (the owner is "owner"). */
+export function personKey(actAs) {
+  return createHash("sha256").update(String(actAs ?? "owner")).digest("hex").slice(0, 16);
+}
+/** The people peek.mjs found with nothing this lane could claim ("none"), by key; empty where there is no answer. */
+export function idleByPeek(peekFile) {
+  const idle = new Set();
+  if (!peekFile) return idle;
+  let lines = [];
+  try { lines = fs.readFileSync(`${peekFile}.who`, "utf8").split("\n"); } catch { return idle; }
+  const last = new Map();
+  for (const l of lines) { const m = /^([0-9a-f]{16}) (work|none|unsure)$/.exec(l.trim()); if (m) last.set(m[1], m[2]); }
+  for (const [k, v] of last) if (v === "none") idle.add(k);
+  return idle;
+}
+
 /** Minutes each person gets when `parallel` people apply at once: an even part per slot. */
 export function parallelShare(people, parallel, whole) {
   return shareOfTime(Math.ceil(people / Math.max(1, parallel)), whole);
@@ -127,6 +144,8 @@ export function parallelShare(people, parallel, whole) {
  * against it), so six side by side cannot spend one key's minute three times
  * over. Every signal but memory is optional.
  */
+/** Requests a minute one person's applying turn needs from the database (budget.mjs shares). */
+export const DB_RATE_EACH = 8;
 export function parallelLimit(env, freeBytes, signals = {}) {
   const asked = Math.max(1, Number(env.FORUSERS_PARALLEL || 1) || 1);
   const ceiling = Math.max(1, Math.min(16, Number(env.FORUSERS_PARALLEL_MAX || 4) || 4));
@@ -135,6 +154,12 @@ export function parallelLimit(env, freeBytes, signals = {}) {
   if (signals.cores && signals.load1 > signals.cores * 2) limits.load = Math.max(1, Math.floor(asked / 2));
   if (signals.people) limits.people = signals.people;
   if (signals.ownKeys !== undefined) limits.allowance = 3 + signals.ownKeys;
+  // The database's slice (6 Dec 2026): never more people side by side than the round's share of it serves, about
+  // DB_RATE_EACH requests a minute each, across every lane (AP_DB_TOTAL_PER_MIN over AP_DB_LANES). More people
+  // take turns, not more of the database.
+  const dbTotal = Number(env.AP_DB_TOTAL_PER_MIN) || 0;
+  const lanes = Math.max(1, Math.floor(Number(env.AP_DB_LANES) || 1));
+  if (dbTotal > 0) limits.database = Math.max(1, Math.floor(dbTotal / lanes / DB_RATE_EACH));
   const [by, n] = Object.entries(limits).reduce((lo, kv) => (kv[1] < lo[1] ? kv : lo));
   return { n, by };
 }
@@ -422,7 +447,21 @@ if (process.env.FORUSERS_IMPORT_ONLY !== "1") {
     } else console.log("fair order: today's counts could not be read; the hour's turn as before");
   }
   // The owner's round is part 0's (partition.mjs); every part when unpartitioned.
-  const ownerHere = inPartition(null, process.env.FORUSERS_SHARD || "");
+  let ownerHere = inPartition(null, process.env.FORUSERS_SHARD || "");
+  // A person peek.mjs found with nothing this lane could claim is not started in it (6 Dec 2026: each person's
+  // start in a lane costs about a hundred database requests, idle or not, and every person was started in every
+  // lane any one person had work in: at thirty people, some 38,000 requests a round before anything was applied).
+  // Only "none" holds a person back; "work", "unsure", no answer or no file: they run, as before.
+  if (script === "apply.mjs") {
+    const idle = idleByPeek(process.env.PEEK_FILE);
+    if (idle.size) {
+      const before = rest.length + (ownerHere ? 1 : 0);
+      rest = rest.filter((id) => !idle.has(personKey(id)));
+      if (ownerHere && idle.has(personKey(null))) ownerHere = false;
+      const skipped = before - rest.length - (ownerHere ? 1 : 0);
+      if (skipped) console.log(`peek: ${skipped} of ${before} people have nothing this lane could claim and are not started in it`);
+    }
+  }
   // Backpressure (FORUSERS_BACKPRESSURE=1, off when unset): before each
   // person's turn, whether the job's time, the database's size and (when
   // told) the shared model pool leave room for it; if not, no more turns
@@ -461,6 +500,7 @@ if (process.env.FORUSERS_IMPORT_ONLY !== "1") {
     if (actAs && TEST_IDS.has(actAs)) env.AP_TEST_ACCOUNT = "1";
     // provision.mjs: how many people share the free models today (the owner and those with START on).
     env.AP_PEOPLE = String(1 + ACTIVE.others);
+    env.AP_PERSON_KEY = personKey(actAs); // peek.mjs: whose answer is whose, on this runner only
     if (script === "apply.mjs" && rest.length) env.RUN_BUDGET_MIN = String(share);
     if (script === "wdfresh.mjs" && rest.length && !process.env.BUDGET_MINUTES) env.BUDGET_MINUTES = String(freshShare(rest.length + 1, 8));
     // Discovery (discover.yml) has about seventy minutes for everyone: six each, or an even part.
@@ -503,6 +543,7 @@ if (process.env.FORUSERS_IMPORT_ONLY !== "1") {
       else delete env.AP_ACT_AS;
       if (actAs && TEST_IDS.has(actAs)) env.AP_TEST_ACCOUNT = "1";
       env.AP_PEOPLE = String(1 + ACTIVE.others);
+      env.AP_PERSON_KEY = personKey(actAs); // peek.mjs: whose answer is whose, on this runner only
       env.AP_SIDE_BY_SIDE = String(PARALLEL); // apx/perf modelpace.mjs: how many share a model's minute in this lane
       const child = spawn(process.execPath, NODE_ARGS(script, args), { stdio: ["ignore", "pipe", "pipe"], env });
       const held = [];

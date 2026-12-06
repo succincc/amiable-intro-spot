@@ -16887,6 +16887,28 @@ if (process.features?.typescript) {
   const KN = await import("./knowledge.mjs");
   const eduYears = new Function("resumeEducation", `${(src.match(/export function educationYears[\s\S]*?\n}\n/)?.[0] ?? "function educationYears() { return 'missing'; }").replace("export ", "")}; return educationYears;`)(KN.resumeEducation);
   {
+    // 6 Dec 2026 (database load at thirty testers): a person peek found idle in a lane is not started in it; the
+    // database slice sets how many people run side by side; a single workflow keeps its own slice.
+    const FS = await import("node:fs");
+    const OS = await import("node:os");
+    process.env.FORUSERS_IMPORT_ONLY = "1";
+    const FU = await import("./forusers.mjs");
+    const dir = FS.mkdtempSync(`${OS.tmpdir()}/peek-`);
+    const file = `${dir}/peek.txt`;
+    FS.writeFileSync(`${file}.who`, `${FU.personKey(null)} work\n${FU.personKey("a")} none\n${FU.personKey("b")} unsure\n${FU.personKey("c")} none\n${FU.personKey("c")} work\nnot a line\n`);
+    const idle = FU.idleByPeek(file);
+    const BGq = await import("./budget.mjs");
+    const one = BGq.limitsFrom({ AP_DB_TOTAL_PER_MIN: "40", AP_DB_TOTAL_IN_FLIGHT: "2" });
+    check("thirty testers: idle people not started in a lane; side by side set by the database slice; a workflow's own slice", [
+      [idle.has(FU.personKey("a")), idle.has(FU.personKey("b")), idle.has(FU.personKey("c")), idle.has(FU.personKey(null)), idle.size],
+      FU.idleByPeek(undefined).size, FU.idleByPeek(`${dir}/absent.txt`).size, /^[0-9a-f]{16}$/.test(FU.personKey("x")), FU.personKey("x") !== "x",
+      [180, 360, 720].map((t) => FU.parallelLimit({ FORUSERS_PARALLEL: "6", FORUSERS_PARALLEL_MAX: "6", AP_DB_TOTAL_PER_MIN: String(t), AP_DB_LANES: "14" }, 8e9, { people: 30 }).n),
+      FU.parallelLimit({ FORUSERS_PARALLEL: "6", FORUSERS_PARALLEL_MAX: "6" }, 8e9, { people: 30 }).n,
+      [one.perMinute, one.inFlight, one.share],
+    ], [[true, false, false, false, 1], 0, 0, true, true, [1, 3, 6], 6, [40, 2, 1]]);
+    FS.rmSync(dir, { recursive: true, force: true });
+  }
+  {
     // 6 Dec 2026 (database load): one ceiling for the whole round, split between its workers; a worker alone as before.
     const BGs = await import("./budget.mjs");
     const alone = BGs.limitsFrom({});

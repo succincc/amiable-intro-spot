@@ -73,12 +73,15 @@ export const FLOOR = { perMinute: 8, inFlight: 1, rowsPerMin: 1_500 };
 export function shareOfWhole(own, env = process.env) {
   const k = (v) => Math.max(1, Math.floor(Number(v) || 1));
   const share = k(env.AP_DB_LANES) * k(env.AP_SIDE_BY_SIDE);
-  if (share <= 1) return { ...own, share: 1 };
+  // A workflow's own slice (its AP_DB_TOTAL_* set in its file) holds even for a single worker.
+  const sliced = ["AP_DB_TOTAL_PER_MIN", "AP_DB_TOTAL_IN_FLIGHT", "AP_DB_TOTAL_ROWS_PER_MIN"].some((key) => Number(env[key]) > 0);
+  if (share <= 1 && !sliced) return { ...own, share: 1 };
   const total = (key, d) => (Number(env[key]) > 0 ? Number(env[key]) : d);
   const part = (key, envKey) => Math.max(FLOOR[key], Math.min(own[key], Math.floor(total(envKey, TOTAL[key]) / share)));
   const perMinute = part("perMinute", "AP_DB_TOTAL_PER_MIN");
-  // The bucket's burst shrinks with the part: sixty at once from each of eighty workers is thousands at once.
-  return { ...own, share, perMinute, burst: Math.max(5, Math.min(own.burst, perMinute)), inFlight: part("inFlight", "AP_DB_TOTAL_IN_FLIGHT"), rowsPerMin: part("rowsPerMin", "AP_DB_TOTAL_ROWS_PER_MIN") };
+  // The bucket's burst shrinks with the part (sixty at once from each of eighty workers is thousands at once), to
+  // three minutes' worth: a worker's start-up reads go at once, its steady work keeps to its part.
+  return { ...own, share, perMinute, burst: Math.max(5, Math.min(own.burst, perMinute * 3)), inFlight: part("inFlight", "AP_DB_TOTAL_IN_FLIGHT"), rowsPerMin: part("rowsPerMin", "AP_DB_TOTAL_ROWS_PER_MIN") };
 }
 
 /** A token bucket: `take()` resolves when a request may go. */

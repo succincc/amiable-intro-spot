@@ -42,6 +42,11 @@ concurrency:
 # repository variable (docs/RESILIENCE.md, "Thresholds"); unset: the defaults.
 env:
   AP_DB_LIMITS: ${{ vars.AP_DB_LIMITS }}
+  # This workflow's slice of the database (budget.mjs shareOfWhole, 6 Dec 2026): every workflow has its own,
+  # and together they stay inside what the database can serve. Repository variables where set.
+  AP_DB_TOTAL_PER_MIN: ${{ vars.AP_DB_TOTAL_PER_MIN_OUTREACH || '10' }}
+  AP_DB_TOTAL_IN_FLIGHT: ${{ vars.AP_DB_TOTAL_IN_FLIGHT_OUTREACH || '2' }}
+  AP_DB_TOTAL_ROWS_PER_MIN: ${{ vars.AP_DB_TOTAL_ROWS_PER_MIN_OUTREACH || '8000' }}
 
 # apx/sec (1 Dec 2026): this workflow never uses the run's token for more than reading the repository.
 permissions:

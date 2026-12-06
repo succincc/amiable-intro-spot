@@ -156,7 +156,14 @@ export function decide(lines) {
 async function main() {
   const out = process.env.PEEK_FILE;
   const people = Math.max(0, Math.floor(Number(process.env.AP_PEOPLE) || 0));
-  const write = (word) => { if (out) fs.appendFileSync(out, `${people ? `expect ${people}\n` : ""}${word}\n`); };
+  const write = (word) => {
+    if (!out) return;
+    fs.appendFileSync(out, `${people ? `expect ${people}\n` : ""}${word}\n`);
+    // Each person's own answer too (forusers.mjs idleByPeek: a person with "none" is not started in this lane), by
+    // a short hash forusers.mjs gives; kept on this runner, never printed.
+    const key = String(process.env.AP_PERSON_KEY ?? "");
+    if (/^[0-9a-f]{16}$/.test(key)) fs.appendFileSync(`${out}.who`, `${key} ${word}\n`);
+  };
   const name = process.env.ATS_ONLY || "";
   const FRESH_ONLY = process.env.FRESH_ONLY === "true";
   const { lane, i, n } = laneOfName(name);

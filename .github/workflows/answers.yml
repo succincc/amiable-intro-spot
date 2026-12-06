@@ -40,6 +40,11 @@ permissions:
 # repository variable (docs/RESILIENCE.md, "Thresholds"); unset: the defaults.
 env:
   AP_DB_LIMITS: ${{ vars.AP_DB_LIMITS }}
+  # This workflow's slice of the database (budget.mjs shareOfWhole, 6 Dec 2026): every workflow has its own,
+  # and together they stay inside what the database can serve. Repository variables where set.
+  AP_DB_TOTAL_PER_MIN: ${{ vars.AP_DB_TOTAL_PER_MIN_ANSWERS || '40' }}
+  AP_DB_TOTAL_IN_FLIGHT: ${{ vars.AP_DB_TOTAL_IN_FLIGHT_ANSWERS || '3' }}
+  AP_DB_TOTAL_ROWS_PER_MIN: ${{ vars.AP_DB_TOTAL_ROWS_PER_MIN_ANSWERS || '20000' }}
   # Question Zero owner switches (off unless the repository variable is "1"): I-9 ability from both confirmed
   # U.S. facts, and an employer slot the form left blank read as the posting's employer.
   QZ_I9_ABILITY: ${{ vars.QZ_I9_ABILITY || '' }}

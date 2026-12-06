@@ -55,6 +55,11 @@ permissions:
 # repository variable (docs/RESILIENCE.md, "Thresholds"); unset: the defaults.
 env:
   AP_DB_LIMITS: ${{ vars.AP_DB_LIMITS }}
+  # This workflow's slice of the database (budget.mjs shareOfWhole, 6 Dec 2026): every workflow has its own,
+  # and together they stay inside what the database can serve. Repository variables where set.
+  AP_DB_TOTAL_PER_MIN: ${{ vars.AP_DB_TOTAL_PER_MIN_QUICK || '50' }}
+  AP_DB_TOTAL_IN_FLIGHT: ${{ vars.AP_DB_TOTAL_IN_FLIGHT_QUICK || '2' }}
+  AP_DB_TOTAL_ROWS_PER_MIN: ${{ vars.AP_DB_TOTAL_ROWS_PER_MIN_QUICK || '30000' }}
 
 jobs:
   quick:
@@ -104,9 +109,11 @@ jobs:
           QUICK_CADENCE_K: "1.4"
           QUICK_BACKFILL_SINCE: ${{ github.event.inputs.backfill_since || '' }}
           QUICK_CHAIN: ${{ github.event.inputs.chain || '0' }}
+          # The database guard and this workflow's slice (budget.mjs, 6 Dec 2026): quick ran with neither.
+          AP_DB_GUARD: "1"
         run: |
           mkdir -p .quick
-          node quick.mjs
+          node --import ./budget.mjs quick.mjs
           echo "handon=$(sed -n 's/^handon=\([01]\)$/\1/p' "${QUICK_OUT}" 2>/dev/null || echo 0)" >> "$GITHUB_OUTPUT"
           echo "saved=$(sed -n 's/^saved=\([0-9][0-9]*\)$/\1/p' "${QUICK_OUT}" 2>/dev/null || echo 0)" >> "$GITHUB_OUTPUT"
           echo "again=$(sed -n 's/^again=\([01]\)$/\1/p' "${QUICK_OUT}" 2>/dev/null || echo 0)" >> "$GITHUB_OUTPUT"
