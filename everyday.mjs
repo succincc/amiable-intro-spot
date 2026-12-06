@@ -9,6 +9,8 @@
 
 import { fitAnswer } from "./options.mjs";
 import { isCompound } from "./screening.mjs";
+import { payDesired, postingPay } from "./pay.mjs";
+import { coveredByConsentAll } from "./consentall.mjs";
 
 const norm = (s) => String(s ?? "").toLowerCase().replace(/&/g, " and ").replace(/[’']/g, "").replace(/[^a-z0-9]+/g, " ").replace(/\s+/g, " ").trim();
 const plain = (l) => String(l ?? "").replace(/[​-‍⁠﻿]/g, "").trim();
@@ -200,6 +202,84 @@ export function everydayAnswer(q0, { profile = {}, roles = [], lines = [], posti
     if (!lines.length) return { answer: t === "hourly" ? "Hourly" : "Salary", rule: "everyday", why: "as the posting pays" };
     const l = lines.find((x) => (t === "hourly" ? /\bhour/i : /\b(salar|annual|yearly|exempt)/i).test(plain(x)));
     return l ? { answer: l, rule: "everyday", why: "as the posting pays" } : null;
+  }
+
+  // Pay asked as a figure: the applier's own rule (pay.mjs payDesired; the owner's rule: the middle of the posting's
+  // range), so the pass and the round say the same; "the least you would accept" is the member's floor, else the
+  // posting's own lower end. A range asked for is the posting's range.
+  {
+    let d = null;
+    try { d = !lines.length && !/\bcurrency\b/.test(q) ? payDesired(String(q0), { profile, posting }) : null; } catch { d = null; }
+    if (d?.answer) return { answer: d.answer, rule: "pay", why: d.rule };
+    if ((d || (!lines.length && /^(what|please (state|enter|provide))\b/.test(q))) && /\b(minimum|least|lowest)\b[^?]{0,30}\b(salary|pay|compensation|wage)\b/.test(q) && !/\b(hour|hourly|month|monthly)\b/.test(q)) {
+      const pp = posting ? postingPay(posting) : null;
+      const lo = pp?.min ?? null;
+      if (lo && (d?.unit ?? "year") === "year" && lo >= 1000) return { answer: String(Math.round(lo)), rule: "pay", why: "the posting's own lower end, where the member gave no floor" };
+    }
+    if (!lines.length && /^(requested|desired|expected|target) (compensation|salary|pay)( range)?$/.test(q)) {
+      const pp = posting ? postingPay(posting) : null;
+      if (pp?.text) return { answer: pp.text, rule: "pay", why: "the posting's own pay range (the owner's rule: within it)" };
+    }
+  }
+  // The currency of pay for a U.S. posting.
+  if (/\b(salary|pay|compensation)\s+currency\b|^currency\b/.test(q) && plainlyUS(posting)) {
+    if (!lines.length) return { answer: "USD", rule: "everyday", why: "a posting in the United States" };
+    const l = lines.find((x) => /\b(usd|us dollars?|u\.?s\.? dollars?)\b|^\$$/i.test(plain(x)));
+    return l ? { answer: l, rule: "everyday", why: "a posting in the United States" } : null;
+  }
+  // An address part asked by a machine-named box ("postcode application_x[application][postcode] postcode 1."): the profile's.
+  if (!lines.length && q.split(" ").length <= 14) {
+    if (/^(post ?code|postal code|zip( ?code)?)\b/.test(q) && String(profile?.postal_code ?? "").trim()) return { answer: String(profile.postal_code).trim(), rule: "everyday", why: "the member's own address on the profile" };
+    if (/^(town|city)\b/.test(q) && !/\b(prefer|preferred|willing|relocat)/.test(q) && String(profile?.city ?? "").trim()) return { answer: String(profile.city).trim(), rule: "everyday", why: "the member's own address on the profile" };
+  }
+  // A notice asked by its name alone ("privacy statement", "GDPR compliance", "protection notice", "AI policy for
+  // application"): an acknowledgement within applying. An agreement that binds (arbitration, a non-disclosure) only
+  // with the member's consent to all.
+  if (lines.length && q.split(" ").length <= 14 && /\b(privacy (statement|notice|policy)|gdpr( compliance)?|data protection|protection notice|ai policy|applicant notice|candidate notice)\b/.test(q)) {
+    const l = YES_LINE(lines);
+    return l ? { answer: l, rule: "everyday", why: "a notice of the employer's own, acknowledged within applying" } : null;
+  }
+  if (lines.length && q.split(" ").length <= 14 && /\b(arbitrat\w*|non ?disclosure agreement|nda|confidentiality agreement)\b/.test(q)) {
+    let all = false;
+    try { all = coveredByConsentAll(profile, String(q0)); } catch { all = false; }
+    if (!all) return null;
+    const l = YES_LINE(lines);
+    return l ? { answer: l, rule: "everyday", why: "the member's consent to all, given in onboarding or Settings" } : null;
+  }
+  // "Your primary residence must be in one of the following states: NJ, NY, PA. Do you meet this requirement?": Yes
+  // where the member's own state is among those named; otherwise theirs.
+  if (/\b(residence|reside|live|located)\b/.test(q) && /\b(following|these|listed|one of)\b/.test(q) && /\b(meet|do you|are you|can you|requirement)\b/.test(q)) {
+    const st = String(profile?.home_state ?? profile?.state ?? profile?.province_state ?? "").trim().toLowerCase();
+    const full = STATES[st] ?? null;
+    const raw = String(q0 ?? "");
+    if (st && full && (new RegExp(`\\b${st.toUpperCase()}\\b`).test(raw) || new RegExp(`\\b${full}\\b`, "i").test(raw))) {
+      const a = lines.length ? YES_LINE(lines) : "Yes";
+      return a ? { answer: a, rule: "everyday", why: "the member's own state is among those named" } : null;
+    }
+    return null;
+  }
+  // "I currently reside in the United States."
+  if (/^(i|do you) (currently )?(reside|live) in the (united states|us|u s|usa)\b/.test(q) && US.test(norm(profile?.country ?? ""))) {
+    const a = lines.length ? YES_LINE(lines) : "Yes";
+    return a ? { answer: a, rule: "everyday", why: "the member's own address on the profile" } : null;
+  }
+  // "Please select all licenses and certifications you currently hold" / "professional organizations": none of the
+  // list is on the résumé, and the member said it lists every licence (the owner's rule: not on the résumé, so No).
+  if (lines.length && /\b(select|check|choose|indicate)\b[^?]{0,20}\ball\b/.test(q) && /\b(licen[cs]es?|certifications?|certificates?|professional (organi[sz]ations?|associations?)|memberships?)\b/.test(q)) {
+    const resume = norm(profile?.resume_text ?? "");
+    if (!resume) return null;
+    const lic = /\blicen[cs]|certif/.test(q);
+    if (lic && !/^(y|yes)$/i.test(String(profile?.statements?.licences_complete ?? "").trim())) return null;
+    const named = lines.filter((x) => !/^(none|n\/?a|not applicable|other|i do not|i don'?t)\b/i.test(plain(x)));
+    const onRecord = named.some((x) => { const w = norm(x).split(" ").filter((t) => t.length > 2); return w.length && w.every((t) => new RegExp(`\\b${t}\\b`).test(resume)); });
+    if (onRecord) return null;
+    const none = lines.find((x) => /^(none|n\/?a|not applicable|i do not|i don'?t)\b/i.test(plain(x)));
+    return none ? { answer: none, rule: "everyday", why: "the owner's rule (6 Dec 2026): not on the résumé, so none" } : null;
+  }
+  // "So we can pronounce it, what is the phonetic spelling of your name?": the member's own name as written.
+  if (!lines.length && /\b(phonetic\w*|pronounc\w*)\b/.test(q) && /\bname\b/.test(q)) {
+    const n = String(profile?.preferred_name ?? "").trim() || String(profile?.full_name ?? "").trim();
+    return n ? { answer: n, rule: "everyday", why: "the member's own name as written" } : null;
   }
 
   // "Does your salary fall within our estimated range?" The owner's rule: the middle of the posting's range.

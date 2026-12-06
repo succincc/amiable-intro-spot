@@ -373,7 +373,9 @@ export function ownerRuleAnswer(question, { profile = {}, roles = [], company = 
   const more = sixDecAnswer(question, { profile, roles, lines, posting });
   if (more) return more;
   // Everyday questions a member never needs to be asked (everyday.mjs, 6 Dec 2026).
-  const every = everydayAnswer(question, { profile, roles, lines, posting });
+  // Never allowed to break a pass or a round: a rule that throws says nothing.
+  let every = null;
+  try { every = everydayAnswer(question, { profile, roles, lines, posting }); } catch { every = null; }
   if (every) return every;
   return null;
 }

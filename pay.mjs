@@ -73,6 +73,8 @@ export function asksDesiredPay(question) {
   const q = String(question ?? "").replace(/(?<=[a-z])\s*\/\s*(?=[a-z])/gi, " or ").replace(/\s+/g, " ").trim();
   if (!q || q.length > 300 || asksPayAcceptable(q)) return null;
   if (/^\s*(are|is|do|does|did|have|has|can|could|will|would|were|was)\b/i.test(q)) return null;
+  // "Desired salary currency", "pay frequency", "salary type": a word about the pay, never the figure (6 Dec 2026).
+  if (/\b(currency|frequency|period|basis|type|unit|format)\b/i.test(q) && !/\b(amount|figure|how much)\b/i.test(q)) return null;
   if (!DESIRED.test(q)) return null;
   if (/\b(current|present|previous|last|most recent|former|history)\b/i.test(q)) return null; // what they earn now is another question
   const unit = /\b(hourly|per hour|an hour|\/ ?h(ou)?r\b|hour(ly)? rate)\b/i.test(q) && !/\b(annual|yearly|per year)\b/i.test(q) ? "hour" : /\bmonthly|per month\b/i.test(q) && !/\b(annual|yearly|per year)\b/i.test(q) ? "month" : "year";

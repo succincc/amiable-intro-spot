@@ -473,6 +473,9 @@ export function priorPhraseQuestion(question) {
 export function termsKind(label, text = "") {
   const own = humanizeIdentifier(label);
   const k = `${own} ${String(text ?? "").toLowerCase()}`.replace(/\s+/g, " ");
+  // A figure asked for is never a term to accept ("What is the minimum acceptable base salary you would accept?" was
+  // answered "Yes" as an acknowledgement, 6 Dec 2026): pay, a number, a date or a name asked by what, how much or which.
+  if (/^\s*(what|how much|how many|which|when|where|please (state|enter|provide|list|indicate))\b/.test(String(own).toLowerCase()) && /\b(salary|compensation|pay|wage|rate|amount|number|date|name|figure)\b/.test(String(own).toLowerCase())) return null;
   if (!/\b(authori[sz]e|authori[sz]ation|agree|agreement|agreements|accept|consent|acknowledge|acknowledgement|acknowledgment|attest|attestation|certify|confirm|understand|have read|terms|privacy|policy|notice|conditions|statement|code of conduct|process(ing)? (of )?(my |personal )?(information|data)|record(ing|ed)?|transcri\w+|notetaker|hiredscore|artificial intelligence|use of ai|ai[- ](enabled|powered)|automated|subscribe|newsletter|marketing|sms|text messages?|talent (community|network|pool)|job alerts?)\b/.test(k)) return null;
   // fin/run: a box whose own label is a machine name and nothing else ("application[process_information]") is
   // told by the words read beside it, so a marketing, check-authorization or sharing box is never ticked on its name.

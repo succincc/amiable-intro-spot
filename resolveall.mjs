@@ -521,6 +521,8 @@ export function formIntelAnswer(question, lines = [], { profile = {}, posting = 
   // (with every phrase the applier's own terms rule read until 2 Dec, so nothing it ticked is now left: the kind of terms still decides, termsAuthorized)
   const accepts = /^(process(ing)? (of )?(my |personal )?(information|data)|terms and agreements)$|\b(privacy policy|privacy notice|candidate privacy|terms of use|attestation|i confirm|read and understood|code of conduct|data processing|transcription|record the interview|recording|ai notetaker|interview process|how we interview)\b|\bprocess(ing)? (of )?(my |personal |the )?(application )?(information|data)\b|\b(agree|accept|consent|acknowledge|certify|attest)\b|\bi have read\b|\bhave you read\b|\byou have read\b|\bread and (understood|understand|agree)\b|^(terms|privacy|terms and (conditions|agreements)|privacy (policy|notice|statement)|terms of (use|service)|candidate privacy (policy|notice))$/.test(k)
     && !/^(are|have|has|were|was|do|did|is|will|would) you\b.*\b(bound|signed|subject|party|entered|restricted)\b/.test(k)
+    // A figure asked for ("What is the minimum acceptable base salary you would accept?", 6 Dec 2026) is no acceptance box.
+    && !/^(what|how much|how many|which|when|where)\b/.test(k)
     // A legally significant matter is never an acknowledgement, whatever word it uses ("lawfully accept employment").
     && !factAsked(question, company)
     // Nor is pay or a qualification ("Would you accept an hourly rate of $22?", "I certify that I meet the minimum

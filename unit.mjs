@@ -17136,6 +17136,17 @@ if (process.features?.typescript) {
     A("what is your age range? # what is your age range?", ["18-24", "25-34", "35-44", "45+"]), A("if this role or future roles require relocation:", ["I am willing to relocate", "I am not willing to relocate"]),
     A("Where did you hear about this opportunity?", ["LinkedIn", "Company Website", "Indeed", "Other"]), A("Nickname", []), A("GPA", []),
   ], ["Salary", "Yes", "Yes", "https://www.linkedin.com/in/example", "N/A", "N/A", "45+", "I am not willing to relocate", "Company Website", null, null]);
+  const tim = { ...base, citizenship: "United States", full_name: "Pat Example", postal_code: "08817" };
+  const Ap = (q, lines = YN) => { const c = ctx(tim); c.posting = { ...c.posting, salary_min: 90000, salary_max: 120000 }; const r = RA.resolveQuestion(q, lines, c); return r.source === "person" ? null : r.answer; };
+  check("the second tester's wordings: pay as the round fills it, currency, address boxes by machine name, notices by name, listed states, select-all lists; a figure is never an acknowledgement; a binding agreement stays the member's", [
+    Ap("what is the minimum acceptable base salary you would accept?", []), Ap("desired salary currency", []), Ap("desired salary currency", ["USD", "EUR"]), Ap("What are your salary expectations?", []),
+    Ap("requested compensation range", []), Ap("postcode application_x[application][postcode] postcode 1.", []), Ap("town application_x[application][town] town 1.personal details", []),
+    Ap("gdpr compliance question_71327789 gdpr compliance", ["I agree", "I do not agree"]), Ap("ai policy for application question_123 ai policy for application"),
+    Ap("i currently reside in the united states."), Ap("to be eligible for this position, your primary residence must be in one of the following states: NJ, NY, PA. do you meet this requirement?"),
+    Ap("your primary residence must be in one of the following states: CA, WA, OR. do you meet this requirement?"),
+    Ap("please select all licenses and certifications you currently hold.", ["CPA", "PMP", "SHRM-CP", "None of the above"]),
+    Ap("agreement to arbitrate question_123 agreement to arbitrate"), Ap("so we can pronounce it correctly, what is the phonetic spelling of your name?", []),
+  ], ["90000", "USD", "USD", "105000", "$90,000 - $120,000 per year", "08817", "Edison", "I agree", "Yes", "Yes", "Yes", null, "None of the above", null, "Pat Example"]);
 }
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);
