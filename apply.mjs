@@ -18310,13 +18310,14 @@ const main = async () => {
       if (rows.length < 1000) break;
     }
     // Applications archived out of the database leave a stub (migration
-    // 20261129100000): the same job still counts as applied to. Absent
-    // before that migration; then there is nothing archived to read.
-    for (let from = 0; from < 20000; from += 1000) {
-      const rows = (await db(`archive_stubs?select=title,company,location&order=job_id.asc&offset=${from}&limit=1000`).catch(() => { STUBS_READ = false; return null; })) ?? [];
-      for (const r of rows) { const k = jobKey(r); if (k) APPLIED_JOBS.add(k); }
-      if (rows.length < 1000) break;
-    }
+    // 20261129100000): the same job still counts as applied to. They are
+    // looked up by employer at the moment of each claim (below), not read
+    // whole here: every worker read the whole table, a thousand rows a call
+    // by offset, up to twenty calls each, and a round made 347 such calls (6
+    // Dec 2026, the night the database fell over; Lovable's report named job
+    // reads and updates as its heaviest work). Only whether the table is
+    // there is asked here: absent before that migration, nothing to look up.
+    STUBS_READ = Array.isArray(await db("archive_stubs?select=job_id&limit=1").catch(() => null));
     console.log(`jobs already applied to, by role, employer and place: ${APPLIED_JOBS.size}`);
   }
   // Taken up by a worker in this run and not yet finished.
@@ -18668,11 +18669,15 @@ const main = async () => {
   let ranOut = false;
 
   try {
-    await requeueStaleParked();
+    // 6 Dec 2026 (the night the database fell over; Lovable's report named job updates its heaviest work): these
+    // sweeps read and change postings of every hiring system, not one lane's, and every lane of a round ran all of
+    // them, side by side, over the same rows, some a row at a time. Once a round now, by the lane that leads it, as
+    // the rest of the round's housekeeping; a lane that finds work put back takes it up this round or the next.
+    if (LEADS_THE_ROUND) await requeueStaleParked();
     // asr/thru (blockclass.mjs): a block that was not the employer's requirement (b, c, d) offered again, bounded.
     if (LEADS_THE_ROUND) await requeueRecoverable(db, { dryRun: DRY_RUN, sentPerhaps, mayOfferAgain, submitColumn: SUBMIT.column, used }).catch(() => 0);
-    await requeueAwaitingMail();
-    await requeueForTrial();
+    if (LEADS_THE_ROUND) await requeueAwaitingMail();
+    if (LEADS_THE_ROUND) await requeueForTrial();
 
     // What is actually in the queue, by portal and by status.
     //
