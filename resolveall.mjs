@@ -88,6 +88,7 @@ import { layerOfAsk } from "./asklayer.mjs";
 import { addressFor, rolesFrom, loadStored } from "./employerhistory.mjs";
 import { refusedIntoPass, REFUSED_KEY } from "./refusedback.mjs";
 import { cleanLabel, notApplicationField, howHeardAnswer, discoveryOf, ageThreshold, ageAnswer, hoursAsked, hoursAnswer, citizenshipBare, citizenshipGroupAsked, citizenshipOtherAsked, citizenshipAnswer, licenceLettersAsked, licenceLettersAnswer, priorPhraseQuestion, termsAuthorized, gpaAsked, gpaAnswer, middleNameAnswer, timeZoneAnswer, contactMethodAnswer } from "./formintel.mjs";
+import { withOwnerStatements } from "./standingdefaults.mjs";
 
 // ---------------------------------------------------------------------------
 // Open-ended prose (agent A2, prose.mjs): in-house first, loaded once.
@@ -1106,7 +1107,8 @@ export async function readRecord(db, { submitColumn = true, reofferColumn = true
   // not have yet reads as nothing; anything else stops the pass (RecordReadError) before a question is called the
   // person's, a posting is released, or the last pass on record is written over.
   const need = async (what, read) => { const r = await mustRead(read); if (r.failed) throw new RecordReadError(what, r.why); return r.rows ?? []; };
-  const [profileRow0] = await need("profile", () => db("profile?id=eq.1&select=*"));
+  // The owner's statements for a member who said nothing (standingdefaults.mjs withOwnerStatements, 6 Dec 2026).
+  const profileRow0 = withOwnerStatements((await need("profile", () => db("profile?id=eq.1&select=*")))?.[0]);
   if (!profileRow0) return null;
   const marks = await need("review_marks", () => allRows(db, "review_marks?select=item,state,value,at&order=item.asc", 5000).catch((e) => { if (notThere(e)) return allRows(db, "review_marks?select=item,state,value&order=item.asc", 5000); throw e; }));
   // Columns a database may not have yet (each migration feature-detected): asked only where they answer.

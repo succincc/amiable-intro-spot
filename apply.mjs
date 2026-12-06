@@ -156,6 +156,7 @@ import { screenShape, isEmptyShape, isChromeOnly, giveScreenTime, giveDoorTime, 
 import { stepReached, lastPhase, forgetPhase, bounded, SIGNIN_MS, signInLateOn } from "./phasecap.mjs";
 import { protectedAsk, fallbackMay } from "./legalguard.mjs"; // closure REL: no default answers a legally significant question // closure REL: no phase holds the whole budget
 import { verdictOf, rpcMissing, fallbackVerdict, heldOutcome, settleAfterPress, leftInHand, finalWords, FIELD_REFUSAL, gateSummary, PRESSING, NOT_PRESSED, mayOfferAgain, mayRetryMail, sentPerhaps, foundAlreadyApplied, FOUND_APPLIED } from "./submitgate.mjs";
+import { withOwnerStatements } from "./standingdefaults.mjs";
 
 const SUPABASE_URL = process.env.SUPABASE_URL;
 const ANON_KEY = process.env.SUPABASE_ANON_KEY;
@@ -17857,7 +17858,8 @@ async function recordUnknowns(all, jobId = null) {
 // main
 // ---------------------------------------------------------------------------
 const main = async () => {
-  const [profileRow] = await db("profile?id=eq.1&select=*");
+  // The owner's statements for a member who said nothing (standingdefaults.mjs withOwnerStatements, 6 Dec 2026).
+  const profileRow = withOwnerStatements((await db("profile?id=eq.1&select=*"))?.[0]);
   // A test account's round goes to the test sites only (testfence.mjs); one-way.
   holdToFixtures(fenceFor({ profileEmail: profileRow?.email }));
   NEVER_SHOW = neverShow(profileRow);

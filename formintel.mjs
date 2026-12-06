@@ -43,7 +43,7 @@
 import { standingDefault } from "./standingdefaults.mjs";
 import { coveredByConsentAll } from "./consentall.mjs";
 import { factAsked } from "./legaltopic.mjs";
-import { questionKey } from "./normalize.mjs";
+import { questionKey, undouble } from "./normalize.mjs";
 import { citizenshipOnFile } from "./countries.mjs";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
@@ -106,7 +106,8 @@ const WRAPPER = /^(application|applicant|candidate|question|questions|form|field
  * written as words, its wrapper ("application[...]") dropped. Pure.
  */
 export function cleanLabel(raw) {
-  let t = String(raw ?? "").replace(/\s+/g, " ").trim();
+  // A label read twice and glued: one copy (normalize.mjs undouble).
+  let t = undouble(String(raw ?? "")).replace(/\s+/g, " ").trim();
   if (!t) return "";
   if (rawIdentifier(t)) {
     const words = humanizeIdentifier(t).split(" ").filter(Boolean);

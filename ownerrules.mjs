@@ -413,6 +413,15 @@ const EXP_ASKED_YN = /^(?:to (?:the best of )?your knowledge,? )?(?:do|does|did|
 const EXP_WORDS = /\b(experience|experienced|background (in|with|of)|exposure|worked (with|in|on|for clients|alongside)|sold (to|into)|selling (to|into)|supported|familiar(ity)? with|proficien\w* (in|with))\b/;
 const YEARS_COUNT = /^(?:how many|number of|total)\s+(?:years?|yrs)\b|^how much (?:experience|time)\b/;
 // Never this rule: the protected matters, employment at a named employer, and what the other rules answer.
+// Managing people (6 Dec 2026, Lovable/Linda: "residential property management", "retail management", "supervising
+// staff" all went to the member): answered from the record's managerial roles (MGMT_ROLE) below, the domain beside
+// it read as any other. Kept out of EXP_NOT's plain test so the rest of that list still stands aside.
+const MGMT = /\b(management|managerial|manager|managing|supervis\w*|leadership|leading|led|people|direct reports|team lead\w*)\b/;
+const MGMT_ROLE = /\b(manager|management|supervisor|supervising|director|head of|team lead|lead|foreman|superintendent|managed|supervised|oversaw|led a team|led teams)\b/i;
+// A "manager" in name only, not of people (an account, a product, a project): not a managerial role by itself.
+const IC_MANAGER = /\b(account|accounts|product|project|program|programme|case|territory|relationship|client|customer success|key account|social media|content|community|campaign|category|property)\s+manager\b/gi;
+const managesPeople = (text) => MGMT_ROLE.test(String(text ?? "").replace(IC_MANAGER, " "));
+const MGMT_WORDS = new Set(["management", "managerial", "manager", "managers", "managing", "supervisor", "supervisors", "supervising", "supervision", "supervisory", "leadership", "leading", "led", "people", "direct", "reports", "team", "teams", "lead", "leader", "staff", "employees"]);
 const EXP_NOT = /\b(management|managerial|manager|supervis\w*|leadership|leading|led|people|direct reports|willing|willingness|agree|consent|submit|background check|drug|screen\w*|test(ing)?|convict\w*|criminal|felon\w*|arrest\w*|disabilit\w*|veteran|military service|citizen\w*|authori[sz]\w*|sponsor\w*|visa|relatives?|family|employed by|worked (for|at) (us|this|our)|licen[cs]\w*|certif\w*|degree|diploma|clearance|driv\w*|transportation|vehicle|lift|age|years old|18|21)\b/;
 
 /** The words of an experience question that name the domain ("pharma", "k-12 edtech"). */
@@ -530,6 +539,32 @@ export function sixDecAnswer(question, { profile = {}, roles = [], lines = [], p
   // 10. Where the member would work.
   const where = lines.length ? null : locationsOfInterest(question, { city: profile?.city, state: profile?.state, postingLocation: posting?.location ?? "" });
   if (where) return { answer: where, rule: "locations", why: "the owner's rule (6 Dec 2026): the member's own town and the posting's" };
+
+  // 6a. Managing people, from the record's managerial roles (MGMT): Yes, with their years, where the record shows them
+  // (and any field named beside it); No, or 0, where it does not. The rest of EXP_NOT's list still stands aside.
+  if (recordKnown(profile, roles) && MGMT.test(q) && !EXP_NOT.test(q.replace(new RegExp(MGMT.source, "g"), " ")) && !/\b(as|working as|employed as|worked as) an? [a-z]/.test(q) && !priorEmploymentNames(question, profile?.posting_company ?? "") && (EXP_WORDS.test(q) || YEARS_COUNT.test(q))) {
+    const field = experienceDomain(question).filter((w) => !MGMT_WORDS.has(w));
+    const rows = (roles ?? []).filter((r) => r?.title);
+    const managerial = rows.filter((r) => managesPeople(r.title));
+    const shown = (managerial.length > 0 || managesPeople(record)) && field.every((w) => shows(record, w));
+    const inField = field.length ? managerial.filter((r) => field.every((w) => shows(recordText({}, [r]), w))) : managerial;
+    if (YEARS_COUNT.test(q)) {
+      if (!managerial.length && managesPeople(record)) return null;
+      const n = shown ? yearsIn(inField.length ? inField : managerial) : 0;
+      if (n == null) return null;
+      const a = lines.length ? yearsLine(lines, n) : String(n);
+      return a ? { answer: a, rule: shown ? "experience-years" : "experience-absent", why: `the owner's rule (6 Dec 2026): managing people read off the résumé's managerial roles${field.length ? ` in ${field.slice(0, 3).join(", ")}` : ""}` } : null;
+    }
+    if (EXP_ASKED_YN.test(q)) {
+      // A "managed ..." line under no managerial title is not plain enough to say Yes or No for the member.
+      if (!managerial.length && managesPeople(record)) return null;
+      // "At least 2 years", "5+ years": the managerial roles' own years against the number asked.
+      const asked = q.match(/\b(?:at least|minimum of|min(?:imum)?|over|more than)?\s*(\d{1,2})\s*\+?\s*(?:or more\s+)?(?:years?|yrs)\b/);
+      const enough = shown && asked ? (yearsIn(inField.length ? inField : managerial) ?? 0) >= Number(asked[1]) : shown;
+      const a = pick(enough);
+      if (a) return { answer: a, rule: enough ? "experience-shown" : "experience-absent", why: `the owner's rule (6 Dec 2026): ${enough ? "the résumé shows managerial roles" : shown ? `the résumé's managerial roles are fewer than ${asked?.[1]} years` : "not on the résumé, so No"}${field.length ? ` (${field.slice(0, 3).join(", ")})` : ""}` };
+    }
+  }
 
   // 6. Experience the record does not show.
   // Not "as a <title>" (years in a job title are the engine's own, read off the titles: resolveall.mjs roleYears).

@@ -16887,6 +16887,20 @@ if (process.features?.typescript) {
   const KN = await import("./knowledge.mjs");
   const eduYears = new Function("resumeEducation", `${(src.match(/export function educationYears[\s\S]*?\n}\n/)?.[0] ?? "function educationYears() { return 'missing'; }").replace("export ", "")}; return educationYears;`)(KN.resumeEducation);
   {
+    // 6 Dec 2026 (Resolve All: 303 open questions that were 14): a label read twice and glued is one question.
+    const NZ = await import("./normalize.mjs");
+    const SD = await import("./standingdefaults.mjs");
+    check("questions read twice are one; the owner's statements for a member who said nothing, their own answer winning", [
+      NZ.undouble("How often are you willing to travel? How often are you willing to travel?"),
+      NZ.undouble("Privacy Statement Privacy Statement"),
+      NZ.undouble("Have you ever worked with Acme or an Acme company? Have you ever worked with Acme or an"),
+      NZ.undouble("Do you agree? Do you agree to the terms of use for this site?"),
+      NZ.undouble("Yes yes"), NZ.undouble("Are you 18 or older?"),
+      NZ.questionKey("Will you now or in the future require sponsorship? Will you now or in the future require sponsorship?") === NZ.questionKey("Will you now or in the future require sponsorship?"),
+      SD.withOwnerStatements({ statements: {} }).statements, SD.withOwnerStatements({ statements: { resume_complete: "No" } }).statements.resume_complete,
+    ], ["How often are you willing to travel?", "Privacy Statement", "Have you ever worked with Acme or an Acme company?", "Do you agree? Do you agree to the terms of use for this site?", "Yes yes", "Are you 18 or older?", true, { resume_complete: "Yes", licences_complete: "Yes" }, "No"]);
+  }
+  {
     // 6 Dec 2026 (database load at thirty testers): a person peek found idle in a lane is not started in it; the
     // database slice sets how many people run side by side; a single workflow keeps its own slice.
     const FS = await import("node:fs");
@@ -17018,7 +17032,7 @@ if (process.features?.typescript) {
     a("How many years of management experience do you have?", ["None", "1-3", "3-5", "5+"]),
     PY.payDesired("what salary range are you targeting for this role?", { profile: { salary_expectation: 150000 }, posting: { salary_text: "$90,000 - $130,000 a year" } })?.answer,
     PY.payDesired("What is your desired salary?", { profile: { salary_expectation: 150000 }, posting: {} })?.answer,
-  ], ["No", "No", "None", "Yes", "No", "Yes", "No", "No", null, "New York, NY; Princeton, NJ and the surrounding area", "8", null, null, null, "110000", "150000"]);
+  ], ["No", "No", "None", "Yes", "No", "Yes", "No", "No", null, "New York, NY; Princeton, NJ and the surrounding area", "8", null, null, "None", "110000", "150000"]);
 }
 
 {

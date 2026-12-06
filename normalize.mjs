@@ -228,8 +228,32 @@ const SPELLINGS = [
 ];
 const SPELLING_RES = SPELLINGS.map(([from, to]) => [new RegExp(`\\b${from}\\b`, "g"), to]);
 const NUMBER_RES = NUMBER_WORDS.map(([from, to]) => [new RegExp(`\\b${from}\\b`, "g"), to]);
+/**
+ * A label read twice and glued ("how often are you willing to travel? how often are you willing to travel?",
+ * "privacy statement privacy statement"), or its text followed by a cut-off second copy: one copy (6 Dec 2026: the
+ * reader takes a field's label and its legend, aria-label or prompt together; doubled, no reader placed it, and it
+ * went to the member as a question of its own, once for every way it was doubled). Words compared without case or
+ * punctuation; a real question that repeats a short phrase inside itself is left alone. Pure.
+ */
+export function undouble(text) {
+  const raw = String(text ?? "").replace(/\s+/g, " ").trim();
+  const words = raw.split(" ");
+  const n = words.length;
+  if (n < 4) return raw;
+  const w = words.map((x) => x.toLowerCase().replace(/[^a-z0-9]+/g, ""));
+  for (let k = 2; k <= n - 2; k++) {
+    const rest = n - k;
+    if (rest > k) continue;                       // the second part is a copy of the first, never longer
+    if (k === 2 ? rest !== 2 : rest < Math.max(3, Math.ceil(k * 0.5))) continue;
+    let same = true;
+    for (let i = 0; i < rest && same; i++) if (w[k + i] !== w[i] || !w[i] && w[k + i]) same = false;
+    if (same && w.slice(0, k).some(Boolean)) return words.slice(0, k).join(" ");
+  }
+  return raw;
+}
+
 export function questionKey(question, company = "") {
-  let t = String(question ?? "").toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "");
+  let t = undouble(question).toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "");
   // What a form adds around a question, before its punctuation goes.
   t = t.replace(/[([]\s*(required|optional|if applicable|select one|choose one|please select|please choose|yes\s*\/\s*no|y\s*\/\s*n)\s*[)\]]/g, " ");
   t = t.replace(/([?*:])\s*(required|mandatory|optional)\s*$/, "$1");

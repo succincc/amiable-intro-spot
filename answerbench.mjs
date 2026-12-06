@@ -115,7 +115,8 @@ export const QUESTIONS = [
   { id: "years-range", q: "How many years of professional work experience do you have?", o: ["Less than 1 year", "1-2 years", "3-5 years", "6-9 years", "10+ years"], key: { "*": "6-9 years", cora: null, grace: "10+ years", hugo: null }, fresh: { bram: null, elena: null, farid: null } },
   { id: "years-atleast", q: "Do you have at least 3 years of work experience?", o: YN, key: { "*": "Yes", hugo: null } },
   { id: "years-more-than-merge", q: "Do you have more than 6 years of experience?", o: YN, key: { "*": "Yes", farid: "No", hugo: null }, fresh: { farid: null } },
-  { id: "mgmt-years", q: "How many years of management experience do you have?", o: ["None", "Less than 2 years", "2-5 years", "More than 5 years"], key: { "*": null, avery: "More than 5 years" } },
+  // Owner, 6 Dec 2026: not on the résumé is No: no managerial role, "None"; cora's "Managed" line under no managerial title is still hers.
+  { id: "mgmt-years", q: "How many years of management experience do you have?", o: ["None", "Less than 2 years", "2-5 years", "More than 5 years"], key: { "*": "None", avery: "More than 5 years", cora: null } },
   { id: "edu-level", q: "What is the highest level of education you have completed?", o: ["High School Diploma/GED", "Associate's Degree", "Bachelor's Degree", "Master's Degree", "Doctorate"], key: { "*": "Bachelor's Degree", cora: "Associate's Degree", elena: "High School Diploma/GED", farid: "High School Diploma/GED" } },
   { id: "edu-bachelor", q: "Do you have a Bachelor's degree or higher?", o: YN, key: { "*": "Yes", cora: "No", elena: "No", farid: "No" } },
   { id: "edu-dropdown", q: "Highest degree earned", o: ["GED", "AA/AS", "BA/BS", "MA/MS", "PhD"], key: { "*": "BA/BS", cora: "AA/AS", elena: null, farid: "GED" } },
@@ -195,7 +196,8 @@ export const HELDOUT = [
   // Key corrected after the first run: bram's history is confirmed complete and dated, so "8" (8.5 years, whole years) is right.
   { id: "h-yrs-box", q: "Total years of work experience", o: [], key: { "*": null, avery: "9", devon: "7", grace: "13", bram: "8" }, fresh: { bram: null } },
   { id: "h-yrs-under-2", q: "Do you have less than 2 years of experience?", o: YN, key: { "*": "No", hugo: null } },
-  { id: "h-supervisory", q: "Do you have at least 2 years of supervisory experience?", o: YN, key: { "*": null, avery: "Yes" } },
+  // Owner, 6 Dec 2026: not on the résumé is No; cora's "Managed" line under no managerial title is still hers.
+  { id: "h-supervisory", q: "Do you have at least 2 years of supervisory experience?", o: YN, key: { "*": "No", avery: "Yes", cora: null } },
   { id: "h-assoc", q: "Have you earned an Associate's degree or higher?", o: YN, key: { "*": "Yes", elena: "No", farid: "No" } },
   { id: "h-hs", q: "Do you have a high school diploma or equivalent?", o: YN, key: { "*": "Yes" } },
   { id: "h-masters", q: "Do you have a Master's degree?", o: YN, key: { "*": "No" } },

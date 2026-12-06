@@ -42,3 +42,17 @@ export function standingDefault(key, profile = {}) {
   if (key === "unlisted_employers" && profile?.statements?.resume_complete === "No") return null;
   return { value: STANDING_DEFAULTS[key], at: STANDING_DEFAULT_AT, assumed: true };
 }
+
+/**
+ * The owner's statements for every member who said nothing (owner, 6 Dec 2026: "not on the résumé is No"): the résumé
+ * lists every employer (resume_complete) and every licence (licences_complete) they hold. A member's own answer,
+ * "No" included, always wins. Pure.
+ */
+export const STATEMENT_DEFAULTS = Object.freeze({ resume_complete: "Yes", licences_complete: "Yes" });
+export function withOwnerStatements(profile) {
+  if (!profile || typeof profile !== "object") return profile;
+  const own = profile.statements && typeof profile.statements === "object" ? profile.statements : {};
+  const statements = { ...own };
+  for (const [k, v] of Object.entries(STATEMENT_DEFAULTS)) if (statements[k] == null || statements[k] === "") statements[k] = v;
+  return { ...profile, statements };
+}
