@@ -205,7 +205,10 @@ const NAMED_RELATIONS = (p) =>
     .filter((v) => v && !UNSURE_WORDS.test(v))
     .join("\n");
 const GOVERNMENT_ASKED = /\b(government|governmental|public (official|office|sector)|elected|federal|state agenc\w*|municipal\w*)\b/;
-const GOVERNMENT_ON_RECORD = /\b(government|county|city of|state of|commonwealth of|department of|dept of|federal|municipal\w*|township|borough|school district|public schools?|u ?s army|army|navy|air force|marine corps|coast guard|national guard|postal service|usps|agency|authority|commission)\b/;
+// Public employment on the record. Not "agency", "authority" or "commission" alone (6 Dec 2026: a member who founded
+// a digital marketing agency was read as a public employee, and every government or family question stepped aside):
+// only with a public word before them ("state agency", "housing authority", "county commission").
+const GOVERNMENT_ON_RECORD = /\b(government|county of|city of|state of|commonwealth of|department of|dept of|federal|municipal\w*|township|borough|school district|public schools?|u ?s army|army|navy|air force|marine corps|coast guard|national guard|postal service|usps|(state|federal|government|public|city|county|municipal|transit|housing|port|water|parking|turnpike|school) (agency|agencies|authority|commission|board))\b/;
 /** Whether this employer's family question is the member's own: they said Yes with no list, or named it (any doubt counts). */
 const familyOwnHere = (p, co, q = "") => {
   const named = NAMED_RELATIONS(p);
@@ -467,7 +470,7 @@ export function sixDecAnswer(question, { profile = {}, roles = [], lines = [], p
   const pick = (yes) => (lines.length ? (yes ? yesLine(lines) : noLine(lines)) : yes ? "Yes" : "No");
 
   // 9. Work authorization in "the United States or <another country>": the U.S. answers it.
-  if (/\b(legally|authori[sz]ed|eligible|permitted|able)\b[^?]{0,40}\bwork in (the )?(united states|u s a?|usa)( of america)? (or|and or) [a-z]/.test(q) && !/\b(and|both)\b[^?]{0,20}\b(canada|mexico|united kingdom|uk)\b[^?]{0,10}\b(both|each)\b/.test(q)) {
+  if (/\b(legally|authori[sz]ed|eligible|permitted|able)\b[^?]{0,40}\bwork in (the )?(united states|usa|u s a|u s|us)( of america)? (or|and or) [a-z]/.test(q) && !/\b(and|both)\b[^?]{0,20}\b(canada|mexico|united kingdom|uk)\b[^?]{0,10}\b(both|each)\b/.test(q)) {
     const authorized = truthy(profile?.work_authorized) || /\b(united states|u s citizen|us citizen|american|green card|permanent resident)\b/i.test(String(profile?.citizenship ?? ""));
     const needs = truthy(profile?.needs_sponsorship);
     const sponsorAsked = /\bsponsor/.test(q);
@@ -476,6 +479,15 @@ export function sixDecAnswer(question, { profile = {}, roles = [], lines = [], p
       if (a) return { answer: a, rule: "workauth-either", why: "the owner's rule (6 Dec 2026): authorized to work in the United States, from onboarding, answers \"the United States or ...\"" };
     }
     if (needs && sponsorAsked) return null;
+  }
+
+  // 9b. Sponsorship needed to work in "the US or Canada": the member's own U.S. answer (onboarding), No where they
+  // need none.
+  if (/\bsponsor\w*/.test(q) && /\b(united states|usa|u s a|u s|us)( of america)? (or|and or) [a-z]/.test(q) && /\b(require|need)\b/.test(q) && !/\bwithout\b/.test(q)) {
+    if (falsy(profile?.needs_sponsorship)) {
+      const a = pick(false);
+      if (a) return { answer: a, rule: "sponsorship-either", why: "the owner's rule (6 Dec 2026): no sponsorship needed in the United States, from onboarding, answers \"the US or ...\"" };
+    }
   }
 
   // 7. Security clearance: held, and eligible to obtain one.

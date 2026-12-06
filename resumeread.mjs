@@ -329,7 +329,9 @@ function splitComma(p) {
  * employer; what is not found is "" (location null). Pure.
  */
 export function rolesFromResume(resume, max = 12) {
-  const lines = String(resume ?? "").replace(/\r/g, "").split("\n").map((l) => l.replace(/\t/g, "   ").trimEnd());
+  // A line as some PDF readers give it, every run of text between bars ("Director | 08/2021 | - | Present", 6 Dec 2026).
+  const unbar = (l) => String(l).replace(/\s*\|\s*(-|–|—|to|through)\s*\|\s*/gi, " $1 ").replace(/(\d{4}|\d{1,2}\/\d{4})\s*\|\s*(-|–|—)\s*/g, "$1 $2 ").replace(/\s*(-|–|—)\s*\|\s*(present|current|now|\d)/gi, " $1 $2").replace(/^\s*\|\s*|\s*\|\s*$/g, "");
+  const lines = String(resume ?? "").replace(/\r/g, "").split("\n").map((l) => unbar(l.replace(/\t/g, "   ")).trimEnd());
   let from = lines.findIndex((l) => WORK_HEADING.test(l.trim()));
   let to = lines.length;
   if (from >= 0) {

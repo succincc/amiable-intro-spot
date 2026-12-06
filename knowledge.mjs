@@ -191,8 +191,20 @@ function sections(lines) {
 }
 
 /** The jobs a resume shows, where each has dates: as the panel's roles.ts reads them, simplified. */
+/**
+ * A line as some PDF readers give it, every run of text between bars ("Director | 08/2021 | - | Present", 6 Dec 2026):
+ * a dash or "to" between bars joins its dates again; a bar alone at either end goes (src/lib/roles.ts unpipe). Pure.
+ */
+export function unpipe(line) {
+  return String(line ?? "")
+    .replace(/\s*\|\s*(-|–|—|to|through)\s*\|\s*/gi, " $1 ")
+    .replace(/(\d{4}|\d{1,2}\/\d{4})\s*\|\s*(-|–|—)\s*/g, "$1 $2 ")
+    .replace(/\s*(-|–|—)\s*\|\s*(present|current|now|\d)/gi, " $1 $2")
+    .replace(/^\s*\|\s*|\s*\|\s*$/g, "");
+}
+
 export function resumeRoles(text, now = new Date()) {
-  const lines = String(text ?? "").replace(/\r/g, "").split("\n").map((l) => l.replace(/\t/g, "   ").trimEnd());
+  const lines = String(text ?? "").replace(/\r/g, "").split("\n").map((l) => unpipe(l.replace(/\t/g, "   ")).trimEnd());
   const secs = sections(lines);
   const work = secs.filter((s) => WORK_HEAD.test(s.head));
   const body = work.length ? work.flatMap((s) => s.lines) : secs.filter((s) => !s.head || !(EDU_HEAD.test(s.head) || CERT_HEAD.test(s.head) || SKILL_HEAD.test(s.head))).flatMap((s) => s.lines);

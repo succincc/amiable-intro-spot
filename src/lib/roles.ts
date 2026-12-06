@@ -166,10 +166,17 @@ function strong(line: string | undefined): boolean {
 }
 
 /** Title and employer from a job's pieces, in the order the page has them. */
+// The words only a job title has (never an employer's name): "Marketing" or "Sales" can name a firm, "Manager" cannot.
+const RANKED_TITLE =
+  /\b(manager|director|coordinator|specialist|associate|assistant|engineer|developer|analyst|representative|executive|officer|lead|supervisor|intern|consultant|administrator|technician|clerk|cashier|strategist|founder|owner|president|vp|head of)\b/i;
+
 function read(cands: string[]): { title: string; company: string } {
   const t = cands.find(isTitle);
   const c = cands.find((p) => p !== t && isCompany(p));
-  if (t) return { title: t, company: c ?? cands.find((p) => p !== t && !TITLE_WORD.test(p)) ?? "" };
+  // With the title known, the other heading line is the employer even where its name has a title's word in it
+  // ("… Digital Marketing", 6 Dec 2026: a beta tester's founder role came out with no employer), so long as it does
+  // not read as a title itself.
+  if (t) return { title: t, company: c ?? cands.find((p) => p !== t && !TITLE_WORD.test(p)) ?? cands.find((p) => p !== t && !isTitle(p)) ?? cands.find((p) => p !== t && !RANKED_TITLE.test(p)) ?? "" };
   if (c) return { title: cands.find((p) => p !== c) ?? "", company: c };
   return { title: cands[0] ?? "", company: cands[1] ?? "" };
 }
@@ -184,12 +191,25 @@ function splitComma(p: string): string[] | null {
   return [a, b];
 }
 
+/**
+ * A line as some PDF readers give it, every run of text between bars (6 Dec 2026, a beta tester's résumé read no
+ * job at all: "Founder & Director of Operations | 08/2021 | - | Present"): a dash or "to" standing between two bars
+ * joins its dates again, and a bar alone at either end goes. Bars between words stay, as a separator. Pure.
+ */
+export function unpipe(line: string): string {
+  return String(line ?? "")
+    .replace(/\s*\|\s*(-|–|—|to|through)\s*\|\s*/gi, " $1 ")
+    .replace(/(\d{4}|\d{1,2}\/\d{4})\s*\|\s*(-|–|—)\s*/g, "$1 $2 ")
+    .replace(/\s*(-|–|—)\s*\|\s*(present|current|now|\d)/gi, " $1 $2")
+    .replace(/^\s*\|\s*|\s*\|\s*$/g, "");
+}
+
 /** The jobs on a resume, most recent first as the resume has them. */
 export function rolesFrom(resume: string | null | undefined, max = 12): Role[] {
   const lines = String(resume ?? "")
     .replace(/\r/g, "")
     .split("\n")
-    .map((l) => l.replace(/\t/g, "   ").trimEnd());
+    .map((l) => unpipe(l.replace(/\t/g, "   ")).trimEnd());
   // The experience section, where there is a heading for it; the whole text otherwise.
   let from = lines.findIndex((l) => WORK.test(l.trim()));
   let to = lines.length;
