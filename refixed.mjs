@@ -278,7 +278,7 @@ export const REFIXED = [
     // read ("not valid for this region").
     key: "evening-round-stops",
     why: "now-or-later sponsorship in one breath, the essential functions asked plainly, relatives beside an \"unsure\", a cell phone's kind and the dialling code (unit: 23:01 round)",
-    note: /\b(?:at any time in the future will you require|essential functions of the (?:position|job|role)|relatives? who works? for|immediate family members?|phone device type|not valid for this region|invalid date)\b/i,
+    note: /\b(?:at any time in the future will you require|essential functions of the (?:position|job|role)|relatives? who works? for|immediate family members?|phone device type|not valid for this region|field location is required|invalid date)\b/i,
     ats: /./,
     at: "2026-12-06T00:30:00Z",
   },

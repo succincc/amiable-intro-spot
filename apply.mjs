@@ -9916,8 +9916,19 @@ async function fillHistoryControl(page, el, ctl, employer, label, profile, job, 
   if (!want) {
     // Otherwise the employer is researched once a round (its own site, bounded in time) before its rows are read.
     h = await historyAddresses(profile, job, employer);
-    if (h.rows === null) return wait("no confirmed address on file yet");
-    const got = addressFor(h.rows, h.roles, employer, "", { home: { street: profile?.address, city: profile?.city, zip: profile?.postal_code } });
+    const got = h.rows === null ? { address: null, why: "no confirmed address on file yet" } : addressFor(h.rows, h.roles, employer, "", { home: { street: profile?.address, city: profile?.city, zip: profile?.postal_code } });
+    // The owner's rule (6 Dec 2026; beta testers' Workday rounds, 6 refusals "The field Location is required"): the
+    // town of a past role the résumé does not place, with no settled address for its employer, is the member's own
+    // town and state, as they gave them in onboarding. A town only, never a street; a remote role was settled above,
+    // and a role with its own town on file never reaches here.
+    if (!got.address && ctl.part === "location" && !mine.some((r) => r.remote)) {
+      const home = partValue("location", { city: profile?.city, state: profile?.state });
+      if (home) {
+        const r = await fillBox(page, el, "line", home);
+        if (r.ok) await noteIntent(el, home);
+        return { ...r, how: r.ok ? "the role's town is not on file: the member's own town and state (the owner's rule)" : r.how };
+      }
+    }
     if (!got.address) return wait(got.why);
     if (ctl.part === "county" && HISTORY.counties === undefined) HISTORY.counties = await loadCounties(db).catch(() => null);
     want = partValue(ctl.part, { ...got.address, county: countyFor(HISTORY.counties, key, got.address) });

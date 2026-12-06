@@ -2974,21 +2974,21 @@ const cases = [
     },
   },
   {
-    name: "work history address: workday, a block whose role has no town on file and no stored address: held for the program's research (never the home town, never a question for the person, never the machine id in the note); nothing sent",
+    // The owner's rule of 6 Dec 2026 (replacing "held for the program's research"): a past role with no town on file and
+    // no settled address for its employer takes the member's own town and state from onboarding.
+    name: "work history address: workday, a block whose role has no town on file and no stored address: the member's own town and state (the owner's rule), the known role its own town, never a street, never a question for the person; sent once",
     job: { id: "selftest-wd-exploc-held", url: `${WORKDAY}/en-US/External/job/Princeton-NJ/Dock-Lead_R1?mode=experience-location`, apply_url: `${WORKDAY}/en-US/External/job/Princeton-NJ/Dock-Lead_R1?mode=experience-location`, title: "Dock Lead", company: "Example Freight", ats: "workday", location: "Princeton, NJ", description: "Requirements: scheduling, receiving and inventory counts." },
     profile: { statements: { resume_complete: "Yes" }, citizenship: "United States only", ...DECLINES_ALL, city: "Princeton", state: "NJ",
       resume_text: "Sam Fixture\nsam.fixture@mail.test\nPrinceton, NJ\nOperations Lead\nCurrent Co\nMar 2021 - Present\nRan the dock schedule for a team of twelve people every week\nDock Associate\nPrior Co\nJun 2016 - Dec 2020\nMoved freight for the team daily across two busy docks\n" },
     before: () => { wdGot = null; wdRefused.length = 0; wdLoc.length = 0; resetEmployerHistory(); histReset([{ company: "Current Co", title: "Operations Lead", location: "Trenton, NJ", start_date: "2021", end_date: "Present", details: "" }, { company: "Prior Co", title: "Dock Associate", location: "", start_date: "2016", end_date: "2020", details: "" }], []); },
     after: () => { resetEmployerHistory(); histReset(); },
-    expect: (o) =>
-      wdGot ? `it was sent with ${JSON.stringify([wdGot.wx1loc, wdGot.wx2loc])}`
-      : o.status !== "needs_help" ? `it ended as ${o.status}/${o.help_reason}: ${String(o.note ?? "").slice(0, 160)}`
-      : /princeton/i.test(JSON.stringify(wdLoc)) || wdRefused.some((r) => /princeton/i.test(JSON.stringify(r.loc ?? []))) ? `the home town was typed: ${JSON.stringify(wdLoc.slice(-2))}`
-      : wdLoc.at(-1)?.[0] !== "Trenton, NJ" || wdLoc.at(-1)?.[1] ? `the Location boxes hold ${JSON.stringify(wdLoc.at(-1) ?? null)}, not the known role's town and nothing for the other`
-      : !/held while the program researches it/i.test(String(o.note ?? "")) ? `the stop note does not say the program holds it for research: ${String(o.note ?? "").slice(0, 300)}`
-      : /workexperience-\d|workExperience-\d/i.test(String(o.note ?? "")) ? `the stop note names a box by its machine id: ${String(o.note ?? "").slice(0, 300)}`
-      : askedHistory().length ? `handed to the person as questions: ${JSON.stringify(askedHistory().slice(0, 4))}`
-      : null,
+    check: () => {
+      const g = wdGot;
+      return !g ? `the application never reached Submit; the portal refused ${JSON.stringify(wdRefused.slice(-2))}`
+        : g.wx1loc !== "Trenton, NJ" || g.wx2loc !== "Princeton, NJ" ? `the blocks' Location boxes hold ${JSON.stringify([g.wx1loc, g.wx2loc])}, not the known role's town and the member's own (Trenton, NJ; Princeton, NJ)`
+        : askedHistory().length ? `handed to the person as questions: ${JSON.stringify(askedHistory().slice(0, 4))}`
+        : null;
+    },
   },
   {
     name: "workday late: Apply, then Apply Manually, and the application step at its own address shows one heading and nothing else until it is loaded again; given its time and a reload, it is drawn and sent once; never filed as a form with no Submit button",

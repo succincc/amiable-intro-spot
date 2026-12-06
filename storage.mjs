@@ -4,6 +4,8 @@
 //   MODE=report   (the default) sizes, growth, projections; changes nothing
 //   MODE=thin     never-applied postings older than 45 days lose their
 //                 description and resume, keeping the row
+//   MODE=prune    the owner's windows: never-applied postings closed, skipped or failed and untouched 14 days, or
+//                 posted over 30 days ago, pointed at by nothing (daily on schedule)
 //   MODE=delete   the same, older than 180 days and pointed at by nothing,
 //                 are removed
 //
@@ -141,6 +143,21 @@ if (process.env.STORAGE_IMPORT_ONLY !== "1") {
     console.log(`lean storage: not done (${String(e?.message ?? e).slice(0, 80)})`);
   }
 
+  // The owner's windows (6 Dec 2026, migration 20261218100000_retention_owner_windows.sql): daily on schedule.
+  if (MODE === "prune") {
+    let total = 0;
+    try {
+      for (let i = 0; i < 100; i++) {
+        const { rows } = await rpc("retention_apply", { step: "prune", max_rows: 1000 });
+        total += Number(rows) || 0;
+        // Each call reads the table once: stop as soon as a call finds less than its fill (database load).
+        if (!rows || Number(rows) < 1000) break;
+      }
+      console.log(`retention prune (never applied: closed or skipped 14 days, or posted over 30 days ago): ${total} postings`);
+    } catch (e) {
+      console.log(`retention prune: not done (${String(e?.message ?? e).slice(0, 80)}; the migration may not be applied yet); ${total} postings before it stopped`);
+    }
+  }
   if (MODE === "thin" || MODE === "delete") {
     let total = 0;
     for (let i = 0; i < 100; i++) {

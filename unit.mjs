@@ -16819,6 +16819,7 @@ if (process.features?.typescript) {
     or.ownerRuleAnswer("In the past 7 years, have you or your immediate family members been employed by any government agencies?", { profile: { resume_text: "Cashier, ShopRite, 2019 - 2022" }, company: "Acme Foods" })?.answer ?? null,
     /target === "mobile"[\s\S]{0,400}cell\|cellular/.test(src),
     /if \(now\.some\(\(t\) => dialCountryIndex\(\[t\], want\) === 0\)\) return held\(st\);/.test(src),
+    /the role's town is not on file: the member's own town and state \(the owner's rule\)/.test(src),
     // The owner's LinkedIn fallback (6 Dec 2026): "N/A" where the box takes it; https://linkedin.com where it does not.
     (await import("./linkedinlink.mjs")).linkedinForBox("N/A", { type: "url" }), (await import("./linkedinlink.mjs")).linkedinForBox("N/A", { type: "text" }),
     (await import("./linkedinlink.mjs")).linkedinForBox("N/A", { type: "text", refused: true }), (await import("./linkedinlink.mjs")).linkedinForBox("https://www.linkedin.com/in/someone", { type: "url" }),
@@ -16827,7 +16828,7 @@ if (process.features?.typescript) {
     or.ownerRuleAnswer("Are you currently or previously an employee of Acme Pay? question_88568 are you currently or previously an employee of Acme Pay?", { profile: { resume_text: "Cashier, ShopRite" }, company: "Acme Pay" })?.answer ?? null,
     or.ownerRuleAnswer("Are you currently or previously an employee of ShopRite?", { profile: { resume_text: "Cashier, ShopRite" }, company: "ShopRite" })?.answer ?? null,
     or.priorEmploymentNames("Have you ever been employee of the month?", "Acme Pay"),
-  ], ["No", false, "Yes", null, "Yes", "No", "No", "No", null, null, "No", null, "No", true, true, "https://linkedin.com", "N/A", "https://linkedin.com", "https://www.linkedin.com/in/someone", true, "No", null, null]);
+  ], ["No", false, "Yes", null, "Yes", "No", "No", "No", null, null, "No", null, "No", true, true, true, "https://linkedin.com", "N/A", "https://linkedin.com", "https://www.linkedin.com/in/someone", true, "No", null, null]);
 }
 
 {

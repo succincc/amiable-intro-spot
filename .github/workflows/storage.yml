@@ -8,6 +8,9 @@ name: storage
 #           changes nothing
 #   thin    never-applied postings older than 45 days lose their text
 #   delete  never-applied postings older than 180 days, pointed at by nothing
+#   prune   the owner's windows (6 Dec 2026, migration 20261218100000): never-
+#           applied postings closed, skipped or failed and untouched 14 days, or
+#           posted over 30 days ago, pointed at by nothing; daily on schedule
 #   adaptive  adaptive archival (archive.mjs, migration
 #           20261129100000_adaptive_archive.sql), a report: how full the
 #           database is, the level that sets, and what would move
@@ -39,14 +42,16 @@ name: storage
 on:
   schedule:
     - cron: "17 5 * * 0"
+    # Daily (owner, 6 Dec 2026): the prune step alone; archival keeps its Sunday run above.
+    - cron: "37 4 * * *"
   workflow_dispatch:
     inputs:
       mode:
-        description: "report (changes nothing), compact, thin, delete, adaptive (a report) or archive (adaptive, done)"
+        description: "report (changes nothing), compact, thin, delete, prune (the owner's windows), adaptive (a report) or archive (adaptive, done)"
         type: choice
         required: true
         default: "report"
-        options: ["report", "compact", "thin", "delete", "adaptive", "archive"]
+        options: ["report", "compact", "thin", "delete", "prune", "adaptive", "archive"]
 
 # fc-resilience (docs/RESILIENCE.md): a run from a branch that may touch
 # production waits its turn in one group shared by every such run (dev-prod),
@@ -68,7 +73,7 @@ env:
 jobs:
   safeguards:
     # Only where archival could be done: the weekly run and mode archive.
-    if: github.event_name == 'schedule' || github.event.inputs.mode == 'archive'
+    if: (github.event_name == 'schedule' && github.event.schedule == '17 5 * * 0') || github.event.inputs.mode == 'archive'
     runs-on: ubuntu-latest
     timeout-minutes: 90
     services:
@@ -157,7 +162,7 @@ jobs:
           APPLYPILOT_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.APPLYPILOT_PASSWORD || '' }}
           ENGINE_EMAIL: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_EMAIL || '' }}
           ENGINE_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_PASSWORD || '' }}
-          MODE: ${{ github.event.inputs.mode || 'report' }}
+          MODE: ${{ github.event.inputs.mode || (github.event_name == 'schedule' && 'prune') || 'report' }}
         run: node storage.mjs
       - name: Adaptive archival, reported; done weekly and when asked, once the safeguards passed (off switch ARCHIVE_ADAPTIVE_APPLY=0)
         env:
@@ -168,7 +173,7 @@ jobs:
           ENGINE_EMAIL: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_EMAIL || '' }}
           ENGINE_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.ENGINE_PASSWORD || '' }}
           MODE: adaptive
-          ARCHIVE_APPLY: ${{ (needs.safeguards.result == 'success' && (github.event.inputs.mode == 'archive' || (github.event_name == 'schedule' && vars.ARCHIVE_ADAPTIVE_APPLY != '0'))) && '1' || '0' }}
+          ARCHIVE_APPLY: ${{ (needs.safeguards.result == 'success' && (github.event.inputs.mode == 'archive' || (github.event_name == 'schedule' && github.event.schedule == '17 5 * * 0' && vars.ARCHIVE_ADAPTIVE_APPLY != '0'))) && '1' || '0' }}
           ARCHIVE_CODEC: ${{ vars.ARCHIVE_CODEC || 'br' }}
           ARCHIVE_PACKS: ${{ vars.ARCHIVE_PACKS || '0' }}
         run: node archive.mjs
