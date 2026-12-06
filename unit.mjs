@@ -9969,9 +9969,13 @@ if (process.features?.typescript) {
     [wb.blockDateValue("year enddate-datesectionyear-input", past), wb.blockDateValue("month enddate-datesectionmonth-input", past), wb.blockDateValue("month startdate-datesectionmonth-input", past),
      wb.blockDateValue("year enddate-datesectionyear-input", now), wb.blockDateValue("month startdate-datesectionmonth-input", now), wb.blockDateValue("year enddate-datesectionyear-input", null),
      wb.blockDateBox("month earliest start date-datesectionmonth-input"), wb.blockDateBox("year date signed"), wb.blockDateValue("month startdate-datesectionmonth-input", { ...past, startMonth: null }),
-     JSON.stringify(wb.datesOf("2016 - 12/2020")), JSON.stringify(wb.datesOf("Sept 2019 to Present"))],
-    ["2020", "12", "6", null, "3", null, null, null, null,
-     JSON.stringify({ startMonth: null, startYear: 2016, endMonth: 12, endYear: 2020, current: false }), JSON.stringify({ startMonth: 9, startYear: 2019, endMonth: null, endYear: null, current: true })]);
+     JSON.stringify(wb.datesOf("2016 - 12/2020")), JSON.stringify(wb.datesOf("Sept 2019 to Present")),
+     // The owner's decision (6 Dec 2026): a year with no month is January; an end in the start's year, the start's month.
+     wb.blockDateValue("month startdate-datesectionmonth-input", { dated: true, startMonth: null, startYear: 2023, current: true }),
+     wb.blockDateValue("month enddate-datesectionmonth-input", { dated: true, startMonth: 5, startYear: 2021, endMonth: null, endYear: 2021 }),
+     wb.blockDateValue("month enddate-datesectionmonth-input", { dated: true, startMonth: 5, startYear: 2019, endMonth: null, endYear: 2021 })],
+    ["2020", "12", "6", null, "3", null, null, null, "1",
+     JSON.stringify({ startMonth: null, startYear: 2016, endMonth: 12, endYear: 2020, current: false }), JSON.stringify({ startMonth: 9, startYear: 2019, endMonth: null, endYear: null, current: true }), "1", "5", "1"]);
   const src = (await import("node:fs")).readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
   const pay = (await import("node:fs")).readFileSync(new URL("./paylocity.mjs", import.meta.url), "utf8");
   check("thru3: paylocity: a pick-one's list opened by a press, the arrow key, its own open button, then the state's own words typed; only an exact line pressed; typed words taken back when none",

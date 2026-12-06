@@ -15,7 +15,8 @@
  * one role on the person's record is: its start and end as the person wrote
  * them; for a current role no end date at all (its block's own "I currently
  * work here" is ticked instead). No such role: nothing, and the box is left
- * for the person. A date is never made up and never taken from another role.
+ * for the person. A date is never taken from another role; a year with no month is January (the owner's decision,
+ * 6 Dec 2026).
  * Pure but for reading the person's record (resumerecord.mjs buildRecord).
  */
 import { buildRecord } from "./resumerecord.mjs";
@@ -103,6 +104,13 @@ export function blockDateValue(label, role) {
   const box = blockDateBox(label);
   if (!box || !role || !role.dated) return null;
   if (box.end && role.current) return null;
-  const v = box.end ? (box.part === "month" ? role.endMonth : role.endYear) : (box.part === "month" ? role.startMonth : role.startYear);
+  let v = box.end ? (box.part === "month" ? role.endMonth : role.endYear) : (box.part === "month" ? role.startMonth : role.startYear);
+  // The owner's decision (6 Dec 2026): a role the résumé dates by the year alone ("2023 - Present") is given January
+  // as its month; Workday refuses a year with no month ("Invalid Date: /2023") and the application waited. An end in
+  // the start's own year takes the start's month, so the end is never before the start.
+  if (v == null && box.part === "month") {
+    const year = box.end ? role.endYear : role.startYear;
+    if (year != null) v = box.end && role.endYear === role.startYear ? (role.startMonth ?? 1) : 1;
+  }
   return v == null ? null : String(v);
 }

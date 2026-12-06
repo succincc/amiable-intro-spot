@@ -13623,9 +13623,12 @@ async function applyToJobOnce(context, job, profile, answers) {
           if (blockDateBox(label)) {
             const wb = await experienceBlockOf(el);
             if (wb) {
-              blockWant = blockDateValue(label, roleForBlock(wb, rolesFor(profile)));
+              const blockRole = roleForBlock(wb, rolesFor(profile));
+              blockWant = blockDateValue(label, blockRole);
               if (blockWant == null) {
-                if (!BLOCK_DATE_SAID.has(job.id)) { BLOCK_DATE_SAID.add(job.id); console.log("    a work-experience date box left as it is: no role on the record is that block's, or the role is current (its own box says so)"); }
+                // Which of the three it was (6 Dec 2026: one line for all three could not say what to fix).
+                const why = !blockRole ? `no role on the record is that block's (${rolesFor(profile).length} role(s) read from the résumé)` : !blockRole.dated ? "its role carries no dates on the résumé" : "the role is current (its own box says so)";
+                if (!BLOCK_DATE_SAID.has(job.id)) { BLOCK_DATE_SAID.add(job.id); console.log(`    a work-experience date box left as it is: ${why}`); }
                 skips.no_answer++;
                 continue;
               }
