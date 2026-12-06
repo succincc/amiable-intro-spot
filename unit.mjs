@@ -12408,13 +12408,14 @@ if (process.features?.typescript) {
     [1, 1, 1, 1, 0, 0]);
   const last = jobs[jobs.length - 1];
   const at = (wf) => jobs.findIndex((j) => j.wf === wf);
-  check("clock (ren/sys): the whole pass is on the clock every six hours, listed after applying and measuring, given way to a round in the clock and in its own job, behind the breaker's gate, and never recorded as a press of the button",
+  // Owner, 6 Dec 2026 ("should be automatic"): every hour, not every six.
+  check("clock (ren/sys): the whole pass is on the clock every hour, listed after applying and measuring, given way to a round in the clock and in its own job, behind the breaker's gate, and never recorded as a press of the button",
     [last?.wf, last?.everyH, last?.give, at("apply.yml") >= 0 && at("apply.yml") < at("answers.yml"), at("measure.yml") < at("answers.yml"),
       /if \[ "\$wf" = "answers\.yml" \]; then[\s\S]{0,700}round_live[\s\S]{0,400}continue/.test(watch),
       /inputs\.pass == 'true'[\s\S]{0,400}node breaker\.mjs gate answers\.yml/.test(answers), /id: giveway/.test(answers) && /steps\.passgate\.outcome != 'failure'/.test(answers),
       (answers.match(/steps\.giveway\.outputs\.skip != 'true'/g) ?? []).length, /RESOLVE_SOURCE: \$\{\{ github\.event\.action == 'resolve' && 'button' \|\| 'round' \}\}/.test(answers),
       /group: \$\{\{ github\.ref == 'refs\/heads\/main' && 'applypilot-answers' \|\| 'dev-prod' \}\}\n\s+cancel-in-progress: false/.test(answers)],
-    ["answers.yml", 6, "pass=true", true, true, true, true, true, 2, true, true]);
+    ["answers.yml", 1, "pass=true", true, true, true, true, true, 2, true, true]);
   check("clock (ren/sys): a job's turn is a run from main only (a branch's certification run is nobody's turn), for applying and for every other job",
     (watch.match(/select\(\.head_branch == "main"\)/g) ?? []).length, 2);
   const now = Date.parse("2026-12-02T18:00:00Z");
@@ -15554,10 +15555,12 @@ if (process.features?.typescript) {
   const ans = fs.readFileSync(new URL("./.github/workflows/answers.yml", import.meta.url), "utf8");
   const ra = fs.readFileSync(new URL("./resolveall.mjs", import.meta.url), "utf8");
   const step = (name) => { const i = ans.indexOf(`- name: ${name}`); const j = ans.indexOf("\n      - name:", i + 10); return i < 0 ? "" : ans.slice(i, j < 0 ? undefined : j); };
-  check("no stalling while away: the clock's pass every 6 h, never starved by rounds, sweeping the Answers page then releasing, with no panel", [
-    /^\s+answers\.yml\|6\|pass=true\s*$/m.test(watch),
-    /if \{ \[ "\$round_live" = "1" \] \|\| \[ "\$\{rounds:-1\}" != "0" \]; \} && \[ \$\(\( \$\(date \+%s\) - \$\(date -d "\$\{l:-now\}" \+%s\) \)\) -lt 21600 \]/.test(watch),
-    /"\$\{rounds:-1\}" != "0" \] && \[ "\$age" -lt 21600 \]/.test(ans),
+  // Owner, 6 Dec 2026 ("we also shouldn't entirely rely on pressing resolve all like this should be automatic"): every
+  // hour, a round holding it back 2 h at most.
+  check("no stalling while away: the clock's pass every hour, never starved by rounds, sweeping the Answers page then releasing, with no panel", [
+    /^\s+answers\.yml\|1\|pass=true\s*$/m.test(watch),
+    /if \{ \[ "\$round_live" = "1" \] \|\| \[ "\$\{rounds:-1\}" != "0" \]; \} && \[ \$\(\( \$\(date \+%s\) - \$\(date -d "\$\{l:-now\}" \+%s\) \)\) -lt 7200 \]/.test(watch),
+    /"\$\{rounds:-1\}" != "0" \] && \[ "\$age" -lt 7200 \]/.test(ans),
     /github\.event_name != 'workflow_dispatch' \|\| github\.event\.inputs\.clean == 'none'/.test(step("Go through the questions")) && /ANSWERS_ONLY: "true"/.test(step("Go through the questions")) && /GROQ_API_KEY/.test(step("Go through the questions")),
     /github\.event\.inputs\.pass == 'true'/.test(step("Resolve All, for the panel's button")) && /node forusers\.mjs resolveall\.mjs pass/.test(step("Resolve All, for the panel's button")),
     /resolvePass\(\{ db, ruleHeld: rules\?\.fixed \?\? null, keep: true, foundation: true/.test(ra) && !/dryRun: true[^\n]*keep: true, foundation/.test(ra),

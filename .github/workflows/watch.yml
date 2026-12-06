@@ -166,7 +166,10 @@ jobs:
       # minutes): GitHub's own timer never started it (its cron had made
       # no scheduled run by 1 Dec 04:07 UTC; docs/CI-AUDIT.md). Read-only,
       # counts only; the breaker reads its latest record (breaker.mjs).
-      # answers.yml every 6 hours (2 Dec, Renaissance): the whole Resolve All
+      # answers.yml every hour (owner, 6 Dec 2026: "we also shouldn't entirely rely on pressing resolve all
+      # like this should be automatic"; every 6 hours before, held back by every round up to 6 h, so a
+      # member's Questions page waited half a day), a round holding it back 2 h at most.
+      # Before (2 Dec, Renaissance): every 6 hours; the whole Resolve All
       # pass ran only when somebody pressed the button (its one run on
       # record: 2 Dec 04:25 UTC, by hand). Listed last, after the round's
       # own jobs: it is started only when no application round is running
@@ -316,7 +319,7 @@ jobs:
           outreach.yml|6|mode=send
           summary.yml|20|dry=false|12
           mail.yml|2|-
-          answers.yml|6|pass=true
+          answers.yml|1|pass=true
           "
           {
             echo "## Jobs"
@@ -377,7 +380,7 @@ jobs:
             if [ "$wf" = "answers.yml" ]; then
               rounds=$(gh api "repos/$REPO/actions/workflows/apply.yml/runs?per_page=20" --jq '[.workflow_runs[] | select(.status != "completed")] | length' 2>/dev/null || echo 1)
               l=$(gh api "repos/$REPO/actions/workflows/answers.yml/runs?branch=main&status=completed&per_page=1" -q '.workflow_runs[0].created_at' || true)
-              if { [ "$round_live" = "1" ] || [ "${rounds:-1}" != "0" ]; } && [ $(( $(date +%s) - $(date -d "${l:-now}" +%s) )) -lt 21600 ]; then
+              if { [ "$round_live" = "1" ] || [ "${rounds:-1}" != "0" ]; } && [ $(( $(date +%s) - $(date -d "${l:-now}" +%s) )) -lt 7200 ]; then
                 echo "| $wf | - | - | waits: an application round is running |" >> "$GITHUB_STEP_SUMMARY"
                 echo "$wf: waits, an application round is running or was just started"
                 continue
