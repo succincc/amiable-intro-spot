@@ -536,6 +536,33 @@ const patchJob = (id, patch) =>
     body: JSON.stringify({ ...patch, updated_at: new Date().toISOString() }),
   });
 
+/**
+ * The claim queue's pages, without the posting's text (6 Dec 2026: Lovable's review of the outage named the queue
+ * reads among the database's slowest, a page of thirty or more whole rows, each with its full description and
+ * tailored resume, read to choose one). Every column but those two; the one posting won takes them from its own
+ * claim's answer (claimedText). Where the database refuses the list (a column not there yet), whole rows, as before,
+ * for the rest of the run: a narrower read is never a reason not to apply.
+ */
+export const QUEUE_COLS = "id,user_id,status,ats,company,title,location,url,apply_url,source,remote,distance_miles,lat,lon,posted_at,found_at,updated_at,score,score_reason,scored_at,fit_rank,attempts,help_reason,last_error,skip_reason,applied_at,submitted_at,submit_confidence,send_hold,send_hold_at,reoffered_at,reoffered_for,assess_reopened_at,salary_min,salary_max,salary_text,employment_type,confirm_state,confirmed_at,apply_mode,archive_ref,ats_match,ats_gaps,call_at,call_note,call_ref,call_state,phone,tailored_at";
+const QUEUE_SELECT = { cols: QUEUE_COLS, whole: false };
+async function queueRead(path) {
+  if (!QUEUE_SELECT.whole) {
+    try {
+      return await db(`${path}&select=${QUEUE_SELECT.cols}`);
+    } catch (e) {
+      QUEUE_SELECT.whole = true;
+      console.log(`queue read: the narrow column list was refused (${String(e?.message ?? e).slice(0, 60)}); whole rows for the rest of this run`);
+    }
+  }
+  return db(`${path}&select=*`);
+}
+/** The text a narrow queue page left out, from the claim's own answer; nothing where the page held it already. */
+export function claimedText(row, won) {
+  if (!row || "description" in row) return {};
+  const w = won && typeof won === "object" ? won : {};
+  return { description: w.description ?? null, tailored_resume: w.tailored_resume ?? null };
+}
+
 /** Read-back counts this run (closure REL): forms read, held at the button, fields repaired. */
 const READBACK = { read: 0, held: 0, repaired: 0, unread: 0 };
 /** Where each posting's form is (its frame and page, set by the way that fills it) and the one record-only call. */
@@ -18911,7 +18938,7 @@ const main = async () => {
             const pageSize = SHARD ? 40 * SHARD.n : 30;
             for (let page = 0, got = pageSize; !job && page < CLAIM_PAGES && got >= pageSize; page++) {
             const rows =
-              (await db(
+              (await queueRead(
                 // "none": the jobs with no portal named — an employer's own
                 // website — which the general form-filler takes.
                 // "other": every system without a lane of its own — iCIMS,
@@ -18936,7 +18963,7 @@ const main = async () => {
                   // lane, the best match first.
                   // Never a posting whose Submit was ever pressed.
                   (SUBMIT.column ? "&submitted_at=is.null" : "") +
-                  `&attempts=lt.3&order=${stableOrder(win.order)}${pageWindow(page, pageSize)}&select=*`,
+                  `&attempts=lt.3&order=${stableOrder(win.order)}${pageWindow(page, pageSize)}`,
               ).then((r) => { QUEUE_READ.ok++; QUEUE_READ.last = "ok"; return r; }, () => { QUEUE_READ.failed++; QUEUE_READ.last = "failed"; return null; })) ?? [];
             got = rows.length;
             // Preserve the existing lane and atomic claim; rank its page without discarding older backlog.
@@ -19036,7 +19063,7 @@ const main = async () => {
                     updated_at: new Date().toISOString(),
                   }),
                 }).catch(() => null)) ?? [];
-              if (won.length) { job = { ...row, attempts: (row.attempts ?? 0) + 1 }; claimedCo = companyOf(row); { const k = jobKey(row); if (k) IN_HAND_JOBS.add(k); } if (DRY_RUN) REHEARSED.add(row.id); break; }
+              if (won.length) { job = { ...row, ...claimedText(row, won[0]), attempts: (row.attempts ?? 0) + 1 }; claimedCo = companyOf(row); { const k = jobKey(row); if (k) IN_HAND_JOBS.add(k); } if (DRY_RUN) REHEARSED.add(row.id); break; }
               CLAIMING.delete(companyOf(row));
             }
             }

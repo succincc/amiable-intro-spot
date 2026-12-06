@@ -11152,7 +11152,7 @@ if (process.features?.typescript) {
   const src = (await import("node:fs")).readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
   check("apply: the lane's claim reads page after page in a stable order until a posting is won or the queue ends; the verdict says what the rules passed over",
     [/for \(let page = 0, got = pageSize; !job && page < CLAIM_PAGES && got >= pageSize; page\+\+\) \{/.test(src),
-      /&attempts=lt\.3&order=\$\{stableOrder\(win\.order\)\}\$\{pageWindow\(page, pageSize\)\}&select=\*`/.test(src),
+      /&attempts=lt\.3&order=\$\{stableOrder\(win\.order\)\}\$\{pageWindow\(page, pageSize\)\}`/.test(src) && /\(await queueRead\(/.test(src),
       /got = rows\.length;[\s\S]*?planActionableBacklog\(rows, \{ maxAgeDays: Infinity, maxBatch: rows\.length \}\);\n\s+for \(const row of backlog\.batch\) \{/.test(src),
       /\(tried === 0 \? nothingTriedTail\(\{ \.\.\.PASSED\.counts\(\), "own site or system held by name": HELD_OWN\.size \}\) : /.test(src),
       // Every rule still passes over what it held before (the resting employer, the resting board).
@@ -16886,6 +16886,19 @@ if (process.features?.typescript) {
   const nanp = new Function(`${(src.match(/export function nanpShape[\s\S]*?\n}\n/)?.[0] ?? "function nanpShape() { return 'missing'; }").replace("export ", "")}; return nanpShape;`)();
   const KN = await import("./knowledge.mjs");
   const eduYears = new Function("resumeEducation", `${(src.match(/export function educationYears[\s\S]*?\n}\n/)?.[0] ?? "function educationYears() { return 'missing'; }").replace("export ", "")}; return educationYears;`)(KN.resumeEducation);
+  {
+    // 6 Dec 2026 (database load): the claim queue reads pages without the posting's text; the posting won takes it
+    // from its claim's own answer; a page that held it already (whole rows, after a refusal) is left as it was.
+    const ct = new Function(`${(src.match(/export function claimedText[\s\S]*?\n}\n/)?.[0] ?? "function claimedText() { return 'missing'; }").replace("export ", "")}; return claimedText;`)();
+    const cols = (src.match(/export const QUEUE_COLS = "([^"]+)"/) ?? [])[1] ?? "";
+    check("queue pages: no description or tailored resume read for the page; the claimed posting gets them from its claim", [
+      ct({ id: 1, title: "t" }, { description: "D", tailored_resume: "R", status: "applying" }),
+      ct({ id: 1, description: "D0" }, { description: "D" }),
+      ct({ id: 1 }, null),
+      /(^|,)(description|tailored_resume)(,|$)/.test(cols), cols.split(",").includes("company") && cols.split(",").includes("reoffered_for"),
+      /await queueRead\(/.test(src) && !/pageWindow\(page, pageSize\)\}&select=\*`/.test(src),
+    ], [{ description: "D", tailored_resume: "R" }, {}, { description: null, tailored_resume: null }, false, true, true]);
+  }
   {
     // 6 Dec 2026: CareerOneStop (the state job banks) as employer discovery: names only, the person's titles, fresh,
     // either spelling of the date; no token, nothing asked.
