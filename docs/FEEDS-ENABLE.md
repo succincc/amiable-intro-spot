@@ -150,6 +150,25 @@ is refused on the first ask and the run stops there.
 
 ---
 
+## 5. CareerOneStop (the state job banks: free token plus user id)
+
+The U.S. Department of Labor's job search over the National Labor Exchange: every state's own job bank (New
+Jersey's among them), local and not remote. Like Jooble, only employers' names are kept, and the resolver finds each
+one's own application. It runs for the owner's town and for each member's own titles and town.
+
+1. Register for the free Web API at careeronestop.org (Developers → "Web API" → request access). The reply gives a
+   **user ID** and an **API token**.
+2. Set both as repository secrets (exact names `feeds.yml` reads):
+
+```
+gh secret set CAREERONESTOP_USERID -R succincc/amiable-intro-spot   # paste the user ID
+gh secret set CAREERONESTOP_TOKEN  -R succincc/amiable-intro-spot   # paste the token
+```
+
+Unset, nothing is asked. A refused token (401/403) ends that run's asking and shows as `careeronestop: HTTP 401`.
+
+---
+
 ## After setting them
 
 Nothing else to change. To see the proof without waiting up to 12 hours,

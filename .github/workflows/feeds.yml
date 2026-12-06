@@ -70,6 +70,9 @@ jobs:
           ADZUNA_APP_ID: ${{ secrets.ADZUNA_APP_ID }}
           ADZUNA_APP_KEY: ${{ secrets.ADZUNA_APP_KEY }}
           JOOBLE_KEY: ${{ secrets.JOOBLE_KEY }}
+          # CareerOneStop (feeds.mjs fromCareerOneStop): the state job banks, free with a registered token; unset is off.
+          CAREERONESTOP_TOKEN: ${{ secrets.CAREERONESTOP_TOKEN }}
+          CAREERONESTOP_USERID: ${{ secrets.CAREERONESTOP_USERID }}
           # The owner's switch for ZipRecruiter's own read-only search (the
           # repository variable ZIPRECRUITER, "on" to allow it; unset is off).
           # It runs for a person only with their own switch on as well, never

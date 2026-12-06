@@ -550,6 +550,56 @@ async function fromJooble(titles, excludes, where, tally) {
 }
 
 /**
+ * CareerOneStop (the U.S. Department of Labor's job search over the National Labor Exchange: every state's own job
+ * bank, New Jersey's among them; owner, 6 Dec 2026: "expand discovery greatly, including niche boards"). Free with a
+ * token the owner registers for (repository secrets CAREERONESTOP_TOKEN and its user id CAREERONESTOP_USERID); without
+ * them nothing is asked. Only the employers' names are kept, as from Jooble: the resolver finds each one's own
+ * application. The answer's fields are read under more than one spelling (the service writes "AccquisitionDate").
+ *
+ *   GET https://api.careeronestop.org/v1/jobsearch/{userId}/{keyword}/{location}/{radius}/0/0/0/{pageSize}/{days}
+ *   Authorization: Bearer <token>
+ */
+export function careerOneStopEmployers(json, titles, excludes) {
+  const rows = Array.isArray(json?.Jobs) ? json.Jobs : Array.isArray(json?.jobs) ? json.jobs : [];
+  const out = [];
+  for (const r of rows) {
+    const title = r?.JobTitle ?? r?.jobTitle ?? r?.title ?? "";
+    const company = String(r?.Company ?? r?.company ?? "").trim();
+    if (!company || !wanted(title, titles, excludes)) continue;
+    if (!fresh14(r?.AccquisitionDate ?? r?.AcquisitionDate ?? r?.acquisitionDate ?? r?.datePosted)) continue;
+    out.push({ name: company, source: "careeronestop" });
+  }
+  return { read: rows.length, employers: out };
+}
+export async function fromCareerOneStop(titles, excludes, where, tally) {
+  const token = String(process.env.CAREERONESTOP_TOKEN || "").trim();
+  const user = String(process.env.CAREERONESTOP_USERID || "").trim();
+  if (!token || !user || !where) return null;
+  const out = [];
+  // Six titles a run, in turn, as Jooble.
+  const turn = Math.floor(Date.now() / (12 * 3_600_000));
+  const startAt = titles.length ? (turn * 6) % titles.length : 0;
+  const days = String(Math.max(1, Math.round(FRESH_MS / 86_400_000)));
+  for (const title of [...titles.slice(startAt), ...titles.slice(0, startAt)].slice(0, 6)) {
+    let j;
+    try {
+      const path = [user, title, where, "40", "0", "0", "0", "100", days].map((x) => encodeURIComponent(x)).join("/");
+      j = await getJson(`https://api.careeronestop.org/v1/jobsearch/${path}`, { method: "GET", headers: { Authorization: `Bearer ${token}` } });
+    } catch (e) {
+      // The title asked is not printed (a member's titles are not for this log); the status is.
+      tally.errors.push(`careeronestop: ${String(e?.message ?? e).slice(0, 30)}`);
+      if (/HTTP 40[13]/.test(String(e?.message ?? e))) break;
+      continue;
+    }
+    const got = careerOneStopEmployers(j, titles, excludes);
+    tally.read += got.read;
+    out.push(...got.employers);
+    await pause(900);
+  }
+  return out;
+}
+
+/**
  * ZipRecruiter, through the search it publishes for assistants: by title and
  * place, a few titles a run. Only the employers' names are kept.
  *
@@ -925,6 +975,7 @@ if (process.env.FEEDS_IMPORT_ONLY !== "1") {
     ["workingnomads", () => fromWorkingNomads(titles, excludes, tally)],
     ["adzuna", () => fromAdzuna(titles, excludes, where, tally)],
     ["jooble", () => fromJooble(titles, excludes, where, tally)],
+    ["careeronestop", () => fromCareerOneStop(titles, excludes, where, tally)],
     ["ziprecruiter", () => fromZipRecruiter(titles, excludes, where, tally, cfg?.sources, { ...cfg, state: prof?.state ?? null })],
     // Beta acceptance (MCP addendum): Dice and JobGet/Snagajob's own MCP search, employer names only (boardmcp.mjs);
     // off unless DICE=on / JOBGET=on.
@@ -1006,6 +1057,21 @@ if (process.env.FEEDS_IMPORT_ONLY !== "1") {
         });
       }
       activeMembers.push(...memberSpecs);
+      // CareerOneStop for each member too, by their own titles and their own town (the state job banks are local):
+      // the employers found are theirs alone (other: true). Nothing of the town or the titles is printed.
+      if (process.env.CAREERONESTOP_TOKEN && process.env.CAREERONESTOP_USERID && memberSpecs.length) {
+        const cTally = { read: 0, errors: [] };
+        let cFound = 0;
+        for (const m of memberSpecs) {
+          const titlesOf = (m.titles ?? []).filter(Boolean);
+          if (!titlesOf.length || !m.where) continue;
+          const got = (await fromCareerOneStop(titlesOf, (m.excludes ?? []).filter(Boolean), m.where, cTally).catch(() => [])) ?? [];
+          cFound += got.length;
+          hits.push(...got.map((h) => ({ ...h, other: true })));
+        }
+        bySource["careeronestop (other people)"] = cFound;
+        console.log(`careeronestop (other people): ${memberSpecs.length} member(s), ${cTally.read} listing(s) read, ${cFound} employer(s) matching their titles${cTally.errors.length ? `; errors ${cTally.errors.length}` : ""}`);
+      }
       if (process.env.ZIPRECRUITER === "on" && memberSpecs.length) {
       const fs = await import("node:fs");
       const zipAll = await zipSearchForMembers({
@@ -1159,7 +1225,7 @@ if (process.env.FEEDS_IMPORT_ONLY !== "1") {
     if (!h.other) c.mine = true;
     // A feed asked about the person's own town says the employer is hiring
     // there; a feed of remote jobs says nothing about where it is.
-    if (["adzuna", "jooble", "ziprecruiter"].includes(h.source)) c.near = true;
+    if (["adzuna", "jooble", "careeronestop", "ziprecruiter"].includes(h.source)) c.near = true;
     c.link ??= h.link ?? null;
     count.set(k, c);
   }

@@ -16887,6 +16887,27 @@ if (process.features?.typescript) {
   const KN = await import("./knowledge.mjs");
   const eduYears = new Function("resumeEducation", `${(src.match(/export function educationYears[\s\S]*?\n}\n/)?.[0] ?? "function educationYears() { return 'missing'; }").replace("export ", "")}; return educationYears;`)(KN.resumeEducation);
   {
+    // 6 Dec 2026: CareerOneStop (the state job banks) as employer discovery: names only, the person's titles, fresh,
+    // either spelling of the date; no token, nothing asked.
+    const recent = new Date(Date.now() - 2 * 86_400_000).toISOString();
+    const old = new Date(Date.now() - 90 * 86_400_000).toISOString();
+    const got = feeds.careerOneStopEmployers({ Jobs: [
+      { JobTitle: "Warehouse Supervisor", Company: "Example Freight", AccquisitionDate: recent },
+      { JobTitle: "Warehouse Supervisor", Company: "Old Freight", AccquisitionDate: old },
+      { JobTitle: "Registered Nurse", Company: "Example Health", AccquisitionDate: recent },
+      { JobTitle: "Warehouse Supervisor", Company: "", AcquisitionDate: recent },
+      { JobTitle: "Warehouse Supervisor II", Company: "Example Yards", AcquisitionDate: recent },
+    ] }, ["warehouse supervisor"], []);
+    const saved = { t: process.env.CAREERONESTOP_TOKEN, u: process.env.CAREERONESTOP_USERID };
+    delete process.env.CAREERONESTOP_TOKEN; delete process.env.CAREERONESTOP_USERID;
+    const off = await feeds.fromCareerOneStop(["warehouse supervisor"], [], "Edison, NJ", { read: 0, errors: [] });
+    if (saved.t !== undefined) process.env.CAREERONESTOP_TOKEN = saved.t;
+    if (saved.u !== undefined) process.env.CAREERONESTOP_USERID = saved.u;
+    check("careeronestop: employers by the person's titles, fresh, either spelling of the date; no token, nothing asked", [
+      got.read, got.employers.map((e) => e.name), feeds.careerOneStopEmployers(null, [], []).read, off,
+    ], [5, ["Example Freight", "Example Yards"], 0, null]);
+  }
+  {
     // 6 Dec 2026, the 03:13 round: every SuccessFactors application stopped on "(intermediate value) is not iterable":
     // the Terms of Use Accept search walked f.$(…), one element or none, as if it were a list. No module does that now.
     const FS = await import("node:fs");
