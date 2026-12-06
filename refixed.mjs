@@ -292,6 +292,17 @@ export const REFIXED = [
     ats: /./,
     at: "2026-12-06T00:30:00Z",
   },
+  {
+    // The beta testers' 01:59 round of 6 Dec 2026: Workday's "What is your desired start date in your new role?" in
+    // three spinbuttons (its filler read one block where it meant every block, and never ran), "Have you ever worked
+    // for …?" whose group sits in a wrapper of another name, and "If yes, what are some locations of interest?" given
+    // a paragraph of motivation.
+    key: "workday-question-stops",
+    why: "Workday's start date in spinbuttons, the worked-here group named only on its buttons, and locations of interest from the record (selftest: desired start date in three spinbuttons)",
+    note: /\b(?:desired start date|have you ever worked for|previously worked for [^;]{0,80}affiliated|locations of interest)\b/i,
+    ats: /^workday$/i,
+    at: "2026-12-06T03:30:00Z",
+  },
 ];
 
 /**
@@ -454,6 +465,7 @@ export const FIXTURE_BACKLOG = {
   "readback": { n: 6, refixed: ["greenhouse-phone-country", "readback-required", "greenhouse-phone-legend"] },
   "pinpoint": { n: 4, refixed: ["pinpoint-pick-lists"] },
   "workday": { n: 3, none: CAPABILITY },
+  "workday questions": { n: 1, refixed: ["workday-question-stops"] },
   "paylocity how heard": { n: 3, refixed: ["paylocity-how-heard"] },
   "fall-back reader": { n: 3, none: "the fall-back reader offers its own postings by its entry conditions (agent.mjs reofferable), not through this registry" },
   "check at Submit": { n: 3, none: "human checks are never retried as such (RETRYABLE_PARKED); capability changes offer once through humangate.mjs CAPABILITIES" },
@@ -495,7 +507,7 @@ export const FIXTURE_BACKLOG = {
 };
 const PART = "a part of the applier older than this list: its recorded stop fixes are the entries named under their fixture groups";
 export const MODULE_BACKLOG = {
-  "apply.mjs": { refixed: ["oracle-apply-now", "oracle-email-first", "board-apply-link", "security-questions", "workday-maintenance", "workday-account-step", "walled-not-tried", "accounts-default-on", "linkedin-na", "evening-round-stops", "linkedin-link-fallback", "oracle-emailed-code"] },
+  "apply.mjs": { refixed: ["oracle-apply-now", "oracle-email-first", "board-apply-link", "security-questions", "workday-maintenance", "workday-account-step", "walled-not-tried", "accounts-default-on", "linkedin-na", "evening-round-stops", "linkedin-link-fallback", "oracle-emailed-code", "workday-question-stops"] },
   "humancheck.mjs": { refixed: ["icims-door", "door-email-step"] },
   "resumeread.mjs": { none: PART }, "sealed.mjs": { none: PART }, "answers.mjs": { none: PART }, "normalize.mjs": { none: PART },
   "tailor.mjs": { none: PART }, "ats.mjs": { none: PART }, "quality.mjs": { none: PART }, "candidate.mjs": { none: PART },

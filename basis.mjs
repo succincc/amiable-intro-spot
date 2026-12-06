@@ -18,7 +18,7 @@
 
 /** Facts and personal matters a base answer never speaks to. */
 const NOT_BASIS =
-  /\b(salary|pay\b|pay rate|compensation|wage|hourly|\$|start date|when (can|could|would) you (start|begin)|available to (start|begin|work)|availability|notice period|sponsor\w*|visa|authori[sz]\w*|citizen\w*|green card|disabilit\w*|veteran|race|ethnic\w*|gender|pronouns?|sexual|criminal|convict\w*|arrest\w*|felon\w*|offen[cs]e|social security|ssn|date of birth|birth ?date|\bage\b|how old|references?|referr\w*|who referred|how did you (hear|find|learn)|how many|number of|years of (experience|service)|gpa|grade point|licen[cs]e|certif\w*|degree|diploma|school|university|college|major|address|city|state|zip|postal|phone|e-?mail|linkedin|website|url|portfolio|github|\bname\b|signature|initials|\bdate\b|\bhours\b|shifts?|schedule|weekends?|overtime|travel|relocat\w*|commute|current (employer|title|company|manager)|most recent (employer|title|company)|languages?|hobb(y|ies)|fun fact|outside (of )?work|favou?rite|personal life|family|religio\w*|union|non-?compete|agreement|consent|acknowledg\w*|certify|attest|nationality|country|county|location|region|department|requisition|job (id|number|code)|employee (id|number)|which (store|location|position|role|shift|department|office|site)|select|choose|yes or no|yes\/no|y\/n|true or false|skills?|software|tools?|equipment|title)\b/i;
+  /\b(salary|pay\b|pay rate|compensation|wage|hourly|\$|start date|when (can|could|would) you (start|begin)|available to (start|begin|work)|availability|notice period|sponsor\w*|visa|authori[sz]\w*|citizen\w*|green card|disabilit\w*|veteran|race|ethnic\w*|gender|pronouns?|sexual|criminal|convict\w*|arrest\w*|felon\w*|offen[cs]e|social security|ssn|date of birth|birth ?date|\bage\b|how old|references?|referr\w*|who referred|how did you (hear|find|learn)|how many|number of|years of (experience|service)|gpa|grade point|licen[cs]e|certif\w*|degree|diploma|school|university|college|major|address|city|state|zip|postal|phone|e-?mail|linkedin|website|url|portfolio|github|\bname\b|signature|initials|\bdate\b|\bhours\b|shifts?|schedule|weekends?|overtime|travel|relocat\w*|commute|current (employer|title|company|manager)|most recent (employer|title|company)|languages?|hobb(y|ies)|fun fact|outside (of )?work|favou?rite|personal life|family|religio\w*|union|non-?compete|agreement|consent|acknowledg\w*|certify|attest|nationality|countr(y|ies)|count(y|ies)|locations?|regions?|cities|areas? of interest|department|requisition|job (id|number|code)|employee (id|number)|which (store|location|position|role|shift|department|office|site)|select|choose|yes or no|yes\/no|y\/n|true or false|skills?|software|tools?|equipment|title)\b/i;
 
 /** A question answered yes or no ("Do you have reliable transportation?"): never a paragraph. */
 const YES_NO = /^(do|does|did|are|is|was|were|have|has|had|can|could|will|would|may|should|shall)\s+(you|your|we|there|this|the)\b/i;
@@ -142,4 +142,28 @@ export function smooth(sentences = []) {
   const next = b.match(/^(?:There, )?I (.+)$/);
   if (intro && next) return tidy(lines(`As ${intro[1]}, I ${next[1]}`));
   return tidy(lines([a, b].filter(Boolean).join(" ")));
+}
+
+/** A question asking where the person would work or move ("If yes, what are some locations of interest?"). */
+const WHERE_ASKED =
+  /\b(locations?|cities|areas?|places?|regions?)\s+(of interest|(that )?(you('| a)?re|you would be|you'd be) (interested in|open to|willing to (relocate|move|work)( to| in)?)|(you )?(would|might) (consider|prefer|like))\b|\b(preferred|desired|ideal)\s+(work\s+)?(locations?|cities|areas?|regions?)\b|\b(what|which)\s+(locations?|cities|areas?|regions?)\s+(would|are|do|might)\s+you\b|\bwhere (would|are) you( be)? (willing|open|interested|like) to (relocate|move|work)\b/i;
+
+/**
+ * The person's own answer to where they would work (6 Dec 2026, a beta tester's Workday form: "If yes, what are some
+ * locations of interest?", after relocation was answered Yes from the record, was given a paragraph of motivation):
+ * their own town and the posting's town, both on the record. Null for any other question, or with neither town known.
+ * Pure.
+ */
+export function locationsOfInterest(question, { city = "", state = "", postingLocation = "" } = {}) {
+  const q = clean(question);
+  if (!q || !WHERE_ASKED.test(q)) return null;
+  const home = [clean(city), clean(state)].filter(Boolean).join(", ");
+  const there = clean(postingLocation).replace(/\s*\((remote|hybrid|on-?site)\)\s*$/i, "").replace(/;.*$/, "");
+  const towns = [];
+  for (const t of [there, home]) {
+    if (!t || /^(remote|anywhere|multiple locations?|various|united states|usa?|us)$/i.test(t)) continue;
+    if (!towns.some((x) => x.toLowerCase() === t.toLowerCase())) towns.push(t);
+  }
+  if (!towns.length) return null;
+  return towns.length === 1 ? `${towns[0]} and the surrounding area` : `${towns[0]}; ${towns[1]} and the surrounding area`;
 }

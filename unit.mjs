@@ -16852,6 +16852,28 @@ if (process.features?.typescript) {
 }
 
 {
+  // The beta testers' 01:59 round of 6 Dec 2026 (Workday): the start-date filler reads every block (it read one, threw,
+  // and never ran), the worked-here group is known by its buttons' own label too, and locations of interest come from
+  // the record, never a paragraph of motivation.
+  const fsx = await import("node:fs");
+  const src = fsx.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
+  const BA = await import("./basis.mjs");
+  const p = { city: "Trenton", state: "NJ" };
+  check("workday round of 6 Dec 01:59: start dates, worked-here by the buttons' label, locations of interest", [
+    /async function workdayStartDates[\s\S]{0,200}form\.\$\$\('\[data-automation-id\^="formField-"\]'\)/.test(src),
+    /test\(`\$\{groupId \?\? ""\} \$\{label \?\? ""\}`\)/.test(src),
+    BA.locationsOfInterest("If yes, what are some locations of interest?", { ...p, postingLocation: "Princeton, NJ" }),
+    BA.locationsOfInterest("If yes, what are some locations of interest?", { ...p, postingLocation: "Trenton, NJ" }),
+    BA.locationsOfInterest("Where would you be willing to relocate?", { ...p, postingLocation: "Remote" }),
+    BA.locationsOfInterest("Why are you interested in this role?", { ...p, postingLocation: "Princeton, NJ" }),
+    BA.locationsOfInterest("Location", { ...p, postingLocation: "Princeton, NJ" }),
+    BA.locationsOfInterest("What are your preferred locations?", {}),
+    BA.basisFamily("If yes, what are some locations of interest?", { multiline: true }),
+    BA.basisFamily("Why are you interested in this role?", { multiline: true }),
+  ], [true, true, "Princeton, NJ; Trenton, NJ and the surrounding area", "Trenton, NJ and the surrounding area", "Trenton, NJ and the surrounding area", null, null, null, null, "motivation"]);
+}
+
+{
   // Reset to new (owner, 5 Dec 2026): the owner only, never an owner's account; every posting sent or perhaps sent is
   // remembered for good BEFORE anything is deleted (never applied to twice); the approval, the archive's fingerprints
   // and the employer portal accounts are kept; the starting rows made again; the login and files are not the

@@ -158,6 +158,17 @@ function screen() {
     h += pick("q-auth", "Are you legally authorized to work in the United States?", ["Yes", "No"]);
     h += pick("q-sponsor", "Will you now or in the future require sponsorship for employment visa status?", ["Yes", "No"]);
     if (MODE === "ask") h += pick("q-licence", "Do you hold a current forklift operator certification?", ["Yes", "No"]);
+    // "startdate" (6 Dec 2026, a beta tester's round: three forms refused over "What is your desired start date in your
+    // new role?" in three spinbuttons, and four over "Have you ever worked for …?" whose buttons sit in a wrapper of
+    // another name, so the question read "Yes No"): both, as those portals drew them.
+    if (MODE === "startdate") {
+      h += date("q-start", "What is your desired start date in your new role?");
+      h += text("q-where", "If yes, what are some locations of interest?");
+      h += '<fieldset data-automation-id="formField-q-prev" data-key="q-prev" data-required="true"><legend><label>Have you ever worked for Example Freight?<abbr title="required">*</abbr></label></legend>' +
+        '<div data-automation-id="radioGroupWrapper"><div role="radiogroup" aria-required="true" data-automation-id="radioGroup">' +
+        ["true", "false"].map((v, i) => '<span><input type="radio" id="pw' + i + '" name="candidateIsPreviousWorker" value="' + v + '"><label for="pw' + i + '">' + (v === "true" ? "Yes" : "No") + '</label></span>').join("") +
+        '</div></div><div data-automation-id="inputAlert" class="hidden"></div></fieldset>';
+    }
     h += '<div id="ref-wrap"></div>';
   } else if (name === "Voluntary Disclosures") {
     // "optional": a questionnaire that may be left empty, as a voluntary one is on many portals.

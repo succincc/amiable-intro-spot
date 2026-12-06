@@ -25,6 +25,7 @@ import fs from "node:fs";
 import os from "node:os";
 import nodePath from "node:path";
 import { workdayPage } from "./selftest-workday.mjs";
+import { oneMonthOut } from "./startdefault.mjs";
 import { realForm, readSubmission, QUESTIONS as REAL_QUESTIONS } from "./loadtest/e2e/realform.mjs";
 import { pickShard, parseShard, linkedKeys } from "./shards.mjs";
 import { ashbyPage, ASHBY_PATH, RECAPTCHA_ANCHOR, RECAPTCHA_BFRAME } from "./selftest-ashby.mjs";
@@ -3143,6 +3144,24 @@ const cases = [
         : !/no answer on file/.test(String(o.note ?? "")) || !/forklift/i.test(String(o.note ?? "")) ? `the note does not name the question: ${String(o.note ?? "").slice(0, 160)}`
         : c.group !== "missing candidate information" ? `stuck.mjs reads it as ${c.group}: ${c.detail}`
         : platformsStop({ help_reason: o.help_reason, last_error: o.note }) !== "a person's answer" ? `platforms.mjs reads it as ${platformsStop({ help_reason: o.help_reason, last_error: o.note })}`
+        : null;
+    },
+  },
+  {
+    name: "workday questions: a desired start date in three spinbuttons is given one month out, 'have you ever worked for' in a wrapper of another name is No, and locations of interest are the towns on the record (6 Dec 2026)",
+    job: { id: "selftest-wd-startdate", url: `${WORKDAY}/en-US/External/job/Princeton-NJ/Dock-Lead_R1?mode=startdate`, apply_url: `${WORKDAY}/en-US/External/job/Princeton-NJ/Dock-Lead_R1?mode=startdate`, title: "Dock Lead", company: "Example Freight", ats: "workday", location: "Princeton, NJ", description: "Requirements: scheduling, receiving and inventory counts." },
+    profile: { citizenship: "United States only", ...DECLINES_ALL },
+    before: () => { wdGot = null; wdRefused.length = 0; },
+    expect: (o) => {
+      const want = oneMonthOut();
+      const day = `${want.getMonth() + 1}/${want.getDate()}/${want.getFullYear()}`;
+      const said = String(wdGot?.["q-start"] ?? "").split("/").map(Number).join("/");
+      return o.status === "threw" ? `it threw instead of answering: ${o.note}`
+        : wdRefused.some((r) => (r.empty ?? []).some((e) => /start date|worked for/i.test(e))) ? `the screen was refused over ${JSON.stringify(wdRefused.map((r) => r.empty))}`
+        : !wdGot ? `it was not sent: ${o.status}/${o.help_reason}: ${String(o.note ?? "").slice(0, 160)}`
+        : said !== day ? `the start date given was ${JSON.stringify(wdGot["q-start"])}, not one month out (${day})`
+        : wdGot["q-prev"] !== "false" ? `"have you ever worked for" was ${JSON.stringify(wdGot["q-prev"])}, not No`
+        : !/^Princeton, NJ\b/.test(String(wdGot["q-where"] ?? "")) || /\b(drawn|opportunity|growth)\b/i.test(String(wdGot["q-where"] ?? "")) ? `"locations of interest" was ${JSON.stringify(wdGot["q-where"])}, not the towns on the record`
         : null;
     },
   },

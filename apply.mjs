@@ -20,7 +20,7 @@
 
 import { nationalPhone, dialCountryIndex } from "./phone.mjs";
 import { LEAVE_BLANK, requiredByLabel, askOnlyMandatory } from "./leaveblank.mjs";
-import { basisAnswer } from "./basis.mjs";
+import { basisAnswer, locationsOfInterest } from "./basis.mjs";
 import { employmentAnswer, employmentBox } from "./employmentrows.mjs";
 import { oneMonthOut, asksStart } from "./startdefault.mjs";
 import { ownerRuleAnswer, priorEmploymentNames, familyQuestion } from "./ownerrules.mjs";
@@ -7077,7 +7077,7 @@ export function workdayStartQuestion(label) {
  */
 async function workdayStartDates(page, form, profile) {
   if (!/myworkday(jobs|site)?\.com$/i.test(hostOf(page.url()) ?? "")) return 0;
-  const blocks = await form.$('[data-automation-id^="formField-"]').catch(() => []);
+  const blocks = await form.$$('[data-automation-id^="formField-"]').catch(() => []);
   let filled = 0;
   for (const b of blocks.slice(0, 60)) {
     const about = await b
@@ -13405,7 +13405,10 @@ async function applyToJobOnce(context, job, profile, answers) {
 
             const want =
               answerQuestion(question, profile) ??
-              (/previousworker|previouslyworked|formeremployee|rehire/i.test(String(groupId ?? ""))
+              // The group's id, or the button's own label, which on some employers' forms is where Workday's name
+              // for the group is (6 Dec 2026: "yes candidateispreviousworker …" on two employers, four refusals,
+              // while the climb above stopped at a wrapper of another name and the question read "Yes No").
+              (/previousworker|previouslyworked|formeremployee|rehire/i.test(`${groupId ?? ""} ${label ?? ""}`)
                 ? previousWorker(profile, question)
                 : null) ??
               lookupSaved(question) ??
@@ -14794,6 +14797,18 @@ async function applyToJobOnce(context, job, profile, answers) {
             continue;
           }
 
+          // A question of where the member would work (6 Dec 2026, a beta tester's Workday form: "If yes, what are some
+          // locations of interest?", after relocation was answered Yes from the record, was given a paragraph of
+          // motivation): their own town and the posting's, both on the record (basis.mjs locationsOfInterest).
+          {
+            const where = locationsOfInterest(label, { city: profile?.city, state: profile?.state, postingLocation: job?.location });
+            if (where && (await fillField(el, where, label))) {
+              filled++;
+              used(Q_RULES);
+              console.log("    where the member would work: their own town and the posting's, from the record");
+              continue;
+            }
+          }
           // Nothing on file. For an open-ended question — "why do you want to
           // work at Target and why would you be a good fit for this role" —
           // write one from the resume and the posting. These are the
