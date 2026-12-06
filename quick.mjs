@@ -797,13 +797,35 @@ async function main() {
   // queued or for review). QUICK_DELISTED=false turns it off; report runs
   // count what they would close.
   const { goneFrom, DELISTED_REASON } = await import("./delisted.mjs");
+  // A person's open postings from one system, read once a run and matched to each board here (6 Dec 2026: Lovable's
+  // review of the outage counted 13,143 of these reads, one per board per person, each an "ilike *token*" the
+  // database answers by going through every open posting; a run now reads each list once, a page at a time).
+  const OPEN_BY_SOURCE = new Map();
+  const openFrom = (person, ats) => {
+    if (!OPEN_BY_SOURCE.has(person)) OPEN_BY_SOURCE.set(person, new Map());
+    const mine = OPEN_BY_SOURCE.get(person);
+    if (!mine.has(ats)) {
+      mine.set(ats, (async () => {
+        const all = [];
+        for (let page = 0; page < 20; page++) {
+          const rows = await person.db(`jobs?source=eq.${encodeURIComponent(ats)}&status=in.(new,queued,review)&select=id,url,apply_url&order=id.asc&limit=1000&offset=${page * 1000}`).catch(() => null);
+          if (!Array.isArray(rows)) return page === 0 ? null : all;
+          all.push(...rows);
+          if (rows.length < 1000) break;
+        }
+        return all;
+      })());
+    }
+    return mine.get(ats);
+  };
   const onFull = process.env.QUICK_DELISTED === "false" ? null : async (c, postings) => {
     for (const person of people) {
       if (!person.boards.has(c.key)) continue;
       // Rows taken from this system's own lists (source), whatever name the employer was saved under; the
       // board's own name in the address is checked exactly by goneFrom. A posting met elsewhere (an
       // employer's page, a feed) may be one its board never listed, and is left alone.
-      const rows = (await person.db(`jobs?source=eq.${encodeURIComponent(c.ats)}&status=in.(new,queued,review)&url=ilike.*${encodeURIComponent(String(c.token).replace(/[*%_]/g, ""))}*&select=id,url,apply_url&order=id.asc&limit=500`).catch(() => null)) ?? [];
+      const token = String(c.token).replace(/[*%_]/g, "").toLowerCase();
+      const rows = ((await openFrom(person, c.ats)) ?? []).filter((r) => String(r.url ?? "").toLowerCase().includes(token)).slice(0, 500);
       const gone = goneFrom({ ats: c.ats, token: c.token }, postings, rows);
       if (!gone.length) continue;
       if (!APPLY) { person.delisted += gone.length; continue; }
