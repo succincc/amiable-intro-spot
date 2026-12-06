@@ -109,8 +109,11 @@ export function atSubmit({ mode = "system", system = "", handoff = [], markers =
   if (walled) return { press: false, why: "this employer's form carried a check before, or one was met after a press" };
   if (!markers) return { press: false, why: "the form could not be read for checks: not pressed" };
   if (markers.visible) return { press: false, why: `a check is shown on the form (${markers.vendors.join("/")})` };
-  if (markers.invisible) return { press: false, why: `the form carries a check that decides at the press (${markers.vendors.join("/")}, invisible)` };
-  if (!markers.none) return { press: false, why: `the form carries a check (${markers.vendors.join("/")})` };
+  // The owner's rule (6 Dec 2026): "attempt to submit regardless ... unless it's an in-depth check where it actually
+  // makes us do something, then it backs out." A check that shows nothing (an invisible reCAPTCHA, a script, an answer
+  // field) decides at the press by itself: Submit is pressed under every guard, and a challenge shown after the press
+  // is never answered, solved or waited out (the press is held and the posting handed over as before).
+  if (markers.invisible || !markers.none) return { press: true, why: `the form carries a check that shows nothing (${markers.vendors.join("/")}): pressed, the owner's rule; a challenge shown after it is handed over` };
   return { press: true, why: "no check of any kind on this employer's form" };
 }
 
@@ -123,9 +126,12 @@ export function employerHandoffNote(system, markers) {
   return `${name}: handed to you at Submit. This employer's own form ${what} (${(markers?.vendors ?? []).join("/") || "unreadable"}), so Submit was not pressed and nothing was sent. Open the posting and apply by hand.`;
 }
 
-/** Whether a note says the employer's form carried a check (so its other postings go to the person unopened). */
+/**
+ * Whether a note says the employer's form SHOWED a check (so its other postings go to the person unopened). A form that
+ * only carried an invisible one is no longer a wall (the owner's rule of 6 Dec 2026: it is pressed).
+ */
 export function employerWalledNote(note) {
-  return /^(Ashby|BambooHR|JazzHR): handed to you at Submit\. This employer's own form /.test(String(note ?? ""));
+  return /^(Ashby|BambooHR|JazzHR): handed to you at Submit\. This employer's own form shows a human check/.test(String(note ?? ""));
 }
 
 /**

@@ -13669,6 +13669,36 @@ async function applyToJobOnce(context, job, profile, answers) {
             console.log(`    workday: the phone box already holds ${existing.replace(/\D/g, "").length} digit(s); left as it is`);
           }
           if (existing && existing.trim()) { skips.prefilled++; continue; }
+          // Lever's "Current location" (6 Dec 2026, the beta testers' Lever rounds: 3 of 18 stopped on it, nothing typed):
+          // the member's own town from onboarding, typed, and Lever's own suggestion that is it chosen (its hidden
+          // "selectedLocation" is set only by a suggestion); none that is it: the town and state typed as they are.
+          if ((await el.getAttribute("id").catch(() => "")) === "location-input" && String(profile?.city ?? "").trim()) {
+            const city = String(profile.city).trim();
+            const st = String(profile?.state ?? "").trim();
+            const stateName = STATES[st.toUpperCase()] ?? st;
+            const town = [city, st].filter(Boolean).join(", ");
+            await el.click({ timeout: 3000 }).catch(lost("press"));
+            await el.fill("", { timeout: 2000 }).catch(lost("box"));
+            await el.type(city, { delay: 60 }).catch(lost("box"));
+            await page.waitForTimeout(1800);
+            let picked = false;
+            let seen = 0;
+            for (const o of await form.$$('.dropdown-location, .dropdown-results > div, [class*="dropdown-location"], [role=listbox] [role=option]').catch(() => [])) {
+              if (!(await o.isVisible().catch(() => false))) continue;
+              seen++;
+              const t = String((await o.innerText().catch(() => "")) || "").toLowerCase();
+              if (!t.includes(city.toLowerCase())) continue;
+              if (st && !(t.includes(stateName.toLowerCase()) || new RegExp(`\\b${st.toLowerCase()}\\b`).test(t))) continue;
+              await o.click({ timeout: 3000 }).catch(lost("press"));
+              picked = true;
+              break;
+            }
+            if (!picked) await el.fill(town, { timeout: 3000 }).catch(lost("box"));
+            await noteIntent(el, town);
+            filled++;
+            console.log(`    lever: current location, the member's own town; ${picked ? "Lever's own suggestion chosen" : `${seen} suggestion(s), none the member's town: typed as it is`}`);
+            continue;
+          }
           // cert/qz2 (QZERO's hunk; owner's standing rule): a date of birth, or its day, month or year, is never typed.
           if (DOB_FIELD.test(questionKey(label))) { skips.no_answer++; continue; }
           // fc-thru3: a date box of one work-experience block (workblock.mjs) is

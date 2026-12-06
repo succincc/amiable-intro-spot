@@ -288,7 +288,7 @@ export const REFIXED = [
     // read ("not valid for this region").
     key: "evening-round-stops",
     why: "now-or-later sponsorship in one breath, the essential functions asked plainly, relatives beside an \"unsure\", a cell phone's kind and the dialling code (unit: 23:01 round)",
-    note: /\b(?:at any time in the future will you require|essential functions of the (?:position|job|role)|relatives? who works? for|immediate family members?|phone device type|not valid for this region|field location is required|invalid date)\b/i,
+    note: /\b(?:at any time in the future will you require|essential functions of the (?:position|job|role)|relatives? who works? for|immediate family members?|phone device type|not valid for this region|field location is required|invalid date|current location ✱ location location-input)/i,
     ats: /./,
     at: "2026-12-06T00:30:00Z",
   },
@@ -303,6 +303,16 @@ export const REFIXED = [
  * Submit was or may have been pressed (none of them reached a Submit).
  */
 export const UNPROVEN = [
+  {
+    // The owner's rule (6 Dec 2026): a form whose check shows nothing is pressed; only a shown challenge is handed
+    // over. The postings handed to the member at Submit over an invisible check alone (47 Ashby in one round) are
+    // offered once more, to be pressed.
+    key: "invisible-check-press",
+    why: "a form whose human check shows nothing is pressed, the owner's rule of 6 Dec 2026; a challenge shown after the press is still handed over (empwall.mjs atSubmit)",
+    note: /^(?:Ashby|BambooHR|JazzHR): handed to you at Submit\. This employer's own form carries a human check that decides when Submit is pressed/,
+    ats: /^(?:ashby|bamboohr|jazzhr)$/i,
+    at: "2026-12-06T02:00:00Z",
+  },
   {
     key: "icims-door",
     why: "iCIMS: its email step's Next is no longer pressed with the email box empty before its own door fills it and accepts its notice (selftest: icims)",
@@ -499,7 +509,7 @@ export const MODULE_BACKLOG = {
   "outbound.mjs": { none: "outbound protection only refuses; what it refuses is held, not retried" },
   "leftafter.mjs": { none: "a press that left the form is sent-unconfirmed: never offered again" },
   "signupwall.mjs": { refixed: ["board-signup-wall"] },
-  "empwall.mjs": { none: "asr/un: judged per employer at Submit; a posting it hands over was never pressed, and the ones handed over unopened before are offered again by the applier under HANDOFF_MODE=employer" },
+  "empwall.mjs": { refixed: ["invisible-check-press"] },
   "syshandoff.mjs": { none: "handed over at Submit by the owner's setting (HANDOFF_SYSTEMS), offered when the setting changes" },
   "signinstep.mjs": { refixed: ["workday-account-step"] },
   "prose.mjs": { none: "written answers: released by the answer path, never by a retry" },

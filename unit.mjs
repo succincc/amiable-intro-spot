@@ -6249,7 +6249,7 @@ quiet.hideJob({ company: "ZQ" });
     unprovenOffer({ ...unseen, help_reason: "unconfirmed" }), UNPROVEN.length,
     unprovenOffer({ ...unseen, ats: "eightfold", last_error: "The portal's first step ran its own human check on the visit and did not let the email through." })?.key,
     unprovenOffer({ ...unseen, ats: "icims", last_error: "The portal's first step ran its own human check on the visit and did not let the email through." })?.key,
-  ], ["icims-door", null, null, null, null, null, null, 2, "door-email-step", "icims-door"]);
+  ], ["icims-door", null, null, null, null, null, null, 3, "door-email-step", "icims-door"]); // 3: invisible-check-press (owner, 6 Dec 2026)
   const fs = await import("node:fs");
   const src = fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
   check("apply: the reveal never presses iCIMS's email-step Next with the box empty; the unseen-check stops are put back only through unprovenOffer, never one with a press", [
@@ -14635,7 +14635,8 @@ if (process.features?.typescript) {
   ], [[false, true, false, "recaptcha"], [true, false, false], [false, true, "hcaptcha"]]);
   const H = ["ashby", "bamboohr", "jazzhr"];
   const mN = E.formMarkers({ frames: ["https://www.google.com/recaptcha/api2/anchor?ar=1&k=x&size=normal"] });
-  check("empwall: a visible checkbox frame is shown, and any marker at all is never pressed", [mN.visible, E.atSubmit({ mode: "employer", system: "ashby", handoff: ["ashby"], markers: { vendors: ["x"], visible: false, invisible: false, none: false } }).press], [true, false]);
+  // The owner's rule (6 Dec 2026): a check that shows nothing is pressed; only a shown one is handed over.
+  check("empwall: a visible checkbox frame is shown; a marker that shows nothing is pressed (the owner's rule)", [mN.visible, E.atSubmit({ mode: "employer", system: "ashby", handoff: ["ashby"], markers: { vendors: ["x"], visible: false, invisible: false, none: false } }).press], [true, true]);
   check("empwall: mode is today's unless said exactly", [E.handoffMode({}), E.handoffMode({ HANDOFF_MODE: "Employer" }), E.handoffMode({ HANDOFF_MODE: "employers" })], ["system", "employer", "system"]);
   const row = { ats: "ashby", company: "Acme  Co" };
   check("empwall: the claim holds the whole system in system mode, only walled employers in employer mode", [
@@ -14645,15 +14646,15 @@ if (process.features?.typescript) {
     E.heldUnopened({ ats: "greenhouse" }, { mode: "employer", hold: H, handoff: H }),
     E.heldUnopened({ ats: "ashby" }, { mode: "employer", hold: H, handoff: [] }),
   ], [true, false, true, false, true]);
-  check("empwall: at Submit, pressed only with no check of any kind; unread, invisible, shown or walled is handed over", [
+  check("empwall: at Submit, pressed with no check or one that shows nothing (the owner's rule, 6 Dec 2026); unread, shown or walled is handed over", [
     E.atSubmit({ mode: "employer", system: "ashby", handoff: H, markers: mC }).press,
     E.atSubmit({ mode: "employer", system: "ashby", handoff: H, markers: mA }).press,
     E.atSubmit({ mode: "employer", system: "ashby", handoff: H, markers: mS }).press,
     E.atSubmit({ mode: "employer", system: "ashby", handoff: H, markers: null }).press,
     E.atSubmit({ mode: "employer", system: "ashby", handoff: H, markers: mC, walled: true }).press,
     E.atSubmit({ mode: "system", system: "greenhouse", handoff: H, markers: mA }).press,
-  ], [true, false, false, false, false, true]);
-  const note = E.employerHandoffNote("ashby", mA);
+  ], [true, true, false, false, false, true]);
+  const note = E.employerHandoffNote("ashby", mS);
   check("empwall: the at-Submit note says nothing was sent and marks the employer walled", [
     /nothing was sent/.test(note), E.employerWalledNote(note), E.employerWalledNote("Ashby: handed to you unopened. x"),
     [...E.walledEmployers([{ ats: "ashby", company: "Acme Co", last_error: note }, { ats: "jazzhr", company: "B", help_reason: "captcha", submitted_at: "2026-11-30" }, { ats: "jazzhr", company: "C", help_reason: "captcha", last_error: "x" }])].sort(),
@@ -16828,7 +16829,9 @@ if (process.features?.typescript) {
     or.ownerRuleAnswer("Are you currently or previously an employee of Acme Pay? question_88568 are you currently or previously an employee of Acme Pay?", { profile: { resume_text: "Cashier, ShopRite" }, company: "Acme Pay" })?.answer ?? null,
     or.ownerRuleAnswer("Are you currently or previously an employee of ShopRite?", { profile: { resume_text: "Cashier, ShopRite" }, company: "ShopRite" })?.answer ?? null,
     or.priorEmploymentNames("Have you ever been employee of the month?", "Acme Pay"),
-  ], ["No", false, "Yes", null, "Yes", "No", "No", "No", null, null, "No", null, "No", true, true, true, "https://linkedin.com", "N/A", "https://linkedin.com", "https://www.linkedin.com/in/someone", true, "No", null, null]);
+    // Lever's "Current location" (6 Dec 2026): the member's own town, Lever's own suggestion chosen.
+    /\(await el\.getAttribute\("id"\)\.catch\(\(\) => ""\)\) === "location-input"/.test(src) && /lever: current location, the member's own town/.test(src),
+  ], ["No", false, "Yes", null, "Yes", "No", "No", "No", null, null, "No", null, "No", true, true, true, "https://linkedin.com", "N/A", "https://linkedin.com", "https://www.linkedin.com/in/someone", true, "No", null, null, true]);
 }
 
 {
