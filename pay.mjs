@@ -53,7 +53,7 @@ const ACCEPTABLE = new RegExp(
 );
 // An acknowledgement that the pay was read, which claims nothing about wanting it.
 const ACK_ONLY = /^\s*(i (understand|acknowledge|have read|am aware)|please (acknowledge|confirm) that you (have read|understand)|do you understand)\b/i;
-const DESIRED = /\b(salary|compensation|pay|rate|wage)s?\b[^?]{0,60}\b(expect\w*|looking for|seeking|requir\w*|desir\w*|want|need|hoping)\b|\b(expect\w*|desired|required|target|anticipated|preferred|minimum|ideal)\s+(annual |base |total |yearly |monthly |hourly |starting |or )*(salary|compensation|pay|rate|wage)s?\b|\bwhat (is|are) your (salary|compensation|pay|rate|wage)\b/i;
+const DESIRED = /\b(salary|compensation|pay|rate|wage)s?\b[^?]{0,60}\b(expect\w*|looking for|seeking|requir\w*|desir\w*|want|need|hoping|target\w*)\b|\b(what|which) (salary|compensation|pay)( range)? (are|would) you\b|\b(expect\w*|desired|required|target|anticipated|preferred|minimum|ideal)\s+(annual |base |total |yearly |monthly |hourly |starting |or )*(salary|compensation|pay|rate|wage)s?\b|\bwhat (is|are) your (salary|compensation|pay|rate|wage)\b/i;
 
 /** Whether a question asks if stated pay suits the person, as a yes or a no. */
 export function asksPayAcceptable(question) {
@@ -138,6 +138,16 @@ export function postingPay(posting = {}) {
 
 const money = (n) => `$${Math.round(n).toLocaleString("en-US")}`;
 
+/** The middle of the pay a posting states, a year's dollars rounded to the thousand: { n, text } or null. Pure. */
+export function postingMidpoint(posting = null) {
+  const pay = posting ? postingPay(posting) : null;
+  if (!pay) return null;
+  const lo = pay.min ?? pay.max, hi = pay.max ?? pay.min;
+  if (lo == null || hi == null) return null;
+  const n = Math.round((lo + hi) / 2 / 1000) * 1000 || Math.round((lo + hi) / 2);
+  return { n, text: pay.text ?? `${money(lo)} - ${money(hi)}` };
+}
+
 /**
  * "Is this pay acceptable?" from the person's stated preference:
  *   { answer: "Yes" | "No" | null, class, evidence, rule, ask }
@@ -171,9 +181,16 @@ export function payAcceptable(question, { profile = {}, search = null, posting =
  *   { answer, class, evidence, rule } with answer a number as text in the
  * unit asked, or null where nothing on file says.
  */
-export function payDesired(question, { profile = {}, search = null, own = null } = {}) {
+export function payDesired(question, { profile = {}, search = null, own = null, posting = null } = {}) {
   const asked = asksDesiredPay(question);
   if (!asked) return null;
+  // The owner's rule (6 Dec 2026): "always needs to be mid range of job posting". Where the posting states its pay,
+  // the middle of it, in the unit asked; the member's own figure only where the posting states none.
+  const mid = asked.least ? null : postingMidpoint(posting);
+  if (mid) {
+    const n = asked.unit === "hour" ? Math.round((mid.n / HOURS) * 100) / 100 : asked.unit === "month" ? Math.round(mid.n / 12) : mid.n;
+    return { answer: String(n), class: "derived", evidence: [`The pay the posting states: ${mid.text}`], rule: "the owner's rule (6 Dec 2026): the middle of the posting's own pay range", unit: asked.unit };
+  }
   const pref = payPreference({ profile, search, own });
   const from = asked.least && pref.floor !== null ? { n: pref.floor, why: `The least you would accept (${pref.floorFrom}): ${money(pref.floor)} a year`, cls: "verified" }
     : pref.hoped !== null ? { n: pref.hoped, why: `The yearly salary you hope for: ${money(pref.hoped)}`, cls: "verified" }

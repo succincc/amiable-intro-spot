@@ -21,6 +21,7 @@
 import { nationalPhone, dialCountryIndex } from "./phone.mjs";
 import { LEAVE_BLANK, requiredByLabel, askOnlyMandatory } from "./leaveblank.mjs";
 import { basisAnswer, locationsOfInterest } from "./basis.mjs";
+import { payDesired } from "./pay.mjs";
 import { employmentAnswer, employmentBox } from "./employmentrows.mjs";
 import { oneMonthOut, asksStart } from "./startdefault.mjs";
 import { ownerRuleAnswer, priorEmploymentNames, familyQuestion } from "./ownerrules.mjs";
@@ -1690,6 +1691,18 @@ function datePart(label, d) {
   return `${pad(d.getMonth() + 1)}/${pad(d.getDate())}/${d.getFullYear()}`;
 }
 
+/**
+ * The salary a form asks the member to want (the owner's rule of 6 Dec 2026: "always needs to be mid range of job
+ * posting"): the middle of the posting's own range, in the unit asked (pay.mjs payDesired); where the posting states
+ * none, the member's own figure, as before.
+ */
+function salaryWanted(label, p) {
+  let d = null;
+  try { d = payDesired(label, { profile: p, posting: POSTING.get(p) ?? null }); } catch { d = null; }
+  if (d?.answer) return d.answer;
+  return p.salary_expectation != null ? String(p.salary_expectation) : null;
+}
+
 function fieldValue(label, p) {
   // Assurance (prosequestion.mjs): a question asked in words is never answered from a word it happens to hold (an
   // essay question naming "the central part of the state" was answered "New Jersey" and sent). `field` is `has`
@@ -1771,7 +1784,7 @@ function fieldValue(label, p) {
   if (
     /\b(salary|compensation|pay)\b[^?]{0,60}\b(expect|expecting|expectation|looking for|seeking|require|desire|want)|\b(expect|desired|required|target|anticipated)\w*\s+(annual |base |total |yearly )*(salary|compensation|pay)\b/i.test(label)
   ) {
-    return p.salary_expectation != null ? String(p.salary_expectation) : null;
+    return salaryWanted(label, p);
   }
   if (field(label, "location") && !has(label, "relocate", "relocating", "salary", "compensation", "currency")) {
     return [p.city, p.state].filter(Boolean).join(", ");
@@ -1833,7 +1846,7 @@ function fieldValue(label, p) {
                "desired pay", "expected pay") ||
     (/what (is|are) your/i.test(label) && has(label, "salary", "compensation", "pay"))
   ) {
-    return p.salary_expectation != null ? String(p.salary_expectation) : null;
+    return salaryWanted(label, p);
   }
   // "How much notice would you need before starting the position?"
   // From the start the person gave, in their own words where those are a
@@ -8467,7 +8480,7 @@ function lastResort(label, p, job) {
   // panel's resolver: prior employment No unless the employer is on the record, relatives No, a start date one month
   // out. The person's own answer still wins (each rule steps aside for it).
   {
-    const own = ownerRuleAnswer(l, { profile: p ?? {}, roles: ROLE_ROWS, company: job?.company ?? p?.posting_company ?? "" });
+    const own = ownerRuleAnswer(l, { profile: p ?? {}, roles: ROLE_ROWS, company: job?.company ?? p?.posting_company ?? "", posting: job ?? null });
     if (own?.answer) {
       used(`answered by the owner's rule (${own.rule})`);
       return own.answer;

@@ -164,7 +164,8 @@ export const CASES = [
   ["profile", false, "Do you currently live in one of the following states: NJ, NY, CT?", YN, S, "Yes"],
   ["profile", false, "Are you a resident of any of the following states: Ohio, Michigan, Indiana?", YN, S, "No"],
   ["licence", true, "Are you a licensed physician in the state of New Jersey?", YN, S, null],
-  ["government", true, "Are you a current or former government employee or public official?", YN, S, null],
+  // The owner's rule (6 Dec 2026, ownerrules.mjs 8): a record with no public employment in it answers No.
+  ["government", true, "Are you a current or former government employee or public official?", YN, S, "No"],
   ["education", false, "Have you graduated from college within the past two years?", YN, S, null],
   ["prior", true, "Have you ever been employed by, or worked as a contractor, extern or intern for, Stellar Hardware or any of its affiliates, including Stellar Tools/Supply and Corner Hardware?", YN, S, "No"],
   ["prior", true, "Have you ever been employed by, or worked as a contractor, extern or intern for, Stellar Hardware or any of its affiliates, including Stellar Tools/Supply and Bayview Pharmacy?", YN, S, null],

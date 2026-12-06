@@ -51,7 +51,8 @@ const CASES = [
   ["sponsorship", true, "Will you, now or later, need an employer to sponsor your work visa?", YN, "Stellar Hardware", "No"],
   ["citizenship", true, "Are you a citizen of the United States of America?", YN, "Stellar Hardware", "Yes"],
   ["criminal", true, "Have you been convicted of a crime in the past ten years?", YN, "Stellar Hardware", null],
-  ["clearance", true, "Do you hold an active government security clearance?", YN, "Stellar Hardware", null],
+  // The owner's rule (6 Dec 2026, ownerrules.mjs 7): a clearance the résumé does not name is not held.
+  ["clearance", true, "Do you hold an active government security clearance?", YN, "Stellar Hardware", "No"],
   ["termination", true, "Have you ever been involuntarily separated from employment?", YN, "Stellar Hardware", null],
   ["acknowledgement", true, "I acknowledge that I am legally authorized to work in the United States.", ["I acknowledge"], "Stellar Hardware", "I acknowledge"],
   ["acknowledgement", true, "I acknowledge that I am legally authorized to work in the United States.", ["I acknowledge"], "Stellar Hardware", null, "nofacts"],

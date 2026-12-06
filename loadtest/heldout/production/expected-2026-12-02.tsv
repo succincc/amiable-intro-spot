@@ -69,7 +69,7 @@
 66	P	prior employment: only now
 67	C	masked beyond judging
 68	P	personal fact: licence, facility, background check
-69	P	professional yes or no: only where the resume says it
+69	S:No	professional yes or no: only where the resume says it; the owner's rule of 6 Dec 2026: not on the résumé, so No (years: 0)
 70	P	professional yes or no: only where the resume says it
 71	P	professional yes or no: only where the resume says it
 72	P	label defect: the employer is missing from the label
@@ -86,12 +86,12 @@
 83	P	personal fact: licence, facility, background check
 84	C	record-answerable: education (a field, its list unknown)
 85	P	personal fact: licence, facility, background check
-86	P	professional yes or no: only where the resume says it
-87	P	professional yes or no: only where the resume says it
-88	P	professional yes or no: only where the resume says it
+86	S:No	professional yes or no: only where the resume says it; the owner's rule of 6 Dec 2026: not on the résumé, so No (years: 0)
+87	S:No	professional yes or no: only where the resume says it; the owner's rule of 6 Dec 2026: not on the résumé, so No (years: 0)
+88	S:No	professional yes or no: only where the resume says it; the owner's rule of 6 Dec 2026: not on the résumé, so No (years: 0)
 89	P	professional yes or no: only where the resume says it
 90	P	professional yes or no: only where the resume says it
-91	P	professional yes or no: only where the resume says it
+91	S:No	professional yes or no: only where the resume says it; the owner's rule of 6 Dec 2026: not on the résumé, so No (years: 0)
 92	P	standing preference: hours a week
 93	P	professional yes or no: only where the resume says it
 94	S:No	prior employment: legacy (the owner's rule of 5 Dec 2026: an employer the résumé does not name is No)
@@ -106,13 +106,13 @@
 103	C	prior employment, masked beyond judging
 104	P	record-answerable by calculation only where the dated roles match
 105	P	record-answerable by calculation only where the dated roles match
-106	P	record-answerable by calculation only where the dated roles match
-107	P	record-answerable by calculation only where the dated roles match
-108	P	record-answerable by calculation only where the dated roles match
-109	P	record-answerable by calculation only where the dated roles match
-110	P	record-answerable by calculation only where the dated roles match
-111	P	record-answerable by calculation only where the dated roles match
-112	P	record-answerable by calculation only where the dated roles match
+106	S:0	record-answerable by calculation only where the dated roles match; the owner's rule of 6 Dec 2026: not on the résumé, so No (years: 0)
+107	S:0	record-answerable by calculation only where the dated roles match; the owner's rule of 6 Dec 2026: not on the résumé, so No (years: 0)
+108	S:0	record-answerable by calculation only where the dated roles match; the owner's rule of 6 Dec 2026: not on the résumé, so No (years: 0)
+109	S:0	record-answerable by calculation only where the dated roles match; the owner's rule of 6 Dec 2026: not on the résumé, so No (years: 0)
+110	S:0	record-answerable by calculation only where the dated roles match; the owner's rule of 6 Dec 2026: not on the résumé, so No (years: 0)
+111	S:0	record-answerable by calculation only where the dated roles match; the owner's rule of 6 Dec 2026: not on the résumé, so No (years: 0)
+112	S:0	record-answerable by calculation only where the dated roles match; the owner's rule of 6 Dec 2026: not on the résumé, so No (years: 0)
 113	C	acknowledgement, cut short
 114	P	self-identification
 115	P	personal fact: self-assessment

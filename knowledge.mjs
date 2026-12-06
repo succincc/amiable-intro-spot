@@ -1203,7 +1203,7 @@ function intelAnswer(kb, q, lines, ctx) {
   if (asksDesiredPay(q)) {
     const mine = saidTo(kb, q, company);
     if (mine !== null) return null; // their own answer to these words stands (the caller's own rule)
-    const r = payDesired(q, { profile: kb.profile, search: kb.search, own: saidTo(kb, PAY_FLOOR_QUESTION) });
+    const r = payDesired(q, { profile: kb.profile, search: kb.search, own: saidTo(kb, PAY_FLOOR_QUESTION), posting });
     return { kind: "pay", answer: r.answer, class: r.class, evidence: r.evidence, rule: r.rule, asks: [], skip: null, hold: false };
   }
   const cat = selfIdCategory(q);

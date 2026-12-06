@@ -11605,8 +11605,9 @@ if (process.features?.typescript) {
   check("priorfamily: never acquisitions, predecessors, legacy organizations, a government, an application, relatives, a competitor, products, an agency, an interview, a request for details or a cut-short start",
     // The owner's rule of 5 Dec 2026 (ownerrules.mjs): predecessors, acquisitions, legacy organizations, relatives, a
     // request for details after the question and a cut-short start are No where the résumé names none of the employer's;
-    // an earlier interview is No for every member (the owner's rule of the same day).
-    never.map((q) => no(q)), ["No", "No", "No", null, null, "No", null, null, null, "No", "No", "No", "No"]);
+    // an earlier interview is No for every member (the owner's rule of the same day). "Have you worked with Globex
+    // products?": not on the résumé, so No (the owner's rule of 6 Dec 2026, ownerrules.mjs 6).
+    never.map((q) => no(q)), ["No", "No", "No", null, null, "No", null, "No", null, "No", "No", "No", "No"]);
   check("priorfamily: three employers on the resume and a plausible alias: never No for any of them (the person's own history says Yes, or doubt is the person's); the group wording only after it was shown",
     [no("Have you ever worked for Contoso Holdings?", ctx("Contoso Holdings")), no("Have you previously worked for Northwind?", ctx("Northwind")), no("Have you ever been employed by Fabrikam or any of its companies?", ctx("Fabrikam")),
       no("Have you ever been employed by NT or any of its affiliates?", ctx("NT")), no("Have you previously been employed or contracted by Globex Inc., or any of its affiliates?", unsure(ctx(C, { resume_complete: "Yes" }, "2026-11-01T00:00:00Z"))),
@@ -16871,6 +16872,36 @@ if (process.features?.typescript) {
     BA.basisFamily("If yes, what are some locations of interest?", { multiline: true }),
     BA.basisFamily("Why are you interested in this role?", { multiline: true }),
   ], [true, true, "Princeton, NJ; Trenton, NJ and the surrounding area", "Trenton, NJ and the surrounding area", "Trenton, NJ and the surrounding area", null, null, null, null, "motivation"]);
+}
+
+{
+  // The owner's rules of 6 Dec 2026 (a beta tester's Questions page: "IF NOT ON RESUME AUTOMATIC NO"), on the wordings
+  // he sent, over a sales résumé that names no clearance, no government work, no pharma, no K-12 edtech.
+  const O = await import("./ownerrules.mjs");
+  const PY = await import("./pay.mjs");
+  const profile = { city: "Princeton", state: "NJ", citizenship: "United States", work_authorized: "Yes", needs_sponsorship: "No",
+    resume_text: "Account Executive, Acme Software, 2019 - 2024\nSold SaaS subscriptions to mid-market and enterprise companies, full-cycle from prospecting to close, consistently over quota.\nSales Development Representative, Beta Corp, 2016 - 2019\nBooked meetings for account executives selling HR software; outbound in Salesforce.\nEducation: B.A. Communications" };
+  const roles = [{ company: "Acme Software", title: "Account Executive", start_date: "2019-01", end_date: "2024-06", details: "Sold SaaS subscriptions" }, { company: "Beta Corp", title: "Sales Development Representative", start_date: "2016-01", end_date: "2019-01", details: "HR software" }];
+  const a = (q, lines = [], company = "Gamma", posting = null) => O.ownerRuleAnswer(q, { profile, roles, company, lines, posting })?.answer ?? null;
+  const YN = ["Yes", "No"];
+  check("owner's rules of 6 Dec 2026: not on the résumé is No; clearance; government; the U.S. answers \"or Canada\"; prior employment by a list; cities; the record's years; salary is the posting's middle", [
+    a("do you have 2+ years of full-cycle (prospecting through closing) k-12 edtech sales experience?", YN),
+    a("do you have experience working with pharma clients? if so, which areas have you supported?"),
+    a("this role requires an active security clearance, please select which one you currently hold:", ["None", "Secret", "Top Secret"]),
+    a("are you eligible to obtain and maintain a u.s. government clearance (requires u.s citizenship)?", YN),
+    a("have you been involved in procurement or contract award involving zscaler as a government employee or official?", YN, "Zscaler"),
+    a("are you legally authorized to work in the united states or canada without current or future employer sponsorship?", YN),
+    a("Have you previously been DIRECTLY employed with T-Mobile USA, TMUS India Private Limited, MetroPCS/Metro by T-Mobile, Sprint, Mint Mobile? (i.e. have you received a paycheck or W-2 directly from one of these companies)", YN, "T-Mobile"),
+    a("are you currently or have you ever been employed by rubrik or to provide services to rubrik?", YN, "Rubrik"),
+    a("Have you ever been employed by this employer or any of its companies?", YN, "Acme Software"),
+    a("in what cities are you available to work?", [], "Gamma", { location: "New York, NY" }),
+    a("how many years of experience do you have selling saas into global organizations with exposure to consulting, professional services, or research & advisory firms?"),
+    a("Are you willing to submit to a background check?", YN),
+    a("Total years of work experience"),
+    a("How many years of management experience do you have?", ["None", "1-3", "3-5", "5+"]),
+    PY.payDesired("what salary range are you targeting for this role?", { profile: { salary_expectation: 150000 }, posting: { salary_text: "$90,000 - $130,000 a year" } })?.answer,
+    PY.payDesired("What is your desired salary?", { profile: { salary_expectation: 150000 }, posting: {} })?.answer,
+  ], ["No", "No", "None", "Yes", "No", "Yes", "No", "No", null, "New York, NY; Princeton, NJ and the surrounding area", "8", null, null, null, "110000", "150000"]);
 }
 
 {

@@ -44,6 +44,7 @@
  * Counts only in the log: never a question, an answer or an employer.
  */
 import { ownerRuleAnswer } from "./ownerrules.mjs";
+import { basisAnswer, basisFamily } from "./basis.mjs";
 import { signInBody } from "./enginecreds.mjs";
 import "./quiet.mjs";
 import { planAnswer, planPosting, writtenQuestion, writtenSound, askOf, leftKind, stopsOf, statementsWithTimes, BACK_KEY, GROUP_WORDING_AT } from "./answerpath.mjs";
@@ -369,7 +370,7 @@ export function verifyAnswer(question, options = [], r = {}, ctx = {}) {
   }
   // The owner's rules (ownerrules.mjs): read again from the question and the record; another reading, or none, refuses it.
   if (/^resolve:owner-/.test(String(r.path ?? ""))) {
-    const again = ownerRuleAnswer(question, { profile: ctx.profile ?? {}, roles: ctx.roles ?? [], company, lines });
+    const again = ownerRuleAnswer(question, { profile: ctx.profile ?? {}, roles: ctx.roles ?? [], company, lines, posting: ctx.posting ?? null });
     if (!again || again.answer !== a) return { ok: false, why: "the owner's rule does not read the same again" };
   }
   // Best fit (bestfit.mjs): read again from the member's own settings; another reading, or none, refuses it.
@@ -903,6 +904,16 @@ function resolveLayers(question0, options = [], ctx0 = {}) {
       if (w && typeof w === "object" && !(w instanceof Promise) && String(w.text ?? "").trim()) r = { source: "generated", answer: String(w.text).trim(), ask: null, modelCalls: Number(w.modelCalls) || 0, why: "written in-house from the record and the posting (prose.mjs)", sources: w.sources ?? [] };
     } catch { /* the person, below */ }
   }
+  if (open(r) && !lines.length && ctx.written !== false) {
+    // 4b. The owner's base answer (basis.mjs, 5 Dec 2026), tailored to the posting: a question asked in words that
+    // the in-house writer did not take (6 Dec 2026: "Why WHOOP?" sat on a member's Questions page, "supposed to be a
+    // tailored answer not in inbox"). Never a fact (basis.mjs NOT_BASIS), never a yes or a no.
+    const asked = String(question ?? "").replace(/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi, " ").replace(/\btype here\.*/gi, " ").replace(/\s+/g, " ").trim();
+    if ((/^\s*why\b/i.test(asked) || writtenQuestion(asked)) && basisFamily(asked, { multiline: true })) {
+      const b = basisAnswer({ question: asked, role: ctx.posting?.title ?? "", company, tailored: "", maxChars: ctx.maxLength ?? null, multiline: true, seed: `${p?.full_name ?? ""}|${company}|${ctx.posting?.title ?? ""}` });
+      if (b?.text) r = { path: "resolve:basis", source: "generated", answer: b.text, ask: null, modelCalls: 0, why: `the owner's base answer (${b.family}), tailored to the posting (basis.mjs)` };
+    }
+  }
   if (open(r) && !lines.length) {
     // asr/qz (workwritten.mjs): a written U.S. work-status question in the words of the two confirmed facts, only where
     // the person is authorized and needs no sponsorship; a posting plainly elsewhere never (below).
@@ -914,7 +925,7 @@ function resolveLayers(question0, options = [], ctx0 = {}) {
     // The owner's two rules for every member (ownerrules.mjs, 5 Dec 2026): earlier employment at an employer the
     // résumé does not name, and relatives or family at the employer, are "No"; never asked. Reached only where
     // nothing the person said, and none of the engine's own rules, answered.
-    const own = ownerRuleAnswer(question, { profile: p, roles: ctx.roles ?? [], company, lines });
+    const own = ownerRuleAnswer(question, { profile: p, roles: ctx.roles ?? [], company, lines, posting: ctx.posting ?? null });
     // "deduced": the owner's standing statement for every member (the résumé names every employer; no relatives at
     // any employer) over the person's record, read again by verifyAnswer below.
     if (own) r = { path: `resolve:owner-${own.rule}`, source: "deduced", answer: own.answer, ask: null, modelCalls: 0, why: own.why };

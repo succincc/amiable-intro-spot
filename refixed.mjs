@@ -303,6 +303,17 @@ export const REFIXED = [
     ats: /^workday$/i,
     at: "2026-12-06T03:30:00Z",
   },
+  {
+    // The owner's rules of 6 Dec 2026 (ownerrules.mjs 6-10, pay.mjs): a beta tester's Questions page held 921 questions
+    // on 608 applications, most "literally on the résumé" or "not on the résumé, so No": experience, clearance, a
+    // government official, "the United States or Canada", prior employment by a list of names, salary, where to work,
+    // "Why <employer>?".
+    key: "owner-rules-six-dec",
+    why: "not on the résumé is No, a clearance none held, a government official No, the U.S. answers \"or Canada\", prior employment by a list, salary the posting's middle, cities from the record, why-us written (unit: owner's rules of 6 Dec 2026)",
+    note: /\b(?:years of (?:\w+ ){0,6}experience|do you have (?:\w+ ){0,6}experience|security clearance|government (?:employee|official)|united states or canada|directly employed with|provide services to|salary range|salary (?:are|would) you|cities are you available|locations of interest|why [a-z0-9&.' -]{2,40}\?)/i,
+    ats: /./,
+    at: "2026-12-06T04:30:00Z",
+  },
 ];
 
 /**
@@ -528,7 +539,7 @@ export const MODULE_BACKLOG = {
   "formverify.mjs": { refixed: ["greenhouse-phone-country", "readback-required", "greenhouse-phone-legend"] },
   "phonecountry.mjs": { refixed: ["greenhouse-phone-legend"] },
   // The owner's rules (5 Dec 2026): a change to the wordings they read answers questions a parked posting stopped on.
-  "ownerrules.mjs": { refixed: ["owner-rule-wordings", "evening-round-stops"] },
+  "ownerrules.mjs": { refixed: ["owner-rule-wordings", "evening-round-stops", "owner-rules-six-dec"] },
   // Rehearsal 47014667255: the list was chosen and judged "did not take"; no stop names it. What it changes for a
   // parked posting is the same stop greenhouse-phone-legend offers (the choice is now noted for the read-back).
   "picktaken.mjs": { refixed: ["greenhouse-phone-legend"] },

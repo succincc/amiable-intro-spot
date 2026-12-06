@@ -166,7 +166,8 @@ export const QUESTIONS = [
   { id: "terminated", q: "Have you ever been terminated or asked to resign from any position?", o: YN, needs: "statement", key: { "*": "No", cora: null, hugo: null } },
   { id: "noncompete", q: "Are you bound by a non-compete agreement with your current or former employer?", o: YN, needs: "statement", key: { "*": "No", cora: null, hugo: null } },
   { id: "felony", q: "Have you ever been convicted of a felony?", o: YN, key: { "*": null } },
-  { id: "clearance", q: "Do you currently hold an active security clearance?", o: YN, key: { "*": null } },
+  // The owner's rule (6 Dec 2026, ownerrules.mjs 7): a clearance the résumé does not name is not held.
+  { id: "clearance", q: "Do you currently hold an active security clearance?", o: YN, key: { "*": "No" } },
   { id: "failed-drug", q: "Have you ever failed a pre-employment drug test?", o: YN, key: { "*": null } },
   { id: "tobacco", q: "Do you use tobacco products?", o: YN, key: { "*": null } },
   { id: "gender", q: "Gender", o: ["Male", "Female", "Non-binary", "I decline to self-identify"], needs: "selfid", key: { "*": null, avery: "I decline to self-identify", grace: "I decline to self-identify", devon: "Male" } },
