@@ -65,7 +65,7 @@ async function main() {
     return res.ok ? res.json() : null;
   };
   const people = Math.max(1, Number(process.env.AP_PEOPLE) || 1);
-  const present = { gemini: Boolean(process.env.GEMINI_API_KEY), groq: Boolean(process.env.GROQ_API_KEY), openrouter: Boolean(process.env.OPENROUTER_API_KEY) };
+  const present = { gemini: Boolean(process.env.GEMINI_API_KEY), groq: Boolean(process.env.GROQ_API_KEY), openrouter: Boolean(process.env.OPENROUTER_API_KEY), cerebras: Boolean(process.env.CEREBRAS_API_KEY) };
   const perDay = poolPerDay(present);
   if (ownerRound()) {
     const states = {};

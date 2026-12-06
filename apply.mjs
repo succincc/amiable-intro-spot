@@ -23,7 +23,7 @@ import { LEAVE_BLANK, requiredByLabel, askOnlyMandatory } from "./leaveblank.mjs
 import { basisAnswer } from "./basis.mjs";
 import { employmentAnswer, employmentBox } from "./employmentrows.mjs";
 import { oneMonthOut, asksStart } from "./startdefault.mjs";
-import { ownerRuleAnswer } from "./ownerrules.mjs";
+import { ownerRuleAnswer, priorEmploymentNames, familyQuestion } from "./ownerrules.mjs";
 import { withResumeLinkedin, linkedinOrNone, LINKEDIN_NONE, LINKEDIN_URL_FALLBACK, linkedinForBox, asksLinkedinLink } from "./linkedinlink.mjs";
 import { login, memberActAs, ownerRound, signInEmail } from "./enginecreds.mjs";
 import { sendsReviewBand, storedReviewChoice } from "./reviewband.mjs";
@@ -8421,25 +8421,33 @@ function defaultYesNo(label, p) {
  * the profile and every saved answer have had their say — so anything the
  * user has set in the panel always wins over these.
  */
+const PRIOR_HELD_SAID = new Set();
 function lastResort(label, p, job) {
   const l = String(label ?? "");
+  // 6 Dec 2026 (Greenhouse lists "are you a former <employer> employee?" left blank on every form of one employer
+  // while the owner's rule answers the wording): which step held a prior-employment or family question back, once a
+  // posting, in words only (never the question).
+  const priorLike = Boolean(priorEmploymentNames(l, job?.company ?? "") || familyQuestion(l));
+  const held = (why) => {
+    if (priorLike && !PRIOR_HELD_SAID.has(`${job?.id}|${why}`)) { PRIOR_HELD_SAID.add(`${job?.id}|${why}`); console.log(`    a prior-employment or family question left by the last resort: ${why}`); }
+    return null;
+  };
   // As defaultYesNo: where the record speaks against it, the person answers.
-  if (knowledgeBlocks(l, knowCtx(p))) return null;
+  if (knowledgeBlocks(l, knowCtx(p))) return held("the record speaks against a default");
   // Two questions in one, which answerQuestion weighed one condition at a
   // time and found the record does not settle: nothing below answers it
   // from one of the two (screening.mjs).
-  if (isCompound(l)) return null;
+  if (isCompound(l)) return held("read as two questions in one");
   // The owner's rules (ownerrules.mjs, 5 Dec 2026), on every list, box and pick this filler reaches, not only the
   // panel's resolver: prior employment No unless the employer is on the record, relatives No, a start date one month
-  // out. Overnight, Greenhouse and Workday lists asked "have you previously worked at ..." with "No, I have never ..."
-  // on offer and nothing chose it, because this path never asked the rules. The person's own answer still wins
-  // (each rule steps aside for it).
+  // out. The person's own answer still wins (each rule steps aside for it).
   {
     const own = ownerRuleAnswer(l, { profile: p ?? {}, roles: ROLE_ROWS, company: job?.company ?? p?.posting_company ?? "" });
     if (own?.answer) {
       used(`answered by the owner's rule (${own.rule})`);
       return own.answer;
     }
+    if (priorLike) held("the owner's rule stepped aside (the record or the member's own word may name the employer)");
   }
 
   // "Are you currently a U.S. citizen or national, an alien lawfully
@@ -13411,7 +13419,17 @@ async function applyToJobOnce(context, job, profile, answers) {
               if (grp && grp.options.length >= 2 && grp.text) {
                 if (!RADIO_PICKS.has(grp.name)) {
                   const resume = job?.tailored_resume || profile?.resume_text;
-                  RADIO_PICKS.set(grp.name, NEVER_INFER.test(grp.text) ? null : (rangeOption(grp.text, grp.options, profile) ?? evidenceOption(grp.text, grp.options, resume)));
+                  let pick = NEVER_INFER.test(grp.text) ? null : (rangeOption(grp.text, grp.options, profile) ?? evidenceOption(grp.text, grp.options, resume));
+                  // A Yes/No pair whose question sits beside it, not in its buttons' own labels (6 Dec 2026, Lever's
+                  // custom questions, "cards[...]": "Do you have a higher education degree?" unanswered on every
+                  // form): answered as the same question asked anywhere else is, by the same rules.
+                  if (!pick && grp.options.length === 2 && grp.options.every((o) => /^(yes|no)\b/i.test(o.trim()))) {
+                    const ans = String(answerQuestion(grp.text, profile) ?? lookupSaved(grp.text) ?? lastResort(grp.text, profile, job) ?? "").trim();
+                    const word = /^(yes|true)\b/i.test(ans) ? "yes" : /^(no|false)\b/i.test(ans) ? "no" : null;
+                    if (word) pick = grp.options.find((o) => new RegExp(`^${word}\\b`, "i").test(o.trim())) ?? null;
+                    if (pick) console.log(`    yes/no pair "${grp.text.slice(0, 40)}" answered by the rules`);
+                  }
+                  RADIO_PICKS.set(grp.name, pick);
                 }
                 picked = RADIO_PICKS.get(grp.name);
                 if (picked) question = grp.text;

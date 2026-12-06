@@ -388,6 +388,8 @@ export function modelKey() {
 const SECOND = [
   LOCAL,
   { name: "groq", key: () => process.env.GROQ_API_KEY, base: "https://api.groq.com/openai/v1", model: () => process.env.GROQ_MODEL, prefer: /llama.*70b|versatile/i },
+  // Cerebras (owner, 6 Dec 2026: one free key per provider, never several of one): OpenAI-shaped, its own free allowance.
+  { name: "cerebras", key: () => process.env.CEREBRAS_API_KEY, base: "https://api.cerebras.ai/v1", model: () => process.env.CEREBRAS_MODEL, prefer: /llama-?3\.3-70b|gpt-oss-120b|qwen-3-235b/i },
   { name: "openrouter", key: () => process.env.OPENROUTER_API_KEY, base: "https://openrouter.ai/api/v1", model: () => process.env.OPENROUTER_MODEL, prefer: /:free$/i },
 ];
 const SECOND_MODELS = new Map();

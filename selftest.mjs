@@ -2207,17 +2207,19 @@ const cases = [
     },
   },
   {
-    // asr/un: the same employer mode on a form carrying reCAPTCHA's invisible check (every Ashby form seen on 30 Nov):
-    // Submit is never pressed, nothing is sent, and it goes to the person as a check at Submit (not "perhaps sent").
-    name: "ashby per employer: a form carrying an invisible reCAPTCHA is not pressed and is handed to the person, nothing sent",
+    // The owner's rule (6 Dec 2026), replacing asr/un's: in employer mode a form carrying reCAPTCHA's invisible check is
+    // pressed once; the portal's picture challenge after the press is never answered: nothing behind it is sent, and
+    // the posting is held as pressed and unconfirmed (never pressed again), for the person.
+    name: "ashby per employer: a form carrying an invisible reCAPTCHA is pressed once (the owner's rule); the picture challenge after it is never answered, nothing behind it sent, held as unconfirmed",
     job: { id: "selftest-ashby-walled", url: `${base}${ASHBY_PATH}/check`, apply_url: `${base}${ASHBY_PATH}/check`, title: "Compliance Analyst", company: "Walled Fixture Co", ats: "ashby", location: "Princeton, NJ", description: "Requirements: compliance reviews, vendor management and reporting." },
     before: () => { setHandoffForTests("employer", "ashby,bamboohr,jazzhr"); ashbyGot.length = 0; },
     after: () => { setHandoffForTests("system", ""); },
     expect: (o) =>
-      ashbyGot.some((g) => g.mode === "check") ? "the form was sent"
-      : o.status !== "needs_help" || o.help_reason !== "captcha" ? `it ended as ${o.status}/${o.help_reason}: ${String(o.note ?? "").slice(0, 160)}`
-      : !/^Ashby: handed to you at Submit\. This employer's own form carries a human check/.test(String(o.note ?? "")) || !/nothing was sent/.test(String(o.note ?? "")) ? `the note: ${String(o.note ?? "").slice(0, 200)}`
-      : (gateAsked["selftest-ashby-walled"] ?? 0) !== 0 ? `the database's Submit gate was asked ${gateAsked["selftest-ashby-walled"]} time(s)`
+      ashbyGot.some((g) => g.mode === "check") ? "the form behind the challenge was sent"
+      : o.status === "applied" ? "it was recorded as sent"
+      : o.status !== "needs_help" || o.help_reason !== "unconfirmed" ? `it ended as ${o.status}/${o.help_reason}: ${String(o.note ?? "").slice(0, 160)}`
+      : !/recaptcha picture challenge/.test(String(o.note ?? "")) ? `the note does not say what was seen: ${String(o.note ?? "").slice(0, 200)}`
+      : (gateAsked["selftest-ashby-walled"] ?? 0) !== 1 ? `the database's Submit gate was asked ${gateAsked["selftest-ashby-walled"] ?? 0} time(s)`
       : null,
   },
   {

@@ -40,6 +40,8 @@ export const DOCUMENTED_FREE = {
   // openrouter.ai/docs/api-reference/limits: ":free" models, 50 a day on an
   // account that has bought less than 10 credits (never bought: billing stays off).
   openrouter: { perDay: 50, perMinute: 20, models: 1, docs: "https://openrouter.ai/docs/api-reference/limits" },
+  // inference-docs.cerebras.ai/support/rate-limits: free tier, per organization (about a million tokens a day).
+  cerebras: { perDay: 900, perMinute: 30, models: 1, docs: "https://inference-docs.cerebras.ai/support/rate-limits" },
   // A model on the machine itself (LOCAL_AI_URL): no outside limit.
   local: { perDay: Infinity, perMinute: Infinity, models: 1, docs: "" },
 };
@@ -231,6 +233,7 @@ export function sharedPresent(env = process.env) {
     gemini: Boolean(env.GEMINI_API_KEY) && env.GEMINI_API_KEY !== "local" && !OWN.has("gemini"),
     groq: Boolean(env.GROQ_API_KEY) && !OWN.has("groq"),
     openrouter: Boolean(env.OPENROUTER_API_KEY) && !OWN.has("openrouter"),
+    cerebras: Boolean(env.CEREBRAS_API_KEY) && !OWN.has("cerebras"),
   };
 }
 

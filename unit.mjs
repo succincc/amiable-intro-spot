@@ -4619,7 +4619,9 @@ quiet.hideJob({ company: "ZQ" });
   check("knowledge: the applier asks the record first, holds later rules back where it speaks against them, and reads every list through it", [
     /function answerQuestion\(label, p\) \{[\s\S]{0,1500}const known = knowledgeFirst\(label, p\);/.test(src),
     /function defaultYesNo\(label, p\) \{\n[^\n]*\n[^\n]*\n  if \(knowledgeBlocks\(label, knowCtx\(p\)\)\) return null;/.test(src),
-    /function lastResort\(label, p, job\) \{\n  const l = String\(label \?\? ""\);\n[^\n]*\n  if \(knowledgeBlocks\(l, knowCtx\(p\)\)\) return null;/.test(src),
+    // The record first, before any default or rule (a line saying which step held a prior-employment question back,
+    // 6 Dec 2026, is allowed before it; never a rule).
+    ((m) => Boolean(m) && !/ownerRuleAnswer\(|defaultYesNo\(/.test(m[1]))(src.match(/function lastResort\(label, p, job\) \{\n  const l = String\(label \?\? ""\);\n([\s\S]{0,1200}?)\n  if \(knowledgeBlocks\(l, knowCtx\(p\)\)\) return (?:null|held\([^)]*\));/)),
     (src.match(/chooseKnown\(\{/g) ?? []).length, (src.match(/chooseByMeaning\(\{/g) ?? []).length,
     /KNOW\.answers = everyAnswer;/.test(src) && /await allRoles\(\);\n  if \(LEADS_THE_ROUND\) await keepKnowledge\(p\)/.test(src),
     // Six readers of a list, each through the record (Ashby's Yes/No buttons the sixth; the job boards' own form, removed, was one before).
@@ -6870,7 +6872,7 @@ if (process.features?.typescript) {
   P.markOwn("gemini");
   check("provision: a person's own key is theirs alone and never held to the shared share; own keys come first", [P.withinShare("gemini"), P.withinShare("groq"), P.chooseOrder([{ name: "groq", present: true }, { name: "gemini", present: true }])], [true, false, ["gemini"]]);
   P.resetProvision();
-  check("provision: isolation: one person's own key is not in another person's process (state starts empty)", [P.isOwn("gemini"), P.allocation().ownKeys.length, P.sharedPresent({ GEMINI_API_KEY: "x", GROQ_API_KEY: "" })], [false, 0, { gemini: true, groq: false, openrouter: false }]);
+  check("provision: isolation: one person's own key is not in another person's process (state starts empty)", [P.isOwn("gemini"), P.allocation().ownKeys.length, P.sharedPresent({ GEMINI_API_KEY: "x", GROQ_API_KEY: "" })], [false, 0, { gemini: true, groq: false, openrouter: false, cerebras: false }]);
   const k1 = P.cacheKey("person-a", "same prompt", 100, 0), k2 = P.cacheKey("person-b", "same prompt", 100, 0);
   P.remember(k1, "answer");
   check("provision: an identical request is answered from the cache, per person (another person's identical request is not)", [P.cached(k1), P.cached(k2), P.cacheHits(), k1 === k2, /same prompt/.test(k1)], ["answer", null, 1, false, false]);
@@ -16841,7 +16843,10 @@ if (process.features?.typescript) {
     or.priorEmploymentNames("Have you ever been employee of the month?", "Acme Pay"),
     // Lever's "Current location" (6 Dec 2026): the member's own town, Lever's own suggestion chosen.
     /\(await el\.getAttribute\("id"\)\.catch\(\(\) => ""\)\) === "location-input"/.test(src) && /lever: current location, the member's own town/.test(src),
-  ], ["No", false, "Yes", null, "Yes", "No", "No", "No", null, null, "No", null, "No", true, true, true, "https://linkedin.com", "N/A", "https://linkedin.com", "https://www.linkedin.com/in/someone", true, "No", null, null, true]);
+    // A Yes/No pair whose question sits beside it (Lever's custom questions) answered by the rules; Cerebras in the chain.
+    /yes\/no pair "\$\{grp\.text\.slice\(0, 40\)\}" answered by the rules/.test(src) && /const ans = String\(answerQuestion\(grp\.text, profile\) \?\? lookupSaved\(grp\.text\) \?\? lastResort\(grp\.text, profile, job\)/.test(src),
+    /name: "cerebras", key: \(\) => process\.env\.CEREBRAS_API_KEY/.test(fsx.readFileSync(new URL("./answers.mjs", import.meta.url), "utf8")),
+  ], ["No", false, "Yes", null, "Yes", "No", "No", "No", null, null, "No", null, "No", true, true, true, "https://linkedin.com", "N/A", "https://linkedin.com", "https://www.linkedin.com/in/someone", true, "No", null, null, true, true, true]);
 }
 
 {

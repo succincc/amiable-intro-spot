@@ -551,6 +551,7 @@ jobs:
           AGENT_TRIAL_DIR: ${{ runner.temp }}/agent-trial
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          CEREBRAS_API_KEY: ${{ secrets.CEREBRAS_API_KEY }}
           # provision.mjs: the shared pool's requests a day, shared fairly
           # among the people of the run. Empty: the providers' documented
           # free limits for the shared keys that are set.
