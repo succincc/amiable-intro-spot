@@ -362,6 +362,8 @@ export function intelSwitch(on) {
 const SELF = { prefs: {} };
 /** The posting each per-posting copy of the profile is for (forPosting): beside the profile, never in it. */
 const POSTING = new WeakMap();
+/** Why a posting outside the United States is set aside (the owner, 6 Dec 2026: ApplyNow is for U.S. jobs). */
+export const OUTSIDE_US_REASON = "outside the United States";
 /** What the record said to the three questions on each posting's form this round (intel.mjs makeLedger). */
 const LEDGERS = new Map();
 const LEDGER = { paused: false, counted: new Set() };
@@ -12382,6 +12384,12 @@ async function applyToJobOnce(context, job, profile, answers) {
       if (!DRY_RUN && (gate.job.apply_url !== job.apply_url || gate.job.ats !== job.ats)) await patchJob(job.id, { apply_url: gate.job.apply_url, ats: gate.job.ats }).catch(() => {});
       job = gate.job;
     }
+  }
+  // The owner (6 Dec 2026, a question about China on a member's page: "this is US based"): a posting plainly outside
+  // the United States is never opened; set aside with the reason, its questions never put to the member.
+  {
+    const abroad = postingCountry(job?.location);
+    if (abroad) return { status: "skipped", skip_reason: OUTSIDE_US_REASON, note: `Set aside: the posting is outside the United States (${abroad}).` };
   }
   // A posting outside the United States: "Are you legally authorized to
   // work in the country where this job is located?" is then not answered

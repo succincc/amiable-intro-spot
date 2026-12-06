@@ -52,7 +52,7 @@ import { standingAnswer, standingAsked, standingOf, standingWithDefaults, standi
 import { selfIdCategory, selfIdPrefs, SELFID, maskSelfId, declines, ownLine } from "./selfid.mjs";
 import { asksAvailability, workAvailability } from "./availprofile.mjs";
 import { topicOf, fitAnswer, rangeOf, readOption, statusList, authorizedLine } from "./options.mjs";
-import { isCompound, conditionsOf } from "./screening.mjs";
+import { isCompound, conditionsOf, postingCountry } from "./screening.mjs";
 import { stretch } from "./knowledge.mjs";
 import { classifyApplicationRecovery } from "./activation.mjs";
 import { intelOn } from "./intel.mjs";
@@ -1169,8 +1169,23 @@ export async function resolvePass(o) {
   let resolvedItems = 0;
   const workLeft = {};
   const workHeld = { postings: 0, onlyWork: 0, others: {} };
+  // The owner (6 Dec 2026, a question about China on a member's page: "this is US based"): a parked posting plainly
+  // outside the United States is set aside, never released, its questions never the member's.
+  const abroad = rec.jobs.filter((job) => !job.refusedForm && postingCountry(job.location));
+  if (abroad.length && !o.dryRun && o.db) {
+    for (let i = 0; i < abroad.length; i += 50) {
+      const ids = abroad.slice(i, i + 50).map((job) => job.id);
+      await o.db(`jobs?id=in.(${ids.join(",")})&status=eq.needs_help&help_reason=eq.incomplete&applied_at=is.null&confirm_state=is.null`, {
+        method: "PATCH",
+        headers: { Prefer: "return=minimal" },
+        body: JSON.stringify({ status: "skipped", skip_reason: "outside the United States", help_reason: null, updated_at: new Date().toISOString() }),
+      }).catch(() => {});
+    }
+  }
+  const abroadIds = new Set(abroad.map((job) => job.id));
   for (const job of rec.jobs) {
     if (o.sentPerhaps?.(job)) continue;
+    if (abroadIds.has(job.id)) continue;
     let plan;
     try { plan = resolvePosting(job, ctx); } catch { continue; }
     plans.push({ job, plan });
