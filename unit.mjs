@@ -6872,7 +6872,7 @@ if (process.features?.typescript) {
   P.markOwn("gemini");
   check("provision: a person's own key is theirs alone and never held to the shared share; own keys come first", [P.withinShare("gemini"), P.withinShare("groq"), P.chooseOrder([{ name: "groq", present: true }, { name: "gemini", present: true }])], [true, false, ["gemini"]]);
   P.resetProvision();
-  check("provision: isolation: one person's own key is not in another person's process (state starts empty)", [P.isOwn("gemini"), P.allocation().ownKeys.length, P.sharedPresent({ GEMINI_API_KEY: "x", GROQ_API_KEY: "" })], [false, 0, { gemini: true, groq: false, openrouter: false, cerebras: false }]);
+  check("provision: isolation: one person's own key is not in another person's process (state starts empty)", [P.isOwn("gemini"), P.allocation().ownKeys.length, P.sharedPresent({ GEMINI_API_KEY: "x", GROQ_API_KEY: "" })], [false, 0, { gemini: true, groq: false, openrouter: false, cerebras: false, cloudflare: false }]);
   const k1 = P.cacheKey("person-a", "same prompt", 100, 0), k2 = P.cacheKey("person-b", "same prompt", 100, 0);
   P.remember(k1, "answer");
   check("provision: an identical request is answered from the cache, per person (another person's identical request is not)", [P.cached(k1), P.cached(k2), P.cacheHits(), k1 === k2, /same prompt/.test(k1)], ["answer", null, 1, false, false]);

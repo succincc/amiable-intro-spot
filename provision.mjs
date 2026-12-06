@@ -42,6 +42,8 @@ export const DOCUMENTED_FREE = {
   openrouter: { perDay: 50, perMinute: 20, models: 1, docs: "https://openrouter.ai/docs/api-reference/limits" },
   // inference-docs.cerebras.ai/support/rate-limits: free tier, per organization (about a million tokens a day).
   cerebras: { perDay: 900, perMinute: 30, models: 1, docs: "https://inference-docs.cerebras.ai/support/rate-limits" },
+  // developers.cloudflare.com/workers-ai/platform/pricing: 10,000 Neurons a day free (a few hundred 70B answers).
+  cloudflare: { perDay: 300, perMinute: 30, models: 1, docs: "https://developers.cloudflare.com/workers-ai/platform/pricing/" },
   // A model on the machine itself (LOCAL_AI_URL): no outside limit.
   local: { perDay: Infinity, perMinute: Infinity, models: 1, docs: "" },
 };
@@ -234,6 +236,7 @@ export function sharedPresent(env = process.env) {
     groq: Boolean(env.GROQ_API_KEY) && !OWN.has("groq"),
     openrouter: Boolean(env.OPENROUTER_API_KEY) && !OWN.has("openrouter"),
     cerebras: Boolean(env.CEREBRAS_API_KEY) && !OWN.has("cerebras"),
+    cloudflare: Boolean(env.CLOUDFLARE_AI_TOKEN && env.CLOUDFLARE_ACCOUNT_ID) && !OWN.has("cloudflare"),
   };
 }
 

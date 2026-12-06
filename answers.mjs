@@ -391,6 +391,16 @@ const SECOND = [
   // Cerebras (owner, 6 Dec 2026: one free key per provider, never several of one): OpenAI-shaped, its own free allowance.
   { name: "cerebras", key: () => process.env.CEREBRAS_API_KEY, base: "https://api.cerebras.ai/v1", model: () => process.env.CEREBRAS_MODEL, prefer: /llama-?3\.3-70b|gpt-oss-120b|qwen-3-235b/i },
   { name: "openrouter", key: () => process.env.OPENROUTER_API_KEY, base: "https://openrouter.ai/api/v1", model: () => process.env.OPENROUTER_MODEL, prefer: /:free$/i },
+  // Cloudflare Workers AI (owner, 6 Dec 2026): its OpenAI-shaped endpoint under the account
+  // (developers.cloudflare.com/workers-ai/configuration/open-ai-compatibility); it lists no models there, so the
+  // named one is asked (CLOUDFLARE_MODEL, else Llama 3.3 70B). Both the token and the account are needed.
+  {
+    name: "cloudflare",
+    key: () => (process.env.CLOUDFLARE_AI_TOKEN && process.env.CLOUDFLARE_ACCOUNT_ID ? process.env.CLOUDFLARE_AI_TOKEN : ""),
+    get base() { return `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(String(process.env.CLOUDFLARE_ACCOUNT_ID ?? "").trim())}/ai/v1`; },
+    model: () => process.env.CLOUDFLARE_MODEL || "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+    prefer: /llama-3\.3-70b/i,
+  },
 ];
 const SECOND_MODELS = new Map();
 const SECOND_SPENT = new Map();
