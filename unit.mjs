@@ -16887,6 +16887,21 @@ if (process.features?.typescript) {
   const KN = await import("./knowledge.mjs");
   const eduYears = new Function("resumeEducation", `${(src.match(/export function educationYears[\s\S]*?\n}\n/)?.[0] ?? "function educationYears() { return 'missing'; }").replace("export ", "")}; return educationYears;`)(KN.resumeEducation);
   {
+    // 6 Dec 2026 (database load): one ceiling for the whole round, split between its workers; a worker alone as before.
+    const BGs = await import("./budget.mjs");
+    const alone = BGs.limitsFrom({});
+    const round = BGs.limitsFrom({ AP_DB_LANES: "14", AP_SIDE_BY_SIDE: "6" });
+    const small = BGs.limitsFrom({ AP_DB_LANES: "2", AP_SIDE_BY_SIDE: "1" });
+    const tuned = BGs.limitsFrom({ AP_DB_LANES: "4", AP_SIDE_BY_SIDE: "1", AP_DB_TOTAL_PER_MIN: "400" });
+    check("database ceiling: the round's workers share one total; more workers, smaller parts, never more load; a floor each", [
+      [alone.share, alone.perMinute, alone.inFlight, alone.rowsPerMin],
+      [round.share, round.perMinute, round.inFlight, round.rowsPerMin],
+      [small.perMinute, small.inFlight, small.rowsPerMin],
+      tuned.perMinute,
+      round.perMinute * round.share <= 720 + BGs.FLOOR.perMinute * round.share,
+    ], [[1, 600, 6, 30000], [84, 8, 1, 1500], [360, 6, 30000], 100, true]);
+  }
+  {
     // 6 Dec 2026 (database load): the claim queue reads pages without the posting's text; the posting won takes it
     // from its claim's own answer; a page that held it already (whole rows, after a refusal) is left as it was.
     const ct = new Function(`${(src.match(/export function claimedText[\s\S]*?\n}\n/)?.[0] ?? "function claimedText() { return 'missing'; }").replace("export ", "")}; return claimedText;`)();

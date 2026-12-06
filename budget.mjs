@@ -56,7 +56,29 @@ export function limitsFrom(env = process.env) {
   const n = (k, d) => (Number(env[k]) > 0 ? Number(env[k]) : d);
   // The degraded/failed thresholds (docs/RESILIENCE.md, "Thresholds"): repository variables where set.
   const f = (k, d) => (Number(env[k]) > 0 && Number(env[k]) < 1 ? Number(env[k]) : d);
-  return { ...LIMITS, slowP95: n("AP_DB_SLOW_P95_MS", LIMITS.slowP95), stopP95: n("AP_DB_STOP_P95_MS", LIMITS.stopP95), slowErr: f("AP_DB_SLOW_ERR", LIMITS.slowErr), stopErr: f("AP_DB_STOP_ERR", LIMITS.stopErr), perMinute: n("AP_DB_PER_MIN", LIMITS.perMinute), pagePauseMs: env.AP_DB_PAGE_PAUSE_MS === "0" ? 0 : n("AP_DB_PAGE_PAUSE_MS", LIMITS.pagePauseMs), slowMs: n("AP_DB_SLOW_MS", LIMITS.slowMs), trip: n("AP_DB_TRIP", LIMITS.trip), coolMs: n("AP_DB_COOL_MS", LIMITS.coolMs), rowsPerMin: n("AP_DB_ROWS_PER_MIN", LIMITS.rowsPerMin), inFlight: n("AP_DB_IN_FLIGHT", LIMITS.inFlight) };
+  const own = { ...LIMITS, slowP95: n("AP_DB_SLOW_P95_MS", LIMITS.slowP95), stopP95: n("AP_DB_STOP_P95_MS", LIMITS.stopP95), slowErr: f("AP_DB_SLOW_ERR", LIMITS.slowErr), stopErr: f("AP_DB_STOP_ERR", LIMITS.stopErr), perMinute: n("AP_DB_PER_MIN", LIMITS.perMinute), pagePauseMs: env.AP_DB_PAGE_PAUSE_MS === "0" ? 0 : n("AP_DB_PAGE_PAUSE_MS", LIMITS.pagePauseMs), slowMs: n("AP_DB_SLOW_MS", LIMITS.slowMs), trip: n("AP_DB_TRIP", LIMITS.trip), coolMs: n("AP_DB_COOL_MS", LIMITS.coolMs), rowsPerMin: n("AP_DB_ROWS_PER_MIN", LIMITS.rowsPerMin), inFlight: n("AP_DB_IN_FLIGHT", LIMITS.inFlight) };
+  return shareOfWhole(own, env);
+}
+
+/**
+ * One ceiling for the whole round, not one per worker (6 Dec 2026: the database fell over with every limit above
+ * set per process; a round runs a worker per lane, up to fourteen lanes, each with up to six people side by side,
+ * so 600 requests a minute and six at once each came to thousands a minute and hundreds at once, and every tester
+ * added raised it). The round's workers split TOTAL between them: AP_DB_LANES (the round's lanes, apply.yml) times
+ * AP_SIDE_BY_SIDE (people at once in a lane, forusers.mjs). More testers make a round longer, never the database's
+ * load higher. Each worker keeps a floor so none stands still; a worker alone keeps its own limits.
+ */
+export const TOTAL = { perMinute: 720, inFlight: 12, rowsPerMin: 90_000 };
+export const FLOOR = { perMinute: 8, inFlight: 1, rowsPerMin: 1_500 };
+export function shareOfWhole(own, env = process.env) {
+  const k = (v) => Math.max(1, Math.floor(Number(v) || 1));
+  const share = k(env.AP_DB_LANES) * k(env.AP_SIDE_BY_SIDE);
+  if (share <= 1) return { ...own, share: 1 };
+  const total = (key, d) => (Number(env[key]) > 0 ? Number(env[key]) : d);
+  const part = (key, envKey) => Math.max(FLOOR[key], Math.min(own[key], Math.floor(total(envKey, TOTAL[key]) / share)));
+  const perMinute = part("perMinute", "AP_DB_TOTAL_PER_MIN");
+  // The bucket's burst shrinks with the part: sixty at once from each of eighty workers is thousands at once.
+  return { ...own, share, perMinute, burst: Math.max(5, Math.min(own.burst, perMinute)), inFlight: part("inFlight", "AP_DB_TOTAL_IN_FLIGHT"), rowsPerMin: part("rowsPerMin", "AP_DB_TOTAL_ROWS_PER_MIN") };
 }
 
 /** A token bucket: `take()` resolves when a request may go. */
