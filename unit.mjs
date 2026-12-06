@@ -16846,7 +16846,9 @@ if (process.features?.typescript) {
     // A Yes/No pair whose question sits beside it (Lever's custom questions) answered by the rules; Cerebras in the chain.
     /yes\/no pair "\$\{grp\.text\.slice\(0, 40\)\}" answered by the rules/.test(src) && /const ans = String\(answerQuestion\(grp\.text, profile\) \?\? lookupSaved\(grp\.text\) \?\? lastResort\(grp\.text, profile, job\)/.test(src),
     /name: "cerebras", key: \(\) => process\.env\.CEREBRAS_API_KEY/.test(fsx.readFileSync(new URL("./answers.mjs", import.meta.url), "utf8")),
-  ], ["No", false, "Yes", null, "Yes", "No", "No", "No", null, null, "No", null, "No", true, true, true, "https://linkedin.com", "N/A", "https://linkedin.com", "https://www.linkedin.com/in/someone", true, "No", null, null, true, true, true]);
+    // Oracle (6 Dec 2026): the question a long statement ends on, answered alone, never past a condition.
+    ...((f) => [f("Federal laws require that employers hire only individuals who are authorized to be lawfully employed in the United States. All offers are subject to verification. Are you legally authorized to work in the United States?"), f("If you are under 18, you will need a work permit. Do you have one?"), f("Are you authorized to work in the US?")])(new Function(`${(src.match(/export function questionAtTheEnd[\s\S]*?\n}\n/)?.[0] ?? "function questionAtTheEnd() { return 'missing'; }").replace("export ", "")}; return questionAtTheEnd;`)()),
+  ], ["No", false, "Yes", null, "Yes", "No", "No", "No", null, null, "No", null, "No", true, true, true, "https://linkedin.com", "N/A", "https://linkedin.com", "https://www.linkedin.com/in/someone", true, "No", null, null, true, true, true, "Are you legally authorized to work in the United States?", null, null]);
 }
 
 {

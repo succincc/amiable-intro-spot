@@ -4971,7 +4971,7 @@ async function oraclePills(page, form, profile, job, lookupSaved = () => null) {
       if (/^(title|prefix|salutation|suffix)\b/.test(l)) { tally.address++; continue; }
       const texts = [];
       for (const b of pills) texts.push(((await b.innerText().catch(() => "")) || "").replace(/\s+/g, " ").trim());
-      let want = answerQuestion(l, profile) ?? livesInListedState(label, profile) ?? lookupSaved(l) ?? lastResort(l, profile, job);
+      let want = answerQuestion(l, profile) ?? livesInListedState(label, profile) ?? lookupSaved(l) ?? lastResort(l, profile, job) ?? askedAtTheEnd(l, (t) => answerQuestion(t, profile) ?? lookupSaved(t) ?? lastResort(t, profile, job));
       // How much travel, offered as percentages with nothing on file: the
       // least on offer, which promises nothing the owner has not agreed to.
       if ((want === null || want === undefined || want === "") && /travel/.test(l) && texts.length > 1 && texts.every((t) => /^\d{1,3}\s*%$/.test(t))) {
@@ -5719,7 +5719,7 @@ async function oracleRepair(page, form, profile, job, onlyReport = false, lookup
         picks.push({ el: b, text: ((await b.innerText().catch(() => "")) || "").replace(/\s+/g, " ").trim() });
       }
       if (chosenAlready || !picks.length) continue;
-      const want = answerQuestion(l, profile) ?? lookupSaved(l) ?? lastResort(l, profile, job);
+      const want = answerQuestion(l, profile) ?? lookupSaved(l) ?? lastResort(l, profile, job) ?? askedAtTheEnd(l, (t) => answerQuestion(t, profile) ?? lookupSaved(t) ?? lastResort(t, profile, job));
       let chosen = want === null || want === undefined || want === "" ? null : bestOption(picks, want, l);
       // How much travel, offered as percentages with nothing on file: the
       // least on offer, which promises nothing the owner has not agreed to.
@@ -8422,6 +8422,31 @@ function defaultYesNo(label, p) {
  * user has set in the panel always wins over these.
  */
 const PRIOR_HELD_SAID = new Set();
+/**
+ * The question a long statement ends on, answered alone (6 Dec 2026, Oracle: "Federal laws require that employers hire
+ * only individuals who are authorized ... Are you legally authorized to work in the United States?" left blank). Only
+ * where the words before it set no condition on it (no "if", "unless", "except", "only if", "provided that"), and
+ * only the last sentence that is a question. `ask` answers it, or null. Exported for its checks.
+ */
+export function questionAtTheEnd(label) {
+  const t = String(label ?? "").replace(/\s+/g, " ").trim();
+  const parts = t.split(/(?<=[.!?])\s+/).filter(Boolean);
+  if (parts.length < 2) return null;
+  const last = parts[parts.length - 1];
+  if (!/\?\s*$/.test(last) || last.length < 12) return null;
+  const before = parts.slice(0, -1).join(" ").toLowerCase();
+  if (/\b(if|unless|except|only if|whenever|provided that|assuming|otherwise|in which case)\b/.test(before)) return null;
+  return last;
+}
+function askedAtTheEnd(label, ask) {
+  const q = questionAtTheEnd(label);
+  if (!q) return null;
+  const a = ask(q.toLowerCase());
+  if (a !== null && a !== undefined && a !== "") console.log(`    a statement ending on a question: answered "${q.slice(0, 50)}" alone`);
+  return a ?? null;
+}
+
+
 function lastResort(label, p, job) {
   const l = String(label ?? "");
   // 6 Dec 2026 (Greenhouse lists "are you a former <employer> employee?" left blank on every form of one employer
