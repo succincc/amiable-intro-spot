@@ -22,7 +22,7 @@ export function oneMonthOut(now = new Date()) {
   return d;
 }
 
-const ASKS_START = /\b(start date|starting date|date (you )?(can|could) start|when (can|could|would|are) you (able to )?(start|begin|join)|earliest (start|date|available|availability)|available to (start|begin)|availability (date|to (start|begin))|date available|date of availability|available start|desired start|start work(ing)? on|notice period|how (much|long)[^?]{0,30}\bnotice\b)\b/i;
+const ASKS_START = /\b(start date|starting date|date (you )?(can|could) start|when (can|could|would|are) you (able to )?(start|begin|join)|earliest (start|date|available|availability)|(the )?earliest (you|that you|you would|you could|you can) (could |can |would )?(start|begin|join)|available to (start|begin)|availability (date|to (start|begin))|date available|date of availability|available start|desired start|start work(ing)? on|notice period|how (much|long)[^?]{0,30}\bnotice\b)\b/i;
 const NOT_START = /\b(employment|job|position held|previous|prior|former|last|education|school|degree|graduat\w*|course|program|end date|start-date-(month|year)|company-name|title-\d)\b/i;
 
 /** Whether a question asks when the person could start (never a past job's or school's dates). */

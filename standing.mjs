@@ -175,6 +175,14 @@ export const STANDING = {
     max: 400,
     asks: () => false,
   },
+  // Owner, 6 Dec 2026 ("0 questions that pause an application"): a form's education block that requires a start or
+  // end month and year the resume does not state (edublock.mjs). Asked once at setup; read only by those date boxes.
+  school_dates: {
+    label: 'When did you start and finish school (your highest degree or diploma)? Month and year, for example "Sep 2006 to May 2010". Used only where a form requires those dates.',
+    kind: "text",
+    max: 80,
+    asks: () => false,
+  },
 };
 
 export const STANDING_KEYS = Object.keys(STANDING);

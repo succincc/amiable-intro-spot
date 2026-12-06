@@ -142,7 +142,7 @@ import { mustRead, notThere, readFailedLine } from "./recordread.mjs";
 import { heldFacts, confirmedBlankFacts, factStates, factStatesLine, asVerified, statementsFrom, statementAnswer, statementFor, noteWithFacts, factOfQuestion, PERSON_TOPIC, FACT_ITEM } from "./factgate.mjs";
 import { deduce, statementsWithTimes, writtenSound } from "./answerpath.mjs";
 import { historyWithExceptions } from "./history.mjs";
-import { howHeardDiscovery, accountsOn, recoveryOn } from "./standing.mjs";
+import { howHeardDiscovery, accountsOn, recoveryOn, standingOf } from "./standing.mjs";
 import { answerableBack } from "./answerback.mjs";
 import { applierAnswer, applierPick, secondCondition, whyLeft } from "./resolveall.mjs";
 const WORK_LEFT = {}; // asr/rec5: why work-status rows are left on the Answers page (counts only)
@@ -2023,6 +2023,21 @@ const readLabel = (el) => {
     for (const id of lb.split(/\s+/)) {
       const n = document.getElementById(id);
       if (n) parts.push(n.innerText);
+    }
+  }
+  // A box with no label of its own (no `for`, no wrapping label, no aria name): the title inside the nearest container
+  // that holds this box and no other. Ashby's date picker (6 Dec 2026, a beta tester's round: "pick date..." stopped
+  // 12 postings) sits in `div._fieldEntry_…` beside its question's `<label>`, with no id to point at it, so only its
+  // placeholder was read and the question was never answered.
+  if (!(el.id && document.querySelector('label[for="' + CSS.escape(el.id) + '"]')) && !el.closest("label") && !(el.getAttribute && (el.getAttribute("aria-label") || el.getAttribute("aria-labelledby")))) {
+    let a = el.parentElement;
+    for (let d = 0; a && d < 6; d++, a = a.parentElement) {
+      if (a.querySelectorAll("input:not([type=hidden]), select, textarea").length > 1) break;
+      const lab = a.querySelector("label, legend, [class*='question' i], [class*='title' i], [class*='heading' i]");
+      if (lab && !lab.contains(el)) {
+        const t = (lab.innerText || "").replace(/\s+/g, " ").trim();
+        if (t.length > 1 && t.length < 300) { parts.unshift(t); break; }
+      }
     }
   }
   // A form laid out as a table: the label is the cell before the box's own
@@ -14008,7 +14023,7 @@ async function applyToJobOnce(context, job, profile, answers) {
             const eb = await el.evaluate(blockKindInPage).catch(() => null);
             if (eb?.kind === "education") {
               eduBox = true;
-              eduWant = eduDateValue(label, educationOf(job?.tailored_resume || profile?.resume_text), eb.index);
+              eduWant = eduDateValue(label, educationOf(job?.tailored_resume || profile?.resume_text), eb.index, standingOf(profile).school_dates?.value ?? "");
               if (eduWant == null && !EDU_DATE_SAID.has(job.id)) { EDU_DATE_SAID.add(job.id); console.log("    an education date box: the record does not state that part of the date; nothing is taken from a job's dates"); }
             } else if (eb?.kind === "experience" && employmentBox(label)) {
               jobBox = true;

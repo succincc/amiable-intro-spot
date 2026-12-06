@@ -25,13 +25,7 @@ export function educationOf(resumeText) {
     if (!l) continue;
     if (HEADING.test(l)) break;
     if (/^[-•*]/.test(l)) continue;
-    const dates = [];
-    for (const m of l.matchAll(/(?:\b([A-Za-z]{3,9})\.?\s+|\b(\d{1,2})\/)?\b((?:19|20)\d{2})\b/g)) {
-      const name = String(m[1] ?? "").toLowerCase().slice(0, 3);
-      const month = MON.includes(name) ? MON.indexOf(name) + 1 : m[2] && Number(m[2]) >= 1 && Number(m[2]) <= 12 ? Number(m[2]) : null;
-      dates.push({ month, year: Number(m[3]) });
-    }
-    out.push({ line: l, dates });
+    out.push({ line: l, dates: datesIn(l) });
   }
   return out;
 }
@@ -62,15 +56,39 @@ export function eduDateBox(label) {
   return { end, part };
 }
 
-/** What a date box of education entry `index` takes ("2018", "5"), or null where the record does not state it. Pure. */
-export function eduDateValue(label, entries, index = 0) {
+/** The dates a line states, in order: [{ month, year }] ("Sep 2006 to May 2010", "05/2010", "2010"). Pure. */
+function datesIn(text) {
+  const dates = [];
+  for (const m of String(text ?? "").matchAll(/(?:\b([A-Za-z]{3,9})\.?\s+|\b(\d{1,2})\/)?\b((?:19|20)\d{2})\b/g)) {
+    const name = String(m[1] ?? "").toLowerCase().slice(0, 3);
+    const month = MON.includes(name) ? MON.indexOf(name) + 1 : m[2] && Number(m[2]) >= 1 && Number(m[2]) <= 12 ? Number(m[2]) : null;
+    dates.push({ month, year: Number(m[3]) });
+  }
+  return dates;
+}
+
+/** A date list's start and end: one date is when it ended (a graduation year); a start is stated only by two. */
+const sideOf = (dates, end) => (end ? dates[dates.length - 1] : dates.length >= 2 ? dates[0] : null) ?? null;
+
+/**
+ * What a date box of education entry `index` takes ("2018", "5"), or null where the record does not state it.
+ * `ownDates` is the member's own answer to "When did you start and finish school?" (standing.mjs school_dates, given
+ * once at setup): it fills, for the first education entry only, a part the resume's line leaves out, and only where its
+ * end year is the year the resume's line ends on (or the line states none). Pure.
+ */
+export function eduDateValue(label, entries, index = 0, ownDates = "") {
   const box = eduDateBox(label);
+  if (!box) return null;
   const e = (entries ?? [])[index];
-  if (!box || !e || !e.dates.length) return null;
-  // One date on the line is when it ended (a graduation year); a start is stated only by two.
-  const d = box.end ? e.dates[e.dates.length - 1] : e.dates.length >= 2 ? e.dates[0] : null;
-  if (!d) return null;
-  const v = box.part === "month" ? d.month : d.year;
+  const d = e?.dates?.length ? sideOf(e.dates, box.end) : null;
+  const fromResume = d ? (box.part === "month" ? d.month : d.year) : null;
+  if (fromResume != null) return String(fromResume);
+  if (index !== 0) return null;
+  const said = datesIn(ownDates);
+  const own = sideOf(said, box.end);
+  // The same school: where the resume's line states a year, the member's end year is that year.
+  if (!own || (e?.dates?.length && e.dates[e.dates.length - 1].year !== said[said.length - 1].year)) return null;
+  const v = box.part === "month" ? own.month : own.year;
   return v == null ? null : String(v);
 }
 

@@ -109,7 +109,25 @@ export const UNIVERSAL_STANDING: StandingKey[] = [
   "background_check",
   "text_messages",
   "contact_employer",
+  // Owner, 6 Dec 2026 ("0 questions that pause an application"): Greenhouse education blocks that require a start or
+  // end month and year stopped two beta testers' applications 18 times; asked once, unless the resume states them.
+  "school_dates",
 ];
+
+/**
+ * Whether the resume's first line under its Education heading states both a start and an end month and year
+ * ("Sep 2006 - May 2010", "09/2006 - 05/2010"): then the school dates are on file and never asked. Pure.
+ */
+export function schoolDatesOnResume(resumeText: unknown): boolean {
+  const lines = String(resumeText ?? "")
+    .split(/\r?\n/)
+    .map((l) => l.replace(/\s+/g, " ").trim());
+  const at = lines.findIndex((l) => /^education( and training| & training)?\s*:?$/i.test(l));
+  if (at < 0) return false;
+  const first = lines.slice(at + 1).find((l) => l && !/^[-•*]/.test(l)) ?? "";
+  const dated = first.match(/\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+(19|20)\d{2}\b|\b(0?[1-9]|1[0-2])\/(19|20)\d{2}\b/gi);
+  return (dated?.length ?? 0) >= 2;
+}
 
 export const UNIVERSAL_FOUNDATION: { ask: string; label: string }[] = [
   ...UNIVERSAL_STANDING.map((k) => ({ ask: `standing:${k}`, label: STANDING[k].label })),
@@ -250,7 +268,7 @@ export async function readFoundation(db: Db): Promise<FoundationState> {
   try {
     const { data: prof } = await db
       .from("profile")
-      .select(`date_of_birth, earliest_start, standing_answers, citizenship, willing_to_relocate, work_availability, ${SELFID_FIELDS.join(", ")}`)
+      .select(`date_of_birth, earliest_start, standing_answers, citizenship, willing_to_relocate, work_availability, resume_text, ${SELFID_FIELDS.join(", ")}`)
       .limit(1)
       .maybeSingle();
     const row = (prof ?? null) as ({ date_of_birth?: unknown; earliest_start?: unknown; standing_answers?: unknown } & Record<string, unknown>) | null;
@@ -264,6 +282,7 @@ export async function readFoundation(db: Db): Promise<FoundationState> {
     if (String(row?.["willing_to_relocate"] ?? "").trim()) onFile.add("fact:willing_to_relocate");
     const avail = row?.["work_availability"];
     if (avail && typeof avail === "object" && Object.keys(avail as object).length) onFile.add("availability:profile");
+    if (schoolDatesOnResume(row?.["resume_text"])) onFile.add("standing:school_dates");
     profileRead = row !== null;
     const { data: marks } = await db
       .from("review_marks")

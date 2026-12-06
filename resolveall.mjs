@@ -53,6 +53,7 @@ import { selfIdCategory, selfIdPrefs, SELFID, maskSelfId, declines, ownLine } fr
 import { asksAvailability, workAvailability } from "./availprofile.mjs";
 import { topicOf, fitAnswer, rangeOf, readOption, statusList, authorizedLine } from "./options.mjs";
 import { isCompound, conditionsOf, postingCountry } from "./screening.mjs";
+import { abroadAsked } from "./jobabroad.mjs";
 import { stretch } from "./knowledge.mjs";
 import { classifyApplicationRecovery } from "./activation.mjs";
 import { intelOn } from "./intel.mjs";
@@ -1215,7 +1216,10 @@ export async function resolvePass(o) {
   const workHeld = { postings: 0, onlyWork: 0, others: {} };
   // The owner (6 Dec 2026, a question about China on a member's page: "this is US based"): a parked posting plainly
   // outside the United States is set aside, never released, its questions never the member's.
-  const abroad = rec.jobs.filter((job) => !job.refusedForm && postingCountry(job.location));
+  // And one whose place says nothing of the U.S. ("Remote", none) but whose form asked the right to work, live or be
+  // sponsored in another country (jobabroad.mjs; the applier sets these aside as it meets them; this clears those
+  // already parked on a member's Questions page).
+  const abroad = rec.jobs.filter((job) => !job.refusedForm && (postingCountry(job.location) || abroadAsked(job.last_error, job.location)));
   if (abroad.length && !o.dryRun && o.db) {
     for (let i = 0; i < abroad.length; i += 50) {
       const ids = abroad.slice(i, i + 50).map((job) => job.id);

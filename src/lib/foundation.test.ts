@@ -6,6 +6,7 @@ import {
   foundationAsked,
   foundationItems,
   readFoundation,
+  schoolDatesOnResume,
   selfIdChosen,
   withUniversal,
 } from "./foundation.server";
@@ -16,6 +17,18 @@ const STANDING_ASKS = UNIVERSAL_STANDING.map((k) => `standing:${k}`);
 const SELFID_ASKS = ["selfid:gender", "selfid:race", "selfid:veteran", "selfid:disability", "selfid:orientation"];
 // Owner, 6 Dec 2026: what two beta testers' applications stopped on most, asked once at setup.
 const SETUP_ASKS = ["profile:citizenship", "availability:profile", "fact:willing_to_relocate", "statement:licences_complete"];
+
+describe("school dates on the resume (asked once otherwise)", () => {
+  it("is on file only where the first education line states a start and an end month and year", () => {
+    expect(UNIVERSAL_STANDING).toContain("school_dates");
+    expect(schoolDatesOnResume("EDUCATION\nB.A. Communications, Example University, Sep 2006 - May 2010")).toBe(true);
+    expect(schoolDatesOnResume("Education:\nB.S. Biology | 09/2006 - 05/2010")).toBe(true);
+    expect(schoolDatesOnResume("EDUCATION\nB.A. Communications, Example University, 2010")).toBe(false);
+    expect(schoolDatesOnResume("EDUCATION\nB.A. Communications, Example University")).toBe(false);
+    expect(schoolDatesOnResume("EXPERIENCE\nStore Manager, Jan 2018 - May 2022")).toBe(false);
+    expect(schoolDatesOnResume(null)).toBe(false);
+  });
+});
 
 describe("foundation (Confirm these once)", () => {
   const kept = [

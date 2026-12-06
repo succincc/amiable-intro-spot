@@ -9019,6 +9019,23 @@ if (process.features?.typescript) {
   check("resolveall: the pass releases only what every question settles, never one pressed or held, and consolidates what is left (one item, the postings it frees)",
     [r.releasedIds, patched.length, /submitted_at=is\.null/.test(patched[0] ?? "") && /send_hold=is\.null/.test(patched[0] ?? ""), r.remaining.map((e) => [e.postings, e.freesAlone])],
     [["a"], 1, true, [[2, 2]]]);
+  // Owner, 6 Dec 2026 ("I'm not applying to a job in like China"): a parked posting whose place says nothing of the U.S.
+  // but whose form asked the right to work in another country is set aside by the pass, never released or asked.
+  {
+    const abroadJobs = [job("uk", "Do you have the right to work in the UK?", { location: "Remote" }), job("nj", "Do you require sponsorship to work in Canada?", { location: "Edison, NJ" }), job("ok", "Are you willing to take a drug test?", { location: "Remote" })];
+    const sets = [];
+    const db2 = async (path, init) => {
+      if (init?.method === "PATCH") { sets.push([path, JSON.parse(init.body ?? "{}")]); return null; }
+      if (path.startsWith("profile")) return [{ id: 1, ...ctx.profile }];
+      if (path.startsWith("jobs")) return abroadJobs;
+      if (path.startsWith("experience")) return ctx.roles;
+      return [];
+    };
+    const r2 = await ra.resolvePass({ db: db2 });
+    const aside = sets.filter(([, b]) => b.skip_reason === "outside the United States");
+    check("resolveall: a parked posting whose form asks the right to work in another country, its place not the U.S., is set aside; a U.S. place's never",
+      [aside.length, /id=in\.\(uk\)/.test(aside[0]?.[0] ?? ""), (r2.releasedIds ?? []).includes("uk"), (r2.releasedIds ?? []).includes("ok")], [1, true, false, true]);
+  }
   const src = fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
   check("resolveall: the applier's one hook is the pass's own call, after the record and before the intel guard; the round's pass through answerback; no model in the pass",
     [/if \(known !== null\) return known;\n(?:\s*\/\/[^\n]*\n)+\s*\{ const s = applierAnswer\(label, p, p\?\.selfid \?\? SELF\.prefs, ROLE_ROWS, \{ answers: KNOW\.answers, search: KNOW\.search, said: HOLD\.more\.said, at: HOLD\.more\.at, posting: p \? POSTING\.get\(p\) \?\? null : null \}\); if \(s\) return s; \}\n(?:\s*\/\/[^\n]*\n)+\s*if \(intelWaits\(label, p\)\) return null;/.test(src),
@@ -12246,6 +12263,20 @@ if (process.features?.typescript) {
     E.eduDateValue("graduation year", ed, 0), E.eduDateValue("end date year", ed, 5), E.eduDateValue("end date year", E.educationOf("no education heading here 2020"), 0),
     E.eduDateBox("when can you start? start date year"), E.eduDateBox("date signed year"),
   ], [2, "2018", null, null, "2014", "5", "2012", "9", "2018", null, null, null, null]);
+  // Owner, 6 Dec 2026 ("0 questions that pause an application"): the member's own school dates, given once at setup
+  // (standing.mjs school_dates), fill a part the resume leaves out, for the first education only and only for the same
+  // school (the resume's year, where it states one, is the member's end year); never a later entry, never over the resume.
+  const own = "Sep 2014 to May 2018";
+  const ST = await import("./standing.mjs");
+  const bare = E.educationOf("EDUCATION\nB.A. Communications, Example University");
+  check("edublock: the member's own school dates fill what the resume does not state, for the same school only", [
+    E.eduDateValue("end date month end-date-month-0", ed, 0, own), E.eduDateValue("start date year start-date-year-0", ed, 0, own), E.eduDateValue("start date month", ed, 0, own),
+    E.eduDateValue("end date year", ed, 0, own), E.eduDateValue("end date month", ed, 0, "Sep 2015 to May 2019"), E.eduDateValue("start date month", ed, 1, own),
+    E.eduDateValue("end date year end-date-year-0", bare, 0, own), E.eduDateValue("start date month start-date-month-0", bare, 0, own),
+    E.eduDateValue("start date year", bare, 0, "2018"), E.eduDateValue("end date year", bare, 0, "2018"), E.eduDateValue("end date year", bare, 0, "none"),
+    E.eduDateValue("end date year", [], 0, own), E.eduDateValue("end date year", bare, 1, own),
+    ST.STANDING.school_dates?.kind, ST.STANDING_KEYS.includes("school_dates"),
+  ], ["5", "2014", "9", "2018", null, "9", "2018", "9", null, "2018", null, "2018", null, "text", true]);
   check("edublock: a school that is no university or college is read from the resume's own Education heading, never the diploma's words or a job's", [
     E.schoolOf("Person 1 Synthetic\n\nEXPERIENCE\nStore Associate, Example Retail, 2021 - present\n\nEDUCATION\nHigh School Diploma, Example High School, 2019"),
     E.schoolOf("EDUCATION\nLincoln Technical Institute | Certificate in HVAC | 2015"), E.schoolOf("EDUCATION\nHigh School Diploma, 2019"), E.schoolOf("EDUCATION\nGED, 2010"),

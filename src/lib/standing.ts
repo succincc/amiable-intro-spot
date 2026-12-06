@@ -26,7 +26,8 @@ export type StandingKey =
   | "relative_employers"
   | "relative_former_employers"
   | "unlisted_employers"
-  | "contact_employers";
+  | "contact_employers"
+  | "school_dates";
 
 export type StandingEntry = { value: string; at: string };
 export type StandingAnswers = Partial<Record<StandingKey, StandingEntry>>;
@@ -117,6 +118,13 @@ export const STANDING: Record<StandingKey, { label: string; kind: StandingKind; 
       'Where do your friends or personal or professional contacts work now, as far as you know? List the employers, or say "none" (none that you know of) or "unsure".',
     kind: "text",
     max: 400,
+  },  // The engine's key (standing.mjs, edublock.mjs): the school dates a form's education block requires, where the
+  // resume does not state them. Asked once at setup (foundation.server.ts), never typed anywhere else.
+  school_dates: {
+    label:
+      'When did you start and finish school (your highest degree or diploma)? Month and year, for example "Sep 2006 to May 2010". Used only where a form requires those dates.',
+    kind: "text",
+    max: 80,
   },
 };
 
