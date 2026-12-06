@@ -11,6 +11,21 @@ import { toJobQueueRow } from "./activation.mjs";
  * reports `ackedMembers` so scheduler delivery state is acknowledged only after
  * successful persistence.
  */
+/** A database refusal as its status and the database's own code ("400 23505", "400 PGRST204 employment_type"); no values. */
+export function refusalCode(e) {
+  const m = String(e?.message ?? e ?? "").match(/^DB (\d{3}): ([\s\S]*)$/);
+  if (!m) return "no answer";
+  let code = "";
+  let col = "";
+  try {
+    const j = JSON.parse(m[2]);
+    code = String(j?.code ?? "");
+    const msg = String(j?.message ?? "");
+    col = msg.match(/find the '([a-z_]+)' column/i)?.[1] ?? msg.match(/column (?:[a-z_]+\.)?"?([a-z_]+)"? (?:of relation [a-z_"]+ )?does not exist/i)?.[1] ?? msg.match(/violates (?:check|not-null|unique|foreign key) constraint "([a-z0-9_]+)"/i)?.[1] ?? "";
+  } catch { code = ""; }
+  return [m[1], code, col].filter(Boolean).join(" ").slice(0, 60);
+}
+
 export async function ingestUnifiedJobsToQueue({
   perMemberUnified,
   db,
@@ -25,6 +40,8 @@ export async function ingestUnifiedJobsToQueue({
     rowsInserted: 0,
     rowsDeferred: 0,
     errors: 0,
+    errorCodes: {},
+    rowCodes: {},
     ackedMembers: new Set(),
     deferredByMember: new Map(),
     byMember: {},
@@ -64,13 +81,35 @@ export async function ingestUnifiedJobsToQueue({
             body: JSON.stringify(rows.slice(i, i + 50)),
           });
           inserted += Array.isArray(got) ? got.length : 0;
-        } catch {
+        } catch (e) {
+          // 6 Dec 2026 (the first run with a Jooble key: prepared 200, inserted 0, errors 4, and no reason anywhere): the
+          // database's own code for the refusal, never a row's values, and the batch tried again a row at a time, so
+          // one row the table refuses no longer keeps the other forty-nine out of the member's queue.
           summary.errors++;
-          hadError = true;
-          // Keep failed batch in deferred queue so nothing is lost silently
-          const prevDef = summary.deferredByMember.get(memberId) ?? [];
-          summary.deferredByMember.set(memberId, [...rows.slice(i, i + 50), ...prevDef]);
-          summary.rowsDeferred += Math.min(50, rows.length - i);
+          const why = refusalCode(e);
+          summary.errorCodes[why] = (summary.errorCodes[why] ?? 0) + 1;
+          const left = [];
+          for (const row of rows.slice(i, i + 50)) {
+            try {
+              const one = await db("jobs?on_conflict=user_id,url&select=id", {
+                method: "POST",
+                headers: { ...actHeaders, Prefer: "resolution=ignore-duplicates,return=representation" },
+                body: JSON.stringify([row]),
+              });
+              inserted += Array.isArray(one) ? one.length : 0;
+            } catch (e1) {
+              const w1 = refusalCode(e1);
+              summary.rowCodes[w1] = (summary.rowCodes[w1] ?? 0) + 1;
+              left.push(row);
+            }
+          }
+          if (left.length) {
+            hadError = true;
+            // Keep the rows still refused in the deferred queue so nothing is lost silently
+            const prevDef = summary.deferredByMember.get(memberId) ?? [];
+            summary.deferredByMember.set(memberId, [...left, ...prevDef]);
+            summary.rowsDeferred += left.length;
+          }
         }
       }
     }
@@ -1100,7 +1139,7 @@ if (process.env.FEEDS_IMPORT_ONLY !== "1") {
         }
         saveSchedulerState(schedStateFile, schedResult.stateMap, Date.now(), queued.deferredByMember);
       }
-      console.log(`unified queue ingestion: members ${queued.membersProcessed}, stoppedMidRun ${queued.membersStoppedMidRun}, prepared ${queued.rowsPrepared}, inserted ${queued.rowsInserted}, deferred ${queued.rowsDeferred}, dedupDropped ${dedupDropped}, errors ${queued.errors}${APPLY ? "" : " (report only)"}`);
+      console.log(`unified queue ingestion: members ${queued.membersProcessed}, stoppedMidRun ${queued.membersStoppedMidRun}, prepared ${queued.rowsPrepared}, inserted ${queued.rowsInserted}, deferred ${queued.rowsDeferred}, dedupDropped ${dedupDropped}, errors ${queued.errors}${queued.errors ? ` (batches refused: ${JSON.stringify(queued.errorCodes)}; rows still refused one at a time: ${JSON.stringify(queued.rowCodes)})` : ""}${APPLY ? "" : " (report only)"}`);
     } catch (e) {
       tally.errors.push(`queue_ingest: ${String(e?.message ?? e).slice(0, 40)}`);
     }
