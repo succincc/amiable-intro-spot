@@ -17181,5 +17181,57 @@ if (process.features?.typescript) {
     /if \(!pressed && outcome\?\.status === "needs_help" && outcome\.help_reason === "incomplete"\) \{\s+const abroad = abroadAsked\(/.test(ap),
   ], [true, true, true]);
 }
+{
+  // Owner, 6 Dec 2026: the member's own keys first, every one, each until it is spent, then the shared keys
+  // (keychain.mjs, answers.mjs memberFirst). A mocked network: which key answered, in what order.
+  const K = await import("./keychain.mjs");
+  const A = await import("./answers.mjs");
+  const realFetch = globalThis.fetch;
+  const env = { g: process.env.GEMINI_API_KEY, q: process.env.GROQ_API_KEY };
+  const calls = [];
+  const spent = new Set(["AIzaMEMBERONEaaaaaaaaaaaaaaaaaaaaaaaaaa"]);
+  globalThis.fetch = async (url, init = {}) => {
+    const u = String(url);
+    const h = init.headers ?? {};
+    const key = h["x-goog-api-key"] ?? String(h.Authorization ?? "").replace(/^Bearer /, "");
+    if (/models\?pageSize|\/models$/.test(u)) return new Response(JSON.stringify({ models: [], data: [{ id: "llama-3.3-70b-versatile" }] }), { status: 200 });
+    calls.push(`${u.includes("generativelanguage") ? "gemini" : "groq"}:${key.slice(4, 10)}`);
+    if (spent.has(key)) return new Response("{}", { status: 429 });
+    if (u.includes("generativelanguage")) return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: "ok" }] } }] }), { status: 200 });
+    return new Response(JSON.stringify({ choices: [{ message: { content: "ok" } }] }), { status: 200 });
+  };
+  process.env.GEMINI_API_KEY = "AIzaSHAREDsssssssssssssssssssssssssssss";
+  process.env.GROQ_API_KEY = "gsk_SHAREDggggggggggggggggggggggggggggggg";
+  const mine = () => K.memberKeysFrom({ gemini: "AIzaMEMBERONEaaaaaaaaaaaaaaaaaaaaaaaaaa", more: [{ provider: "gemini", key: "AIzaMEMBERTWObbbbbbbbbbbbbbbbbbbbbbbbbb" }, { provider: "groq", key: "gsk_MEMBERgggggggggggggggggggggggggggggggg" }] });
+  const order = async () => { calls.length = 0; try { await A.geminiForTitles("hello", A.modelKey(), 20); } catch { /* counted below */ } return calls.join(" "); };
+  const out = [];
+  try {
+    K.resetKeychain(); A.resetSecond?.(); K.setMemberKeys(mine());
+    out.push(await order());
+    spent.add("AIzaMEMBERTWObbbbbbbbbbbbbbbbbbbbbbbbbb"); K.resetKeychain(); A.resetSecond?.(); K.setMemberKeys(mine());
+    out.push(await order());
+    spent.add("gsk_MEMBERgggggggggggggggggggggggggggggggg"); K.resetKeychain(); A.resetSecond?.(); K.setMemberKeys(mine());
+    out.push(await order());
+    out.push(await order());
+    K.resetKeychain();
+    out.push(await order());
+  } finally {
+    globalThis.fetch = realFetch;
+    process.env.GEMINI_API_KEY = env.g ?? ""; if (env.g === undefined) delete process.env.GEMINI_API_KEY;
+    process.env.GROQ_API_KEY = env.q ?? ""; if (env.q === undefined) delete process.env.GROQ_API_KEY;
+    K.resetKeychain(); A.resetSecond?.();
+  }
+  check("member keys: the member's own keys first, every one in their order, each until spent (and then resting), before any shared key; with none of theirs, the shared key as before", out, [
+    "gemini:MEMBER gemini:MEMBER",
+    "gemini:MEMBER gemini:MEMBER groq:MEMBER",
+    "gemini:MEMBER gemini:MEMBER groq:MEMBER gemini:SHARED",
+    "gemini:SHARED",
+    "gemini:SHARED",
+  ]);
+  check("member keys: read from the row's old columns and the sealed list, malformed and repeated ones dropped, a key named only by provider and hash", [
+    K.memberKeysFrom({ gemini: "AIzaMEMBERONEaaaaaaaaaaaaaaaaaaaaaaaaaa", groq: "bad", more: JSON.stringify([{ provider: "gemini", key: "AIzaMEMBERONEaaaaaaaaaaaaaaaaaaaaaaaaaa" }, { provider: "cloudflare", key: "c".repeat(40) }, { provider: "cloudflare", key: "c".repeat(40), account: "0123456789abcdef0123456789abcdef" }]) }).map((e) => e.provider),
+    /^gemini:[0-9a-f]{8}$/.test(K.keyId("gemini", "AIzaMEMBERONEaaaaaaaaaaaaaaaaaaaaaaaaaa")),
+  ], [["gemini", "cloudflare"], true]);
+}
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

@@ -3,7 +3,8 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 
 import { Btn, inputCls } from "@/components/mission-control/async-state";
-import { aiKeyStatus, clearAiKey, clearBackupKey, saveAiKey, saveBackupKey } from "@/lib/aikey.functions";
+import { addMyKey, aiKeyStatus, clearAiKey, clearBackupKey, listMyKeys, moveMyKey, removeMyKey, saveAiKey, saveBackupKey } from "@/lib/aikey.functions";
+import { KEY_PROVIDER_IDS, KEY_PROVIDERS, type KeyProvider } from "@/lib/keylist";
 
 /**
  * A person's own free key to the model that writes their resumes and
@@ -89,6 +90,90 @@ export function AiKey({ primaryOnly = false }: { primaryOnly?: boolean }) {
         </div>
         {backupMsg ? <div className={backupMsg.ok ? "text-success" : "text-destructive"}>{backupMsg.text}</div> : null}
       </div> : null}
+    </div>
+  );
+}
+
+/**
+ * The member's own keys, any number per provider (owner, 6 Dec 2026): asked before ApplyNow's shared keys, top to
+ * bottom, each until its allowance is spent. The page is told a key's provider, its label and its last four
+ * characters; the key itself never comes back.
+ */
+export function MyKeys() {
+  const qc = useQueryClient();
+  const list = useServerFn(listMyKeys);
+  const add = useServerFn(addMyKey);
+  const remove = useServerFn(removeMyKey);
+  const move = useServerFn(moveMyKey);
+  const q = useQuery({ queryKey: ["my-keys"], queryFn: () => list() });
+  const [provider, setProvider] = useState<KeyProvider>("gemini");
+  const [key, setKey] = useState("");
+  const [account, setAccount] = useState("");
+  const [label, setLabel] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const keys = q.data?.ok === true ? q.data.keys : [];
+  const refresh = () => { void qc.invalidateQueries({ queryKey: ["my-keys"] }); void qc.invalidateQueries({ queryKey: ["journey"] }); };
+  const act = async (f: () => Promise<{ ok: boolean; message?: string }>) => {
+    setBusy(true); setMsg(null);
+    const r = await f();
+    setBusy(false);
+    if (!r.ok) setMsg({ ok: false, text: r.message ?? "That did not work. Try again." });
+    refresh();
+    return r.ok;
+  };
+  const p = KEY_PROVIDERS[provider];
+
+  return (
+    <div className="space-y-3 text-xs">
+      <p className="text-muted-foreground">
+        Your keys are used first, top to bottom, each until its allowance runs out; then ApplyNow's shared keys. Add as many as you like, of any of these providers, more than one of the same if you have them (a free key and a paid one, say).
+      </p>
+      {q.isPending ? <div aria-busy="true" className="h-10 animate-pulse bg-muted" /> : null}
+      {q.data?.ok === false ? <p role="alert" className="text-warning">{q.data.message}</p> : null}
+      {keys.length ? (
+        <ol className="space-y-1">
+          {keys.map((k, i) => (
+            <li key={k.id} className="flex flex-wrap items-center gap-2 rounded-lg border border-border px-2 py-1">
+              <span className="font-medium">{i + 1}. {KEY_PROVIDERS[k.provider].label}</span>
+              <span className="text-muted-foreground">{k.label ? `${k.label} · ` : ""}…{k.tail}</span>
+              <span className="ml-auto flex gap-1">
+                <Btn variant="ghost" disabled={busy || i === 0} onClick={() => void act(() => move({ data: { id: k.id, dir: -1 } }))}>Up</Btn>
+                <Btn variant="ghost" disabled={busy || i === keys.length - 1} onClick={() => void act(() => move({ data: { id: k.id, dir: 1 } }))}>Down</Btn>
+                <Btn variant="danger" disabled={busy} onClick={() => void act(() => remove({ data: { id: k.id } }))}>Remove</Btn>
+              </span>
+            </li>
+          ))}
+        </ol>
+      ) : q.data?.ok === true ? <p className="text-muted-foreground">No keys of your own in this list yet.</p> : null}
+      <div className="space-y-2 border-t border-border pt-3">
+        <label className="block space-y-1">
+          <span className="text-muted-foreground">Provider</span>
+          <select className={inputCls} value={provider} onChange={(e) => setProvider(e.target.value as KeyProvider)}>
+            {KEY_PROVIDER_IDS.map((id) => <option key={id} value={id}>{KEY_PROVIDERS[id].label}</option>)}
+          </select>
+        </label>
+        <p className="text-muted-foreground">Make a key at {p.where}, copy it whole, and paste it here.</p>
+        <label className="block space-y-1">
+          <span className="text-muted-foreground">Key</span>
+          <input className={inputCls} type="password" autoComplete="off" value={key} onChange={(e) => setKey(e.target.value)} />
+        </label>
+        {p.needsAccount ? (
+          <label className="block space-y-1">
+            <span className="text-muted-foreground">Account ID (32 characters, on the Workers AI page)</span>
+            <input className={inputCls} autoComplete="off" value={account} onChange={(e) => setAccount(e.target.value)} />
+          </label>
+        ) : null}
+        <label className="block space-y-1">
+          <span className="text-muted-foreground">Name (optional, e.g. "free" or "paid")</span>
+          <input className={inputCls} autoComplete="off" maxLength={40} value={label} onChange={(e) => setLabel(e.target.value)} />
+        </label>
+        <Btn variant="primary" disabled={busy || !key.trim() || (p.needsAccount && !account.trim())} onClick={async () => {
+          const ok = await act(() => add({ data: { provider, key, ...(p.needsAccount ? { account } : {}), ...(label.trim() ? { label } : {}) } }));
+          if (ok) { setKey(""); setAccount(""); setLabel(""); setMsg({ ok: true, text: "Saved. It is used from your next round, before the shared keys." }); }
+        }}>{busy ? "Checking…" : "Add key"}</Btn>
+        {msg ? <div className={msg.ok ? "text-success" : "text-destructive"}>{msg.text}</div> : null}
+      </div>
     </div>
   );
 }

@@ -31,6 +31,7 @@ import { fenced, asInformation, ordersIn, soundAnswer, FENCE_RULE } from "./untr
 import "./quiet.mjs";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { recordOutcome, available, outOfService, withinShare, spend, cacheKey, cached, remember, isOwn } from "./provision.mjs";
+import { memberKeys, hasMemberKeys, restKey } from "./keychain.mjs"; // owner, 6 Dec 2026: the member's own keys before the shared ones
 import { pace } from "./modelpace.mjs"; // apx/perf: each person's part of a shared model's minute (MODEL_PACE=1; off unless set)
 import { deidentify, reidentify, personalFacts, sensitiveQuestion, promptQuestion, leftoverPlaceholder, PLACEHOLDER_RULE } from "./deident.mjs";
 import { guardOf } from "./airouter.mjs";
@@ -382,7 +383,8 @@ if (!process.env.GEMINI_API_KEY && process.env.LOCAL_AI_URL) process.env.GEMINI_
 export const localOnly = () => Boolean(process.env.LOCAL_AI_URL) && (process.env.GEMINI_API_KEY === "local" || process.env.LOCAL_AI_FIRST === "1");
 /** The key callers hand to this module: Gemini's, or a stand-in where only a local model is set. */
 export function modelKey() {
-  return process.env.GEMINI_API_KEY || (process.env.LOCAL_AI_URL ? "local" : "");
+  // "member": no shared Gemini key here, and the member has keys of their own (keychain.mjs), asked first.
+  return process.env.GEMINI_API_KEY || (process.env.LOCAL_AI_URL ? "local" : "") || (hasMemberKeys() ? "member" : "");
 }
 
 const SECOND = [
@@ -432,13 +434,13 @@ export function rankSecondModels(ids = [], prefer = /./) {
 }
 
 /** Which of a provider's models to ask, in order: the one named first, then the ones it offers now. */
-async function secondModels(p) {
+async function secondModels(p, key = p.key(), base = p.base) {
   if (SECOND_MODELS.has(p.name)) return SECOND_MODELS.get(p.name);
   const named = p.model();
   let offered = [];
   try {
     note("list", p.name === "the local model" ? "local" : "second");
-    const res = await fetch(`${p.base}/models`, { headers: { Authorization: `Bearer ${p.key()}` }, signal: AbortSignal.timeout(15_000) });
+    const res = await fetch(`${base}/models`, { headers: { Authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(15_000) });
     const ids = ((await res.json())?.data ?? []).map((m) => String(m.id ?? "")).filter(Boolean);
     // OpenRouter lists paid models beside free ones; only a free one is ever chosen there.
     offered = rankSecondModels(p.name === "openrouter" ? ids.filter((id) => /:free$/i.test(id)) : ids, p.prefer);
@@ -457,28 +459,43 @@ export function replyText(content) {
 
 /** Whether a second free model is there to ask at all. */
 export function hasSecondModel() {
-  return SECOND.some((p) => p.key());
+  return SECOND.some((p) => p.key() || (p.name !== "the local model" && hasMemberKeys(p.name)));
 }
 
-async function secondOpinion(prompt, maxTokens, temperature) {
-  for (const p of SECOND) {
-    if (!p.key()) continue;
-    if (Date.now() - (SECOND_SPENT.get(p.name) ?? 0) < 60_000) continue;
-    // provision.mjs: not while revoked or cooling down, and a shared key only within the person's share.
+/** The keys one provider is asked with in a scope: the member's own (each not resting), or the shared one. */
+function keysOf(p, scope) {
+  if (scope === "member") {
+    if (p.name === "the local model") return [];
+    return memberKeys(p.name).map((e) => ({
+      id: e.id,
+      key: e.key,
+      own: true,
+      base: p.name === "cloudflare" ? `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(String(e.account ?? ""))}/ai/v1` : p.base,
+    }));
+  }
+  return p.key() ? [{ id: p.name, key: p.key(), own: isOwn(p.name === "the local model" ? "local" : p.name), base: p.base }] : [];
+}
+
+async function secondOpinion(prompt, maxTokens, temperature, scope = "shared") {
+  for (const p of SECOND) for (const k of keysOf(p, scope)) {
+    const member = scope === "member";
+    if (Date.now() - (SECOND_SPENT.get(k.id) ?? 0) < 60_000) continue;
+    // provision.mjs: a shared key not while revoked or cooling down, and only within the person's share; a member's
+    // own key is theirs alone (keychain.mjs rests it when spent).
     const pid = p.name === "the local model" ? "local" : p.name;
-    if (!available(pid) || !withinShare(pid)) continue;
-    const models = await secondModels(p);
+    if (!member && (!available(pid) || !withinShare(pid))) continue;
+    const models = await secondModels(p, k.key, k.base);
     let refused = 0;
     let longestWaitS = 0;
     for (const model of models) {
-      const tag = `${p.name} ${model}`;
+      const tag = `${k.id} ${model}`;
       if (Date.now() < (SECOND_MODEL_SPENT.get(tag) ?? 0)) { refused++; continue; }
       try {
-        await pace(pid, { own: isOwn(pid) });
+        await pace(pid, { own: member || k.own });
         note("request", p.name === "the local model" ? "local" : "second");
-        const res = await fetch(`${p.base}/chat/completions`, {
+        const res = await fetch(`${k.base}/chat/completions`, {
           method: "POST",
-          headers: { Authorization: `Bearer ${p.key()}`, "Content-Type": "application/json" },
+          headers: { Authorization: `Bearer ${k.key}`, "Content-Type": "application/json" },
           body: JSON.stringify({ model, messages: [{ role: "user", content: prompt }], max_tokens: maxTokens, temperature }),
           signal: AbortSignal.timeout(90_000),
         }).catch((e) => { recordOutcome(pid, "timeout"); throw e; });
@@ -491,7 +508,9 @@ async function secondOpinion(prompt, maxTokens, temperature) {
           refused++;
           continue;
         }
-        recordOutcome(pid, res.status, { retryAfterS: Number(res.headers?.get?.("retry-after")) || 0 });
+        if (!member) recordOutcome(pid, res.status, { retryAfterS: Number(res.headers?.get?.("retry-after")) || 0 });
+        // A member's key refused outright (revoked, wrong): rests a day; the next of theirs, then the shared, answer.
+        if (member && (res.status === 401 || res.status === 403)) { restKey(k.id, 24 * 3600); break; }
         if (!res.ok) {
           note(TRANSIENT.has(res.status) ? "busy" : "failed", "second");
           // A model retired, renamed or not for chat is not asked again this run; a busy one in a minute.
@@ -499,10 +518,10 @@ async function secondOpinion(prompt, maxTokens, temperature) {
           continue;
         }
         note("ok", "second");
-        spend(pid);
+        if (!member) spend(pid);
         const text = replyText((await res.json())?.choices?.[0]?.message?.content);
         if (!text) continue;
-        if (!SECOND_SAID.has(p.name)) { SECOND_SAID.add(p.name); console.warn(localOnly() ? `[answers] ${p.name} is answering.` : `[answers] Gemini has no free allowance left for now; ${p.name} is answering instead.`); }
+        if (!SECOND_SAID.has(k.id)) { SECOND_SAID.add(k.id); console.warn(member ? `[answers] the member's own ${p.name} key is answering.` : localOnly() ? `[answers] ${p.name} is answering.` : `[answers] Gemini has no free allowance left for now; ${p.name} is answering instead.`); }
         if (refused && !SECOND_SAID.has(tag)) { SECOND_SAID.add(tag); console.warn(`[answers] ${p.name}: ${refused} model(s) at their free limit; ${model} answered.`); }
         return text;
       } catch {
@@ -510,13 +529,34 @@ async function secondOpinion(prompt, maxTokens, temperature) {
         /* this one did not answer; the next is asked */
       }
     }
-    // Every model of this provider at its limit: the provider rests as long as the shortest of them asked, at least a minute.
+    // Every model on this key at its limit: a shared provider rests as long as the shortest of them asked, at least a
+    // minute; a member's own key rests as long as its provider asked, and the next key is asked.
     if (models.length && refused >= models.length) {
-      recordOutcome(pid, 429, { retryAfterS: Math.min(longestWaitS, 3600) });
-      SECOND_SPENT.set(p.name, Date.now());
+      if (member) restKey(k.id, Math.max(60, longestWaitS));
+      else recordOutcome(pid, 429, { retryAfterS: Math.min(longestWaitS, 3600) });
+      SECOND_SPENT.set(k.id, Date.now());
     }
   }
   return null;
+}
+
+/**
+ * The member's own keys, every one, before any shared key (keychain.mjs; owner, 6 Dec 2026): their Gemini keys in
+ * their order, then their keys of the other providers. A key spent or refused rests and the next is asked. Null where
+ * the member has none, or none answered: the shared keys then, as before.
+ */
+async function memberFirst(prompt, maxTokens, temperature) {
+  if (!hasMemberKeys()) return null;
+  for (const k of memberKeys("gemini")) {
+    try {
+      await pace("gemini", { own: true });
+      return await geminiOnly(prompt, k.key, maxTokens, 0, temperature, 0);
+    } catch (e) {
+      const why = String(e?.message ?? e);
+      restKey(k.id, /RATE_LIMIT|\b429\b/.test(why) ? 3600 : /HTTP 40[13]\b|API key not valid|PERMISSION_DENIED/i.test(why) ? 24 * 3600 : 120);
+    }
+  }
+  return await secondOpinion(prompt, maxTokens, temperature, "member");
 }
 const SECOND_SAID = new Set();
 /** For tests: the second providers' model lists and rests, as at the start of a run. */
@@ -597,6 +637,17 @@ async function gemini(prompt, apiKey, maxTokens = 600, attempt = 0, temperature 
 }
 
 async function geminiRouted(prompt, apiKey, maxTokens = 600, attempt = 0, temperature = 0.6, hops = 0) {
+  // The member's own keys first, every one (keychain.mjs), then the shared ones below, as before.
+  {
+    const mine = await memberFirst(prompt, maxTokens, temperature);
+    if (mine !== null) return mine;
+  }
+  // No shared Gemini key here, only the member's (all spent above): the shared second providers, if any.
+  if (apiKey === "member") {
+    const other = await secondOpinion(prompt, maxTokens, temperature);
+    if (other === null) throw new Error("RATE_LIMIT");
+    return other;
+  }
   // The machine's own model first, where that is what has been asked for;
   // only if it gives nothing is anything outside asked, and only with a key.
   if (localOnly()) {

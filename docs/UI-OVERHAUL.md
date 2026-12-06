@@ -248,6 +248,19 @@ Advanced).
 | "Remove my key" | `clearAiKey()` | Shown only when `set` |
 | The four numbered instructions and the link to aistudio.google.com/apikey | Static text, as today | |
 
+**4d. My keys** (owner, 6 Dec 2026: the member's own keys, any number per
+provider, used before ApplyNow's shared keys, top to bottom, each until its
+allowance is spent). `<MyKeys />` (`ai-key.tsx`), in Advanced Settings under
+`<AiKey />`. The page is told a key's provider, its label and its last four
+characters, never the key (`@/lib/keylist`).
+
+| Control | Backend | States |
+|---|---|---|
+| The list, in the order the keys are asked | `listMyKeys()` (`@/lib/aikey.functions`) → `{ ok: true, keys: [{ id, provider, label, tail, added }] }` or `{ ok: false, message }`. Query key `["my-keys"]` | loading: skeleton; empty: "No keys of your own in this list yet." |
+| Up / Down beside each | `moveMyKey({ id, dir })` | Up disabled on the first, Down on the last; invalidate `["my-keys"]`, `["journey"]` |
+| Remove beside each | `removeMyKey({ id })` | invalidate `["my-keys"]`, `["journey"]` |
+| Provider, key (password field), account ID (Cloudflare only), name + "Add key" | `addMyKey({ provider, key, account?, label? })` → `{ ok }` or `{ ok: false, message }` (the shape checked, then the provider asked for its model list, which spends nothing) | busy: "Checking…"; then "Saved…" or the message |
+
 ### START
 
 A card below the four steps.

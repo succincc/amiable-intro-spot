@@ -116,7 +116,7 @@ export async function openOrNull(
 /** Every column holding a secret this panel seals, as table -> columns. */
 export const SEALED_COLUMNS: Record<string, string[]> = {
   google_tokens: ["refresh_token", "access_token"],
-  user_keys: ["gemini_key", "groq_key"],
+  user_keys: ["gemini_key", "groq_key", "more_keys"],
   call_keys: ["voice_key", "phone_token"],
   site_accounts: ["password", "session_state"],
   external_account_connections: ["access_token", "refresh_token"],

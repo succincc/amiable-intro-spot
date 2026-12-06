@@ -1,4 +1,4 @@
-import { AiKey } from "@/components/mission-control/ai-key";
+import { AiKey, MyKeys } from "@/components/mission-control/ai-key";
 import { accountsOn, recoveryOn, withAccountsChoice, withOptOut, RECOVERY_OPT_OUT } from "@/lib/standing";
 import { IntroAgain } from "@/components/onboarding/intro-again";
 import { TownField } from "@/components/mission-control/town-field";
@@ -186,6 +186,10 @@ export function SettingsControls({ advanced = false, isOwner = false, gmailBanne
               Not needed. ApplyNow uses its shared free allowance for everyone; a key of your own only adds to your own allowance.
             </p>
             <AiKey />
+          </div>
+          <div className="space-y-2">
+            <h3 className="text-sm font-medium">My keys (used before the shared ones)</h3>
+            <MyKeys />
           </div>
           <VisibilityCard />
         </div>
