@@ -287,7 +287,7 @@ export function noLine(lines = [], prefer = NO_LINE) {
  * roles: the work history rows; lines: the form's options ([] for a text box).
  * { answer, why, rule } where it answers. Pure.
  */
-export function ownerRuleAnswer(question, { profile = {}, roles = [], company = "", lines = [], posting = null } = {}) {
+export function ownerRuleAnswer(question, { profile = {}, roles = [], company = "", lines = [], posting = null, applier = false } = {}) {
   const co = String(company || profile?.posting_company || "");
   // The owner's rules (5 Dec 2026): never opt out of AI review ("No"); every consent "Yes". A member's own answer
   // still wins: a standing No to AI screening, interview recording or other roles is theirs (those three, and the
@@ -375,7 +375,7 @@ export function ownerRuleAnswer(question, { profile = {}, roles = [], company = 
   // Everyday questions a member never needs to be asked (everyday.mjs, 6 Dec 2026).
   // Never allowed to break a pass or a round: a rule that throws says nothing.
   let every = null;
-  try { every = everydayAnswer(question, { profile, roles, lines, posting }); } catch { every = null; }
+  try { every = everydayAnswer(question, { profile, roles, lines, posting, applier }); } catch { every = null; }
   if (every) return every;
   return null;
 }

@@ -8641,7 +8641,7 @@ function lastResort(label, p, job) {
   // panel's resolver: prior employment No unless the employer is on the record, relatives No, a start date one month
   // out. The person's own answer still wins (each rule steps aside for it).
   {
-    const own = ownerRuleAnswer(l, { profile: p ?? {}, roles: ROLE_ROWS, company: job?.company ?? p?.posting_company ?? "", posting: job ?? null });
+    const own = ownerRuleAnswer(l, { profile: p ?? {}, roles: ROLE_ROWS, company: job?.company ?? p?.posting_company ?? "", posting: job ?? null, applier: true });
     if (own?.answer) {
       used(`answered by the owner's rule (${own.rule})`);
       return own.answer;
@@ -12499,7 +12499,7 @@ function previousWorker(profile, label = "") {
   // whose own words do not read is asked as the question Workday puts there, of this employer.
   const company = String(profile?.posting_company ?? "").trim();
   const asked = /\b(work|employ|previous)/i.test(String(label ?? "")) ? String(label) : company ? `Have you previously worked for ${company}?` : "";
-  return asked ? ownerRuleAnswer(asked, { profile: p, roles: ROLE_ROWS, company, lines: [] })?.answer ?? wide : wide;
+  return asked ? ownerRuleAnswer(asked, { profile: p, roles: ROLE_ROWS, company, lines: [], applier: true })?.answer ?? wide : wide;
 }
 
 /**

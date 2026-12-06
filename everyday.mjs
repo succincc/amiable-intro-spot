@@ -178,13 +178,18 @@ const SCORE = /\b(gpa|grade point average|sat|act|gre|gmat|lsat|mcat)\b/;
  * The answer to an everyday question, or null where it is the member's. q0: the question; lines: the form's options
  * ([] for a box); profile, roles, posting as the owner's rules take them. { answer, rule, why }.
  */
-export function everydayAnswer(q0, { profile = {}, roles = [], lines = [], posting = null, now = new Date() } = {}) {
+export function everydayAnswer(q0, { profile = {}, roles = [], lines = [], posting = null, now = new Date(), applier = false } = {}) {
   const q = norm(String(q0 ?? "").replace(/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi, " ").replace(/\btype here\.*/gi, " ").replace(/\bquestion_\d+\b/gi, " "));
   if (!q) return null;
   lines = (lines ?? []).filter((l) => plain(l) && !/^(select|choose|please select|--)/i.test(plain(l)));
+  // The applier asks its last resort without the form's lines (apply.mjs lastResort): there only what is typed into a
+  // box (a figure, a link, a name, an address part) is given. A yes or a no, a work status or a line of a list is the
+  // applier's own list rules', which see the lines (6 Dec 2026: a bare "No" for Workday's sponsorship list, given
+  // here, left the list unchosen and the form refused).
+  const textOnly = applier && !lines.length;
 
   // Work status (sponsorship, the right to work, the I-9) from the member's own two facts.
-  if (SPONSOR.test(q) || AUTH.test(q) || I9.test(q) || /\b(citizen|citizenship|green card|permanent resident)\b/.test(q)) {
+  if (!textOnly && (SPONSOR.test(q) || AUTH.test(q) || I9.test(q) || /\b(citizen|citizenship|green card|permanent resident)\b/.test(q))) {
     // Several conditions in one ("under 18 and authorized to work", "authorized and available weekends"): never
     // settled by the work status alone. Sponsorship now and later, said together, is one condition.
     let compound = false;
@@ -197,7 +202,7 @@ export function everydayAnswer(q0, { profile = {}, roles = [], lines = [], posti
   }
 
   // "Desired pay rate type", "pay type": as the posting pays.
-  if (/\b(pay|compensation|wage) (rate )?type\b|\bhourly or salar\w*\b|\bsalar\w* or hourly\b/.test(q)) {
+  if (!textOnly && /\b(pay|compensation|wage) (rate )?type\b|\bhourly or salar\w*\b|\bsalar\w* or hourly\b/.test(q)) {
     const t = payType(posting);
     if (!lines.length) return { answer: t === "hourly" ? "Hourly" : "Salary", rule: "everyday", why: "as the posting pays" };
     const l = lines.find((x) => (t === "hourly" ? /\bhour/i : /\b(salar|annual|yearly|exempt)/i).test(plain(x)));
@@ -248,7 +253,7 @@ export function everydayAnswer(q0, { profile = {}, roles = [], lines = [], posti
   }
   // "Your primary residence must be in one of the following states: NJ, NY, PA. Do you meet this requirement?": Yes
   // where the member's own state is among those named; otherwise theirs.
-  if (/\b(residence|reside|live|located)\b/.test(q) && /\b(following|these|listed|one of)\b/.test(q) && /\b(meet|do you|are you|can you|requirement)\b/.test(q)) {
+  if (!textOnly && /\b(residence|reside|live|located)\b/.test(q) && /\b(following|these|listed|one of)\b/.test(q) && /\b(meet|do you|are you|can you|requirement)\b/.test(q)) {
     const st = String(profile?.home_state ?? profile?.state ?? profile?.province_state ?? "").trim().toLowerCase();
     const full = STATES[st] ?? null;
     const raw = String(q0 ?? "");
@@ -259,7 +264,7 @@ export function everydayAnswer(q0, { profile = {}, roles = [], lines = [], posti
     return null;
   }
   // "I currently reside in the United States."
-  if (/^(i|do you) (currently )?(reside|live) in the (united states|us|u s|usa)\b/.test(q) && US.test(norm(profile?.country ?? ""))) {
+  if (!textOnly && /^(i|do you) (currently )?(reside|live) in the (united states|us|u s|usa)\b/.test(q) && US.test(norm(profile?.country ?? ""))) {
     const a = lines.length ? YES_LINE(lines) : "Yes";
     return a ? { answer: a, rule: "everyday", why: "the member's own address on the profile" } : null;
   }
@@ -283,7 +288,7 @@ export function everydayAnswer(q0, { profile = {}, roles = [], lines = [], posti
   }
 
   // "Does your salary fall within our estimated range?" The owner's rule: the middle of the posting's range.
-  if (/\b(salary|pay|compensation)\b[^?]{0,40}\b(fall|within|in line with|align|match)\b[^?]{0,30}\brange\b/.test(q) && /^(does|is|are|do|will|would|can)\b/.test(q)) {
+  if (!textOnly && /\b(salary|pay|compensation)\b[^?]{0,40}\b(fall|within|in line with|align|match)\b[^?]{0,30}\brange\b/.test(q) && /^(does|is|are|do|will|would|can)\b/.test(q)) {
     const a = pickYN(lines, true);
     return a ? { answer: a, rule: "everyday", why: "the owner's rule (6 Dec 2026): salary is the middle of the posting's range, so within it" } : null;
   }
@@ -291,7 +296,7 @@ export function everydayAnswer(q0, { profile = {}, roles = [], lines = [], posti
   // Full or part time is the member's availability (availprofile.mjs, asked once), never read off the posting.
 
   // "If not selected, would you like to be considered for other roles?": Yes, unless the member said no.
-  if (/\b(other|future|additional|similar)\s+(roles|positions|opportunities|openings|jobs)\b/.test(q) && /\b(consider\w*|interested|open|like)\b/.test(q) && /^(if|would|are|do|can|may)\b/.test(q)) {
+  if (!textOnly && /\b(other|future|additional|similar)\s+(roles|positions|opportunities|openings|jobs)\b/.test(q) && /\b(consider\w*|interested|open|like)\b/.test(q) && /^(if|would|are|do|can|may)\b/.test(q)) {
     const own = String(profile?.standing_answers?.future_roles ?? "").trim();
     if (/^(no|n|false)$/i.test(own)) return null;
     const a = pickYN(lines, true);
@@ -340,7 +345,7 @@ export function everydayAnswer(q0, { profile = {}, roles = [], lines = [], posti
   }
 
   // A restrictive agreement stated as "I have a non-compete ...": the member's statement on file.
-  if (/\b(non ?compete|non ?solicit\w*|restrictive covenant|restrictive agreement)\b/.test(q) && falsy(profile?.statements?.restrictive_agreement) && !/\b(agree to|willing to sign|will you sign)\b/.test(q)) {
+  if (!textOnly && /\b(non ?compete|non ?solicit\w*|restrictive covenant|restrictive agreement)\b/.test(q) && falsy(profile?.statements?.restrictive_agreement) && !/\b(agree to|willing to sign|will you sign)\b/.test(q)) {
     const a = lines.length ? (NO_LINE(lines) ?? lines.find((x) => /\b(do not|don'?t|no)\b/i.test(plain(x))) ?? null) : "No";
     return a ? { answer: a, rule: "everyday", why: "the member's own statement: no restrictive agreement" } : null;
   }
@@ -348,7 +353,7 @@ export function everydayAnswer(q0, { profile = {}, roles = [], lines = [], posti
   // The follow-up of a family, government or prior-employment question the owner's rules answer No ("if you answered
   // yes, please list the government entity", "please confirm whether the government official mentioned above ..."):
   // nothing to give.
-  if ((/^if (you answered |you selected |your answer (is|was) )?(yes|so)\b/.test(q) || /\b(mentioned|identified|named|listed) above\b/.test(q))
+  if (!textOnly && (/^if (you answered |you selected |your answer (is|was) )?(yes|so)\b/.test(q) || /\b(mentioned|identified|named|listed) above\b/.test(q))
       && /\b(government|official|relative|family|related|relationship|employed|employee|worked|conflict|interest)\b/.test(q)) {
     if (lines.length) { const l = NO_LINE(lines) ?? NA_LINE(lines); return l ? { answer: l, rule: "everyday", why: "the question it follows is answered No by the owner's rules, so nothing to give" } : null; }
     return { answer: "N/A", rule: "everyday", why: "the question it follows is answered No by the owner's rules, so nothing to give" };
