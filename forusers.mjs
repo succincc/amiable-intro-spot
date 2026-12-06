@@ -49,12 +49,15 @@ const DBUSE = new URL("./dbuse.mjs", import.meta.url).href;
 // fc-resilience: every job runs under the database guard (budget.mjs), its
 // numbers kept in one folder for the round's line, its retries in one file.
 const BUDGET = new URL("./budget.mjs", import.meta.url).href;
+// The save gate (savegate.mjs, owner 6 Dec 2026): nothing abroad, and no employment type the member did not choose, is
+// saved to the queue by any discovery script.
+const SAVEGATE = new URL("./savegate.mjs", import.meta.url).href;
 const RUN_DIR = process.env.FORUSERS_IMPORT_ONLY === "1" ? "" : fs.mkdtempSync(`${process.env.RUNNER_TEMP || "/tmp"}/forusers-`);
 const GUARD_ENV = RUN_DIR ? { AP_DB_GUARD: process.env.AP_DB_GUARD ?? "1", AP_DB_LEDGER: `${RUN_DIR}/db`, AP_RETRY_LEDGER: process.env.AP_RETRY_LEDGER || `${RUN_DIR}/retries` } : {};
 /** Node's arguments for a job: the nets, the guard, the request count, the session, the script. */
 // fc/dbeff and fc-resilience composed: the guard wraps fetch first (fence, read-only, breaker, pacing), dbuse.mjs
 // counts and caps what passes it, session.mjs (outermost) answers the script's sign-in from the round's session.
-const NODE_ARGS = (script, args) => ["--import", QUIET, ...(GUARD_ENV.AP_DB_GUARD === "1" ? ["--import", BUDGET] : []), "--import", DBUSE, "--import", SESSION_MOD, script, ...args];
+const NODE_ARGS = (script, args) => ["--import", QUIET, ...(GUARD_ENV.AP_DB_GUARD === "1" ? ["--import", BUDGET] : []), "--import", DBUSE, "--import", SAVEGATE, "--import", SESSION_MOD, script, ...args];
 /**
  * The round's end (fc-resilience): its database numbers in one line, and a
  * round whose writes could not be persisted, or that found the database

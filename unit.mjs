@@ -9702,7 +9702,7 @@ if (process.features?.typescript) {
   check("dbeff: a handed session with under ten minutes left is not used: the script signs in itself", [short.access_token, made], ["own-1", ["password"]]);
   const src = (await import("node:fs")).readFileSync(new URL("./forusers.mjs", import.meta.url), "utf8");
   check("dbeff: forusers starts every script with the session preload and hands it the session without the refresh token",
-    [(src.match(/"--import", QUIET, \.\.\.\(GUARD_ENV\.AP_DB_GUARD === "1" \? \["--import", BUDGET\] : \[\]\), "--import", DBUSE, "--import", SESSION_MOD, script/g) ?? []).length + (src.match(/NODE_ARGS\(script, args\)/g) ?? []).length - 1, /env\.AP_SESSION = JSON\.stringify\(handoffOf\(s\)\)/.test(src), /secret\(j\.access_token, j\.refresh_token\)/.test(src)],
+    [(src.match(/"--import", QUIET, \.\.\.\(GUARD_ENV\.AP_DB_GUARD === "1" \? \["--import", BUDGET\] : \[\]\), "--import", DBUSE, "--import", SAVEGATE, "--import", SESSION_MOD, script/g) ?? []).length + (src.match(/NODE_ARGS\(script, args\)/g) ?? []).length - 1, /env\.AP_SESSION = JSON\.stringify\(handoffOf\(s\)\)/.test(src), /secret\(j\.access_token, j\.refresh_token\)/.test(src)],
     [2, true, true]);
 }
 {
@@ -10282,7 +10282,7 @@ if (process.features?.typescript) {
     const ap = fsx.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
     const mail = fsx.readFileSync(new URL("./.github/workflows/mail.yml", import.meta.url), "utf8");
     check("resilience: wiring (forusers guard and round verdict, the applier's suspend and claim gate, mail never green on a failed reading)",
-      [/\["--import", QUIET, \.\.\.\(GUARD_ENV\.AP_DB_GUARD === "1" \? \["--import", BUDGET\] : \[\]\), "--import", DBUSE, "--import", SESSION_MOD, script, \.\.\.args\]/.test(fu) && (fu.match(/NODE_ARGS\(script, args\)/g) ?? []).length === 2, (fu.match(/await exitFlushed\(roundEnd\(/g) ?? []).length === 2, /process\.exit\(SUSPENDED_EXIT\)/.test(fu),
+      [/\["--import", QUIET, \.\.\.\(GUARD_ENV\.AP_DB_GUARD === "1" \? \["--import", BUDGET\] : \[\]\), "--import", DBUSE, "--import", SAVEGATE, "--import", SESSION_MOD, script, \.\.\.args\]/.test(fu) && (fu.match(/NODE_ARGS\(script, args\)/g) ?? []).length === 2, (fu.match(/await exitFlushed\(roundEnd\(/g) ?? []).length === 2, /process\.exit\(SUSPENDED_EXIT\)/.test(fu),
         /await claimGate\(/.test(ap), /process\.exit\(SUSPENDED_EXIT\);\n\}\);/.test(ap), /jq -e '\(\.ok == true\)/.test(mail)],
       [true, true, true, true, true, true]);
   }
@@ -17150,6 +17150,36 @@ if (process.features?.typescript) {
     Ap("please select all licenses and certifications you currently hold.", ["CPA", "PMP", "SHRM-CP", "None of the above"]),
     Ap("agreement to arbitrate question_123 agreement to arbitrate"), Ap("so we can pronounce it correctly, what is the phonetic spelling of your name?", []),
   ], ["90000", "USD", "USD", "105000", "$90,000 - $120,000 per year", "08817", "Edison", "I agree", "Yes", "Yes", "Yes", null, "None of the above", null, "Pat Example"]);
+}
+{
+  // Owner, 6 Dec 2026: "during discovery, we should only hold and queue those" and "I'm not applying to a job in like
+  // China". The save gate (every discovery script, through forusers.mjs) and the form's own word at applying.
+  process.env.SAVEGATE_IMPORT_ONLY = "1";
+  const SG = await import("./savegate.mjs");
+  const JA = await import("./jobabroad.mjs");
+  const rows = [{ title: "Sales Manager", location: "Edison, NJ" }, { title: "Sales Manager", location: "Shanghai, China" }, { title: "Part-Time Sales Associate", location: "Edison, NJ" },
+    { title: "Store Manager", location: "London, United Kingdom" }, { title: "Store Manager", location: "Paris, TX" }, { title: "Manager", location: "Remote" }, { title: "Manager", location: "Toronto, ON, Canada" },
+    { title: "Manager", location: "New Mexico" }, { title: "Cashier", location: "Trenton, NJ", employment_type: "Part-time" }];
+  const full = SG.gateRows(rows, { employment_types: ["full_time"], employment_unknown: true });
+  const none = SG.gateRows(rows, null);
+  const base = "https://x.supabase.co";
+  check("save gate: nothing abroad and no type the member did not choose is saved; a U.S. town named like a country stays; without settings only abroad is tested; only a save of rows is read", [
+    full.dropped, full.keep.map((r) => r.location), none.dropped,
+    SG.isJobsSave(`${base}/rest/v1/jobs?on_conflict=user_id,url&select=id`, "POST", base), SG.isJobsSave(`${base}/rest/v1/jobs?id=eq.1`, "PATCH", base), SG.isJobsSave(`${base}/rest/v1/answers?on_conflict=q_key`, "POST", base),
+  ], [{ abroad: 3, type: 2 }, ["Edison, NJ", "Paris, TX", "Remote", "New Mexico"], { abroad: 3, type: 0 }, true, false, false]);
+  const n = (x) => `Filled 5 fields, but 2 required items are still empty. Stopped before clicking: ${x}`;
+  check("abroad by the form: the right to work or sponsorship in another country, on a posting whose place does not say the U.S., is outside the U.S.; a U.S. place, a U.S.-or-Canada question or another question is not", [
+    JA.abroadAsked(n("do you now or will you in the future require immigration sponsorship to work in china?; title"), "Remote"), JA.abroadAsked(n("do you currently have the right to work in the uk?"), ""),
+    JA.abroadAsked(n("are you legally authorized to work in canada?"), "Edison, NJ"), JA.abroadAsked(n("are you legally authorized to work in the united states or canada?"), "Remote"),
+    JA.abroadAsked(n("what has attracted you to this position"), "Remote"), JA.placeSaysUS("Paris, TX"), JA.placeSaysUS("Toronto, ON, Canada"),
+  ], ["china", "uk", null, null, null, true, false]);
+  const fs = await import("node:fs");
+  const fu = fs.readFileSync(new URL("./forusers.mjs", import.meta.url), "utf8");
+  const ap = fs.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
+  check("save gate and abroad: preloaded for every script forusers starts and for quick; the applier sets aside what the form places abroad, never after a press", [
+    /"--import", SAVEGATE/.test(fu), /--import \.\/savegate\.mjs quick\.mjs/.test(fs.readFileSync(new URL("./.github/workflows/quick.yml", import.meta.url), "utf8")),
+    /if \(!pressed && outcome\?\.status === "needs_help" && outcome\.help_reason === "incomplete"\) \{\s+const abroad = abroadAsked\(/.test(ap),
+  ], [true, true, true]);
 }
 console.log(failed ? `unit: ${failed} failed, ${passed} passed.` : `unit: all ${passed} passed.`);
 process.exit(failed ? 1 : 0);

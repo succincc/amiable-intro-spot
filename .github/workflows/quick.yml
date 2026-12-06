@@ -113,7 +113,7 @@ jobs:
           AP_DB_GUARD: "1"
         run: |
           mkdir -p .quick
-          node --import ./budget.mjs quick.mjs
+          node --import ./budget.mjs --import ./savegate.mjs quick.mjs
           echo "handon=$(sed -n 's/^handon=\([01]\)$/\1/p' "${QUICK_OUT}" 2>/dev/null || echo 0)" >> "$GITHUB_OUTPUT"
           echo "saved=$(sed -n 's/^saved=\([0-9][0-9]*\)$/\1/p' "${QUICK_OUT}" 2>/dev/null || echo 0)" >> "$GITHUB_OUTPUT"
           echo "again=$(sed -n 's/^again=\([01]\)$/\1/p' "${QUICK_OUT}" 2>/dev/null || echo 0)" >> "$GITHUB_OUTPUT"

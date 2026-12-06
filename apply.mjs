@@ -106,6 +106,7 @@ import { livesInListedState } from "./livesin.mjs";
 import { namedOption, yearsOption, licenceStated, experienceStated, stated as resumeStates } from "./resumeclaims.mjs";
 import { ageFrom, ageThreshold, ageAnswer } from "./eligibility.mjs";
 import { aboutUS, compoundAnswer, isCompound, sponsorshipAnswer, postingCountry, PERSONAL_FACT, WORK_AUTH, GENERAL_YEARS, personOnly, machineAssumed } from "./screening.mjs";
+import { abroadAsked } from "./jobabroad.mjs";
 import { resetRecently, ukgRecovery, ukgRecoveryOffNote } from "./recovery.mjs";
 import { readShape, safeShape, isAdpHost, ADP_SIGNIN_NOTE, SECURITY_QUESTION_RE, SECURITY_QUESTIONS_NOTE } from "./pageshape.mjs";
 import { drawnOptions, listStandIn } from "./drawnpick.mjs";
@@ -19283,6 +19284,13 @@ const main = async () => {
       outcome = settleAfterPress(outcome, pressed);
       // apx/ats (framegone.mjs): the same throw caught deeper and filed as an error, before any press.
       if (outcome?.status === "needs_help" && outcome.help_reason === "error") { const fg = frameGoneOutcome({ message: outcome.note }, { pressed, job }); if (fg) outcome = fg; }
+      // The form places it abroad (jobabroad.mjs, owner 6 Dec 2026: "I'm not applying to a job in like China"): a stop on
+      // the right to work or sponsorship in another country, on a posting whose place does not say the United States, is
+      // set aside as outside the United States, never put to the member. Only where nothing was pressed.
+      if (!pressed && outcome?.status === "needs_help" && outcome.help_reason === "incomplete") {
+        const abroad = abroadAsked(String(outcome.note ?? ""), job?.location ?? "");
+        if (abroad) { outcome = { status: "skipped", skip_reason: OUTSIDE_US_REASON, note: `Set aside: the form asks for the right to work in another country (${abroad}), and the posting's place does not say the United States.` }; used("postings the form placed abroad, set aside"); }
+      }
       // Stopped on a required answer while list questions waited on a free
       // model that had none left to give: said so on the posting, which is
       // offered again once, later (requeueStaleParked). Nothing was guessed.
