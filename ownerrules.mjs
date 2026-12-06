@@ -539,7 +539,9 @@ export function sixDecAnswer(question, { profile = {}, roles = [], lines = [], p
 
   // 8b. Military service, current or former, asked yes or no (a beta tester's round, 6 Dec 2026): No unless the
   // record shows service. Never the self-identification list (a protected veteran's status keeps its own decline).
-  if (EXP_ASKED_YN.test(q) && /\b(military|armed forces|u s military|service member|servicemember|national guard|reserves?)\b/.test(q) && /\b(current|former|served|serve|serving|member|active duty|ever)\b/.test(q)
+  // ("[Employer] values military service. You are encouraged to share whether you have served in the military": an
+  // Oracle form's wording of the same question, 6 Dec 2026.)
+  if ((EXP_ASKED_YN.test(q) || /\b(share|tell us|indicate|let us know|state|confirm)( with us)? (whether|if) you (have )?(ever )?(served|serve|are serving|are a (current|former))\b/.test(q)) && /\b(military|armed forces|u s military|service member|servicemember|national guard|reserves?)\b/.test(q) && /\b(current|former|served|serve|serving|member|active duty|ever)\b/.test(q)
       && !/\b(spouse|family|relative|dependent|protected veteran|disabled veteran|veteran status)\b/.test(q)
       && recordKnown(profile, roles) && !/\b(army|navy|air force|marine corps|marines|coast guard|national guard|military|armed forces|veteran|usmc|usaf|usn|reserves?)\b/.test(record)) {
     const a = pick(false);

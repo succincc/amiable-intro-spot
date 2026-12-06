@@ -41,8 +41,16 @@ function usAsked(q, posting) {
   if (OTHER_COUNTRY.test(q)) return false;
   if (OTHER_COUNTRY.test(norm(`${posting?.location ?? ""} ${posting?.country ?? ""}`))) return false;
   if (US.test(q.replace(/\bus\b(?= (to|about|with|for|that|if|at|know|via|by)\b)/g, " "))) return true;
+  // "in the country and the position to which you are applying" (an Oracle form stopped on it, 6 Dec 2026): the
+  // posting's own country. Every posting a member is sent to is in the United States (owner: "US only"; one placed
+  // abroad is never saved, savegate.mjs, and one whose form names another country is set aside, jobabroad.mjs), so
+  // where its place names no other country, that country is the United States.
+  if (POSTING_COUNTRY.test(q)) return true;
   return plainlyUS(posting);
 }
+
+/** The question asks of the posting's own country, not one it names. */
+const POSTING_COUNTRY = /\b(the|this) country( and (the|this) (position|job|role))? (to which|for which|in which|where|that) you (are|re) applying\b|\b(the|this) country (where|in which) (the|this) (position|job|role) is (located|based)\b/;
 
 /** Authorized in the U.S. and never needing sponsorship, both said by the member (onboarding). */
 function freeToWork(profile) {

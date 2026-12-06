@@ -14930,10 +14930,12 @@ if (process.features?.typescript) {
   const ans = (q, c) => { const r = ra.resolveQuestion(q, ["Yes", "No"], c); return r.source === "person" ? null : r.answer; };
   const Q1 = "Are you legally eligible for employment in the country where this job is based?";
   const Q2 = "Are you legally authorized to work in the country where this job is located without sponsorship?";
-  check("job country: a U.S. posting reads as the United States; a posting elsewhere, none, or no facts stays the person's", [
+  check("job country: a U.S. posting, or one with no place, reads as the United States; a posting elsewhere, or no facts, stays the person's", [
     ans(Q1, ctx("Trenton, NJ")), ans(Q2, ctx("Trenton, NJ")), ans(Q1, ctx("Toronto, ON, Canada")), ans(Q2, ctx("Toronto, ON, Canada")), ans(Q1, ctx("")), ans(Q1, ctx("Trenton, NJ", { work_authorized: null, needs_sponsorship: null })),
     J.jobCountryUS("Do you like the country where this job is based?", { location: "London, United Kingdom" }),
-  ], ["Yes", "Yes", null, null, null, null, "Do you like the country where this job is based?"]);
+  // No location (ctx("")): the United States since the owner's rule of 6 Dec 2026 ("US only"; a posting placed abroad is
+  // never saved, savegate.mjs, and one whose form names another country is set aside, jobabroad.mjs; everyday.mjs).
+  ], ["Yes", "Yes", null, null, "Yes", null, "Do you like the country where this job is based?"]);
 }
 
 {
@@ -17170,6 +17172,23 @@ if (process.features?.typescript) {
     A("what is your age range? # what is your age range?", ["18-24", "25-34", "35-44", "45+"]), A("if this role or future roles require relocation:", ["I am willing to relocate", "I am not willing to relocate"]),
     A("Where did you hear about this opportunity?", ["LinkedIn", "Company Website", "Indeed", "Other"]), A("Nickname", []), A("GPA", []),
   ], ["Salary", "Yes", "Yes", "https://www.linkedin.com/in/example", "N/A", "N/A", "45+", "I am not willing to relocate", "Company Website", null, null]);
+  // An Oracle form's wordings (6 Dec 2026): "the country ... to which you are applying" is the posting's own country,
+  // the United States unless its place names another (owner: "US only"); "share whether you have served" is the
+  // military question, No where the record shows no service.
+  {
+    const SP = "Do you now, or will you in the future, require a permit or sponsorship for work authorization in the country and the position to which you are applying?";
+    const At = (q, location, lines = YN) => { const c = ctx(); c.posting = { ...c.posting, location }; const r = RA.resolveQuestion(q, lines, c); return r.source === "person" ? null : r.answer; };
+    const twoRoles = { ...base, resume_text: `${base.resume_text}\nSales Associate, Example Store, 2008 - 2010\n${"Ran the floor and the register. ".repeat(10)}` };
+    check("an Oracle form's wordings: the country applied to is the posting's (the U.S. unless its place names another); \"share whether you have served\" in the military is No without service on the record", [
+      At(SP, "Iselin, NJ"), At(SP, ""), At(SP, "Remote"), At(SP, "Toronto, Canada"), At(SP, "London, United Kingdom"),
+      At("Are you legally authorized to work in the country where the position is located?", "Toronto, Canada"),
+      A("Acme values military service. You are encouraged to share whether you have served in the military.", YN, twoRoles),
+      A("Acme values military service. You are encouraged to share whether you have served in the military.", ["I have served", "I have not served", "I prefer not to answer"], twoRoles),
+      A("Please share whether you are a protected veteran", ["I am a protected veteran", "I am not a protected veteran", "I prefer not to answer"], twoRoles),
+    // With a decline line, the question is the voluntary veteran self-identification: the member's own choice, or
+    // declined where they made none (the owner's decision of 1 Dec), never a guess.
+    ], ["No", "No", "No", null, null, null, "No", "I prefer not to answer", "I prefer not to answer"]);
+  }
   const tim = { ...base, citizenship: "United States", full_name: "Pat Example", postal_code: "08817" };
   const Ap = (q, lines = YN) => { const c = ctx(tim); c.posting = { ...c.posting, salary_min: 90000, salary_max: 120000 }; const r = RA.resolveQuestion(q, lines, c); return r.source === "person" ? null : r.answer; };
   check("the second tester's wordings: pay as the round fills it, currency, address boxes by machine name, notices by name, listed states, select-all lists; a figure is never an acknowledgement; a binding agreement stays the member's", [

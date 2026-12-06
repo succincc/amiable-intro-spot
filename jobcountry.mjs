@@ -7,7 +7,7 @@
  * posting's own location is plainly a U.S. place (", NJ", "United States", "USA"); anywhere else, or no location, the
  * question is left as it is (and stays the person's). Pure.
  */
-const PHRASE = /\b(?:in |to )?the country (?:where|in which) (?:this|the) (?:job|role|position|work) (?:is|will be) (?:located|based|performed)\b/i;
+const PHRASE = /\b(?:in |to )?the country (?:where|in which) (?:this|the) (?:job|role|position|work) (?:is|will be) (?:located|based|performed)\b|\b(?:in |to )?(?:the|this) country(?: and (?:the|this) (?:position|job|role))? (?:(?:to|for|in) which |where |that )?you(?: are|'re| re) applying(?: to| for)?\b/i;
 export const US_PLACE = /,\s*(A[KLRZ]|C[AOT]|D[CE]|FL|GA|HI|I[ADLN]|K[SY]|LA|M[ADEINOST]|N[CDEHJMVY]|O[HKR]|PA|RI|S[CD]|T[NX]|UT|V[AT]|W[AIVY])\b(?!\s*,?\s*(canada|mexico|australia|india))|\bunited states\b|\busa\b|\bu\.s\.a?\.?(?![a-z])/i;
 
 /** `question` with the job's country named as the United States where the posting is plainly in the U.S.; unchanged otherwise. */
