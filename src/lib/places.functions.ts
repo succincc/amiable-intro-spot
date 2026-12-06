@@ -1,7 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import { STATE_CODES, addressesFrom, placeFromZip, townOnly, townsFrom, zipsFrom } from "@/lib/places";
+import { STATE_CODES, addressesFrom, censusAddresses, placeFromZip, townOnly, townsFrom, withNumber, zipsFrom } from "@/lib/places";
 
 const UA = "ApplyNow (job search assistant)";
 
@@ -65,19 +65,43 @@ export const searchAddresses = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const q = String(data.q ?? "").replace(/\s+/g, " ").trim().slice(0, 120);
     if (q.length < 6 || !/\d/.test(q)) return { addresses: [] };
-    try {
+    // 6 Dec 2026 (a beta tester: "super slow and inaccurate, doesn't even show my address"): the open map holds few
+    // house numbers in many U.S. towns. Asked at once, each within 4 seconds: the map's houses; the map's streets
+    // with the number as typed; and the U.S. Census Bureau's own address search (free, no key). Houses first.
+    const number = (q.match(/^\s*(\d+[a-z]?)\b/i) ?? [])[1] ?? "";
+    const photon = async (text: string, layer: string) => {
       const url = new URL("https://photon.komoot.io/api/");
-      url.searchParams.set("q", q);
+      url.searchParams.set("q", text);
       url.searchParams.set("limit", "10");
       url.searchParams.set("lang", "en");
-      url.searchParams.set("layer", "house");
+      url.searchParams.set("layer", layer);
       url.searchParams.set("bbox", "-179.9,17.5,-64.5,71.6");
-      const res = await fetch(url.toString(), { headers: { "User-Agent": UA, Accept: "application/json" }, signal: AbortSignal.timeout(6000) });
-      if (!res.ok) return { addresses: [] };
-      return { addresses: addressesFrom(await res.json(), 6) };
-    } catch {
-      return { addresses: [] };
-    }
+      const res = await fetch(url.toString(), { headers: { "User-Agent": UA, Accept: "application/json" }, signal: AbortSignal.timeout(4000) });
+      return res.ok ? res.json() : null;
+    };
+    const census = async () => {
+      if (q.split(/[\s,]+/).filter(Boolean).length < 4) return null;
+      const url = new URL("https://geocoding.geo.census.gov/geocoder/locations/onelineaddress");
+      url.searchParams.set("address", q);
+      url.searchParams.set("benchmark", "Public_AR_Current");
+      url.searchParams.set("format", "json");
+      const res = await fetch(url.toString(), { headers: { "User-Agent": UA, Accept: "application/json" }, signal: AbortSignal.timeout(4000) });
+      return res.ok ? res.json() : null;
+    };
+    const [houses, streets, official] = await Promise.allSettled([
+      photon(q, "house"),
+      number ? photon(q.replace(/^\s*\d+[a-z]?\s+/i, ""), "street") : Promise.resolve(null),
+      census(),
+    ]);
+    const got = (r: PromiseSettledResult<unknown>) => (r.status === "fulfilled" ? r.value : null);
+    const all = [
+      ...addressesFrom(got(houses), 6),
+      ...censusAddresses(got(official), 3),
+      ...withNumber(addressesFrom(got(streets), 6), number),
+    ];
+    const seen = new Set<string>();
+    const addresses = all.filter((a) => { const k = a.label.toLowerCase(); if (seen.has(k)) return false; seen.add(k); return true; }).slice(0, 6);
+    return { addresses };
   });
 
 /** The town and state of a five-digit postal code. Free, no key. */

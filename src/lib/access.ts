@@ -26,6 +26,30 @@ export async function standing(fullName = ""): Promise<Standing> {
   return data === "owner" || data === "approved" || data === "pending" || data === "denied" ? data : "unknown";
 }
 
+const REMEMBER_KEY = "applynow:standing";
+const REMEMBER_MS = 7 * 24 * 3600_000;
+
+/** Keep, on this device, that this person was let in (owner or approved). Never fails. */
+export function rememberStanding(userId: string, s: Standing): void {
+  if (s !== "owner" && s !== "approved") return;
+  try {
+    localStorage.setItem(REMEMBER_KEY, JSON.stringify({ userId, s, at: Date.now() }));
+  } catch {
+    /* no storage: the check is simply asked each time */
+  }
+}
+
+/** The standing this person was last given on this device, within a week; null otherwise. */
+export function rememberedStanding(userId: string): Standing | null {
+  try {
+    const v = JSON.parse(localStorage.getItem(REMEMBER_KEY) ?? "null") as { userId?: string; s?: Standing; at?: number } | null;
+    if (!v || v.userId !== userId || !(v.s === "owner" || v.s === "approved") || !Number.isFinite(v.at) || Date.now() - Number(v.at) > REMEMBER_MS) return null;
+    return v.s;
+  } catch {
+    return null;
+  }
+}
+
 /** What a sign-up form has to hold before it is sent. Null when it is in order. */
 export function signupProblem(f: { fullName: string; email: string; password: string; confirm: string }): string | null {
   if (f.fullName.trim().split(/\s+/).filter(Boolean).length < 2) return "Enter your first and last name.";

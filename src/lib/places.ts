@@ -87,6 +87,34 @@ export function addressesFrom(geojson: unknown, max = 6): Address[] {
   return out;
 }
 
+/** Streets found without a house number, given the number the person typed ("52" on "Langeveld Drive"). Pure. */
+export function withNumber(streets: Address[], number: string): Address[] {
+  if (!number) return [];
+  return streets
+    .filter((a) => !/^\d/.test(a.street))
+    .map((a) => {
+      const street = `${number} ${a.street}`;
+      return { ...a, street, label: `${street}, ${a.city}, ${a.state}${a.zip ? ` ${a.zip}` : ""}` };
+    });
+}
+
+const title = (s: string) => s.toLowerCase().replace(/\b([a-z])/g, (m) => m.toUpperCase());
+
+/** The U.S. Census Bureau's address matches ("52 X DR, TOWN, NJ, 07728") as addresses. Pure. */
+export function censusAddresses(answer: unknown, max = 3): Address[] {
+  const matches = (answer as { result?: { addressMatches?: Array<{ matchedAddress?: string }> } } | null)?.result?.addressMatches ?? [];
+  const out: Address[] = [];
+  for (const m of matches) {
+    const parts = String(m?.matchedAddress ?? "").split(",").map((x) => x.trim()).filter(Boolean);
+    if (parts.length < 4) continue;
+    const [street, city, state, zip] = [title(parts[0]!), title(parts[1]!), parts[2]!.toUpperCase(), (parts[3]!.match(/\d{5}/) ?? [""])[0]];
+    if (!/^[A-Z]{2}$/.test(state)) continue;
+    out.push({ street, city, state, zip, country: "United States", label: `${street}, ${city}, ${state}${zip ? ` ${zip}` : ""}` });
+    if (out.length >= max) break;
+  }
+  return out;
+}
+
 /** A state as its two-letter code ("nj", "New Jersey", "N.J." to "NJ"); what is not a state, as typed. Pure. */
 export function stateCode(typed: string): string {
   const t = String(typed ?? "").trim();

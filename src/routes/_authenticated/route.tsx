@@ -6,7 +6,7 @@ import { OnboardingRedirect } from "@/components/onboarding/onboarding-redirect"
 import { FirstLoginIntro } from "@/components/onboarding/first-login-intro";
 import { Button } from "@/components/ui/button";
 import { supabase } from "@/integrations/supabase/client";
-import { CHECK_MS, standing, standingMessage } from "@/lib/access";
+import { CHECK_MS, rememberStanding, rememberedStanding, standing, standingMessage } from "@/lib/access";
 import { Loader2 } from "lucide-react";
 
 // The door is checked in full when the panel is opened (a typed address, a
@@ -15,7 +15,9 @@ import { Loader2 } from "lucide-react";
 // the answer instead of three Supabase round trips before every page shows.
 // Signing out, or another person signing in, never reuses it; the database's
 // row-level security answers every read whatever this says.
-const ADMITTED_FOR = 30_000;
+// 15 minutes (6 Dec 2026, a beta tester: "clicking around in general hurts"): at 30 seconds nearly every page
+// change paid three round trips to the database before it showed.
+const ADMITTED_FOR = 15 * 60_000;
 let admitted: { userId: string; until: number; context: Admitted } | null = null;
 type Admitted = {
   user: NonNullable<Awaited<ReturnType<typeof supabase.auth.getUser>>["data"]["user"]>;
@@ -35,7 +37,13 @@ export const Route = createFileRoute("/_authenticated")({
     if (error || !data.user) throw redirect({ to: "/" });
     // Typing a page's address is not a way in: a login that is not the
     // owner's, or not yet approved, is signed out and sent to the door.
-    const access = await standing();
+    let access = await standing();
+    // A slow or failed check (6 Dec 2026: "Access check unavailable" while the database was busy): asked once more,
+    // then the answer this person was last given on this device, owner or approved within a week. Row-level
+    // security still answers every read whatever this says.
+    if (access === "unknown") access = await standing();
+    if (access === "unknown") access = rememberedStanding(data.user.id) ?? "unknown";
+    else if (access === "owner" || access === "approved") rememberStanding(data.user.id, access);
     if (access === "pending" || access === "denied") {
       await supabase.auth.signOut({ scope: "local" });
       throw redirect({ to: "/" });
