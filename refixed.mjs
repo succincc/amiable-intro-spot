@@ -314,6 +314,16 @@ export const REFIXED = [
     ats: /./,
     at: "2026-12-06T04:30:00Z",
   },
+  {
+    // 6 Dec 2026, the 02:37 round: one member's Workday forms refused "The number is not valid for this region" 48
+    // times while the box held their own ten digits, left as they were. Refused so, the number is typed again key by
+    // key, once a posting; the held number's shape is logged in words.
+    key: "phone-region-retype",
+    why: "a Workday phone refused as not valid for this region typed again key by key (unit: phone region)",
+    note: /not valid for this region/i,
+    ats: /^workday$/i,
+    at: "2026-12-06T05:00:00Z",
+  },
 ];
 
 /**
@@ -518,7 +528,7 @@ export const FIXTURE_BACKLOG = {
 };
 const PART = "a part of the applier older than this list: its recorded stop fixes are the entries named under their fixture groups";
 export const MODULE_BACKLOG = {
-  "apply.mjs": { refixed: ["oracle-apply-now", "oracle-email-first", "board-apply-link", "security-questions", "workday-maintenance", "workday-account-step", "walled-not-tried", "accounts-default-on", "linkedin-na", "evening-round-stops", "linkedin-link-fallback", "oracle-emailed-code", "workday-question-stops"] },
+  "apply.mjs": { refixed: ["oracle-apply-now", "oracle-email-first", "board-apply-link", "security-questions", "workday-maintenance", "workday-account-step", "walled-not-tried", "accounts-default-on", "linkedin-na", "evening-round-stops", "linkedin-link-fallback", "oracle-emailed-code", "workday-question-stops", "phone-region-retype"] },
   "humancheck.mjs": { refixed: ["icims-door", "door-email-step"] },
   "resumeread.mjs": { none: PART }, "sealed.mjs": { none: PART }, "answers.mjs": { none: PART }, "normalize.mjs": { none: PART },
   "tailor.mjs": { none: PART }, "ats.mjs": { none: PART }, "quality.mjs": { none: PART }, "candidate.mjs": { none: PART },

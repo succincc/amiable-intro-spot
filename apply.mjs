@@ -1658,6 +1658,22 @@ export function workdayPhoneHeldWithCode(held, ownPhone, label = "", url = "") {
  * number from an earlier attempt, and a held number other than the member's was left as theirs). The member's
  * number on file is the one to send; it goes in place of any other. Pure. Answers false where nothing is held.
  */
+/**
+ * Whether ten digits are a dialable U.S. number, in words only, never a digit (6 Dec 2026: one member's every Workday
+ * form refused "The number is not valid for this region" while the box held their own ten digits): the area code
+ * and the exchange each start 2-9, the area code is not N11 and the line is not a 555-01xx fiction. Pure.
+ */
+export function nanpShape(held) {
+  const d = String(held ?? "").replace(/\D/g, "").replace(/^1(?=\d{10}$)/, "");
+  if (d.length !== 10) return `not ten digits but ${d.length}`;
+  const bad = [];
+  if (!/^[2-9]/.test(d)) bad.push("area code starts 0 or 1");
+  else if (/^[2-9]11/.test(d)) bad.push("area code is N11");
+  if (!/^[2-9]/.test(d.slice(3))) bad.push("exchange starts 0 or 1");
+  if (d.slice(3, 6) === "555" && /^01/.test(d.slice(6))) bad.push("a 555-01xx fiction");
+  return bad.length ? `not a dialable U.S. number: ${bad.join(", ")}` : "a dialable U.S. number";
+}
+
 export function workdayPhoneHeldNotOwn(held, ownPhone, label = "", url = "") {
   if (!/myworkday/i.test(String(url)) || !/phone ?number|phonenumber/i.test(String(label)) || /code|extension|device|type/i.test(String(label))) return false;
   const digits = String(held ?? "").replace(/\D/g, "");
@@ -9212,6 +9228,11 @@ async function workHistory(profile, job) {
 const BLOCK_DATE_SAID = new Set();
 // Postings whose form refused "N/A" in a LinkedIn box: the owner's fallback link is typed there instead (linkedinlink.mjs).
 const LINKEDIN_REFUSED = new Set();
+// 6 Dec 2026 (one member's every Workday form refused "The number is not valid for this region" while the box held
+// their own ten digits, left as they were): the postings whose screen was refused so, and those whose number was then
+// typed again key by key (once a posting).
+const PHONE_RETYPE = new Set();
+const PHONE_RETYPED = new Set();
 // ren/exe: postings told once that an education date box was left (edublock.mjs).
 const EDU_DATE_SAID = new Set();
 /**
@@ -13735,6 +13756,17 @@ async function applyToJobOnce(context, job, profile, answers) {
           // digits, kept by the portal's profile from an earlier attempt) and was skipped as already filled, while
           // the country code beside it is chosen apart. The national digits go in its place; a different number is
           // the member's own and is left.
+          if (existing && PHONE_RETYPE.has(job.id) && !PHONE_RETYPED.has(job.id) && /myworkday/i.test(page.url()) && /phone ?number|phonenumber/i.test(String(label)) && !/code|extension|device|type/i.test(String(label)) && String(nationalPhone(profile.phone)).replace(/\D/g, "").length === 10) {
+            PHONE_RETYPED.add(job.id);
+            const digits = String(nationalPhone(profile.phone)).replace(/\D/g, "");
+            await el.click({ timeout: 3000 }).catch(lost("press"));
+            await el.fill("", { timeout: 3000 }).catch(lost("box"));
+            await el.type(digits, { delay: 40 }).catch(lost("box"));
+            await el.press("Tab").catch(() => {});
+            filled++;
+            console.log(`    workday: refused as not valid for this region; the member's own number typed again key by key (${nanpShape(digits)})`);
+            continue;
+          }
           if (existing && workdayPhoneHeldNotOwn(existing, profile.phone, label, page.url())) {
             const withCode = workdayPhoneHeldWithCode(existing, profile.phone, label, page.url());
             const heldDigits = existing.replace(/\D/g, "");
@@ -13753,7 +13785,7 @@ async function applyToJobOnce(context, job, profile, answers) {
             continue;
           }
           if (existing && existing.trim() && /myworkday/i.test(page.url()) && /phone ?number|phonenumber/i.test(String(label)) && !/code|extension|device|type/i.test(String(label))) {
-            console.log(`    workday: the phone box already holds ${existing.replace(/\D/g, "").length} digit(s); left as it is`);
+            console.log(`    workday: the phone box already holds ${existing.replace(/\D/g, "").length} digit(s); left as it is (${nanpShape(existing)})`);
           }
           if (existing && existing.trim()) { skips.prefilled++; continue; }
           // Lever's "Current location" (6 Dec 2026, the beta testers' Lever rounds: 3 of 18 stopped on it, nothing typed):
@@ -15411,6 +15443,15 @@ async function applyToJobOnce(context, job, profile, answers) {
         }
       }
       const why = JSON.stringify(moved.rejected ?? []);
+      // 6 Dec 2026: "The number is not valid for this region" over a number held as it was: the number typed again,
+      // key by key, once a posting (PHONE_RETYPE).
+      if (/not valid for this region/i.test(why) && !PHONE_RETYPE.has(job.id)) {
+        PHONE_RETYPE.add(job.id);
+        console.log(`    step ${step + 1}: refused over the phone number's region; the member's own number goes in again, key by key, pressing again`);
+        lastRefusal = why;
+        step--;
+        continue;
+      }
       // The owner's rule (6 Dec 2026): a screen refused over a LinkedIn box holding "N/A" is answered again with
       // https://linkedin.com there (the walker types it over the "N/A"), once a posting.
       if (/linked ?in/i.test(why) && !LINKEDIN_REFUSED.has(job.id)) {

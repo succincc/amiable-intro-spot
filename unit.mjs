@@ -16879,6 +16879,19 @@ if (process.features?.typescript) {
 }
 
 {
+  // A Workday phone refused as not valid for this region (6 Dec 2026): typed again key by key, once a posting; the held
+  // number's shape in words only.
+  const fsx = await import("node:fs");
+  const src = fsx.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
+  const nanp = new Function(`${(src.match(/export function nanpShape[\s\S]*?\n}\n/)?.[0] ?? "function nanpShape() { return 'missing'; }").replace("export ", "")}; return nanpShape;`)();
+  check("phone region: the held number's shape in words; a region refusal retypes once a posting", [
+    nanp("(609) 555-0123"), nanp("1 609 867 5309"), nanp("012-345-6789"), nanp("911-234-5678"), nanp("12345"),
+    /if \(\/not valid for this region\/i\.test\(why\) && !PHONE_RETYPE\.has\(job\.id\)\)/.test(src),
+    /PHONE_RETYPE\.has\(job\.id\) && !PHONE_RETYPED\.has\(job\.id\)/.test(src),
+  ], ["not a dialable U.S. number: a 555-01xx fiction", "a dialable U.S. number", "not a dialable U.S. number: area code starts 0 or 1", "not a dialable U.S. number: area code is N11", "not ten digits but 5", true, true]);
+}
+
+{
   // Gemini's own daily ceiling (6 Dec 2026: the owner's key may carry billing from the AI Pro plan's monthly credit):
   // GEMINI_PER_DAY across everybody, 300 unset, none at "0"; past this person's share, the free providers answer.
   const PV = await import("./provision.mjs");
