@@ -6395,12 +6395,29 @@ async function oracleStart(page, profile, job) {
       const text = ((await box.evaluate(readLabel).catch(() => "")) || "").toLowerCase();
       if (!/agree|terms|acknowledge|privacy|consent/.test(text)) continue;
       if (!termsOk(profile, text)) continue; // fc-int2: only the kind the person authorized
-      await box.check({ timeout: 2500 }).catch(async () => {
+      // 6 Dec 2026, the 03:13 round ("You need to agree to the terms and conditions." after the notice was accepted):
+      // Oracle hides the input under a drawn box, and the label's middle is the terms link, which opens the terms
+      // and ticks nothing. Each way is tried until the box reads ticked: the input itself, the drawn box beside it,
+      // the label's own left edge, then the input's own click.
+      const tickedNow = () => box.isChecked().catch(() => false);
+      await box.check({ timeout: 2500 }).catch(lost("tick"));
+      if (!(await tickedNow())) {
+        const near = await box
+          .evaluateHandle((n) => {
+            const wrap = n.parentElement;
+            return (wrap && wrap.querySelector('[class*="checkbox__button" i], [class*="checkbox-button" i], [role=checkbox]')) || null;
+          })
+          .catch(() => null);
+        const drawn = near?.asElement?.() ?? null;
+        if (drawn) await drawn.click({ timeout: 2500 }).catch(lost("press"));
+      }
+      if (!(await tickedNow())) {
         const id = await box.getAttribute("id").catch(() => null);
-        const label = id ? await page.$(`label[for="${id}"]`).catch(() => null) : null;
-        if (label) await label.click({ timeout: 2500 }).catch(lost("press"));
-        else await box.click({ force: true, timeout: 2500 }).catch(lost("press"));
-      });
+        const label = (id ? await page.$(`label[for="${id}"]`).catch(() => null) : null) ?? (await box.evaluateHandle((n) => n.closest("label")).catch(() => null))?.asElement?.() ?? null;
+        if (label) await label.click({ position: { x: 3, y: 6 }, timeout: 2500 }).catch(lost("press"));
+      }
+      if (!(await tickedNow())) await box.evaluate((n) => n.click()).catch(lost("press"));
+      if (!(await tickedNow())) console.log("    oracle: the terms box would not take a tick by any of four ways");
     } catch {
       /* one box must not end the attempt */
     }

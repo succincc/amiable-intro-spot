@@ -1064,9 +1064,10 @@ const ORC_JOB = `<!doctype html><html><head><meta charset="utf-8"><title>Yard Le
 const ORC_EMAIL = `<!doctype html><html><head><meta charset="utf-8"><title>Job application form</title></head><body>
 <h2>Job application form</h2><p>Enter your email to start.</p>
 <p><label for="primary-email-0">Email Address</label><input id="primary-email-0" type="email"></p>
-<p><input type="checkbox" id="legal-0"><label for="legal-0">I have read and agree to the privacy terms</label></p>
+<p class="apply-flow-input-checkbox"><input type="checkbox" id="legal-0" style="position:absolute;opacity:0;width:1px;height:1px;pointer-events:none"><label for="legal-0" style="display:inline-block;width:300px"><span class="apply-flow-input-checkbox__button" style="display:inline-block;width:14px;height:14px;border:1px solid #333"></span> I agree with the <a href="#" id="tc">terms and conditions and the privacy terms</a></label></p>
 <p><button type="button" id="next">NEXT</button></p>
-<script>document.getElementById("next").addEventListener("click", () => {
+<script>document.getElementById("tc").addEventListener("click", (e) => e.preventDefault());
+document.getElementById("next").addEventListener("click", () => {
   if (!document.getElementById("primary-email-0").value || !document.getElementById("legal-0").checked) return;
   location.href = location.pathname.replace(/email$/, "section/1");
 });</script>

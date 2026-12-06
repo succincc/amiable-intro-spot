@@ -333,6 +333,25 @@ export const REFIXED = [
     ats: /^workday$/i,
     at: "2026-12-06T05:15:00Z",
   },
+  {
+    // 6 Dec 2026, the 03:13 round: every SuccessFactors application at two employers stopped on "(intermediate value)
+    // is not iterable": the Terms of Use Accept search looped over a single-element lookup as if it were a list.
+    key: "sf-accept-list",
+    why: "SuccessFactors' Terms of Use Accept search walks every button (unit: single-element lookup)",
+    note: /is not iterable/i,
+    ats: /^successfactors$/i,
+    at: "2026-12-06T05:30:00Z",
+  },
+  {
+    // 6 Dec 2026, the 03:13 round: Oracle's email step refused Next with "You need to agree to the terms and
+    // conditions." after the notice was accepted: its input is hidden under a drawn box and the label's middle is
+    // the terms link. The box is ticked each way until it reads ticked (selftest: oracle).
+    key: "oracle-terms-tick",
+    why: "Oracle's email-step terms box ticked through its drawn box, the label's edge or the input's own click (selftest: oracle)",
+    note: /need to agree to the terms|notice box not ticked/i,
+    ats: /^oracle$/i,
+    at: "2026-12-06T05:30:00Z",
+  },
 ];
 
 /**
@@ -523,7 +542,7 @@ export const FIXTURE_BACKLOG = {
   "portal down": { n: 1, refixed: ["workday-maintenance"] },
   "plain form": { n: 1, none: CAPABILITY },
   "own site": { n: 1, refixed: ["board-signup-wall"] },
-  "oracle": { n: 1, refixed: ["oracle-apply-now", "oracle-email-first"] },
+  "oracle": { n: 1, refixed: ["oracle-apply-now", "oracle-email-first", "oracle-terms-tick"] },
   "lever choice cards": { n: 1, none: CAPABILITY },
   "lever cards": { n: 1, none: CAPABILITY },
   "iframe form": { n: 1, none: CAPABILITY },
@@ -537,7 +556,7 @@ export const FIXTURE_BACKLOG = {
 };
 const PART = "a part of the applier older than this list: its recorded stop fixes are the entries named under their fixture groups";
 export const MODULE_BACKLOG = {
-  "apply.mjs": { refixed: ["oracle-apply-now", "oracle-email-first", "board-apply-link", "security-questions", "workday-maintenance", "workday-account-step", "walled-not-tried", "accounts-default-on", "linkedin-na", "evening-round-stops", "linkedin-link-fallback", "oracle-emailed-code", "workday-question-stops", "phone-region-retype", "workday-education-years"] },
+  "apply.mjs": { refixed: ["oracle-apply-now", "oracle-email-first", "board-apply-link", "security-questions", "workday-maintenance", "workday-account-step", "walled-not-tried", "accounts-default-on", "linkedin-na", "evening-round-stops", "linkedin-link-fallback", "oracle-emailed-code", "workday-question-stops", "phone-region-retype", "workday-education-years", "sf-accept-list", "oracle-terms-tick"] },
   "humancheck.mjs": { refixed: ["icims-door", "door-email-step"] },
   "resumeread.mjs": { none: PART }, "sealed.mjs": { none: PART }, "answers.mjs": { none: PART }, "normalize.mjs": { none: PART },
   "tailor.mjs": { none: PART }, "ats.mjs": { none: PART }, "quality.mjs": { none: PART }, "candidate.mjs": { none: PART },
