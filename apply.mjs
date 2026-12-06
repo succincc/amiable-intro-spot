@@ -6475,6 +6475,31 @@ async function oracleStart(page, profile, job) {
     await page.waitForTimeout(800);
     await press(/^(verify|next|continue|submit|confirm)$/i);
     await page.waitForTimeout(5000);
+    // 6 Dec 2026, the 03:13 round: the code was read and typed into all six boxes, VERIFY was pressed, and the page
+    // came back with the six boxes empty. Once more, each box given its own character directly (an input event per
+    // box, not keystrokes a box may move on its own), and what the page then says is logged (never the code).
+    const pins = async () => {
+      const out = [];
+      for (const el of await page.$$('input[id^="pin-code" i]').catch(() => [])) if (await shown(el)) out.push(el);
+      return out;
+    };
+    let left = await pins();
+    const emptyNow = async (els) => (await Promise.all(els.map((e) => e.inputValue().catch(() => "")))).every((v) => !v);
+    if (left.length >= 2 && (await emptyNow(left))) {
+      const said = ((await page.evaluate(() => Array.from(document.querySelectorAll('[class*="error" i], [role=alert], [aria-live]')).filter((e) => e.getClientRects().length > 0).map((e) => e.innerText || "").join(" ").replace(/\s+/g, " ").trim().slice(0, 120)).catch(() => "")) || "").trim();
+      console.log(`    oracle: the code boxes came back empty after VERIFY (${left.length} boxes, a code of ${String(code).length}; the page said: ${said ? `"${said.replace(/\d{4,}/g, "[digits]")}"` : "nothing"})`);
+      const digits = String(code).replace(/\s+/g, "").split("");
+      // A code the page calls wrong or expired is never typed again (as the UKG sign-up: typed once, never guessed).
+      if (digits.length === left.length && !/invalid|incorrect|wrong|expired|not valid|doesn.?t match|does not match/i.test(said)) {
+        for (let i = 0; i < left.length; i++) await left[i].fill(digits[i], { timeout: 2000 }).catch(lost("box"));
+        const held = (await Promise.all(left.map((e) => e.inputValue().catch(() => "")))).filter(Boolean).length;
+        await page.waitForTimeout(800);
+        await press(/^(verify|next|continue|submit|confirm)$/i);
+        await page.waitForTimeout(5000);
+        left = await pins();
+        console.log(`    oracle: the code given box by box (${held} of ${digits.length} held), VERIFY again: ${left.length && (await emptyNow(left)) ? "the boxes came back empty again" : left.length ? "still on the code step" : "past the code step"}`);
+      }
+    }
   }
   await say(`after "${went ?? "no next button"}"`);
   // "You already applied for this job." in place of the form: the
