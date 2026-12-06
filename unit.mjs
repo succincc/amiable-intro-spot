@@ -13416,7 +13416,7 @@ if (process.features?.typescript) {
     AP.relativeSaid(person("none", "Acme Parts").profile, "Acme Parts")?.answer ?? null,
     AP.askOf(Q("Acme Parts"), "Acme Parts", person(null, "Acme Parts").profile), AP.askOf(Q("Acme Parts"), "Acme Parts", person("unsure", "Acme Parts").profile),
     (() => { const r = ra.resolveQuestion("Do you have any relatives employed by Acme Parts? If yes, please give their name and relationship.", ["Yes", "No"], person("none other: Acme Parts", "Acme Parts")); return r.source === "person" ? null : r.answer; })(),
-  ], ["No", null, "No", "Yes", null, null, "Yes", null, "No", "No", null, "No", "q:do you have any relatives currently employed by this employer @acme parts", "q:do you have any relatives currently employed by this employer @acme parts", null]); // no list: the owner's default, now "none" (5 Dec 2026, second report): No
+  ], ["No", "No", "No", "Yes", null, "No", "Yes", "No", "No", "No", "No", "No", "q:do you have any relatives currently employed by this employer @acme parts", "q:do you have any relatives currently employed by this employer @acme parts", null]); // no list: the owner's default, now "none" (5 Dec 2026, second report): No. "Not sure" (alone, or for employers not listed) no longer holds the question back (owner, 5 Dec 2026: "default to NO on every question like this"; a beta tester's round stopped 6 applications on it); a listed employer, or one that may be it, still does
   // Vanguard release review R1: a listed employer that may be this one under a longer or shorter name, or one of its
   // family, is never answered "No" (Vanguard's narrower identity had turned "Wells Fargo" listed into a "No" for
   // "Wells Fargo Bank"); an employer nowhere near the list still is.
@@ -13673,7 +13673,7 @@ if (process.features?.typescript) {
     ans("Do you have a relative who works here?", "none"), ans("Is anyone in your immediate family employed by Acme Parts?", "none other: Acme Parts"),
     AP.relativesThenDetails(details, "Acme Parts"), AP.relativesThenDetails("Do you have any relatives at Acme Parts? Do you have a conflict of interest?", "Acme Parts"),
     AP.asksRelatives("Do you have friends or relatives working for Acme Parts?", "Acme Parts"), AP.asksRelatives("Do you have a relative who works here?", "Acme Parts"),
-  ], ["No", "No", "No", "No", null, "Yes", "No", "No", null, null, "No", "Yes", true, false, false, true]); // the owner's default of 5 Dec 2026 (second report): no list is "none"
+  ], ["No", "No", "No", "No", null, "Yes", "No", "No", null, "No", "No", "Yes", true, false, false, true]); // the owner's default of 5 Dec 2026 (second report): no list is "none"; "unsure" no longer holds the question back
 }
 
 {
@@ -16782,6 +16782,40 @@ if (process.features?.typescript) {
   check("database load: postings saved answer with the id alone; long lists paged by id after the last one read", [
     whole, /id=gt\.\$\{after\}/.test(pages),
   ], [[], true]);
+}
+
+{
+  // A beta tester's 23:01 round (5 Dec 2026): what stopped applications that the record answers. Sponsorship asked
+  // "do you require, or at any time in the future will you require"; the essential functions with no accommodation
+  // words; relatives where the member had said "unsure" or named other employers; "Mobile" as "Personal Cell Phone";
+  // a held dialling code whose pill could not be read; a work-experience Location with no town on the résumé.
+  process.env.RESOLVEALL_IMPORT_ONLY = "1";
+  const ra = await import("./resolveall.mjs");
+  const or = await import("./ownerrules.mjs");
+  const st = await import("./standing.mjs");
+  const sc = await import("./screening.mjs");
+  const fsx = await import("node:fs");
+  const FD = { work_authorized: "Yes", needs_sponsorship: "No", over_18: "Yes", country: "United States" };
+  const marks = [{ item: "fact:work_authorized", state: "confirmed", value: "Yes" }, { item: "fact:needs_sponsorship", state: "confirmed", value: "No" }];
+  const ctx = { profile: ra.answeringProfile(FD, [], marks), facts: ra.sensitiveFacts(FD, marks), roles: [], answers: [], selfid: {}, intel: true, company: "Acme" };
+  const yn = ["Select One", "Yes", "No"];
+  const SP = "Do you require, or at any time in the future will you require, sponsorship for an employment visa/status (e.g., H1-B visa status)? Note: If you will require the company to commence (sponsor) an immigration case in order to employ you, either now or at any time in the future, you should answer yes.";
+  const ef = { standing_answers: { essential_functions: { value: "Yes", at: "2026-12-01T00:00:00Z" } } };
+  const say = (q) => st.standingAnswer(q, ["Yes", "No"], ef)?.pick ?? null;
+  const fam = (p, q = "Do you have relatives who work for our company?") => or.ownerRuleAnswer(q, { profile: p, roles: [], company: "Acme Foods", lines: [] })?.answer ?? null;
+  const sw = (k, v) => ({ standing_answers: { [k]: { value: v, at: "2026-12-01T00:00:00Z" } } });
+  const src = fsx.readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
+  check("23:01 round: sponsorship asked now-or-later in one breath, essential functions without the accommodation words, relatives beside other lists; cell phones; the held dialling code read; a role's town", [
+    ra.resolveQuestion(SP, yn, ctx).answer ?? null, sc.isCompound("Do you require, or at any time in the future will you require, sponsorship?"),
+    say("Can you perform the essential functions of the position for which you are applying?"), say("Can you perform the essential functions of this job without any accommodation?"), say("Can you perform the essential functions of this job with or without reasonable accommodation?"),
+    fam({}), fam(sw("relative_employers", "unsure")), fam(sw("relative_employers", "unsure other: Globex")), fam(sw("relative_employers", "unsure other: Acme")), fam({ statements: { relatives: "Yes" } }),
+    or.ownerRuleAnswer("Were you referred by a current employee?", { profile: sw("contact_employers", "unsure"), company: "Acme Foods" })?.answer ?? null,
+    or.ownerRuleAnswer("In the past 7 years, have you or your immediate family members been employed by any government agencies?", { profile: { resume_text: "Clerk, County of Mercer, 2019 - 2022" }, company: "Acme Foods" })?.answer ?? null,
+    or.ownerRuleAnswer("In the past 7 years, have you or your immediate family members been employed by any government agencies?", { profile: { resume_text: "Cashier, ShopRite, 2019 - 2022" }, company: "Acme Foods" })?.answer ?? null,
+    /target === "mobile"[\s\S]{0,400}cell\|cellular/.test(src),
+    /if \(now\.some\(\(t\) => dialCountryIndex\(\[t\], want\) === 0\)\) return held\(st\);/.test(src),
+    /the role's town is not on file: the member's own town and state/.test(src),
+  ], ["No", false, "Yes", null, "Yes", "No", "No", "No", null, null, "No", null, "No", true, true, true]);
 }
 
 {

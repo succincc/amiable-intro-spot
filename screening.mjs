@@ -99,6 +99,9 @@ const ONE_CONDITION = [
   [/\b(1[4-9]|2[0-5])( years?)?( old| of age)? and (older|over|above|up)\b/g, "$1$2$3 or $4"],
   [/\b(live and work|work and live)\b/g, "work"],
   [/\bnow (and|or) (will you )?(at any time )?in the future\b/g, "now or in the future"],
+  // 5 Dec 2026 (a beta tester's round, 3 stops): "Do you require, or at any time in the future will you require,
+  // sponsorship ...?" is now-or-later sponsorship, one condition, not two questions.
+  [/\b(?:do|will) you (?:currently )?(require|need) or (?:will you )?(?:at any time )?in the future (?:will you )?(?:require|need)\b/g, "will you now or in the future $1"],
   [/\bidentity and (employment )?eligibility\b/g, "identity"],
   [/\bbackground (check|screen|screening|investigation)s? and (a |any )?(pre employment )?drug (test|screen|screening|testing)s?\b/g, "background check"],
   [/\bdrug (test|screen|screening|testing)s? and (a |any )?background (check|screen|screening|investigation)s?\b/g, "background check"],

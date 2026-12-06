@@ -84,7 +84,13 @@ export const STANDING = {
   essential_functions: {
     label: "Can you perform the essential functions of the jobs you apply for, with or without reasonable accommodation?",
     kind: "yesno",
-    asks: (k) => /\bessential (job )?(functions|duties)\b/.test(k) && /\bwith or without (a )?(reasonable )?accommodations?\b/.test(k) && /^(are you able|can you|could you|will you be able|would you be able|are you capable)\b/.test(k),
+    // 5 Dec 2026 (a beta tester's round, 8 stops): "Can you perform the essential functions of the position for which
+    // you are applying?" says nothing of accommodation, and an employer may only ask it as "with or without"; a
+    // question that says "without accommodation" (or any other condition on it) stays the member's.
+    asks: (k) =>
+      /\bessential (job )?(functions|duties)\b/.test(k) &&
+      (/\bwith or without (a )?(reasonable )?accommodations?\b/.test(k) || !/\baccommodat|\bwithout\b|\bexcept\b|\bunless\b|\bexplain\b|\bdescribe\b|\blist\b/.test(k)) &&
+      /^(are you able|can you|could you|will you be able|would you be able|are you capable)\b/.test(k),
   },
   lift_pounds: {
     label: "The heaviest weight, in pounds, you can lift and carry at work",

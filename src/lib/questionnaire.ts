@@ -365,6 +365,11 @@ const ONE_CONDITION: Array<[RegExp, string]> = [
   [/\b(1[4-9]|2[0-5])( years?)?( old| of age)? and (older|over|above|up)\b/g, "$1$2$3 or $4"],
   [/\b(live and work|work and live)\b/g, "work"],
   [/\bnow (and|or) (will you )?(at any time )?in the future\b/g, "now or in the future"],
+  // As screening.mjs ONE_CONDITION, word for word.
+  [
+    /\b(?:do|will) you (?:currently )?(require|need) or (?:will you )?(?:at any time )?in the future (?:will you )?(?:require|need)\b/g,
+    "will you now or in the future $1",
+  ],
   [/\bidentity and (employment )?eligibility\b/g, "identity"],
   [
     /\bbackground (check|screen|screening|investigation)s? and (a |any )?(pre employment )?drug (test|screen|screening|testing)s?\b/g,

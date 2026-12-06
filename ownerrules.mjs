@@ -157,7 +157,28 @@ const LISTED = (p) => {
   const v = ownWord(p, "unlisted_employers");
   return !v || /^unsure\b/.test(v) ? "" : v.replace(/^none other\s*:?\s*/, "");
 };
-const FAMILY_OWN = (p) => ownWord(p, "relative_employers") || ownWord(p, "relative_former_employers") || ownWord(p, "contact_employers") || p?.statements?.relatives === "Yes";
+// The employers a member NAMED on their relatives and contacts lists (affiliations.mjs, contacts.mjs), without the words
+// around them. 5 Dec 2026, a beta tester's round: "Do you have relatives who work for our company?" stopped six
+// applications because a list of "unsure" (or employers elsewhere) held back every employer's question. Owner's rule:
+// "default to NO on every question like this, or anything about family" — a member who names employers said otherwise
+// for THOSE employers (and any that may be them); "unsure" says nothing.
+const UNSURE_WORDS = /^(unsure|not sure|i am not sure|i'?m not sure|don'?t know|unknown)\.?$/;
+const NAMED_RELATIONS = (p) =>
+  ["relative_employers", "relative_former_employers", "contact_employers"]
+    .map((k) => String(ownWord(p, k) ?? "").replace(/^(none other|unsure other)\s*:\s*/, "").trim())
+    .filter((v) => v && !UNSURE_WORDS.test(v))
+    .join("\n");
+const GOVERNMENT_ASKED = /\b(government|governmental|public (official|office|sector)|elected|federal|state agenc\w*|municipal\w*)\b/;
+const GOVERNMENT_ON_RECORD = /\b(government|county|city of|state of|commonwealth of|department of|dept of|federal|municipal\w*|township|borough|school district|public schools?|u ?s army|army|navy|air force|marine corps|coast guard|national guard|postal service|usps|agency|authority|commission)\b/;
+/** Whether this employer's family question is the member's own: they said Yes with no list, or named it (any doubt counts). */
+const familyOwnHere = (p, co, q = "") => {
+  const named = NAMED_RELATIONS(p);
+  if (!named) return p?.statements?.relatives === "Yes";
+  return !co || namedOnRecord(co, named, []) || mayName(named, co) || GROUP_ASKED.test(norm(q));
+};
+// A question reaching the employer's companies ("or any of its subsidiaries"), from a member who named employers: one of
+// theirs may belong to this employer's group, a corporate tie the record may not know (asr/rec3, 3 Dec 2026): theirs.
+const GROUP_ASKED = /\b(subsidiar\w*|affiliat\w*|parent (company|organi[sz]ation)|family of companies|group of companies|sister compan\w*|related (compan\w*|entit\w*))\b/;
 
 const RELATIVES = /\b(relatives?|family members?|immediate family|household members?|members? of (your|my) (family|household)|in ?laws?|spouse|spouses|domestic partner|significant other|your family|in your family|my family)\b/;
 const RELATION = /\b(related to|relative of|close personal relationship|personal relationship|romantic\w* (relationship|involved|relationship with)|dating|married to)\b/;
@@ -248,7 +269,10 @@ export function ownerRuleAnswer(question, { profile = {}, roles = [], company = 
   }
   const fam = familyQuestion(question);
   // A member who said their résumé leaves employers out, or named or was unsure of relatives' employers: theirs.
-  if (fam && FAMILY_OWN(profile)) return null;
+  if (fam && familyOwnHere(profile, co, question)) return null;
+  // "Have you or your immediate family been employed by a government agency ...": the member's own part is their
+  // record's, and a record with public employment in it is theirs to answer.
+  if (fam && GOVERNMENT_ASKED.test(norm(question)) && GOVERNMENT_ON_RECORD.test(norm(`${profile?.resume_text ?? ""} ${(roles ?? []).map((r) => r?.company ?? "").join(" ")}`))) return null;
   if (fam) {
     if (fam.followUp) {
       const a = lines.length ? noLine(lines, NA_LINE) : "N/A";
@@ -259,7 +283,7 @@ export function ownerRuleAnswer(question, { profile = {}, roles = [], company = 
   }
   // Referred by someone at the employer: No, and nobody to name (not where the member listed contacts at employers).
   const ref = referralQuestion(question);
-  if (ref && !FAMILY_OWN(profile)) {
+  if (ref && !familyOwnHere(profile, co, question)) {
     const a = ref.followUp ? (lines.length ? noLine(lines, NA_LINE) : "N/A") : lines.length ? noLine(lines) : "No";
     return a ? { answer: a, rule: "referral", why: "the owner's rule (5 Dec 2026): ApplyNow found this posting itself, so no one at the employer referred the member unless they say so" } : null;
   }

@@ -7664,20 +7664,30 @@ async function workdayPhoneCountry(form, page, label, want) {
   const { mark, held, input, options } = workdayWidget(form, label, "phoneNumber--countryPhoneCode");
   let st = await mark();
   if (!st) return null;
+  // What is chosen, in the list's own words: its pill, or else any line of the field that reads like a dialling-code
+  // line ("United States of America (+1)"). 5 Dec 2026, a beta tester's round: 12 refusals "not valid for this region"
+  // on numbers of ten digits; the pill could not be read, and an unreadable pill was taken for the right country.
   const sitting = async () =>
     await form
       .evaluate(() => {
         const box = document.querySelector('[data-ap-src="1"]');
         const field = box?.closest('[data-automation-id^="formField"]') ?? box?.parentElement ?? box;
-        return Array.from(field?.querySelectorAll('[data-automation-id="selectedItem"]') ?? [])
-          .map((e) => (e.innerText || "").replace(/\s+/g, " ").trim())
+        const pills = Array.from(field?.querySelectorAll('[data-automation-id="selectedItem"]') ?? [])
+          .map((e) => {
+            const inner = e.querySelector("[data-automation-label]");
+            return (e.innerText || e.getAttribute("aria-label") || e.getAttribute("data-automation-label") || inner?.getAttribute("data-automation-label") || "")
+              .replace(/\s+/g, " ")
+              .trim();
+          })
           .filter(Boolean);
+        if (pills.length) return pills;
+        return String(field?.innerText ?? "").split(/\n+/).map((l) => l.replace(/\s+/g, " ").trim()).filter((l) => /\(\+\d{1,4}\)/.test(l)).slice(0, 3);
       })
       .catch(() => []);
   if (held(st) > 0) {
     const now = await sitting();
-    if (!now.length || now.some((t) => dialCountryIndex([t], want) === 0)) return held(st);
-    console.log("    country phone code: another country was chosen; taking it out");
+    if (now.some((t) => dialCountryIndex([t], want) === 0)) return held(st);
+    console.log(now.length ? `    country phone code: another country was chosen (${now[0].replace(/[^A-Za-z ()+0-9-]/g, "").slice(0, 40)}); taking it out` : "    country phone code: the chosen country could not be read; chosen again");
     for (let i = 0; i < 4 && held(st) > 0; i++) {
       const x = await form
         .$('[data-ap-src="1"] [data-automation-id="DELETE_charm"], [data-ap-src="1"] [data-automation-id="selectedItem"] [role=button]')
@@ -8556,6 +8566,12 @@ function bestOption(offered, want, label) {
   {
     const i = optionMeaning(offered.map((o) => o.text), want, label);
     if (i >= 0) { used("answer recognised under another spelling"); return offered[i]; }
+  }
+  // A phone's kind: "Mobile" is a cell phone in any portal's words (5 Dec 2026, a beta tester's Workday round: "Phone
+  // Device Type" offered "Personal Cell Phone", nothing was chosen, and the screen was refused twice). One line only.
+  if (target === "mobile" && /\b(device|phone) ?type\b|\bphone\b/i.test(String(label ?? ""))) {
+    const cells = offered.filter((o) => /\b(mobile|cell|cellular|cell ?phone|smart ?phone)\b/i.test(String(o.text)) && !/\b(work|business|office)\b/i.test(String(o.text)));
+    if (cells.length === 1) { used("answer recognised under another spelling"); return cells[0]; }
   }
   // A city against a location picker's own lines ("Hamilton Township" listed as "Township of Hamilton, New Jersey,
   // United States"): the same place, in the person's state (cityOption).
@@ -9898,8 +9914,19 @@ async function fillHistoryControl(page, el, ctl, employer, label, profile, job, 
   if (!want) {
     // Otherwise the employer is researched once a round (its own site, bounded in time) before its rows are read.
     h = await historyAddresses(profile, job, employer);
-    if (h.rows === null) return wait("no confirmed address on file yet");
-    const got = addressFor(h.rows, h.roles, employer, "", { home: { street: profile?.address, city: profile?.city, zip: profile?.postal_code } });
+    const got = h.rows === null ? { address: null, why: "no confirmed address on file yet" } : addressFor(h.rows, h.roles, employer, "", { home: { street: profile?.address, city: profile?.city, zip: profile?.postal_code } });
+    // 5 Dec 2026 (beta testers' Workday rounds, 6 refusals "The field Location is required"): the town of a role the
+    // résumé does not place, with no confirmed address for its employer, was held for the member, and the portal
+    // refused the screen. A work-experience Location is a town, never a street: the member's own town and state (a
+    // remote role was settled above, and a role with its own town on file never reaches here).
+    if (!got.address && ctl.part === "location" && !mine.some((r) => r.remote)) {
+      const home = partValue("location", { city: profile?.city, state: profile?.state });
+      if (home) {
+        const r = await fillBox(page, el, "line", home);
+        if (r.ok) await noteIntent(el, home);
+        return { ...r, how: r.ok ? "the role's town is not on file: the member's own town and state" : r.how };
+      }
+    }
     if (!got.address) return wait(got.why);
     if (ctl.part === "county" && HISTORY.counties === undefined) HISTORY.counties = await loadCounties(db).catch(() => null);
     want = partValue(ctl.part, { ...got.address, county: countyFor(HISTORY.counties, key, got.address) });
@@ -19216,8 +19243,10 @@ const main = async () => {
     // within reach and fresh, by portal and by employer, and what has gone
     // out in the last day. Volume is decided by these numbers, and they were
     // only ever printed a thousand lines up.
+    // The "standing" lines below read the person's whole queue (up to 10,000 rows): once a round, by the lane that
+    // leads it (5 Dec 2026, database load), never by each of its ten lanes.
     try {
-      const waiting =
+      const waiting = !LEADS_THE_ROUND ? [] :
         (await db("jobs?status=eq.queued&select=ats,company,remote,distance_miles,posted_at,attempts&limit=4000").catch(() => null)) ?? [];
       const ready = {};
       const firms = {};
@@ -19235,12 +19264,12 @@ const main = async () => {
       }
       const top = Object.entries(firms).sort((x, y) => y[1] - x[1]).slice(0, 24).map(([k, n]) => `${k} ${n}`);
       const since = new Date(Date.now() - 24 * 3600_000).toISOString();
-      const sent = (await db(`jobs?applied_at=gte.${encodeURIComponent(since)}&select=ats&limit=2000`).catch(() => null)) ?? [];
+      const sent = !LEADS_THE_ROUND ? [] : (await db(`jobs?applied_at=gte.${encodeURIComponent(since)}&select=ats&limit=2000`).catch(() => null)) ?? [];
       const sentBy = {};
       for (const r of sent) sentBy[r.ats ?? "none"] = (sentBy[r.ats ?? "none"] ?? 0) + 1;
       // What is held back, and by what: scored below the auto-apply line,
       // or not yet scored at all.
-      const held =
+      const held = !LEADS_THE_ROUND ? [] :
         (await db("jobs?status=in.(review,new)&select=status,ats,remote,distance_miles,posted_at&limit=4000").catch(() => null)) ?? [];
       const waitingOn = {};
       for (const r of held) {
@@ -19249,10 +19278,12 @@ const main = async () => {
         const k = `${r.status}${near && fresh ? " in reach and fresh" : near ? " in reach, older" : " out of reach or unmeasured"}`;
         waitingOn[k] = (waitingOn[k] ?? 0) + 1;
       }
-      console.log(`standing: ready to apply within ${RADIUS} mi and fresh ${JSON.stringify(ready)}; out of attempts ${spent}`);
-      console.log(`standing: not queued ${JSON.stringify(waitingOn)}`);
-      console.log(`standing: ${Object.keys(firms).length} employers waiting; the largest holds ${top.length ? Math.max(...Object.values(firms)) : 0} postings`);
-      console.log(`standing: sent in the last 24h ${sent.length} ${JSON.stringify(sentBy)}; today's cap ${dailyCap}`);
+      if (LEADS_THE_ROUND) {
+        console.log(`standing: ready to apply within ${RADIUS} mi and fresh ${JSON.stringify(ready)}; out of attempts ${spent}`);
+        console.log(`standing: not queued ${JSON.stringify(waitingOn)}`);
+        console.log(`standing: ${Object.keys(firms).length} employers waiting; the largest holds ${top.length ? Math.max(...Object.values(firms)) : 0} postings`);
+        console.log(`standing: sent in the last 24h ${sent.length} ${JSON.stringify(sentBy)}; today's cap ${dailyCap}`);
+      }
       console.log(`standing: resumes this run — ${TAILORED.already} already written for their posting, ${TAILORED.inhouse ?? 0} tailored in-house first, ${TAILORED.written} written now, ${TAILORED.arranged} arranged for their posting without the model, ${TAILORED.general} sent the general resume`);
       if (FORM_EVIDENCE.kept + FORM_EVIDENCE.skipped + FORM_EVIDENCE.failed) console.log(`application evidence (formstate.mjs): ${FORM_EVIDENCE.kept} kept, ${FORM_EVIDENCE.skipped} not (no table on this database), ${FORM_EVIDENCE.failed} failed to save`);
       if (SUBMITTED.recorded + SUBMITTED.skipped + SUBMITTED.failed) console.log(`resume versions (resumesubmit.mjs): ${SUBMITTED.recorded} recorded, ${SUBMITTED.skipped} not (no table on this database), ${SUBMITTED.failed} failed; ${SUBMITTED.docx} sent as .docx, ${SUBMITTED.docxRefused} .docx not read back whole`);

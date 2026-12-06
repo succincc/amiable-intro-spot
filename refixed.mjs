@@ -262,6 +262,17 @@ export const REFIXED = [
     ats: /./,
     at: "2026-12-05T23:30:00Z",
   },
+  {
+    // The beta testers' 23:01 round of 5 Dec 2026: sponsorship asked "do you require, or at any time in the future will
+    // you require" (read as two questions), the essential functions with no accommodation words, relatives where the
+    // member had said "unsure", "Mobile" offered as "Personal Cell Phone", a held dialling code whose pill could not be
+    // read ("not valid for this region"), and a work-experience Location with no town on the résumé.
+    key: "evening-round-stops",
+    why: "now-or-later sponsorship in one breath, the essential functions asked plainly, relatives beside an \"unsure\", a cell phone's kind, the dialling code and a past role's town (unit: 23:01 round)",
+    note: /\b(?:at any time in the future will you require|essential functions of the (?:position|job|role)|relatives? who works? for|immediate family members?|phone device type|not valid for this region|field location is required)\b/i,
+    ats: /./,
+    at: "2026-12-06T00:30:00Z",
+  },
 ];
 
 /**
@@ -455,7 +466,7 @@ export const FIXTURE_BACKLOG = {
 };
 const PART = "a part of the applier older than this list: its recorded stop fixes are the entries named under their fixture groups";
 export const MODULE_BACKLOG = {
-  "apply.mjs": { refixed: ["oracle-apply-now", "oracle-email-first", "board-apply-link", "security-questions", "workday-maintenance", "workday-account-step", "walled-not-tried", "accounts-default-on", "linkedin-na"] },
+  "apply.mjs": { refixed: ["oracle-apply-now", "oracle-email-first", "board-apply-link", "security-questions", "workday-maintenance", "workday-account-step", "walled-not-tried", "accounts-default-on", "linkedin-na", "evening-round-stops"] },
   "humancheck.mjs": { refixed: ["icims-door", "door-email-step"] },
   "resumeread.mjs": { none: PART }, "sealed.mjs": { none: PART }, "answers.mjs": { none: PART }, "normalize.mjs": { none: PART },
   "tailor.mjs": { none: PART }, "ats.mjs": { none: PART }, "quality.mjs": { none: PART }, "candidate.mjs": { none: PART },
@@ -476,7 +487,7 @@ export const MODULE_BACKLOG = {
   "formverify.mjs": { refixed: ["greenhouse-phone-country", "readback-required", "greenhouse-phone-legend"] },
   "phonecountry.mjs": { refixed: ["greenhouse-phone-legend"] },
   // The owner's rules (5 Dec 2026): a change to the wordings they read answers questions a parked posting stopped on.
-  "ownerrules.mjs": { refixed: ["owner-rule-wordings"] },
+  "ownerrules.mjs": { refixed: ["owner-rule-wordings", "evening-round-stops"] },
   // Rehearsal 47014667255: the list was chosen and judged "did not take"; no stop names it. What it changes for a
   // parked posting is the same stop greenhouse-phone-legend offers (the choice is now noted for the read-back).
   "picktaken.mjs": { refixed: ["greenhouse-phone-legend"] },
