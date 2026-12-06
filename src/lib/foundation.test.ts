@@ -14,6 +14,8 @@ import { STANDING_DEFAULTS } from "./standing";
 
 const STANDING_ASKS = UNIVERSAL_STANDING.map((k) => `standing:${k}`);
 const SELFID_ASKS = ["selfid:gender", "selfid:race", "selfid:veteran", "selfid:disability", "selfid:orientation"];
+// Owner, 6 Dec 2026: what two beta testers' applications stopped on most, asked once at setup.
+const SETUP_ASKS = ["profile:citizenship", "availability:profile", "fact:willing_to_relocate", "statement:licences_complete"];
 
 describe("foundation (Confirm these once)", () => {
   const kept = [
@@ -96,6 +98,7 @@ describe("foundation (Confirm these once)", () => {
         "profile:citizenship",
         ...STANDING_ASKS.filter((a) => a !== "standing:drug_screen"),
         "fact:earliest_start",
+        ...SETUP_ASKS.filter((a) => a !== "profile:citizenship"),
         "profile:date_of_birth",
       ],
     ]);
@@ -109,13 +112,16 @@ describe("foundation (Confirm these once)", () => {
 
   it("lists a universal fact only until it is given (the date of birth by the profile)", () => {
     const off = { selfId: false };
-    expect(withUniversal([], new Map(), false, off).map((i) => i.ask)).toEqual([...STANDING_ASKS, "fact:earliest_start", "profile:date_of_birth"]);
-    expect(withUniversal([], new Map(), true, off).map((i) => i.ask)).toEqual([...STANDING_ASKS, "fact:earliest_start"]);
+    expect(withUniversal([], new Map(), false, off).map((i) => i.ask)).toEqual([...STANDING_ASKS, "fact:earliest_start", ...SETUP_ASKS, "profile:date_of_birth"]);
+    expect(withUniversal([], new Map(), true, off).map((i) => i.ask)).toEqual([...STANDING_ASKS, "fact:earliest_start", ...SETUP_ASKS]);
+    // Said already on the profile: never asked twice.
+    const onFile = new Set(["profile:citizenship", "availability:profile", "fact:willing_to_relocate"]);
+    expect(withUniversal([], new Map(), true, { ...off, onFile }).map((i) => i.ask)).toEqual([...STANDING_ASKS, "fact:earliest_start", "statement:licences_complete"]);
     // The start date only until it is on file (owner, 5 Dec 2026: Immediately, Two weeks, One month or Other).
-    expect(withUniversal([], new Map(), true, { ...off, startOnFile: true }).map((i) => i.ask)).toEqual(STANDING_ASKS);
+    expect(withUniversal([], new Map(), true, { ...off, startOnFile: true }).map((i) => i.ask)).toEqual([...STANDING_ASKS, ...SETUP_ASKS]);
     // Owner's rule of 5 Dec 2026: a member whose résumé is not complete is asked for the other employers, first and once.
-    expect(withUniversal([], new Map(), true, { ...off, startOnFile: true, askOthers: true }).map((i) => i.ask)).toEqual(["standing:unlisted_employers", ...STANDING_ASKS]);
-    expect(withUniversal([], new Map([["standing:unlisted_employers", 1]]), true, { ...off, startOnFile: true, askOthers: true }).map((i) => i.ask)).toEqual(STANDING_ASKS);
+    expect(withUniversal([], new Map(), true, { ...off, startOnFile: true, askOthers: true }).map((i) => i.ask)).toEqual(["standing:unlisted_employers", ...STANDING_ASKS, ...SETUP_ASKS]);
+    expect(withUniversal([], new Map([["standing:unlisted_employers", 1]]), true, { ...off, startOnFile: true, askOthers: true }).map((i) => i.ask)).toEqual([...STANDING_ASKS, ...SETUP_ASKS]);
     // A screening question answered (a standing answer on file) is not listed again.
     const answered = new Map([["standing:english", 1]]);
     expect(withUniversal([], answered, true, off).map((i) => i.ask)).not.toContain("standing:english");
@@ -208,6 +214,7 @@ describe("foundation (Confirm these once)", () => {
     expect(s.items.map((i) => i.ask)).toEqual([
       ...STANDING_ASKS.filter((a) => a !== "standing:english"),
       "fact:earliest_start",
+      ...SETUP_ASKS,
       ...SELFID_ASKS.filter((a) => a !== "selfid:gender"),
     ]);
   });

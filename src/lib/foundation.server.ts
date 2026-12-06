@@ -116,6 +116,12 @@ export const UNIVERSAL_FOUNDATION: { ask: string; label: string }[] = [
   // Owner, 5 Dec 2026: "Desired start date ... default to buttons like immediately, two weeks, one month, other";
   // the applier writes the date it comes to from the day of the application (apply.mjs startDateFrom).
   { ask: "fact:earliest_start", label: "When could you start a new job?" },
+  // Owner, 6 Dec 2026 ("if you find any common questions that would usually be dished to users like citizenship ...
+  // make that part of onboarding"): what two beta testers' applications stopped on most, once, at setup.
+  { ask: "profile:citizenship", label: "Your citizenship (answers every citizenship and work-status list without asking)" },
+  { ask: "availability:profile", label: "When you can work: shifts, weekends, travel, full or part time" },
+  { ask: "fact:willing_to_relocate", label: "Would you relocate for a job?" },
+  { ask: "statement:licences_complete", label: "Your resume lists every licence and certification you hold" },
   {
     ask: "profile:date_of_birth",
     label:
@@ -187,7 +193,8 @@ export function withUniversal(
     chosen = new Set<string>(),
     startOnFile = false,
     askOthers = false,
-  }: { selfId?: boolean; chosen?: Set<string>; startOnFile?: boolean; askOthers?: boolean } = {},
+    onFile = new Set<string>(),
+  }: { selfId?: boolean; chosen?: Set<string>; startOnFile?: boolean; askOthers?: boolean; onFile?: Set<string> } = {},
 ): FoundationItem[] {
   const have = new Set(items.map((i) => i.ask));
   const more = UNIVERSAL_FOUNDATION.filter(
@@ -198,7 +205,9 @@ export function withUniversal(
       !chosen.has(u.ask) &&
       !(u.ask.startsWith("selfid:") && !selfId) &&
       !(u.ask === "profile:date_of_birth" && dobOnFile) &&
-      !(u.ask === "fact:earliest_start" && startOnFile),
+      !(u.ask === "fact:earliest_start" && startOnFile) &&
+      // Said already (on the profile): never asked twice.
+      !onFile.has(u.ask),
   ).map((u) => ({
     ask: u.ask,
     label: u.label,
@@ -234,13 +243,14 @@ export async function readFoundation(db: Db): Promise<FoundationState> {
   let startOnFile = false;
   let askOthers = false;
   let chosen = new Set<string>();
+  const onFile = new Set<string>();
   let profileRead = false;
   // Unread, the owner's default stands (most members said nothing): the history is taken as settled.
   let historySettled = true;
   try {
     const { data: prof } = await db
       .from("profile")
-      .select(`date_of_birth, earliest_start, standing_answers, ${SELFID_FIELDS.join(", ")}`)
+      .select(`date_of_birth, earliest_start, standing_answers, citizenship, willing_to_relocate, work_availability, ${SELFID_FIELDS.join(", ")}`)
       .limit(1)
       .maybeSingle();
     const row = (prof ?? null) as ({ date_of_birth?: unknown; earliest_start?: unknown; standing_answers?: unknown } & Record<string, unknown>) | null;
@@ -250,6 +260,10 @@ export async function readFoundation(db: Db): Promise<FoundationState> {
     const start = String(row?.earliest_start ?? "").trim();
     startOnFile = Boolean(start) && !/^immediately$/i.test(start);
     chosen = selfIdChosen(row, answered);
+    if (String(row?.["citizenship"] ?? "").trim()) onFile.add("profile:citizenship");
+    if (String(row?.["willing_to_relocate"] ?? "").trim()) onFile.add("fact:willing_to_relocate");
+    const avail = row?.["work_availability"];
+    if (avail && typeof avail === "object" && Object.keys(avail as object).length) onFile.add("availability:profile");
     profileRead = row !== null;
     const { data: marks } = await db
       .from("review_marks")
@@ -272,7 +286,7 @@ export async function readFoundation(db: Db): Promise<FoundationState> {
   const asked = (items: FoundationItem[]) =>
     items.filter((i) => foundationAsked(i.ask, { dobOnFile, historySettled }));
   // Unread, a self-identification choice may be on file: none is asked rather than one asked twice.
-  const opts = { selfId: selfId && profileRead, chosen, startOnFile, askOthers };
+  const opts = { selfId: selfId && profileRead, chosen, startOnFile, askOthers, onFile };
   if (!newest) return { ready: true, at: null, items: asked(withUniversal([], answered, dobOnFile, opts)) };
   return {
     ready: true,
