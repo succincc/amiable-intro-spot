@@ -11624,6 +11624,18 @@ async function revealForm(page, { door = false } = {}) {
       }
       if (door) { trail.push({ attempt, icimsDoor: true, nothingToPress: true }); break; }
     }
+    // Oracle's email step ("Let's get started": the email, the terms box, Next) is its own door too (oracleStart): its
+    // Next is never pressed from here. 6 Dec 2026 (a beta tester's Oracle round): three presses here, with the email the
+    // site remembered and the terms box unticked, each sent a code and saved a draft ("We saved a draft of your job
+    // application", in the member's inbox), and the step then took nothing more.
+    {
+      let door = false;
+      for (const f of framesOf(page)) {
+        const b = await f.$('input[id^="primary-email"]').catch(() => null);
+        if (b && (await b.isVisible().catch(() => false))) { door = true; break; }
+      }
+      if (door) { trail.push({ attempt, oracleDoor: true, nothingToPress: true }); break; }
+    }
 
     for (const frame of framesOf(page)) {
       const controls = await frame.$$("a, button, input[type=submit], [role=button]").catch(() => []);
