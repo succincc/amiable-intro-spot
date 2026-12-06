@@ -177,7 +177,15 @@ export function namedOnRecord(name, resume = "", roles = []) {
   if (!n) return false;
   if (text.includes(` ${n} `)) return true;
   const words = n.split(" ").filter((w) => w.length >= 3 && !NOT_A_NAME.has(w));
-  if (words.some((w) => text.includes(` ${w} `))) return true;
+  // One distinctive word is the name only where the name has one ("Target"). A name of several ("Credit Acceptance")
+  // needs two of them on one line or entry of the record: a job title on a dated line ("Credit Analyst, 2015 - 2018")
+  // shares a word with many employers' names (6 Dec 2026: every "Have you ever worked for Credit Acceptance?" left
+  // blank for a member whose résumé said "credit").
+  if (words.length === 1 && text.includes(` ${words[0]} `)) return true;
+  if (words.length >= 2) {
+    const pieces = [...String(resume ?? "").split(/[\n,;|•·]+/), ...(roles ?? []).map((r) => String(r?.company ?? ""))].map((x) => ` ${norm(x)} `);
+    if (pieces.some((x) => words.filter((w) => x.includes(` ${w} `)).length >= 2)) return true;
+  }
   // Initials (BofA, HP): the name's initials as a word of the record.
   const initials = n.split(" ").filter((w) => !NOT_A_NAME.has(w)).map((w) => w[0]).join("");
   if (initials.length >= 2 && text.includes(` ${initials} `)) return true;
@@ -427,7 +435,8 @@ const EXP_SAME = [
   [/^(govtech|public)$/, /\b(public sector|government|state and local|federal|municipal\w*)\b/],
 ];
 const EXP_ASKED_YN = /^(?:to (?:the best of )?your knowledge,? )?(?:do|does|did|have|has|are|were)\s+you\b/;
-const EXP_WORDS = /\b(experience|experienced|background (in|with|of)|exposure|worked (with|in|on|for clients|alongside)|sold (to|into)|selling (to|into)|supported|familiar(ity)? with|proficien\w* (in|with))\b/;
+// ("Do you have working knowledge of building systems and maintenance ...?": a tester's form, 6 Dec 2026.)
+const EXP_WORDS = /\b(experience|experienced|background (in|with|of)|exposure|worked (with|in|on|for clients|alongside)|sold (to|into)|selling (to|into)|supported|familiar(ity)? with|proficien\w* (in|with)|(working|practical|hands on|technical|solid|strong) knowledge (of|in|with)|knowledge of|skilled (in|with|at)|trained (in|on))\b/;
 const YEARS_COUNT = /^(?:how many|number of|total)\s+(?:years?|yrs)\b|^how much (?:experience|time)\b/;
 // Never this rule: the protected matters, employment at a named employer, and what the other rules answer.
 // Managing people (6 Dec 2026, Lovable/Linda: "residential property management", "retail management", "supervising

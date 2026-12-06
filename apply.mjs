@@ -1687,6 +1687,14 @@ export function workdayPhoneHeldWithCode(held, ownPhone, label = "", url = "") {
  * number from an earlier attempt, and a held number other than the member's was left as theirs). The member's
  * number on file is the one to send; it goes in place of any other. Pure. Answers false where nothing is held.
  */
+/** The suffix written at the end of the member's own name ("Pat Example Jr." -> "Jr."), or null. Pure. */
+export function nameSuffix(fullName) {
+  const m = String(fullName ?? "").trim().match(/(?:,\s*|\s+)(jr|sr|ii|iii|iv|v)\.?$/i);
+  if (!m) return null;
+  const v = m[1].toLowerCase();
+  return v === "jr" ? "Jr." : v === "sr" ? "Sr." : v.toUpperCase();
+}
+
 /**
  * Whether ten digits are a dialable U.S. number, in words only, never a digit (6 Dec 2026: one member's every Workday
  * form refused "The number is not valid for this region" while the box held their own ten digits): the area code
@@ -15297,6 +15305,15 @@ async function applyToJobOnce(context, job, profile, answers) {
             // The id FIRST. Workday's label for the state box came back as
             // "state state select one required countryr", and the lookup that
             // reads labels answered it with the street address.
+            // A name suffix (Jr., Sr., II) only from the member's own name, else left empty: nothing else on file is
+            // a suffix, and a near match put "Sr." on a member's application (6 Dec 2026).
+            if (/^(name )?suffix\b/i.test(label.trim()) || /(^|[^a-z])suffix([^a-z]|$)/i.test(String(autoId ?? ""))) {
+              const own = nameSuffix(profile?.full_name);
+              if (!own) { console.log("    name suffix: none in the member's name; left empty"); continue; }
+              const done = await pickFromListbox(page, form, btn, own, label, { profile, job, from: "rules" });
+              if (done === true) filled++;
+              continue;
+            }
             const fromRules =
               answerFromWidgetId(autoId, profile) ??
               answerQuestion(label, profile) ??

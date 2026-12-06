@@ -131,7 +131,7 @@ function world(): Store {
         user_id: A,
         full_name: "Synthetic Alpha",
         email: "alpha@example.test",
-        phone: "5550100",
+        phone: "(201) 555-1234",
         resume_text: "x".repeat(400),
         city: "Exampleton",
         state: "EX",

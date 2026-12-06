@@ -52,7 +52,7 @@ import { standingOf, standingWithDefaults } from "./standing.mjs";
 import { AFFILIATIONS_KEY, affiliationsOf, relativeAt } from "./affiliations.mjs";
 import { scopedRelationAnswer, scopedRelationNeeds } from "./contacts.mjs";
 import { withExceptions } from "./history.mjs";
-import { workAvailability, asksAvailability, availabilityPicks, availabilityAnswer, availabilityTimes } from "./availprofile.mjs";
+import { workAvailability, asksAvailability, availabilityPicks, availabilityAnswer, availabilityTimes, availabilityDaysTimes, travelAnswer } from "./availprofile.mjs";
 import { questionKey } from "./normalize.mjs";
 import { resumeRoles, knowledgeAnswer, askableOf } from "./knowledge.mjs";
 import { windowOf, windowSays } from "./priorwindow.mjs";
@@ -847,6 +847,9 @@ export function planAnswer(question, options = [], ctx = {}) {
   {
     const av = workAvailability(p);
     if (av && asksAvailability(question)) {
+      // How much travel (a list of brackets, or asked as text): the person's own "none / some / frequent".
+      const tr = travelAnswer(question, lines, av);
+      if (tr && (!lines.length || fits(tr))) return { source: "verified", answer: lines.length ? fits(tr) : tr, ask: null, modelCalls: 0, why: "the person's confirmed travel" };
       if (lines.length) {
         const picks = availabilityPicks(question, lines, av);
         if (picks?.length) return { source: "verified", answer: picks.join(", "), ask: null, modelCalls: 0, why: "the person's confirmed availability" };
@@ -859,6 +862,9 @@ export function planAnswer(question, options = [], ctx = {}) {
         // "What hours are you available to work?": the start and end times they confirmed, never guessed.
         const t = availabilityTimes(question, av);
         if (t) return { source: "verified", answer: t, ask: null, modelCalls: 0, why: "the person's confirmed start and end times" };
+        // "Please enter the days and times you are available to work": the days and hours (or shifts) they confirmed.
+        const dt = availabilityDaysTimes(question, av);
+        if (dt) return { source: "verified", answer: dt, ask: null, modelCalls: 0, why: "the person's confirmed days and times" };
       }
     }
   }

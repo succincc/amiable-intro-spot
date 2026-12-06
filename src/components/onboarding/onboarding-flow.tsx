@@ -1,3 +1,4 @@
+import { phoneProblem } from "@/lib/phone";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -334,6 +335,8 @@ export function OnboardingFlow() {
   const blocked =
     (current === "review" && values["authorize"] !== true) ||
     (current === "work_auth" && !workAuthAnswered(workAuth.data)) ||
+    // A number no U.S. employer's form takes stops every application that asks for it (6 Dec 2026).
+    (current === "contact" && phoneProblem(values["phone"]) !== null) ||
     foundationLeft > 0;
   const label =
     current === "enter"
@@ -515,6 +518,7 @@ function TextField({
   type = "text",
   autoComplete,
   inputMode,
+  error,
 }: {
   id: string;
   label: string;
@@ -523,6 +527,7 @@ function TextField({
   type?: string;
   autoComplete?: string;
   inputMode?: "text" | "numeric" | "tel" | "email" | "url";
+  error?: string | null;
 }) {
   return (
     <div className="space-y-2">
@@ -537,7 +542,14 @@ function TextField({
         inputMode={inputMode}
         value={value === null || value === undefined ? "" : String(value)}
         onChange={(e) => onChange(e.target.value)}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={error ? `${id}-error` : undefined}
       />
+      {error ? (
+        <p id={`${id}-error`} role="alert" className="text-sm text-destructive">
+          {error}
+        </p>
+      ) : null}
     </div>
   );
 }
@@ -647,6 +659,7 @@ function StepBody({
             autoComplete="tel"
             value={values["phone"]}
             onChange={(v) => set("phone", v)}
+            error={phoneProblem(values["phone"])}
           />
           <TextField
             id="linkedin_url"

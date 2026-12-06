@@ -301,6 +301,34 @@ export function everydayAnswer(q0, { profile = {}, roles = [], lines = [], posti
     return a ? { answer: a, rule: "everyday", why: "the owner's rule (6 Dec 2026): salary is the middle of the posting's range, so within it" } : null;
   }
 
+  // "Do you accept the listed salary range for this position?" (a tester's form, 6 Dec 2026): the owner's rule puts
+  // the member's pay at the middle of the posting's range, so Yes, where the posting states one and the member's own
+  // floor is not above it.
+  if (!textOnly && /\b(accept|okay with|ok with|comfortable with|agree (to|with)|fine with)\b[^?]{0,40}\b(salary|pay|compensation|wage)\b[^?]{0,20}\brange\b/.test(q) && /^(do|does|are|is|will|would|can)\b/.test(q)) {
+    const pp = posting ? postingPay(posting) : null;
+    const floor = Number(profile?.salary_min ?? 0);
+    const top = Number(pp?.max ?? pp?.min ?? 0);
+    if (top > 0 && !(floor > 0 && (pp?.unit ?? "year") === "year" && floor > top)) {
+      const a = pickYN(lines, true);
+      return a ? { answer: a, rule: "everyday", why: "the owner's rule (6 Dec 2026): pay at the middle of the posting's range, so its range is accepted" } : null;
+    }
+  }
+
+  // "What active industry related certifications do you have?" asked as text: none, where the résumé lists none and
+  // the member said it lists every licence and certification they hold (the owner's rule: not on the résumé, so No).
+  if (!lines.length && /^(what|which|list|please list)\b/.test(q) && /\b(certifications?|certificates?|licen[cs]es?)\b/.test(q) && /\b(have|hold|held|possess|current|active|obtained)\b/.test(q)
+      && /^(y|yes)$/i.test(String(profile?.statements?.licences_complete ?? "").trim())
+      && !/\b(certified|certification|certificate|licen[cs]ed|licen[cs]e|cpr|osha|servsafe|cdl)\b/i.test(String(profile?.resume_text ?? ""))) {
+    return { answer: "None", rule: "everyday", why: "the owner's rule (6 Dec 2026): the résumé lists none, and the member said it lists every licence and certification" };
+  }
+
+  // A follow-up box the form itself says to fill with "N/A" when the answer is no ("If yes, please briefly describe.
+  // If no, please respond with 'n/a'."), standing alone: the engine's own rules answer the questions such boxes follow
+  // No (not on the résumé, family, prior employment), so the form's own "N/A".
+  if (!lines.length && /^if (yes|so)\b/.test(q) && /\bif (no|not)\b[^?]{0,40}\b(n ?\/? ?a|not applicable)\b/.test(String(q0 ?? "").toLowerCase())) {
+    return { answer: "N/A", rule: "everyday", why: "the form's own answer for no" };
+  }
+
   // Full or part time is the member's availability (availprofile.mjs, asked once), never read off the posting.
 
   // "If not selected, would you like to be considered for other roles?": Yes, unless the member said no.

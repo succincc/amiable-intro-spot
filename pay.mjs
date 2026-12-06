@@ -53,7 +53,7 @@ const ACCEPTABLE = new RegExp(
 );
 // An acknowledgement that the pay was read, which claims nothing about wanting it.
 const ACK_ONLY = /^\s*(i (understand|acknowledge|have read|am aware)|please (acknowledge|confirm) that you (have read|understand)|do you understand)\b/i;
-const DESIRED = /\b(salary|compensation|pay|rate|wage)s?\b[^?]{0,60}\b(expect\w*|looking for|seeking|requir\w*|desir\w*|want|need|hoping|target\w*)\b|\b(what|which) (salary|compensation|pay)( range)? (are|would) you\b|\b(expect\w*|desired|required|target|anticipated|preferred|minimum|ideal)\s+(annual |base |total |yearly |monthly |hourly |starting |or )*(salary|compensation|pay|rate|wage)s?\b|\bwhat (is|are) your (salary|compensation|pay|rate|wage)\b/i;
+const DESIRED = /\b(desired|expected|target|anticipated|ideal)\s+(on[- ]?target\s+)?earnings\b|\bon[- ]?target earnings\b[^?]{0,40}\b(expect\w*|desir\w*|looking for|seeking|want|target\w*)\b|\b(salary|compensation|pay|rate|wage)s?\b[^?]{0,60}\b(expect\w*|looking for|seeking|requir\w*|desir\w*|want|need|hoping|target\w*)\b|\b(what|which) (salary|compensation|pay)( range)? (are|would) you\b|\b(expect\w*|desired|required|target|anticipated|preferred|minimum|ideal)\s+(annual |base |total |yearly |monthly |hourly |starting |or )*(salary|compensation|pay|rate|wage)s?\b|\bwhat (is|are) your (salary|compensation|pay|rate|wage)\b/i;
 
 /** Whether a question asks if stated pay suits the person, as a yes or a no. */
 export function asksPayAcceptable(question) {

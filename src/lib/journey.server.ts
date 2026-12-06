@@ -9,6 +9,7 @@
 // the person's own posting titles, employers and email subjects.
 // ============================================================================
 
+import { phoneProblem } from "@/lib/phone";
 import {
   buildFeed,
   BY_HAND,
@@ -156,7 +157,8 @@ export async function loadFacts(db: JourneyDb): Promise<JourneyFacts> {
       exists: Boolean(p),
       hasName: has(p?.["full_name"]),
       hasEmail: has(p?.["email"]),
-      hasPhone: has(p?.["phone"]),
+      // A number no U.S. employer's form takes is no number (phone.ts): the member is asked to correct it.
+      hasPhone: has(p?.["phone"]) && phoneProblem(p?.["phone"]) === null,
       resumeChars: String(p?.["resume_text"] ?? "").trim().length,
       hasResumeFile: has(p?.["resume_file_path"]),
       hasPlace: placeOnFile(p as Record<string, unknown> | null),

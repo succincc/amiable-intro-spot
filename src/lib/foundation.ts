@@ -23,5 +23,9 @@ export function foundationWaiting(items: FoundationItem[]): boolean {
  * self-identification choices still open there. Continue waits until none is, so none comes up after onboarding.
  */
 export function foundationRequiredOpen(items: FoundationItem[]): number {
-  return items.filter((i) => /^(standing|selfid):/.test(i.ask) && foundationShown(i) && !i.answeredSincePass).length;
+  return items.filter((i) => /^(standing|selfid):/.test(i.ask) && !OPTIONAL_ASKS.has(i.ask) && foundationShown(i) && !i.answeredSincePass).length;
 }
+
+/** Asked once at setup, but never holding Continue (owner, 6 Dec 2026): school dates and the gender for a form with no
+ *  way to decline say what a few forms need; a member may leave either. */
+export const OPTIONAL_ASKS = new Set(["standing:school_dates", "standing:gender_if_required"]);

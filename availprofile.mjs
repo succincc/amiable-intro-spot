@@ -213,3 +213,63 @@ export function boxDecision(own, group, a) {
   if (picks === null) return null;
   return picks.length > 0;
 }
+
+const DAY_NAMES = { mon: "Monday", tue: "Tuesday", wed: "Wednesday", thu: "Thursday", fri: "Friday", sat: "Saturday", sun: "Sunday" };
+const SHIFT_NAMES = { morning: "mornings", afternoon: "afternoons", evening: "evenings", overnight: "overnights" };
+const listWords = (xs) => (xs.length <= 1 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
+
+/** The person's days in words: a run of days as "Monday to Saturday", others listed. Pure. */
+export function daysWords(days) {
+  const on = DAYS.filter((d) => (days ?? []).includes(d));
+  if (!on.length) return null;
+  if (on.length === 7) return "Any day";
+  const i0 = DAYS.indexOf(on[0]);
+  const run = on.every((d, i) => DAYS.indexOf(d) === i0 + i);
+  return run && on.length >= 3 ? `${DAY_NAMES[on[0]]} to ${DAY_NAMES[on[on.length - 1]]}` : listWords(on.map((d) => DAY_NAMES[d]));
+}
+
+/**
+ * "Please enter the days and times you are available to work" (a tester's form, 6 Dec 2026), asked as free text:
+ * the days and the hours (or shifts) the person confirmed, in words. Only where the question asks days (and times or
+ * shifts) together and is not a yes or no; null where either part is not confirmed. Pure.
+ */
+export function availabilityDaysTimes(question, a) {
+  if (!a || !asksAvailability(question)) return null;
+  const q = norm(question);
+  if (/^(are|can|will|would|do|is|have|could)\b/.test(q)) return null;
+  if (!/\b(days?|schedule|availability)\b/.test(q) || !/\b(times?|hours|shifts?|when|schedule|availability)\b/.test(q)) return null;
+  if (/\b(per|a|each) (week|day|month)\b|\bhow (many|much|long|soon)\b|\b(start|begin) date\b/.test(q)) return null;
+  const days = daysWords(a.days);
+  if (!days) return null;
+  const from = clockWords(a.times?.earliest);
+  const until = clockWords(a.times?.latest);
+  const when = from && until ? `${from} - ${until}` : Array.isArray(a.shifts) && a.shifts.length ? (allOf(a.shifts, SHIFTS) ? "any shift" : listWords(SHIFTS.filter((s) => a.shifts.includes(s)).map((s) => SHIFT_NAMES[s]))) : null;
+  return when ? `${days}, ${when}` : null;
+}
+
+/**
+ * How much the person will travel, from their confirmed "none" / "some" / "frequent": a list's line (the least
+ * travel the answer covers: "some" is up to a quarter of the time, "frequent" up to half) or, asked as text, the same
+ * in words. A yes or no is availabilityAnswer's. Null where the travel is not confirmed or nothing fits. Pure.
+ */
+export function travelAnswer(question, options, a) {
+  const q = norm(question);
+  if (!a || !/\btravel\w*\b/.test(q) || /\b(expenses?|reimburs\w*|vehicle|car|time to work|commute)\b/.test(q)) return null;
+  if (/^(are|can|will|would|do|is|have|could)\b/.test(q)) return null;
+  const t = a.travel;
+  if (!["none", "some", "frequent"].includes(t)) return null;
+  const cap = t === "none" ? 0 : t === "some" ? 25 : 50;
+  const lines = (options ?? []).map((o) => String(o ?? "")).filter((o) => o.trim());
+  if (!lines.length) return t === "none" ? "None" : t === "some" ? "Up to 25% of the time" : "Up to 50% of the time";
+  const pct = (l) => { const m = norm(l).match(/(\d{1,3})\s*%/g); return m ? Math.max(...m.map((x) => Number(x.replace(/\D/g, "")))) : null; };
+  if (t === "none") return lines.find((l) => /^(none|no travel|0\s*%|not willing|no\b|never)/i.test(norm(l)) || pct(l) === 0) ?? null;
+  // The smallest bracket that covers the cap, else the largest under it.
+  const withPct = lines.map((l) => [l, pct(l)]).filter(([, p]) => p !== null && p > 0);
+  if (withPct.length) {
+    const over = withPct.filter(([, p]) => p >= cap).sort((x, y) => x[1] - y[1]);
+    if (over.length) return over[0][0];
+    return withPct.sort((x, y) => y[1] - x[1])[0][0];
+  }
+  const words = t === "some" ? /\b(occasional\w*|some|minimal|limited|light|rarely|sometimes)\b/i : /\b(frequent\w*|regular\w*|often|moderate)\b/i;
+  return lines.find((l) => words.test(norm(l))) ?? null;
+}

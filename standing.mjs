@@ -177,6 +177,14 @@ export const STANDING = {
   },
   // Owner, 6 Dec 2026 ("0 questions that pause an application"): a form's education block that requires a start or
   // end month and year the resume does not state (edublock.mjs). Asked once at setup; read only by those date boxes.
+  // Owner, 6 Dec 2026 ("0 questions that pause an application"): a member who declines gender is stopped wherever a
+  // form requires one with no way to decline (selfid.mjs). Their own pick for those forms only, asked once at setup.
+  gender_if_required: {
+    label: 'If a form requires a gender and gives no way to decline, which should we pick: Male, Female or Non-binary? (Optional. Used only on those forms; wherever a form lets you decline, you still decline.)',
+    kind: "text",
+    max: 40,
+    asks: () => false,
+  },
   school_dates: {
     label: 'When did you start and finish school (your highest degree or diploma)? Month and year, for example "Sep 2006 to May 2010". Used only where a form requires those dates.',
     kind: "text",

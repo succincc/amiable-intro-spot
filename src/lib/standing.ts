@@ -27,6 +27,7 @@ export type StandingKey =
   | "relative_former_employers"
   | "unlisted_employers"
   | "contact_employers"
+  | "gender_if_required"
   | "school_dates";
 
 export type StandingEntry = { value: string; at: string };
@@ -118,7 +119,15 @@ export const STANDING: Record<StandingKey, { label: string; kind: StandingKind; 
       'Where do your friends or personal or professional contacts work now, as far as you know? List the employers, or say "none" (none that you know of) or "unsure".',
     kind: "text",
     max: 400,
-  },  // The engine's key (standing.mjs, edublock.mjs): the school dates a form's education block requires, where the
+  },  // The engine's key (standing.mjs, selfid.mjs): the member's own pick for a form that requires a gender and gives no
+  // way to decline. Asked once at setup (foundation.server.ts) only of a member who declines or never chose.
+  gender_if_required: {
+    label:
+      'If a form requires a gender and gives no way to decline, which should we pick: Male, Female or Non-binary? (Optional. Used only on those forms; wherever a form lets you decline, you still decline.)',
+    kind: "text",
+    max: 40,
+  },
+  // The engine's key (standing.mjs, edublock.mjs): the school dates a form's education block requires, where the
   // resume does not state them. Asked once at setup (foundation.server.ts), never typed anywhere else.
   school_dates: {
     label:

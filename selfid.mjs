@@ -149,6 +149,12 @@ export function selfIdPrefs(profile = {}, marks = [], answers = []) {
   // Hispanic or Latino, asked apart on most forms: the person's own answer
   // on the profile (a column with no default) goes with their race choice.
   out.hispanic = blank(p.hispanic_latino) ? null : String(p.hispanic_latino).trim();
+  // Owner, 6 Dec 2026: the member's own pick for a form that requires a gender and gives no way to decline
+  // (standing.mjs gender_if_required), kept beside a decline or no choice; never where they gave their own.
+  const forced = p?.standing_answers?.gender_if_required;
+  const fv = String((forced && typeof forced === "object" ? forced.value : "") ?? "").trim();
+  const fit = SELFID.gender.choices.find((c) => c.toLowerCase() === fv.toLowerCase());
+  if (fit && out.gender && out.gender.choice !== "own" && out.gender.choice !== "ask" && forced?.at) out.gender = { ...out.gender, ifRequired: fit };
   return out;
 }
 
@@ -277,12 +283,20 @@ export function selfIdSay(question, options = [], { prefs = {}, posting = null, 
     const pick = lines.length ? ownLine(category, pref.value, lines) : null;
     return { category, say: "own", value: pref.value, pick, ask: null, perPosting: false, rule: "the self-identification the person gave" };
   }
+  // A list that requires an answer and gives no way to decline: the member's own pick for such forms, where they gave one.
+  const forcedPick = (l) => (pref.ifRequired && l.length && !l.some((o) => declines(o)) ? ownLine(category, pref.ifRequired, l) : null);
   if (pref.choice === "decline") {
     const pick = lines.find((o) => declines(o)) ?? null;
+    const forced = pick ? null : forcedPick(lines);
+    if (forced) return { category, say: "own", value: pref.ifRequired, pick: forced, ask: null, perPosting: false, rule: "the person's own pick for a form that gives no way to decline" };
     if (lines.length && !pick) return { category, say: "wait", value: null, pick: null, ask: perPosting, perPosting: true, rule: "the person's standing choice is to decline, and this list has no way to" };
     return { category, say: "decline", value: pref.value ?? SELFID[category].declined, pick, ask: null, perPosting: false, rule: "the person's standing choice: decline to answer" };
   }
   if (pref.choice === "ask") return { category, say: "wait", value: null, pick: null, ask: perPosting, perPosting: true, always: true, rule: "the person asked to be asked each time" };
+  {
+    const forced = forcedPick(lines);
+    if (forced) return { category, say: "own", value: pref.ifRequired, pick: forced, ask: null, perPosting: false, rule: "the person's own pick for a form that gives no way to decline" };
+  }
   return { category, say: "wait", value: null, pick: null, ask: { question: SELFID_ITEM[category], kind: "choice", options: [SELFID_DECLINE, SELFID_ASK, ...SELFID[category].choices], category }, perPosting: false, rule: "no standing choice made: nothing is said for the person" };
 }
 

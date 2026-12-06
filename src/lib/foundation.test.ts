@@ -225,7 +225,8 @@ describe("foundation (Confirm these once)", () => {
     };
     const s = await readFoundation(db);
     expect(s.items.map((i) => i.ask)).toEqual([
-      ...STANDING_ASKS.filter((a) => a !== "standing:english"),
+      // (Their own gender on file: the pick for a form with no way to decline is never asked.)
+      ...STANDING_ASKS.filter((a) => a !== "standing:english" && a !== "standing:gender_if_required"),
       "fact:earliest_start",
       ...SETUP_ASKS,
       ...SELFID_ASKS.filter((a) => a !== "selfid:gender"),
@@ -234,7 +235,8 @@ describe("foundation (Confirm these once)", () => {
 
   it("onboarding's Continue waits for each screening question and self-identification choice, not the optional date of birth", () => {
     const items = withUniversal([], new Map(), false);
-    expect(foundationRequiredOpen(items)).toBe(STANDING_ASKS.length + SELFID_ASKS.length);
+    // The school dates and the gender pick for a form with no way to decline are asked but never hold Continue.
+    expect(foundationRequiredOpen(items)).toBe(STANDING_ASKS.length - 2 + SELFID_ASKS.length);
     expect(foundationRequiredOpen(items.filter((i) => i.ask === "profile:date_of_birth"))).toBe(0);
     // An item from a pass answered since it ran no longer holds Continue.
     const fromPass = foundationItems(kept, new Map([["standing:drug_screen", Date.parse("2026-12-03T11:00:00Z")]]), "2026-12-03T10:00:00Z");

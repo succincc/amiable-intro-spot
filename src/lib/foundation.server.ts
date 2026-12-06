@@ -112,6 +112,9 @@ export const UNIVERSAL_STANDING: StandingKey[] = [
   // Owner, 6 Dec 2026 ("0 questions that pause an application"): Greenhouse education blocks that require a start or
   // end month and year stopped two beta testers' applications 18 times; asked once, unless the resume states them.
   "school_dates",
+  // Owner, 6 Dec 2026: a member who declines gender (or never chose) is stopped wherever a form requires one and gives
+  // no way to decline; their own pick for those forms only, asked once (not of a member who gave their own gender).
+  "gender_if_required",
 ];
 
 /**
@@ -283,6 +286,7 @@ export async function readFoundation(db: Db): Promise<FoundationState> {
     const avail = row?.["work_availability"];
     if (avail && typeof avail === "object" && Object.keys(avail as object).length) onFile.add("availability:profile");
     if (schoolDatesOnResume(row?.["resume_text"])) onFile.add("standing:school_dates");
+    if (SELFID.gender.choices.some((c) => c.toLowerCase() === String(row?.["gender"] ?? "").trim().toLowerCase())) onFile.add("standing:gender_if_required");
     profileRead = row !== null;
     const { data: marks } = await db
       .from("review_marks")

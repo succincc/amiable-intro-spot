@@ -1,3 +1,4 @@
+import { phoneProblem } from "@/lib/phone";
 import { AiKey, MyKeys } from "@/components/mission-control/ai-key";
 import { accountsOn, recoveryOn, withAccountsChoice, withOptOut, RECOVERY_OPT_OUT } from "@/lib/standing";
 import { IntroAgain } from "@/components/onboarding/intro-again";
@@ -278,7 +279,7 @@ export function ProfileBlock({ initial, contactOnly = false }: { initial: Profil
       ) : null}
       <div className="grid gap-3 sm:grid-cols-2">
         {TEXT_FIELDS.filter(([key]) => !contactOnly || ["full_name", "email", "phone"].includes(key)).map(([k, label]) => (
-          <Field key={k} label={label} {...(k === "date_of_birth" ? { note: "Used only to answer age questions, such as whether you are 18 or older. Never typed into an employer's form." } : {})}>
+          <Field key={k} label={label} {...(k === "date_of_birth" ? { note: "Used only to answer age questions, such as whether you are 18 or older. Never typed into an employer's form." } : k === "phone" && phoneProblem(p.phone) ? { note: `${phoneProblem(p.phone)} Employers' forms refuse it, so applications that ask for a phone stop until it is corrected.` } : {})}>
             {k === "city" ? (
               // The town is chosen from a list as it is typed, and brings its
               // state, country and postal code with it.

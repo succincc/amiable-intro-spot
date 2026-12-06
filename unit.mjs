@@ -17189,6 +17189,41 @@ if (process.features?.typescript) {
     // declined where they made none (the owner's decision of 1 Dec), never a guess.
     ], ["No", "No", "No", null, null, null, "No", "I prefer not to answer", "I prefer not to answer"]);
   }
+  // The 15:20 round of 6 Dec 2026: what the member said once at setup answers these; the owner's rules the rest.
+  {
+    const AT = "2026-12-06T00:00:00Z";
+    const av = { ...base, work_availability: { days: ["mon", "tue", "wed", "thu", "fri", "sat"], shifts: ["morning", "afternoon", "evening"], full_time: true, part_time: false, travel: "some", times: { earliest: "07:00", latest: "21:00" } }, work_availability_at: AT };
+    const none = { ...av, work_availability: { ...av.work_availability, travel: "none" } };
+    const Ap2 = (q, lines = YN, p = av) => { const c = ctx(p); c.posting = { ...c.posting, salary_min: 90000, salary_max: 120000 }; const r = RA.resolveQuestion(q, lines, c); return r.source === "person" ? null : r.answer; };
+    check("the 15:20 round's wordings: travel and days from the member's availability, the listed range accepted, on-target earnings, no certifications, the form's own N/A, knowledge not on the résumé", [
+      Ap2("what percentage of time are you willing to travel?", []), Ap2("How much are you willing to travel?", ["0%", "Up to 25%", "Up to 50%", "100%"]),
+      Ap2("How much are you willing to travel?", ["0%", "Up to 25%", "Up to 50%", "100%"], none), Ap2("how often are you willing to travel?", [], none),
+      Ap2("please enter the days and times you are available to work:", []), Ap2("How much are you willing to travel?", ["0%", "Up to 25%"], base),
+      Ap2("do you accept the listed salary range for this position?"), Ap2("do you accept the listed salary range for this position?", YN, { ...av, salary_min: 150000 }),
+      Ap2("what are your desired on-target earnings (OTE) for your next role?", []),
+      Ap2("what active industry related certifications do you have?", []), Ap2("what active industry related certifications do you have?", [], { ...av, resume_text: `${av.resume_text}\nCertified Sales Professional, 2019` }),
+      Ap2('if yes, please briefly describe. if no, please respond with "n/a".', []), Ap2("if yes, please briefly describe.", []),
+      Ap2("do you have working knowledge of building systems and maintenance (HVAC, fire life safety, plumbing, kitchen equipment, etc).?", YN, { ...av, resume_text: `${av.resume_text}\n${"Led the regional sales team and its quarterly plans. ".repeat(8)}` }),
+    // (A member whose own floor is above the posting's range: No, by their own floor.)
+    ], ["Up to 25% of the time", "Up to 25%", "0%", "None", "Monday to Saturday, 7:00 AM - 9:00 PM", null, "Yes", "No", "105000", "None", null, "N/A", null, "No"]);
+    const O = await import("./ownerrules.mjs");
+    check("prior employment: a job title sharing one word with a several-word employer's name is not that employer; the name, its words together, a role's employer and its short form still are", [
+      O.namedOnRecord("Credit Acceptance", "Credit Analyst, Example Bank, 2015 - 2018"), O.namedOnRecord("Credit Acceptance", "Collections Rep, Credit Acceptance Corp, 2015 - 2018"),
+      O.namedOnRecord("Credit Acceptance", "", [{ company: "Credit Acceptance" }]), O.namedOnRecord("Target", "Cashier, Target, 2019"), O.namedOnRecord("Home Depot", "Associate, The Home Depot, 2019"),
+      A("Have you ever worked for Acme Credit Partners?", YN, { ...base, resume_text: `${base.resume_text}\nCredit Analyst, Example Bank, 2008 - 2010` }),
+    ], [false, true, true, true, true, "No"]);
+    const S = await import("./selfid.mjs");
+    const P = (g, f, marks = []) => S.selfIdPrefs({ gender: g, standing_answers: f ? { gender_if_required: { value: f, at: AT } } : {} }, marks);
+    const dec = [{ item: "selfid:gender", state: "confirmed", value: "decline" }];
+    const say = (prefs, lines) => { const r = S.selfIdSay("Please select your gender.", lines, { prefs }); return [r?.say ?? null, r?.pick ?? null]; };
+    check("gender: the member's own pick for a form that requires one and gives no way to decline; wherever a form allows it they still decline; their own gender always first", [
+      say(P("Decline to self-identify", "Female", dec), ["Male", "Female"]), say(P("Decline to self-identify", "Female", dec), ["Male", "Female", "Decline to self-identify"]),
+      say(P("Decline to self-identify", "", dec), ["Male", "Female"]), say(P("Male", "Female"), ["Male", "Female"]), say(P("Decline to self-identify", "woman", dec), ["Male", "Female"]),
+    ], [["own", "Female"], ["decline", "Decline to self-identify"], ["wait", null], ["own", "Male"], ["wait", null]]);
+    const apSrc = (await import("node:fs")).readFileSync(new URL("./apply.mjs", import.meta.url), "utf8");
+    const AP = { nameSuffix: new Function(`${(apSrc.match(/export function nameSuffix[\s\S]*?\n}\n/)?.[0] ?? "function nameSuffix() { return 'missing'; }").replace("export ", "")}; return nameSuffix;`)() };
+    check("a name suffix only from the member's own name; the applier never fills one otherwise", [/name suffix: none in the member's name; left empty/.test(apSrc), AP.nameSuffix("Pat Example Jr."), AP.nameSuffix("Pat Example, Sr"), AP.nameSuffix("Pat Example III"), AP.nameSuffix("Pat Example"), AP.nameSuffix("Pat Srinivasan")], [true, "Jr.", "Sr.", "III", null, null]);
+  }
   const tim = { ...base, citizenship: "United States", full_name: "Pat Example", postal_code: "08817" };
   const Ap = (q, lines = YN) => { const c = ctx(tim); c.posting = { ...c.posting, salary_min: 90000, salary_max: 120000 }; const r = RA.resolveQuestion(q, lines, c); return r.source === "person" ? null : r.answer; };
   check("the second tester's wordings: pay as the round fills it, currency, address boxes by machine name, notices by name, listed states, select-all lists; a figure is never an acknowledgement; a binding agreement stays the member's", [

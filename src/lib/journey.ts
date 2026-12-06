@@ -156,7 +156,7 @@ export function journeySteps(f: JourneyFacts): JourneyStep[] {
   const contactMissing = [
     ...(f.profile.hasName ? [] : ["your full name"]),
     ...(f.profile.hasEmail ? [] : ["your email address"]),
-    ...(f.profile.hasPhone ? [] : ["your phone number"]),
+    ...(f.profile.hasPhone ? [] : ["your phone number (a working U.S. number)"]),
   ];
   const confirmMissing = [
     ...contactMissing,
